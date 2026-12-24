@@ -170,7 +170,21 @@ export function supplementWorkDelivery(
     deliveryVersion,
     reviews: undefined,
   });
-  // Preserve the executor's original report. This revision has no new completion callback.
+  // Only a delivered invitation that nobody has started may be replaced.
+  // A review already in progress leaves its revised delivery to the user.
+  const rule = item.handoff;
+  if (
+    rule?.executor === 'being' &&
+    rule.status === 'started' &&
+    rule.callback?.delivered &&
+    !rule.callback.startedAt &&
+    rule.callback.resultId === result.id &&
+    item.stage === 'review' &&
+    item.acceptedResultId !== result.id
+  ) {
+    rule.status = 'armed';
+  }
+  // Preserve the executor's original report. Supplements are not run completions.
   data.results.push({
     id,
     at,

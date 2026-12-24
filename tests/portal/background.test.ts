@@ -309,15 +309,14 @@ it.skipIf(process.platform === 'win32')('shows terminal startup failure and expl
   await expect(readFile(path.join(root, '.portal-start-attempt'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it.skipIf(process.platform === 'win32')('rebuilds background policy on every permission change and reuses equivalent default settings', async () => {
+it.skipIf(process.platform === 'win32')('ignores global modes when deciding to reuse the supervised service', async () => {
   const f = await fixture();
   for (const mode of ['full-access', 'supervised'] as const) {
-    const previousRoot = f.service.installedService?.root;
-    await f.service.enable({ ...f.settings, permissionMode: mode }, f.connection);
+    const legacy = {...f.settings,permissionMode:mode};
+    await f.service.enable(legacy, f.connection);
     const service = f.service.installedService!;
-    expect(service.root).not.toBe(previousRoot);
-    expect(await readFile(path.join(service.root, 'run.sh'), 'utf8')).toContain(`'--permission-mode' '${mode}'`);
-    expect(await readFile(service.configPath!, 'utf8')).toContain(`permission_mode = "${mode}"`);
+    expect(await readFile(path.join(service.root, 'run.sh'), 'utf8')).toContain("'--permission-mode' 'supervised'");
+    expect(await readFile(service.configPath!, 'utf8')).toContain('permission_mode = "supervised"');
   }
   const defaultRoot = f.service.installedService!.root;
   await f.service.enable(f.settings, f.connection);

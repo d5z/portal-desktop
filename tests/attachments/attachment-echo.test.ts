@@ -425,10 +425,10 @@ describe('desktop attachment queue and echo',()=>{
     const {state,runtime}=await start();try {
       const reader = vi.fn(); vi.stubGlobal('FileReader',reader);
       const file = new File([new Uint8Array(11 * 1024 * 1024)], 'large.bin', {type:'application/octet-stream'});
-      runtime.handleFiles([file]);await vi.advanceTimersByTimeAsync(0);
+      expect(runtime.handleFiles([file])).toBe(1);await vi.advanceTimersByTimeAsync(0);
       expect(state.files).toHaveLength(1);expect(state.files[0].blob).toBe(file);expect(state.files[0].base64).toBe('');expect(reader).not.toHaveBeenCalled();
       expect(requests.filter(path=>path==='/api/attachments')).toHaveLength(0);
-      runtime.handleFiles([{name:'oversize.bin',size:128 * 1024 * 1024 + 1} as File]);await vi.advanceTimersByTimeAsync(0);
+      expect(runtime.handleFiles([{name:'oversize.bin',size:128 * 1024 * 1024 + 1} as File])).toBe(0);await vi.advanceTimersByTimeAsync(0);
       expect(state.files).toHaveLength(1);expect(state.items.some((m:any)=>m.text?.includes('128 MiB'))).toBe(true);
     }finally{runtime.dispose();}
   });
@@ -655,6 +655,120 @@ describe('desktop attachment queue and echo',()=>{
     const {state,runtime}=await start();try{await runtime.send(text,[file()]);await vi.advanceTimersByTimeAsync(0);
       expect(posts[0].message).toBe(text);
       history=[{seq:1,role:'user',content:text,scene_meta:hasMeta ? posts[0].scene_meta : undefined,scene_id:'room',at:new Date().toISOString()}];
+      const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
+      const users=state.items.filter((m:any)=>m.kind==='message'&&m.role==='user') as any[];
+      expect(users).toHaveLength(1);expect(users[0].historySeq).toBe(1);expect(users[0].attachmentViews[0].message_id).toBe(id);
+    }finally{runtime.dispose();}
+  });
+  it.each([false, true].flatMap(restart => ['another', undefined, 'room'].map(scene => ({ restart, scene }))))(
+    'keeps an unknown attachment without a matching submission (restart=$restart, scene=$scene)',
+    async ({ restart, scene }) => {
+      if (!scene) vi.stubGlobal('location', new URL(location.href + '&scene_strict=1'));
+      failSend = true;
+      let current = await start();
+      try {
+        await current.runtime.send('原始问题', [file()]);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(delivery).toBe('unknown');
+        const original = structuredClone([...rows.values()]);
+        expect(original).toHaveLength(1);
+        const reference = {
+          seq: 1,
+          role: 'user',
+          scene_id: scene,
+          content: '引用\n[attachment-message:v1:' + id + ']',
+          at: new Date().toISOString(),
+        };
+        history = [reference];
+        if (restart) {
+          current.runtime.dispose();
+          current = await start();
+        } else await current.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(100);
+        expect.soft([...rows.values()]).toEqual(original);
+        expect.soft(delivery).toBe('unknown');
+        expect
+          .soft(current.state.items.find((i) => i.kind === 'message' && i.queued))
+          .toMatchObject({ sceneId: 'room', queued: true });
+        expect
+          .soft(current.state.items.find((i) => i.kind === 'message' && i.historySeq === 1))
+          .toMatchObject({ text: reference.content });
+        history.push({ ...reference, seq: 2, scene_id: 'room', content: posts[0].message, scene_meta: posts[0].scene_meta });
+        await current.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(rows.size).toBe(0);
+        expect(delivery).toBe('accepted');
+        expect(posts).toHaveLength(1);
+      } finally {
+        current.runtime.dispose();
+      }
+    },
+  );
+
+  it('matches the attachment envelope when a send also includes an inline image', async()=>{
+    failSend=true;
+    let current=await start();
+    try {
+      const caption='Review both files';
+      await current.runtime.send(caption,[file(),{...file(),name:'photo.png',type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].scene_meta.client_ref).toBe(id);
+      expect(posts[0].content[0].text).toBe(caption);
+      current.runtime.dispose();
+      const receipt={role:'user',scene_id:'room',content:caption,scene_meta:posts[0].scene_meta,at:new Date().toISOString()};
+      history=[{...receipt,seq:1,scene_id:'other'},{...receipt,seq:2,content:'different'}];
+      current=await start();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(1);
+      expect(delivery).toBe('unknown');
+      history.push({...receipt,seq:3});
+      await current.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(0);
+      expect(delivery).toBe('accepted');
+      expect(posts).toHaveLength(1);
+    }finally{current.runtime.dispose();}
+  });
+
+  it.each(['parsing', 'serialization failure'])('does not acknowledge a same-room reference before any POST during %s', async (phase) => {
+    // Parse failure now sends a local-only reference. Fail serialization to exercise
+    // the unsent state after an attachment has already acquired a message ID.
+    if (phase === 'parsing') jobState = 'running';
+    else {
+      const stringify = JSON.stringify;
+      vi.spyOn(JSON, 'stringify').mockImplementation((body, ...args:any[]) => {
+        if (body?.scene_meta?.client_ref === id) throw new RangeError('Invalid string length');
+        return stringify(body, ...args);
+      });
+    }
+    const { runtime, state } = await start();
+    try {
+      await runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(posts).toHaveLength(0);
+      history = [
+        {
+          seq: 1,
+          scene_id: 'room',
+          role: 'user',
+          content: '原始问题\n[attachment-message:v1:' + id + ']',
+          at: new Date().toISOString(),
+        },
+      ];
+      await runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect.soft(delivery).toBe('pending');
+      expect.soft(rows.size).toBe(1);
+      expect(state.items.some((i) => i.kind === 'message' && i.queued && (phase === 'parsing' || i.retry))).toBe(true);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('merges the local attachment bubble with exact history identity',async()=>{
+    const {state,runtime}=await start();try{await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(0);
+      history=[{seq:1,role:'user',content:posts[0].message,scene_id:'room',at:new Date().toISOString()}];
       const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
       const users=state.items.filter((m:any)=>m.kind==='message'&&m.role==='user') as any[];
       expect(users).toHaveLength(1);expect(users[0].historySeq).toBe(1);expect(users[0].attachmentViews[0].message_id).toBe(id);

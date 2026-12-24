@@ -1,4 +1,5 @@
-import { probeStream, settledReplayEvents } from '../../desktop/renderer/chat/runtime/recovery';
+import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
+import { probeStream, settledReplayEvents, STALL_GIVEUP_MS, STALL_MS } from '../../desktop/renderer/chat/runtime/recovery';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {ChatState} from '../../desktop/renderer/chat/models/chat';
 import {replyBubbles} from '../../desktop/renderer/chat/models/reply-bubbles';
@@ -18,11 +19,11 @@ beforeEach(() => {
 });
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
-async function fixture(apiPrefix = "", options: any = {}) {
+async function fixture(apiPrefix = "", options: any = {}, initialMeta = true) {
   let active: any = null;
   let readActive: (() => Promise<Response>) | undefined;
   const history: any[] = [], posts: any[] = [];
-  let post: (() => Response) | undefined;
+  let post: (() => Response | Promise<Response>) | undefined;
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -37,7 +38,7 @@ async function fixture(apiPrefix = "", options: any = {}) {
       return new Response(new ReadableStream({start(controller) {
         stream = controller;
         init?.signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')), {once:true});
-        controller.enqueue(new TextEncoder().encode(`event: meta\ndata: ${JSON.stringify({stream_id:active.stream_id,scene_id:active.scene_id})}\n\n`));
+        if (initialMeta) controller.enqueue(new TextEncoder().encode(`event: meta\ndata: ${JSON.stringify({stream_id:active.stream_id,scene_id:active.scene_id})}\n\n`));
       }}));
     }
     return Response.json({sbs_enabled:true});
@@ -48,7 +49,7 @@ async function fixture(apiPrefix = "", options: any = {}) {
   return {state,runtime,history,posts,fetcher,
     setActive: (value:any) => {active=value;},
     setActiveRead: (value?:() => Promise<Response>) => {readActive=value;},
-    setPost: (value:()=>Response) => {post=value;},
+    setPost: (value:()=>Response | Promise<Response>) => {post=value;},
     closeStream: () => stream.close(),
     failStream: () => stream.error(new TypeError('Failed to fetch')),
     emit: (event:string, data:object) => stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)),
@@ -270,7 +271,8 @@ it.each(['reasoning', 'tool_use', 'content_block_delta'])('confirms an empty rep
   } finally {f.runtime.dispose();}
 });
 
-it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s fails after a completed stream', async failure => {
+it.each(['POST', 'reader before meta'])('does not replay a new %s after a completed stream', async failure => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
   const f = await fixture();
   try {
     await f.runtime.send('first');
@@ -289,9 +291,18 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
     const attempts = failure === 'POST' ? 5 : 2;
     expect(f.posts).toHaveLength(attempts);
     const notice = f.state.items.find(i=>i.kind==='message' && i.role==='system' && i.retry);
+    if (failure !== 'POST') {
+      expect(notice).toBeUndefined();
+      return;
+    }
     expect(notice).toMatchObject({retry:expect.any(Function),retryLabel:'重试'});
     expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({outcome:'error'});
-    expect(f.state.sendWillQueue).toBe(false);
+    // The failed reader is released. Its local copy holds this scene until review,
+    // while the explicit retry still belongs to the original request.
+    expect(f.state.sendWillQueue).toBe(true);
+    expect(f.state.items.filter(i=>i.kind==='message' && i.queued)).toMatchObject([
+      {sceneId:'room',text:'second never delivered',queuePhase:'sending'}
+    ]);
     vi.stubGlobal('FileReader', class {
       result = 'data:text/plain;base64,cHJpdmF0ZQ==';
       onload = () => {};
@@ -300,13 +311,18 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
     f.state.draft = 'unrelated draft';
     f.runtime.handleFiles([new File(['private'], 'private.txt', { type: 'text/plain' })]);
     f.setPost(()=>Response.json({queued:true},{status:202}));
-    if (notice?.kind === 'message') await notice.retry!();
+    if (notice?.kind === 'message') {
+      await notice.retry!();
+      expect(f.posts).toHaveLength(attempts);
+      await notice.retry!();
+    }
     await vi.advanceTimersByTimeAsync(20);
     expect(f.posts).toHaveLength(attempts + 1);
     expect(f.posts.at(-1)).toEqual(f.posts.at(-2));
     expect(f.state.draft).toBe('unrelated draft');
     expect(f.state.files.map(file => file.name)).toEqual(['private.txt']);
-    expect(f.state.items.filter(i=>i.kind==='message' && i.text==='second never delivered')).toHaveLength(1);
+    expect(f.state.items.filter(i=>i.kind==='message' && !i.queued && i.text==='second never delivered')).toHaveLength(1);
+    expect(f.state.items.filter(i=>i.kind==='message' && i.queued && i.text==='second never delivered')).toHaveLength(1);
     expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({status:'queued'});
   } finally {f.runtime.dispose();}
 });
@@ -417,6 +433,1214 @@ it.each([false, true])('tracks a fresh 200 stream returned to a follow-up throug
     expect(f.posts).toHaveLength(2);
     expect(f.state.sendWillQueue).toBe(false);
   } finally {f.runtime.dispose();}
+});
+
+async function desktopAttempt(initialMeta = true) {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const writes = vi.spyOn(SceneQueueStore.prototype, 'write');
+  const f = await fixture('', {}, initialMeta);
+  await f.runtime.send('核对本次提交');
+  await vi.advanceTimersByTimeAsync(20);
+  const store = writes.mock.contexts[0];
+  if (!(store instanceof SceneQueueStore)) throw new Error('Expected a desktop queue');
+  const attempt = writes.mock.calls[0][0];
+  if (typeof attempt === 'string') throw new Error('Expected a saved attempt');
+  const review = () => f.state.items.filter(i=>i.kind==='message' && i.queued);
+  const prompts = () => f.state.items.filter(i=>i.kind==='message' && i.text.includes('发送结果待确认'));
+  return {...f, writes, store, attempt, review, prompts};
+}
+
+it.each(['interrupted', 'superseded', 'no-reply'])(
+  'settles the echoed desktop send without replay when history reports %s',
+  async (reason) => {
+    const f = await desktopAttempt(false);
+    try {
+      const scene_id = 'room';
+      f.history.push({seq:1, role:'user', content:f.attempt.text, scene_id, at:new Date().toISOString()});
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(f.review()).toHaveLength(1);
+      if (reason !== 'no-reply')
+        f.history.push({seq:2, role:'system', type:'marker', content:'[breath ' + reason + ']', scene_id});
+      await vi.advanceTimersByTimeAsync(2200);
+      expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({
+        status: reason === 'no-reply' ? 'error' : 'stopped', waitingForReply:false,
+      });
+      expect(f.review()).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.writes.mock.calls.filter(([id]) => id === f.attempt.id)).toHaveLength(1);
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each(['stalled', 'offline'])(
+  'recovers the original receipt after a reader timeout (%s)',
+  async (mode) => {
+    const f = await desktopAttempt();
+    try {
+      if (mode === 'offline')
+        f.setActiveRead(async () => {
+          throw new TypeError('offline');
+        });
+      await vi.advanceTimersByTimeAsync(STALL_MS.awaiting_first + 2 * STALL_GIVEUP_MS);
+      const check = f.state.items.find((i) => i.kind === 'message' && i.notice === 'timeout');
+      expect(check).toBeDefined();
+      await checkDesktopReceipt(f, false);
+      f.setActiveRead(undefined);
+      f.setActive(null);
+      for (const stream_id of ['other', 'human-1']) {
+        f.history.push({
+          seq: f.history.length + 1,
+          scene_id: 'room',
+          stream_id,
+          role: 'being',
+          from: 'final',
+          content: '恢复的回复',
+          at: new Date().toISOString(),
+        });
+        if (mode === 'offline' && stream_id === 'human-1' && check?.kind === 'message')
+          await check.retry?.();
+        else await f.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(100);
+        await checkDesktopReceipt(f, stream_id === 'human-1');
+      }
+      expect(f.state.items.some((i) => i.kind === 'message' && i.notice === 'timeout')).toBe(false);
+      await checkFollowUp(f);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each([
+  'early',
+  'early-final',
+  'after-original',
+  'error',
+  'same-second',
+  'two',
+  'reverse',
+  'reverse-finished',
+  'reverse-progress',
+  'reverse-rejected',
+  'first-error',
+  'late-unbound',
+  'late-first-id-at-yield',
+  'reverse-delayed-both',
+  'late-history',
+  'rejected',
+])('tracks interrupt segments through %s', async (order) => {
+  vi.setSystemTime(Math.floor(Date.now() / 1000) * 1000);
+  const f = await desktopAttempt(!['late-unbound', 'late-first-id-at-yield'].includes(order));
+  try {
+    const scene_id = 'room',
+      stream_id = 'human-1';
+    const tick = () => vi.advanceTimersByTimeAsync(50);
+    const runs = () => f.state.items.filter((i) => i.kind === 'run');
+    const reply = async (text: string) => {
+      f.emit('content_block_delta', { scene_id, delta: { text } });
+      f.emit('message_stop', { scene_id, stream_id });
+      await tick();
+    };
+    const yieldToNext = async () => {
+      f.emit('meta', { scene_id, continuation: true });
+      await tick();
+    };
+    f.emit('reasoning', { scene_id, text: 'working' });
+    await tick();
+    const at = new Date().toISOString();
+    await tick();
+    let late: (() => void) | undefined;
+    const interrupt = async (text: string) => {
+      let admit!: (response: Response) => void;
+      const admission = new Promise<Response>((resolve) => {
+        admit = resolve;
+      });
+      f.setPost(() => admission);
+      await f.runtime.send(text);
+      await tick();
+      const q = f.state.items.find(
+        (i) => i.kind === 'message' && i.text === text && i.canInterruptQueued,
+      );
+      if (q?.kind !== 'message') throw Error('missing interrupt ' + text);
+      await q.interruptQueued!();
+      await tick();
+      if (order === 'after-original') await reply('A');
+      if (order === 'early' || order === 'after-original') await yieldToNext();
+      if (order === 'early-final') {
+        await yieldToNext();
+        await reply('B');
+      }
+      if (order.startsWith('reverse') && text === 'second') {
+        late = () =>
+          admit(new Response(null, { status: order === 'reverse-rejected' ? 400 : 202 }));
+        return;
+      }
+      admit(new Response(null, { status: order === 'rejected' ? 400 : 202 }));
+      await tick();
+      if (late && order !== 'reverse-rejected' && order !== 'reverse-delayed-both') {
+        late();
+        await tick();
+      }
+    };
+    const finished =
+      order === 'reverse-delayed-both' ||
+      order === 'reverse-rejected' ||
+      order === 'reverse-finished' ||
+      order === 'reverse-progress';
+    if (finished) await reply('A');
+    if (order === 'reverse-progress') {
+      f.emit('reasoning', { scene_id, text: 'more work on the same reader' });
+      await tick();
+    }
+    await interrupt('second');
+    if (order === 'rejected') {
+      await reply('A');
+      expect(runs().filter((r) => r.replyConfirmed)).toHaveLength(1);
+      expect(runs().some((r) => r.waitingForReply)).toBe(false);
+      expect(await f.store.read()).toEqual([]);
+    } else if (order === 'reverse-rejected' || order === 'first-error') {
+      await interrupt('third');
+      if (!finished) await reply('A');
+      await yieldToNext();
+      if (order === 'first-error') {
+        f.emit('error', { scene_id, stream_id, message: 'second failed' });
+        await tick();
+        await yieldToNext();
+      }
+      await reply('C');
+      late?.();
+      await tick();
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(301000);
+      expect.soft(runs().filter((r) => r.replyConfirmed)).toHaveLength(2);
+      expect.soft(runs().some((r) => r.waitingForReply || r.status === 'timeout')).toBe(false);
+      expect.soft(runs().at(-1)?.replyConfirmed).toBe(true);
+    } else if (order === 'reverse-delayed-both') {
+      await interrupt('third');
+      await yieldToNext();
+      await reply('B');
+      await yieldToNext();
+      await reply('C');
+      late?.();
+      await tick();
+      expect(runs().filter((r) => r.replyConfirmed)).toHaveLength(3);
+    } else if (order.startsWith('late-')) {
+      const originalAt = new Date().toISOString();
+      await tick();
+      if (order === 'late-first-id-at-yield') {
+        f.emit('meta', { scene_id, stream_id, continuation: true });
+        await tick();
+      } else await yieldToNext();
+      f.history.push({
+        seq: 1,
+        scene_id,
+        stream_id,
+        role: 'being',
+        from: 'final',
+        content: 'A',
+        at: originalAt,
+      });
+      await f.runtime.refreshHistory();
+      await tick();
+      expect.soft(runs().at(-1)?.waitingForReply).toBe(true);
+      expect.soft(runs().at(-1)?.replyConfirmed).not.toBe(true);
+      expect.soft(await f.store.read()).toHaveLength(1);
+      await reply('B');
+      expect(runs().at(-1)?.replyConfirmed).toBe(true);
+      f.setActive(null);
+      f.closeStream();
+      await tick();
+      expect((await f.store.read()).map((s) => s.text)).toEqual(['核对本次提交']);
+      expect(f.prompts()).toHaveLength(1);
+    } else if (order === 'two' || order.startsWith('reverse')) {
+      await interrupt('third');
+      if (!finished) await reply('A');
+      await yieldToNext();
+      await reply('B');
+      expect(runs().filter((r) => r.replyConfirmed)).toHaveLength(2);
+      expect(runs().at(-1)?.waitingForReply).toBe(true);
+      await yieldToNext();
+      await reply('C');
+      expect(runs().filter((r) => r.replyConfirmed)).toHaveLength(3);
+    } else if (order === 'same-second') {
+      await yieldToNext();
+      f.history.push({
+        seq: 1,
+        scene_id,
+        stream_id,
+        role: 'being',
+        from: 'final',
+        content: 'A',
+        at,
+      });
+      await f.runtime.refreshHistory();
+      await tick();
+      expect.soft(runs()[0].replyConfirmed).toBe(true);
+      expect.soft(runs().at(-1)?.waitingForReply).toBe(true);
+      expect(await f.store.read()).toHaveLength(0);
+    } else {
+      if (order === 'error') {
+        await yieldToNext();
+        f.emit('error', { scene_id, stream_id, message: 'follow-up failed' });
+        await tick();
+      } else if (order !== 'early-final') await reply('B');
+      f.setActive(null);
+      f.closeStream();
+      await tick();
+      if (order !== 'after-original')
+        expect.soft((await f.store.read()).map((s) => s.text)).toEqual(['核对本次提交']);
+      if (order !== 'error') expect(runs().at(-1)?.replyConfirmed).toBe(true);
+    }
+    expect(f.posts).toHaveLength(
+      order === 'two' || order === 'first-error' || order.startsWith('reverse') ? 3 : 2,
+    );
+  } finally {
+    f.runtime.dispose();
+  }
+});
+
+it.each([
+  ['callback', 'reasoning', 'error'],
+  ['callback', 'content_block_delta', 'error'],
+  ['callback', 'content_block_delta', 'message_stop'],
+  ['beating', 'content_block_delta', 'error'],
+  ['beating', 'reasoning', 'message_stop'],
+])(
+  'isolates routed %s %s then %s from an unnumbered queued request',
+  async (origin, event, terminal) => {
+    vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+    const f = await fixture();
+    try {
+      f.setPost(() => new Response(null, { status: 202 }));
+      await f.runtime.send('original');
+      await vi.advanceTimersByTimeAsync(50);
+      const run = f.state.items.find((i) => i.kind === 'run')!;
+      const scene_id = 'room',
+        stream_id = 'push';
+      f.setActive({
+        scene_id: null,
+        stream_id,
+        origin,
+        finished: false,
+        next_seq: 4,
+        events: [
+          { seq: 1, event: 'meta', data: { scene_id: null, continuation: true } },
+          { seq: 2, event, data: { scene_id, text: 'progress', delta: { text: 'push text' } } },
+          { seq: 3, event: terminal, data: { scene_id, stream_id, message: 'push failed' } },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(11000);
+      expect.soft(run.waitingForReply).toBe(true);
+      expect.soft(run.status).not.toBe('error');
+      f.setActive(null);
+      f.history.push({
+        seq: 1,
+        role: 'being',
+        from: 'final',
+        scene_id,
+        stream_id: 'answer',
+        content: 'actual reply',
+        at: new Date().toISOString(),
+      });
+      await f.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(run.replyConfirmed).toBe(true);
+      expect(f.posts).toHaveLength(1);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each(['isolated', 'global', 'room', 'implicit-id'])(
+  'keeps the original numbered wait when a callback routes its error into the room (%s)',
+  async (mode) => {
+    const continuation = mode !== 'isolated';
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room';
+      f.emit('reasoning', { scene_id, text: 'working' });
+      await vi.advanceTimersByTimeAsync(100);
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(100);
+      const run = f.state.items.find((i) => i.kind === 'run')!;
+      f.setActive({
+        scene_id: null,
+        stream_id: 'another',
+        origin: 'callback',
+        finished: false,
+        next_seq: continuation ? 3 : 2,
+        events: [
+          ...(continuation
+            ? [
+                {
+                  seq: 1,
+                  event: 'meta',
+                  data: { scene_id: mode === 'room' ? scene_id : null, continuation: true },
+                },
+              ]
+            : []),
+          {
+            seq: continuation ? 2 : 1,
+            event: 'error',
+            data: {
+              scene_id,
+              ...(mode === 'implicit-id' ? {} : { stream_id: 'another' }),
+              message: 'callback only',
+            },
+          },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(11000);
+      expect.soft(run.status).not.toBe('error');
+      expect
+        .soft(f.state.items.some((i) => i.kind === 'message' && i.text.includes('callback only')))
+        .toBe(true);
+      f.setActive(null);
+      f.history.push({
+        seq: 1,
+        scene_id,
+        stream_id: 'human-1',
+        role: 'being',
+        from: 'final',
+        content: 'original answer',
+        at: new Date().toISOString(),
+      });
+      await f.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect.soft(run.replyConfirmed).toBe(true);
+      expect(await f.store.read()).toHaveLength(0);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each(['history-then-live', 'batch', 'continuation-first', 'continuation-after-text', 'admission-late'])(
+  'keeps one receipt per segment when an interrupt races the original reply (%s)',
+  async order => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room', stream_id = 'human-1';
+      const advance = () => vi.advanceTimersByTimeAsync(100);
+      f.emit('reasoning', { scene_id, text: 'working' });
+      await advance();
+      const first = { seq: 1, scene_id, stream_id, role: 'being', from: 'final',
+        content: '原回复', at: new Date().toISOString() };
+      if (order === 'continuation-first' || order === 'batch') await vi.advanceTimersByTimeAsync(1100);
+      let admit!: (response: Response) => void;
+      const admission = new Promise<Response>(resolve => { admit = resolve; });
+      f.setPost(() => admission);
+      if (order !== 'admission-late') admit(new Response(null, {status:202}));
+      await f.runtime.send('插话');
+      await advance();
+      const queued = f.state.items.find(i => i.kind === 'message' && i.interruptQueued);
+      if (queued?.kind !== 'message') throw Error('missing queued interrupt');
+      await queued.interruptQueued!();
+      await advance();
+      const runs = () => f.state.items.filter(i => i.kind === 'run');
+      const reply = (text:string) => {
+        f.emit('content_block_delta', {scene_id, delta:{text}});
+        f.emit('message_stop', {scene_id, stream_id});
+      };
+      const continuation = () => f.emit('meta', {scene_id, continuation:true});
+      if (order === 'continuation-first') {
+        continuation();
+        await advance();
+      }
+      if (order === 'continuation-after-text') {
+        f.emit('content_block_delta', {scene_id, delta:{text:first.content}});
+        await advance();
+        continuation();
+        await advance();
+      }
+      f.history.push(first);
+      if (order === 'batch') f.history.push({...first, seq:2, stream_id:'human-2',content:'插话回复', at:new Date().toISOString()});
+      if (order === 'history-then-live') f.emit('meta', { scene_id, stream_id });
+      else await f.runtime.refreshHistory();
+      await advance();
+      if (order === 'history-then-live') expect(await f.store.read()).toEqual([]);
+      if (order === 'admission-late') {
+        admit(new Response(null, {status:202}));
+        await advance();
+      }
+      if (order === 'history-then-live' || order === 'admission-late') {
+        reply(first.content);
+        await advance();
+        expect.soft(runs().at(-1)?.waitingForReply).toBe(true);
+        expect.soft(f.state.items.filter(i => i.kind==='message' && i.text===first.content)).toHaveLength(1);
+        continuation();
+      }
+      if (order !== 'batch') reply('插话回复');
+      f.setActive(null);
+      f.closeStream();
+      await advance();
+      expect.soft(runs().filter(run=>run.replyConfirmed)).toHaveLength(2);
+      expect.soft(await f.store.read()).toEqual([]);
+      expect.soft(f.posts).toHaveLength(2);
+      await f.runtime.send('下一条');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(f.posts).toHaveLength(3);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each(['error','message_stop'])('isolates the terminal event of an unrelated callback (%s)', async event => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response(null, {status:202}));
+    await f.runtime.send('原请求');
+    await vi.advanceTimersByTimeAsync(50);
+    const run = f.state.items.find(i=>i.kind==='run')!;
+    const scene_id='room', stream_id='callback-stream';
+    f.setActive({scene_id,stream_id,origin:'callback',finished:false,next_seq:3,events:[
+      {seq:1,event:'content_block_delta',data:{scene_id,delta:{text:'其他消息'}}},
+      {seq:2,event,data:{scene_id,stream_id,message:'callback failed'}},
+    ]});
+    // The active snapshot can still include the same terminal segment on the next poll.
+    await vi.advanceTimersByTimeAsync(21000);
+    expect.soft(f.state.items.filter(i=>i.kind==='message' && i.text==='其他消息')).toHaveLength(1);
+    expect.soft(run.waitingForReply).toBe(true);
+    expect.soft(run.status).not.toBe('error');
+    expect.soft(f.state.items.find(i=>i.kind==='message' && i.text==='其他消息')).toMatchObject({proactive:true});
+    f.setActive(null);
+    f.history.push({seq:1,scene_id,stream_id:'original',role:'being',from:'final',content:'原请求的回复',at:new Date().toISOString()});
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(run.replyConfirmed).toBe(true);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['stop', 'history', 'EOF'])(
+  'keeps an admitted interrupt separate from the original desktop receipt (%s)',
+  async (boundary) => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room',
+        stream_id = 'human-1';
+      f.emit('reasoning', { scene_id, text: 'working' });
+      await vi.advanceTimersByTimeAsync(30);
+      const original = f.state.items.find((i) => i.kind === 'run')!;
+      f.setPost(() => new Response(null, { status: 202 }));
+      await f.runtime.send('追加的问题', [], { mode: 'interrupt' });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(f.posts).toHaveLength(2);
+      expect((await f.store.read()).map((row) => row.id)).toEqual([f.attempt.id]);
+      if (boundary === 'history') {
+        f.history.push({
+          seq: 1,
+          scene_id,
+          stream_id,
+          role: 'being',
+          from: 'final',
+          content: '第一条的回复',
+          at: new Date().toISOString(),
+        });
+        await f.runtime.refreshHistory();
+      } else {
+        f.emit('content_block_delta', { scene_id, delta: { text: '第一条的回复' } });
+        if (boundary === 'stop') f.emit('message_stop', { scene_id, stream_id });
+        else {
+          f.setActive(null);
+          f.closeStream();
+        }
+      }
+      await vi.advanceTimersByTimeAsync(100);
+      expect.soft(await f.store.read()).toEqual([]);
+      expect.soft(original.replyConfirmed).toBe(true);
+      expect
+        .soft(f.state.items.filter((i) => i.kind === 'run').at(-1))
+        .toMatchObject({ waitingForReply: true });
+      if (boundary === 'EOF') {
+        f.history.push({
+          seq: 1,
+          scene_id,
+          stream_id: 'next',
+          role: 'being',
+          from: 'final',
+          content: '追加回复',
+          at: new Date().toISOString(),
+        });
+        await f.runtime.refreshHistory();
+      } else {
+        f.emit('meta', { scene_id, continuation: true });
+        f.emit('content_block_delta', { scene_id, delta: { text: '追加回复' } });
+        f.emit('message_stop', { scene_id, stream_id });
+        f.setActive(null);
+        f.closeStream();
+      }
+      await vi.advanceTimersByTimeAsync(500);
+      expect(f.state.items.filter((i) => i.kind === 'run' && i.replyConfirmed)).toHaveLength(2);
+      expect(f.review()).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.writes.mock.calls.filter(([value]) => value === f.attempt.id)).toHaveLength(1);
+      await f.runtime.send('第三条独立消息');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(f.posts).toHaveLength(3);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each([false, true])(
+  'preserves proactive replay while a 202 reply waits (continuation=%s)',
+  async (continuation) => {
+    vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+    const f = await fixture();
+    try {
+      f.setPost(() => new Response(null, { status: 202 }));
+      await f.runtime.send('排队的请求');
+      await vi.advanceTimersByTimeAsync(30);
+      const scene_id = 'room',
+        stream_id = 'push';
+      const active = {
+        scene_id,
+        stream_id,
+        origin: 'callback',
+        finished: false,
+        next_seq: 3,
+        events: [
+          { seq: 1, event: 'content_block_delta', data: { scene_id, delta: { text: '主动推送' } } },
+          { seq: 2, event: 'message_stop', data: { scene_id, stream_id } },
+        ],
+      };
+      f.setActive(active);
+      await vi.advanceTimersByTimeAsync(11000);
+      const run = f.state.items.find((i) => i.kind === 'run')!;
+      expect
+        .soft(f.state.items.find((i) => i.kind === 'message' && i.text === '主动推送'))
+        .toMatchObject({ proactive: true });
+      expect.soft(!!run.replyConfirmed).toBe(false);
+      expect.soft(run.waitingForReply).toBe(true);
+      if (continuation) {
+        f.setActive({
+          ...active,
+          next_seq: 6,
+          events: [
+            { seq: 3, event: 'meta', data: { scene_id, continuation: true } },
+            {
+              seq: 4,
+              event: 'content_block_delta',
+              data: { scene_id, delta: { text: '实际回复' } },
+            },
+            { seq: 5, event: 'message_stop', data: { scene_id, stream_id } },
+          ],
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+      } else {
+        f.history.push({
+          seq: 1,
+          scene_id,
+          stream_id: 'real',
+          role: 'being',
+          from: 'final',
+          content: '实际回复',
+          at: new Date().toISOString(),
+        });
+        await f.runtime.refreshHistory();
+      }
+      expect(run.replyConfirmed).toBe(true);
+      expect(f.posts).toHaveLength(1);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+// Observe the run, durable outbox and next user action together. A successful
+// transcript assertion alone cannot detect a stranded sending row.
+async function checkDesktopReceipt(
+  f: Awaited<ReturnType<typeof desktopAttempt>>,
+  confirmed: boolean,
+) {
+  const run = f.state.items.find((i) => i.kind === 'run')!;
+  expect(!!run.replyConfirmed).toBe(confirmed);
+  if (confirmed) expect(run).toMatchObject({ status: 'done', waitingForReply: false });
+  expect(f.review()).toHaveLength(confirmed ? 0 : 1);
+  expect(f.prompts()).toHaveLength(confirmed ? 0 : 1);
+  expect(f.writes.mock.calls.filter(([row]) => row === f.attempt.id)).toHaveLength(
+    confirmed ? 1 : 0,
+  );
+  const stored = await f.store.read();
+  expect(stored.map((row) => row.id)).toEqual(confirmed ? [] : [f.attempt.id]);
+  expect(f.posts).toHaveLength(1);
+}
+
+async function checkFollowUp(f: Awaited<ReturnType<typeof desktopAttempt>>) {
+  f.setActive(null);
+  f.setPost(() => new Response(null, { status: 202 }));
+  await f.runtime.send('下一条独立消息');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.posts).toHaveLength(2);
+  expect(f.posts[1].message).toContain('下一条独立消息');
+  expect(f.review()).toHaveLength(0);
+}
+
+it.each(
+  ['text', 'tool', 'reasoning'].flatMap((split) =>
+    ['stop', 'EOF', 'disconnect', 'replay'].map((end) => ({ split, end })),
+  ),
+)('settles a persisted desktop answer once across $split and $end', async ({ split, end }) => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room',
+      stream_id = 'human-1';
+    const delta = { scene_id, delta: { text: '最终答复' } };
+    const ack = { scene_id, persisted: { kind: 'self', seq: 10, from: 'final', stream_id } };
+    f.emit('content_block_delta', delta);
+    let seq = 1;
+    if (split === 'tool') {
+      f.emit('tool_use', { scene_id, id: 'read-1', name: 'read' });
+      f.emit('tool_result', { scene_id, tool_use_id: 'read-1', content: 'done' });
+      seq += 2;
+    } else if (split === 'reasoning') {
+      f.emit('reasoning', { scene_id, text: 'progress' });
+      seq++;
+    }
+    await vi.advanceTimersByTimeAsync(40);
+    if (end === 'replay') {
+      f.setActive({
+        scene_id,
+        stream_id,
+        finished: true,
+        next_seq: seq + 3,
+        events: [
+          { seq: seq + 1, event: 'meta', data: ack },
+          { seq: seq + 2, event: 'message_stop', data: { scene_id, stream_id } },
+        ],
+      });
+      f.failStream();
+    } else {
+      f.emit('meta', ack);
+      f.emit('meta', ack);
+      if (end === 'stop') f.emit('message_stop', { scene_id, stream_id });
+      await vi.advanceTimersByTimeAsync(30);
+      f.setActive(null);
+      if (end === 'disconnect') f.failStream();
+      else f.closeStream();
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    await checkDesktopReceipt(f, true);
+    expect(f.state.items.filter((i) => i.kind === 'message' && i.text === '最终答复')).toHaveLength(
+      1,
+    );
+    await checkFollowUp(f);
+  } finally {
+    f.runtime.dispose();
+  }
+});
+
+it.each(
+  ['before ID', 'after ID', 'after EOF', 'after disconnect', 'after timeout'].flatMap((order) =>
+    ['matching', 'other', 'push', 'partial', 'older'].map((evidence) => ({ order, evidence })),
+  ),
+)(
+  'reconciles $evidence history $order without replaying the request',
+  async ({ order, evidence }) => {
+    const f = await desktopAttempt(false);
+    try {
+      const scene_id = 'room',
+        stream_id = 'second-stream';
+      const history = async (matching: boolean) => {
+        f.history.push({
+          seq: f.history.length + 1,
+          role: 'being',
+          scene_id,
+          content: '同文回复',
+          stream_id: !matching && evidence === 'other' ? 'another-stream' : stream_id,
+          proactive: !matching && evidence === 'push',
+          from: !matching && evidence === 'partial' ? 'partial' : 'final',
+          at: new Date(
+            !matching && evidence === 'older' ? f.attempt.createdAt - 60000 : Date.now(),
+          ).toISOString(),
+        });
+        await f.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(40);
+      };
+      if (order === 'before ID') {
+        await history(false);
+        expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+      }
+      f.emit('meta', { scene_id, stream_id });
+      f.emit('reasoning', { scene_id, text: 'progress' });
+      await vi.advanceTimersByTimeAsync(40);
+      if (order === 'after ID') await history(false);
+      f.setActive(null);
+      if (order === 'after disconnect') f.failStream();
+      else f.closeStream();
+      await vi.advanceTimersByTimeAsync(order === 'after timeout' ? 301000 : 5000);
+      if (order === 'after timeout') {
+        expect(f.state.items.find((i) => i.kind === 'run')).toMatchObject({ status: 'timeout' });
+        await checkDesktopReceipt(f, false);
+      }
+      if (order !== 'before ID' && order !== 'after ID') await history(false);
+      if (evidence !== 'matching') {
+        await checkDesktopReceipt(f, false);
+        await history(true);
+      }
+      await checkDesktopReceipt(f, true);
+      await history(true);
+      await checkDesktopReceipt(f, true);
+      await checkFollowUp(f);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each(['metadata only', 'unreachable after confirmation', 'unreachable before confirmation'])(
+  'keeps the desktop receipt bound when recovery is unavailable (%s)',
+  async (mode) => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room',
+        stream_id = 'human-1';
+      f.setActive(null);
+      if (mode === 'metadata only') f.closeStream();
+      else {
+        f.setActiveRead(async () => {
+          throw new TypeError('offline');
+        });
+        f.emit('content_block_delta', { scene_id, delta: { text: '中间内容' } });
+        f.emit('reasoning', { scene_id, text: 'progress' });
+        if (mode === 'unreachable after confirmation')
+          f.emit('meta', {
+            scene_id,
+            persisted: { kind: 'self', seq: 1, from: 'final', stream_id },
+          });
+        await vi.advanceTimersByTimeAsync(40);
+        f.failStream();
+      }
+      await vi.advanceTimersByTimeAsync(500);
+      await checkDesktopReceipt(f, mode === 'unreachable after confirmation');
+      f.setActiveRead(undefined);
+      f.history.push({
+        seq: 1,
+        scene_id,
+        stream_id,
+        role: 'being',
+        from: 'final',
+        content: '中间内容',
+        at: new Date().toISOString(),
+      });
+      await f.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(50);
+      await checkDesktopReceipt(f, true);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each([false, true])(
+  'retains a removable local record if receipt cleanup fails (late=%s)',
+  async (late) => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room',
+        stream_id = 'human-1';
+      f.writes.mockRejectedValueOnce(new Error('storage unavailable'));
+      f.setActive(null);
+      if (late) {
+        f.emit('reasoning', { scene_id, text: 'progress' });
+        await vi.advanceTimersByTimeAsync(30);
+        f.closeStream();
+        await vi.advanceTimersByTimeAsync(301000);
+        f.history.push({
+          seq: 1,
+          stream_id,
+          scene_id,
+          role: 'being',
+          from: 'final',
+          content: '答复',
+          at: new Date().toISOString(),
+        });
+        await f.runtime.refreshHistory();
+      } else {
+        f.emit('content_block_delta', { scene_id, delta: { text: '答复' } });
+        f.emit('message_stop', { scene_id, stream_id });
+        f.closeStream();
+      }
+      await vi.advanceTimersByTimeAsync(100);
+      expect(f.state.items.find((i) => i.kind === 'run')?.replyConfirmed).toBe(true);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.review()).toMatchObject([
+        { text: f.attempt.text, queueNoticeTone: 'error', cancelQueued: expect.any(Function) },
+      ]);
+      const [row] = f.review();
+      if (row.kind === 'message') await row.cancelQueued!();
+      expect(await f.store.read()).toEqual([]);
+      expect(f.posts).toHaveLength(1);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each(['selection', 'replay', 'other activity'])(
+  'matches a late receipt to its own run during %s',
+  async (mode) => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room',
+        stream_id = 'human-1';
+      f.emit('reasoning', { scene_id, text: 'progress' });
+      await vi.advanceTimersByTimeAsync(40);
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(301000);
+      await checkDesktopReceipt(f, false);
+      if (mode !== 'selection') {
+        const id = mode === 'replay' ? stream_id : 'background';
+        f.setActive({
+          scene_id,
+          stream_id: id,
+          origin: mode === 'replay' ? 'human' : 'sbs',
+          finished: false,
+          next_seq: 3,
+          events: [
+            {
+              seq: 1,
+              event: 'content_block_delta',
+              data: { scene_id, delta: { text: '恢复时的新消息' } },
+            },
+            { seq: 2, event: 'message_stop', data: { scene_id, stream_id: id } },
+          ],
+        });
+        await vi.advanceTimersByTimeAsync(10500);
+        if (mode === 'other activity') await checkDesktopReceipt(f, false);
+      }
+      if (mode !== 'replay') {
+        f.history.push({
+          seq: 1,
+          scene_id,
+          stream_id,
+          role: 'being',
+          from: 'final',
+          content: '原问题的答复',
+          at: new Date().toISOString(),
+        });
+        if (mode === 'selection')
+          await f.runtime.selectScene({ sceneId: 'other', sceneLabel: '其他' });
+        else await f.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(40);
+      }
+      await checkDesktopReceipt(f, true);
+      if (mode === 'other activity')
+        expect(
+          f.state.items
+            .filter((i) => i.kind === 'run')
+            .slice(1)
+            .some((run) => run.replyConfirmed),
+        ).toBe(false);
+    } finally {
+      f.runtime.dispose();
+    }
+  },
+);
+
+it.each(['other stream', 'push', 'partial', 'no history', 'unlinked', 'matching'])(
+  'replaces a disconnected fragment only with the original final reply (%s)', async source => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room';
+      const fragment = '尚未完成的报价明细';
+      const replies = () => f.state.items.flatMap(i => i.kind === 'message' && i.role === 'being' ? [i.text] : []);
+      f.emit('content_block_delta', {scene_id,delta:{text:fragment}});
+      await vi.advanceTimersByTimeAsync(50);
+      expect(replies()).toContain(fragment);
+      f.setActive(null);
+      if (source !== 'no history') f.history.push({
+        seq:1,role:'being',scene_id,content:'历史消息',at:new Date().toISOString(),
+        stream_id:source === 'unlinked' ? undefined : source === 'other stream' ? 'another' : 'human-1',
+        from:source === 'partial' ? 'partial' : 'final', proactive:source === 'push',
+      });
+      f.failStream();
+      await vi.advanceTimersByTimeAsync(5000);
+      const run = f.state.items.find(i => i.kind === 'run')!;
+      expect(!!run.replyConfirmed).toBe(source === 'matching');
+      if (source === 'matching') expect(replies()).not.toContain(fragment);
+      else expect(replies()).toContain(fragment);
+      if (source !== 'no history') expect(replies()).toContain('历史消息');
+      expect(f.review()).toHaveLength(source === 'matching' ? 0 : 1);
+      expect(f.writes.mock.calls.filter(([id]) => id === f.attempt.id)).toHaveLength(source === 'matching' ? 1 : 0);
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each(['other stop', 'other history', 'late other', 'unlinked', 'push', 'matched stop', 'matched history', 'late matched'])(
+  'keeps reply status and the desktop delivery receipt on the same stream (%s)', async source => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room';
+      const matched = source.includes('matched');
+      const stream_id = matched || source === 'push' ? 'human-1' : source === 'unlinked' ? undefined : 'another';
+      const late = source.startsWith('late');
+      f.emit('reasoning',{scene_id,text:'progress'});
+      if (source.endsWith('stop')) {
+        f.emit('content_block_delta',{scene_id,delta:{text:'回复'}});
+        f.emit('message_stop',{scene_id,stream_id});
+      }
+      await vi.advanceTimersByTimeAsync(30);
+      const run = f.state.items.find(i => i.kind === 'run')!;
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(late ? 301000 : 100);
+      const addHistory = async (id?: string, proactive = false) => {
+        f.history.push({seq:f.history.length+1,role:'being',scene_id,stream_id:id,from:'final',
+          content:'回复',proactive,at:new Date().toISOString()});
+        await f.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(50);
+      };
+      if (!source.endsWith('stop')) await addHistory(stream_id, source === 'push');
+      if (!matched) {
+        expect(run.replyConfirmed).not.toBe(true);
+        expect(run.status).toBe(late ? 'timeout' : 'waiting');
+        expect(f.review()).toHaveLength(1);
+        expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+        await addHistory('human-1');
+      }
+      expect(run).toMatchObject({replyConfirmed:true,outcome:'done'});
+      expect(f.review()).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.writes.mock.calls.filter(([id]) => id === f.attempt.id)).toHaveLength(1);
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each(['waiting', 'timeout', 'disconnected'])(
+  'keeps a desktop draft when same-stream history predates submission (%s)', async phase => {
+    const f = await desktopAttempt();
+    try {
+      const scene_id = 'room';
+      f.emit('reasoning', {scene_id, text: 'progress'});
+      await vi.advanceTimersByTimeAsync(30);
+      const run = f.state.items.find(i => i.kind === 'run')!;
+      f.setActive(null);
+      if (phase === 'disconnected') f.failStream();
+      else f.closeStream();
+      await vi.advanceTimersByTimeAsync(phase === 'timeout' ? 301000 : 5000);
+      const addHistory = async (at: number) => {
+        f.history.push({seq: f.history.length + 1, scene_id, role: 'being', stream_id: 'human-1',
+          from: 'final', content: '回复', at: new Date(at).toISOString()});
+        await f.runtime.refreshHistory();
+        await vi.advanceTimersByTimeAsync(50);
+      };
+      await addHistory(f.attempt.createdAt - 60000);
+      expect(run.replyConfirmed).not.toBe(true);
+      if (phase !== 'disconnected') expect(run.status).toBe(phase);
+      expect(f.review()).toHaveLength(1);
+      expect(f.prompts()).toHaveLength(1);
+      expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+      await addHistory(Date.now());
+      expect(run.replyConfirmed).toBe(true);
+      expect(f.review()).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.writes.mock.calls.filter(([id]) => id === f.attempt.id)).toHaveLength(1);
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each([
+  'numbered',
+  'late numbered',
+  'unnumbered',
+  'late unnumbered',
+  'direct stop',
+  'direct numbered stop',
+  'direct matching',
+  'conflicting',
+  'direct EOF',
+])('requires the original desktop response when no stream ID was received (%s)', async (source) => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const f = await fixture();
+  const writes = vi.spyOn(SceneQueueStore.prototype, 'write');
+  try {
+    const scene_id = 'room';
+    const event = (type: string, data: object) =>
+      'event: ' + type + '\ndata: ' + JSON.stringify({ scene_id, ...data }) + '\n\n';
+    const direct = source.startsWith('direct');
+    const late = source.startsWith('late');
+    const body =
+      event('reasoning', { text: 'progress' }) +
+      (direct || source === 'conflicting'
+        ? event('content_block_delta', {
+            stream_id:
+              source === 'conflicting'
+                ? 'other'
+                : source === 'direct matching'
+                  ? 'only-at-end'
+                  : undefined,
+            delta: { text: '回复' },
+          })
+        : '') +
+      (source === 'direct stop'
+        ? event('message_stop', {})
+        : ['direct numbered stop', 'direct matching', 'conflicting'].includes(source)
+          ? event('message_stop', { stream_id: 'only-at-end' })
+          : '');
+    f.setPost(() => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+    await f.runtime.send('无编号请求');
+    await vi.advanceTimersByTimeAsync(late ? 301000 : 100);
+    const run = f.state.items.find((i) => i.kind === 'run')!;
+    if (source === 'conflicting') expect.soft(run.waitingForReply).not.toBe(true);
+    if (!direct && source !== 'conflicting') {
+      f.history.push({
+        seq: 1,
+        role: 'being',
+        from: 'final',
+        scene_id,
+        content: '回复',
+        stream_id: source.includes('unnumbered') ? undefined : 'independent',
+        at: new Date().toISOString(),
+      });
+      await f.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(f.state.items.some((i) => i.kind === 'message' && i.historySeq === 1)).toBe(true);
+      expect(run.status).toBe(late ? 'timeout' : 'waiting');
+    }
+    expect(!!run.replyConfirmed).toBe(direct);
+    expect(f.state.items.filter((i) => i.kind === 'message' && i.queued)).toHaveLength(
+      direct ? 0 : 1,
+    );
+    expect(writes.mock.calls.filter(([row]) => typeof row === 'string')).toHaveLength(
+      direct ? 1 : 0,
+    );
+    expect(f.posts).toHaveLength(1);
+  } finally {
+    f.runtime.dispose();
+  }
+});
+
+it.each(['stop', 'persisted', 'replay', 'history'])('acknowledges only the interrupted desktop POST with a final %s reply', async evidence => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room', stream_id = 'human-1';
+    const delta = {scene_id,delta:{text:'明确回复'}};
+    if (evidence === 'stop' || evidence === 'persisted') {
+      f.emit('content_block_delta', delta);
+      if (evidence === 'stop') f.emit('message_stop', {scene_id,stream_id});
+      else f.emit('meta',{scene_id,persisted:{kind:'self',from:'final',seq:7,stream_id}});
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    if (evidence === 'history') f.history.push({seq:1,scene_id,stream_id,role:'being',from:'final',content:'明确回复'});
+    f.setActive(evidence === 'replay' ? {scene_id,stream_id,finished:true,next_seq:3,events:[
+      {seq:1,event:'content_block_delta',data:delta},
+      {seq:2,event:'message_stop',data:{scene_id,stream_id}},
+    ]} : null);
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.state.items.some(i=>i.kind==='message' && i.text==='明确回复')).toBe(true);
+    expect(f.writes.mock.calls.filter(([row])=>row===f.attempt.id)).toHaveLength(1);
+    expect(f.review()).toHaveLength(0);
+    expect(f.prompts()).toHaveLength(0);
+    expect(f.posts).toHaveLength(1);
+    f.setActive(null);
+    f.setPost(()=>new Response(null,{status:202}));
+    await f.runtime.send('后续独立请求');
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(f.posts).toHaveLength(2);
+    expect(f.posts[1].message).toContain('后续独立请求');
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['reasoning','tool_use','tool_result'])('offers immediate review for desktop %s EOF without a stream ID, including after timeout',async event=>{
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const f = await fixture();
+  const writes = vi.spyOn(SceneQueueStore.prototype,'write');
+  try {
+    const data={scene_id:'room',id:'call',name:'read',text:'progress',tool_use_id:'call',content:'partial result'};
+    const packet=(type:string)=>'event: '+type+'\ndata: '+JSON.stringify(data)+'\n\n';
+    f.setPost(()=>new Response((event==='tool_result'?packet('tool_use'):'')+packet(event),{headers:{'Content-Type':'text/event-stream'}}));
+    await f.runtime.send('无标识的原文');
+    for(const delay of [20,301000]){
+      await vi.advanceTimersByTimeAsync(delay);
+      expect(f.state.items.filter(i=>i.kind==='message' && i.queued)).toMatchObject([
+        {sceneId:'room',text:'无标识的原文',queuePhase:'sending',cancelQueued:expect.any(Function)}
+      ]);
+      expect(f.state.items.filter(i=>i.kind==='message' && /原对话核对历史.*不会自动重发/.test(i.text))).toHaveLength(1);
+      expect(writes.mock.calls.some(([row])=>typeof row==='string')).toBe(false);
+      expect(f.posts).toHaveLength(1);
+    }
+    expect(f.state.items.find(i=>i.kind==='run')).toMatchObject({outcome:'timeout'});
+    const draft=f.state.items.find(i=>i.kind==='message' && i.queued);
+    if(draft?.kind==='message') await draft.cancelQueued!();
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['id', 'progress', 'partial', 'other scene', 'other stream', 'unrelated history', 'offline', 'empty stop', 'id EOF'])('offers immediate local review without a matching final receipt (%s)', async evidence => {
+  const f = await desktopAttempt();
+  try {
+    if (evidence === 'progress') f.emit('reasoning',{scene_id:'room',text:'进展'});
+    if (evidence === 'partial') f.emit('content_block_delta',{scene_id:'room',delta:{text:'半句'}});
+    if (evidence === 'other scene' || evidence === 'other stream') {
+      const scene_id = evidence === 'other scene' ? 'other' : 'room';
+      f.emit('content_block_delta',{scene_id,delta:{text:'别的回复'}});
+      f.emit('message_stop',{scene_id,stream_id:evidence === 'other stream' ? 'unrelated' : 'human-1'});
+    }
+    if (evidence === 'empty stop') f.emit('message_stop',{scene_id:'room'});
+    if (evidence === 'unrelated history') f.history.push(
+      {seq:1,scene_id:'room',role:'user',content:f.attempt.text,at:new Date().toISOString()},
+      {seq:2,scene_id:'room',role:'being',stream_id:'other',from:'final',content:'旧回复'},
+      {seq:3,scene_id:'other',role:'being',stream_id:'human-1',from:'final',content:'其他会话'},
+      {seq:4,scene_id:'room',role:'being',stream_id:'human-1',from:'partial',content:'未完成'},
+    );
+    await vi.advanceTimersByTimeAsync(20);
+    f.setActive(null);
+    if (evidence === 'offline') f.setActiveRead(async()=>{throw new TypeError('offline');});
+    if (evidence === 'id EOF') f.closeStream(); else f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.review()).toMatchObject([{sceneId:'room',queuePhase:'sending',text:f.attempt.text,cancelQueued:expect.any(Function)}]);
+    expect(f.prompts()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('expires a captured retry when its original scene disappears (warned=%s)', async warned => {
+  vi.stubGlobal('location',new URL('beings://chat/?scene_id=room&scene_strict=1'));
+  const writes = vi.spyOn(SceneQueueStore.prototype,'write');
+  const f = await fixture();
+  try {
+    const available = new Set(['room','main']);
+    Object.defineProperty(f.state,'host',{value:{actions:{hasScene:(id:string)=>available.has(id)}}});
+    f.setPost(()=>{throw new TypeError('offline');});
+    await f.runtime.send('原文不可改投');
+    await vi.advanceTimersByTimeAsync(8000);
+    const notice=f.state.items.find(i=>i.kind==='message' && i.notice==='network');
+    const local=f.state.items.find(i=>i.kind==='message' && i.queued);
+    if (notice?.kind!=='message' || !notice.retry || local?.kind!=='message') throw new Error('Missing recovery entry');
+    const captured=notice.retry;
+    if (warned) await captured();
+    await local.cancelQueued!();
+    available.delete('room');
+    writes.mockClear();
+    if (warned) {
+      await f.runtime.selectScene({sceneId:'main',strict:true},'all');
+      expect(notice.retry).toBeUndefined();
+    }
+    await captured();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notice.text).toContain('原对话已移除，未重发');
+    expect(notice.retry).toBeUndefined();
+    expect(f.state.items.some(i=>i.kind==='message' && i.text==='原文不可改投' && !i.queued)).toBe(true);
+    expect(writes).not.toHaveBeenCalled();
+    expect(f.posts).toHaveLength(4);
+  } finally { f.runtime.dispose(); }
 });
 
 it('still recovers a failed reader using the current stream identity', async () => {
@@ -1407,58 +2631,169 @@ it('settles only the previous messages of the scene with a continuation', () => 
   ], 'room')).toEqual([true, false, false, false, false]);
 });
 
-it.each(['eof', 'message_stop', 'disconnect', 'replay'])(
-  'completes a truncated reply in place when history races %s',
-  async boundary => {
-    for (const historyFirst of [false, true]) {
-      const f = await fixture();
-      const prefix = '在跑。\n\n**Dev 还没';
-      const full = prefix + '切换，继续检查。**';
-      const replies = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
-      const sync = async () => {
-        f.history.push(
-          {seq: 1, role: 'user', scene_id: 'room', content: '你在跑么'},
-          {seq: 2, role: 'assistant', scene_id: 'room', content: full, from: historyFirst ? undefined : 'final'},
-        );
-        await f.runtime.refreshHistory();
-      };
-      try {
-        await f.runtime.send('你在跑么');
-        await vi.advanceTimersByTimeAsync(20);
-        f.emit('content_block_delta', {scene_id: 'room', delta: {text: prefix}});
-        await vi.advanceTimersByTimeAsync(20);
-        const bubble = replies()[0];
-        expect(bubble).toMatchObject({text: prefix, streaming: true});
-        if (historyFirst) {
-          await sync();
-          const visible = replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being');
-          expect(visible).toEqual([bubble]);
-        }
-        if (boundary === 'replay') {
-          f.setActive({stream_id: 'human-1', scene_id: 'room', origin: 'human', finished: false, next_seq: 2, events: []});
-          f.failStream();
-          await vi.advanceTimersByTimeAsync(100);
-          f.setActive({stream_id: 'human-1', scene_id: 'room', origin: 'human', finished: true, next_seq: 2, events: []});
-        } else {
-          f.setActive(null);
-          if (boundary === 'message_stop') f.emit('message_stop', {scene_id: 'room'});
-          if (boundary === 'disconnect') f.failStream();
-          else f.closeStream();
-        }
-        await vi.advanceTimersByTimeAsync(boundary === 'replay' ? 5000 : 100);
-        if (!historyFirst) await sync();
-        await f.runtime.refreshHistory();
-        expect(replies()).toHaveLength(1);
-        expect(replies()[0]).toBe(bubble);
-        expect(bubble).toMatchObject({text: full, historySeq: 2, streaming: false, interim: false});
-        expect(f.state.items.filter(i => i.kind === 'run')).toMatchObject([
-          {progressMessageId: bubble.id, outcome: 'done'},
-        ]);
-        expect(f.posts).toHaveLength(1);
-      } finally { f.runtime.dispose(); }
-    }
+it.each(
+  ['eof', 'message_stop', 'disconnect', 'replay'].flatMap(boundary =>
+    ['web', 'desktop', 'desktop-legacy'].flatMap(client =>
+      [false, true].map(historyFirst => ({boundary, client, historyFirst})),
+    ),
+  ),
+)(
+  'completes a truncated reply in place when history races $boundary ($client, historyFirst=$historyFirst)',
+  async ({boundary, client, historyFirst}) => {
+    const desktop = client !== 'web';
+    if (desktop) vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
+    const f = await fixture();
+    const prefix = '在跑。\n\n**Dev 还没';
+    const full = prefix + '切换，继续检查。**';
+    const replies = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
+    const sync = async () => {
+      f.history.push(
+        {seq: 1, role: 'user', scene_id: 'room', content: '你在跑么'},
+        {seq: 2, role: 'assistant', scene_id: 'room', content: full,
+          from: !desktop && historyFirst ? undefined : 'final',
+          stream_id: client === 'desktop' ? 'human-1' : undefined},
+      );
+      await f.runtime.refreshHistory();
+    };
+    try {
+      await f.runtime.send('你在跑么');
+      await vi.advanceTimersByTimeAsync(20);
+      f.emit('content_block_delta', {scene_id: 'room', delta: {text: prefix}});
+      await vi.advanceTimersByTimeAsync(20);
+      const bubble = replies()[0];
+      expect(bubble).toMatchObject({text: prefix, streaming: true});
+      if (historyFirst) {
+        await sync();
+        const visible = replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being');
+        expect(visible).toEqual([bubble]);
+      }
+      if (boundary === 'replay') {
+        f.setActive({stream_id: 'human-1', scene_id: 'room', origin: 'human', finished: false, next_seq: 2, events: []});
+        f.failStream();
+        await vi.advanceTimersByTimeAsync(100);
+        f.setActive({stream_id: 'human-1', scene_id: 'room', origin: 'human', finished: true, next_seq: 2, events: []});
+      } else {
+        f.setActive(null);
+        if (boundary === 'message_stop') f.emit('message_stop', {scene_id: 'room'});
+        if (boundary === 'disconnect') f.failStream();
+        else f.closeStream();
+      }
+      await vi.advanceTimersByTimeAsync(boundary === 'replay' ? 5000 : 100);
+      if (!historyFirst) await sync();
+      await f.runtime.refreshHistory();
+      expect(replies()).toHaveLength(1);
+      expect(replies()[0]).toBe(bubble);
+      expect(bubble).toMatchObject({text: full, historySeq: 2, streaming: false, interim: false});
+      expect(f.state.items.filter(i => i.kind === 'run')).toMatchObject([
+        {progressMessageId: bubble.id, outcome: 'done'},
+      ]);
+      if (desktop) {
+        // A completed display alone is not a receipt after losing the connection.
+        const needsReview = client === 'desktop-legacy' && (boundary === 'disconnect' || boundary === 'replay');
+        expect(f.state.items.some(i => i.kind === 'message' && i.queued)).toBe(needsReview);
+        expect(!!f.state.items.find(i => i.kind === 'run')?.replyConfirmed).toBe(!needsReview);
+      }
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
   },
 );
+
+it.each(['retired', 'superseded'])('keeps an unconfirmed desktop prefix when replay is %s', async end => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room', stream_id = 'human-1';
+    f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
+    await vi.advanceTimersByTimeAsync(20);
+    const replies = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
+    const bubble = replies()[0];
+    f.setActive({stream_id, scene_id, origin: 'human', finished: false, next_seq: 2, events: []});
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    f.history.push(
+      {seq: 1, role: 'user', scene_id, content: f.attempt.text},
+      {seq: 2, role: 'assistant', scene_id, from: 'final', content: 'part two'},
+    );
+    f.setActive(end === 'retired' ? null :
+      {stream_id: 'other', scene_id, origin: 'human', finished: true, next_seq: 2, events: []});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(replies()).toEqual([bubble]);
+    expect(bubble).toMatchObject({text: 'part two', historySeq: 2, streaming: false});
+    await checkDesktopReceipt(f, false);
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome: 'done'});
+    f.history.push({seq: 3, role: 'assistant', scene_id, from: 'final', stream_id, content: 'part two'});
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(50);
+    await checkDesktopReceipt(f, true);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(
+  ['part elsewhere', 'part', '  part  '].flatMap(content =>
+    [false, true].flatMap(historyFirst =>
+      ['human-1', 'other'].map(stream_id => ({content, historyFirst, stream_id})),
+    ),
+  ),
+)('matches desktop echoes against the text and stop streams ($content, historyFirst=$historyFirst, stop=$stream_id)', async ({content, historyFirst, stream_id}) => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room';
+    const sync = async () => {
+      f.history.push(
+        {seq: 1, role: 'user', scene_id, content: f.attempt.text},
+        {seq: 2, role: 'assistant', scene_id, from: 'final', stream_id, content},
+      );
+      await f.runtime.refreshHistory();
+    };
+    f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
+    await vi.advanceTimersByTimeAsync(20);
+    if (historyFirst) await sync();
+    f.emit('message_stop', {scene_id, stream_id});
+    f.setActive(null);
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(50);
+    if (!historyFirst) await sync();
+    const replies = replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being');
+    if (stream_id === 'human-1') {
+      expect(replies).toMatchObject([{historySeq: 2, persistedStreamId: stream_id}]);
+      expect(f.writes).toHaveBeenCalledWith(f.attempt.id);
+      return;
+    }
+    expect(replies).toMatchObject([
+      {text: 'part', textStreamId: 'human-1'},
+      {historySeq: 2, persistedStreamId: stream_id},
+    ]);
+    expect(replies[0]).not.toHaveProperty('historySeq', 2);
+    expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+  } finally { f.runtime.dispose(); }
+});
+
+it('does not treat replay metadata as completion of a disconnected desktop prefix', async () => {
+  const f = await desktopAttempt();
+  try {
+    const scene_id = 'room', stream_id = 'human-1';
+    f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
+    await vi.advanceTimersByTimeAsync(20);
+    f.setActive({stream_id, scene_id, origin:'human', finished:false, next_seq:2, events:[]});
+    f.failStream();
+    await vi.advanceTimersByTimeAsync(100);
+    f.setActive({stream_id, scene_id, origin:'human', finished:true, next_seq:3,
+      events:[{seq:2,event:'meta',data:{scene_id,stream_id}}]});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.review()).toHaveLength(1);
+    expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
+    f.history.push(
+      {seq:1, role:'user', scene_id, content:f.attempt.text},
+      {seq:2, role:'assistant', scene_id, stream_id, from:'final', content:'part two'},
+    );
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(f.review()).toHaveLength(0);
+    expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([
+      {text:'part two', historySeq:2},
+    ]);
+    expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
 
 it.each(['room', 'other'])('checks the question before accepting identical text after disconnect in %s', async scene_id => {
   const f = await fixture();
@@ -1487,6 +2822,7 @@ it.each(['room', 'other'])('checks the question before accepting identical text 
 
 it.each([
   {name: 'another scene', scene_id: 'other'},
+  {name: 'a different stream', stream_id: 'someone-else'},
   {name: 'a saved partial', from: 'partial'},
   {name: 'a progress report', from: 'act_talk'},
   {name: 'a proactive message', proactive: true},

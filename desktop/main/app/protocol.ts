@@ -1,4 +1,7 @@
 import { accountMethod } from '../../shared/home/onboarding';
+import { deviceMessageHeader } from '../../shared/devices';
+import { permissionPlanHeader } from '../../shared/security';
+import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/app';
 import { localeTag } from '../../shared/i18n';
 import { protocol, session } from 'electron';
@@ -155,7 +158,8 @@ export function createLocalRequestHandler(
             ...headers,
             'Access-Control-Allow-Methods': methods.join(', '),
             'Access-Control-Allow-Headers':
-              'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range',
+              'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range, ' +
+              [deliveryScopeHeader, permissionPlanHeader, deviceMessageHeader].join(', '),
           },
         });
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers });
@@ -171,7 +175,7 @@ export function createLocalRequestHandler(
       resultHeaders.append('Vary', 'Origin');
       resultHeaders.set(
         'Access-Control-Expose-Headers',
-        `Content-Range, Content-Disposition, X-History-Epoch, ${chatFailureHeader}`,
+        `Content-Range, Content-Disposition, X-History-Epoch, ${chatFailureHeader}, ${permissionPlanHeader}`,
       );
       return new Response(response.body, {
         status: response.status,
@@ -304,6 +308,7 @@ export function createLocalRequestHandler(
 export function configureLocalSession(
   shellURL: () => string = () => 'beings://desktop/',
   notificationsAllowed: () => boolean = () => false,
+  allowRecording?: (contents: Electron.WebContents, types: string[]) => boolean,
 ) {
   const trusted = (url: string | undefined) => {
     try {
@@ -328,9 +333,22 @@ export function configureLocalSession(
     trusted(details.requestingUrl) &&
     trusted(contents?.getURL()) &&
     notificationsAllowed();
-  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
-    callback(allow(contents, permission, details)),
-  );
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (permission === 'media') {
+      callback(
+        !!(
+          details.isMainFrame &&
+          details.requestingUrl === shellURL() &&
+          contents.getURL() === shellURL() &&
+          'mediaTypes' in details &&
+          details.mediaTypes &&
+          allowRecording?.(contents, details.mediaTypes)
+        ),
+      );
+      return;
+    }
+    callback(allow(contents, permission, details));
+  });
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
     allow(contents, permission, details),
   );

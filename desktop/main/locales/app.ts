@@ -1,6 +1,9 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  controllingWindow: { en: 'Controlling · {target}', zh: '正在控制 · {target}' },
+  pauseControl: { en: 'Pause control', zh: '暂停控制' },
+  stopControl: { en: 'Stop control', zh: '停止控制' },
   invalidDisplayLanguage: { en: 'Invalid display language.', zh: '无效的界面语言。' },
   invalidColorScheme: { en: 'Invalid color scheme.', zh: '无效的配色。' },
   invalidAppearanceSettings: { en: 'Invalid appearance settings.', zh: '无效的外观设置。' },
@@ -15,6 +18,61 @@ export const messages = {
   couldntCheckTheBackgroundPortalTry: {
     en: "Couldn't check the background Portal. Try again later.",
     zh: '后台 Portal 状态读取失败，请稍后重试。',
+  },
+  externalCredentialChange: {
+    en: 'The workspace comes from an external Portal configuration. Continue with this folder or cancel and edit that configuration first.',
+    zh: '工作目录由外部 Portal 配置指定。可以沿用原目录，或取消后先修改外部配置。',
+  },
+  reviewImportedLinks: { en: 'Review previous imports', zh: '核对早期导入记录' },
+  reviewImportedSession: {
+    en: 'This external session also appears in an earlier identity. Keep it connected here? Archiving preserves history and requires selecting it again before use.',
+    zh: '此外部会话也出现在旧身份中。当前身份要继续使用吗？仅归档会保留历史，再次使用前需要重新选择。',
+  },
+  reviewImportedProject: {
+    en: 'This external project also appears in an earlier identity. Keep its directory selected here? Archiving keeps the project name and requires selecting its folder again.',
+    zh: '此外部项目也出现在旧身份中。当前身份要保留目录选择吗？仅归档会保留项目名称，使用前需要重新选择目录。',
+  },
+  archiveLink: { en: 'Archive only', zh: '仅归档' },
+  keepLink: { en: 'Keep selected', zh: '保留选择' },
+  claimEarlierWork: {
+    en: 'Import projects, tasks and results from earlier direct identity #{position} (most recent first)?',
+    zh: '是否导入更早直连身份的项目、任务和成果？按最近使用顺序，这是第 {position} 个旧身份。',
+  },
+  claimEarlierTasks: {
+    en: 'Import executor records from earlier direct identity #{position} (most recent first) as task summaries?',
+    zh: '是否将更早直连身份的执行器记录导入为历史任务摘要？按最近使用顺序，这是第 {position} 个旧身份。',
+  },
+  claimPreviousWork: {
+    en: 'Import projects, tasks and results from the previous direct connection into this identity?',
+    zh: '是否将上一个直连身份的项目、任务和成果导入当前身份？',
+  },
+  claimPreviousTasks: {
+    en: 'Import executor records from the previous direct connection as task summaries?',
+    zh: '是否将上一个直连身份的执行器记录导入为历史任务摘要？',
+  },
+  claimLegacyWork: {
+    en: 'Import older Work projects, tasks and results?',
+    zh: '是否导入旧版事项中的项目、任务和成果？',
+  },
+  claimLegacyTasks: {
+    en: 'Import older executor records as task history?',
+    zh: '是否将旧版执行器记录导入为历史任务？',
+  },
+  claimHistoryDetail: {
+    en: 'Confirm these local records belong to the current account at {endpoint}. Originals will be kept. No permissions or automatic actions will be restored.',
+    zh: '请确认这些本机记录属于 {endpoint} 当前登录的账号。原始记录会保留，不会恢复旧授权或自动执行任务。',
+  },
+  claimHistory: { en: 'Confirm ownership and import', zh: '确认归属并导入' },
+  workspaceChoice: { en: 'Workspace', zh: '工作目录' },
+  changedCredential: {
+    en: 'The direct credentials changed. Which workspace should this identity use?',
+    zh: '直连凭据已更换。请选择这个身份要使用的工作目录。',
+  },
+  useIdentityFolder: { en: 'Use this identity’s own workspace', zh: '使用该身份的独立目录' },
+  reuseFolder: { en: 'Continue with this folder', zh: '沿用原目录' },
+  confirmReuseFolder: {
+    en: 'Allow the new identity to use this folder? The previous identity keeps its own access. No files will move. Review permissions separately for the new identity.',
+    zh: '确认允许新身份使用此目录？旧身份保留原有访问权，文件不会移动。新身份的文件权限须单独授权。',
   },
   cancel: { en: 'Cancel', zh: '取消' },
   clearCache: { en: 'Clear cache', zh: '清理缓存' },
@@ -278,21 +336,13 @@ export const messages = {
     zh: '现有 Portal 配置文件不存在。',
   },
   invalidPortalPath: { en: 'Invalid Portal PATH.', zh: '无效的 Portal PATH。' },
+  workspaceChanged: {
+    en: 'The dedicated folder is missing or has changed. Access is paused.',
+    zh: '专属目录丢失或已被替换，已暂停访问。',
+  },
   directoryRequired: { en: 'The working path is not a directory.', zh: '工作路径不是目录。' },
   enterABeingLinkFirst: { en: 'Enter a Being link first.', zh: '请先输入 Being 链接。' },
   invalidCodexSessionId: { en: 'Invalid Codex session ID.', zh: 'Codex 会话 ID 无效。' },
-  thisApprovalExpiredOrNoLonger: {
-    en: 'This approval expired or no longer exists',
-    zh: '审批已过期或不存在',
-  },
-  approvalModeUnsupported: {
-    en: "This Portal version can't change permissions during approval. Finish this request first.",
-    zh: '此 Portal 版本不支持在审批中切换权限，请先完成本次审批',
-  },
-  invalidComputerAccessPermission: {
-    en: 'Invalid computer access permission',
-    zh: '无效的电脑操作权限',
-  },
   linkAnInstalledApp: { en: 'Link an installed app', zh: '关联已安装的 App' },
   applications: { en: 'Applications', zh: '应用程序' },
   clipboardLimit: { en: 'The selection is too long to copy.', zh: '复制内容过长。' },

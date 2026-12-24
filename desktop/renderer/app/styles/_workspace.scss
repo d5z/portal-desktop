@@ -763,10 +763,6 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
   max-width: calc(100% - 396px);
 }
 
-.workspace-stage:has(> .workspace-content) {
-  flex-direction: row;
-}
-
 .workspace-stage:has(> [data-drawer-edge='left'][data-drawer-motion='overlay']) {
   overflow: clip;
 }

@@ -1,3 +1,4 @@
+import { t as sharedText } from '../../../shared/locales/common';
 import { t } from '../locales/common';
 import { useId, useRef, useState } from 'react';
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat/activity';
@@ -9,6 +10,8 @@ import { IconButton } from './icon-button';
 import { dropdownMenuPopover } from './animate-ui/dropdown-menu-motion';
 import styles from './chat-history-picker.module.scss';
 
+type ListedScene = ChatScene & { removalVersion?: string };
+
 export function ChatHistoryPicker({
   sessions,
   mainTitle,
@@ -16,14 +19,16 @@ export function ChatHistoryPicker({
   activity,
   select,
   remove,
+  pendingSends,
   onCreate,
   disabled,
 }: {
-  sessions: ChatScene[];
+  sessions: ListedScene[];
   mainTitle?: string;
   current: string;
   select: (id: string) => void;
-  remove?: (id: string) => Promise<void>;
+  pendingSends?: (id: string) => Promise<boolean>;
+  remove?: (id: string, version?: string) => Promise<void>;
   activity?: Partial<Record<string, ChatSceneActivity>>;
   onCreate?: () => void;
   disabled?: boolean;
@@ -33,7 +38,8 @@ export function ChatHistoryPicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [deleting, setDeleting] = useState<ChatScene>();
+  const [deleting, setDeleting] = useState<ListedScene>();
+  const [blocked, setBlocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [first, ...history] = sessions;
@@ -178,9 +184,15 @@ export function ChatHistoryPicker({
                   })}
                   title={t('deleteConversation')}
                   aria-haspopup="dialog"
-                  onClick={() => {
+                  onClick={async () => {
                     dismiss();
                     setError('');
+                    try {
+                      setBlocked((await pendingSends?.(scene.scene_id)) ?? false);
+                    } catch {
+                      setBlocked(true);
+                      setError(t('sceneCheckFailed'));
+                    }
                     setDeleting(scene);
                   }}
                 >
@@ -202,31 +214,37 @@ export function ChatHistoryPicker({
         >
           <h2 id={titleId}>{t('deleteConversationHeading')}</h2>
           <p id={`${titleId}-description`}>
-            {t('removeLocalHistory', { name: deleting.scene_meta.scene_label })}
+            {blocked
+              ? error || sharedText('scenePendingSends')
+              : t('removeLocalHistory', { name: deleting.scene_meta.scene_label })}
+            <br />
+            <bdi>{deleting.scene_id}</bdi>
           </p>
-          {error && <p role="alert">{error}</p>}
+          {!blocked && error && <p role="alert">{error}</p>}
           <footer>
             <button autoFocus type="button" disabled={busy} onClick={() => setDeleting(undefined)}>
               {t('cancel')}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError('');
-                try {
-                  await remove(deleting.scene_id);
-                  setDeleting(undefined);
-                } catch (failure) {
-                  setError(publicErrorMessage(failure));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {busy ? t('deleting') : t('confirmDeletion')}
-            </button>
+            {!blocked && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError('');
+                  try {
+                    await remove(deleting.scene_id, deleting.removalVersion);
+                    setDeleting(undefined);
+                  } catch (failure) {
+                    setError(publicErrorMessage(failure));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {busy ? t('deleting') : t('removeOneConversation')}
+              </button>
+            )}
           </footer>
         </Dialog>
       )}

@@ -200,8 +200,13 @@ describe('scene Portal identity', () => {
   });
 
   it('validates Heart image blocks before forwarding the native content body', async () => {
-    const proxy = new ChatProxy(() => connection, async (_url, init) =>
-      Response.json(JSON.parse(String(init?.body))), a);
+    const headers: (string | null)[] = [];
+    const proxy = new ChatProxy(() => connection, async (_url, init) => {
+      headers.push(new Headers(init?.headers).get('X-Portal-Submission'));
+      return Response.json(JSON.parse(String(init?.body)));
+    }, a);
+    const submit = vi.fn(async () => ({id:'image-caption',close:vi.fn()}));
+    proxy.onSubmission = submit;
     const send = (body: object) => proxy.handle(new Request('beings://chat/api/chat/stream', {
       method: 'POST', body: JSON.stringify(body),
     }));
@@ -209,10 +214,15 @@ describe('scene Portal identity', () => {
     const content = [{type:'text',text:'看图'},image];
     const result = await send({content,scene_id:'other',scene_meta:{attachment_sources:[{token:'local'}]}});
     expect(await result.json()).toEqual({...a,content});
+    expect(submit).toHaveBeenCalledWith(connection,a.scene_id,'看图',expect.any(AbortSignal),undefined,undefined);
+    expect(await (await send({content:[image]})).json()).toEqual({...a,content:[image]});
+    expect(headers).toEqual(['image-caption','image-caption']);
+    expect(submit).toHaveBeenLastCalledWith(connection,a.scene_id,expect.stringMatching(/^(Image|图片)$/),expect.any(AbortSignal),undefined,undefined);
     for (const body of [
       {content:[]}, {content,message:'duplicate'}, {content:[{...image,data:'data:image/png;base64,YWJj'}]},
       {content:[{...image,media_type:'text/plain'}]}, {content:[{type:'image',url:'https://fixture.test'}]},
     ]) expect((await send(body)).status).toBe(400);
+    expect(submit).toHaveBeenCalledTimes(2);
   });
 
   it('uses the launched identity and status, drops stale bindings for another Being', () => {

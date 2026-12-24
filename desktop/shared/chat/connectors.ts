@@ -73,11 +73,15 @@ export type ChatConnectorCardState = {
   appDescription?: string;
   iconURL?: string;
   accountName?: string;
-  toolBinding?: ToolAction;
+  toolBinding?: ToolAction & { accessRevision: number };
   writes?: boolean;
   status: 'available' | 'connecting' | 'ready' | 'unavailable' | 'expired' | 'changed';
 };
-export type ChatConnectorBatchItem = { action: ChatConnectorAction; binding: ToolAction };
+export type ChatConnectorBatchItem = {
+  action: ChatConnectorAction;
+  binding: NonNullable<ChatConnectorCardState['toolBinding']>;
+  writes: boolean;
+};
 export type ChatConnectorBatchResult =
   { statuses: ('ready' | 'unavailable')[] } | { rejected: true };
 export function connectorToolScope(binding: ToolAction) {

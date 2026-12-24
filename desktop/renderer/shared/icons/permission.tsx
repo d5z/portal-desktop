@@ -1,11 +1,9 @@
-import type { PermissionMode } from '../../../shared/security';
 import { Icon } from './icon';
 
-export function PermissionIcon({ mode = 'supervised' }: { mode?: PermissionMode }) {
-  const name = mode === 'full-access' ? 'permission-unlock' : 'permission-shield';
+export function PermissionIcon() {
   return (
     <Icon
-      name={name}
+      name="permission-shield"
       width="20"
       height="20"
       fill="none"

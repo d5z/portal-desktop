@@ -27,6 +27,7 @@ export interface Settings {
 export interface SaveSettings {
   workspaceChange?: { from: string; copy: boolean };
   permissionMode?: import('./security').PermissionMode;
+  workspaceSelection?: import('./security').WorkspaceSelection;
   subagentEnabled?: boolean;
   subagentSetup?: SubagentSetup;
   subagentProfile?: import('./subagent/tasks').SubagentProfileChange;
@@ -47,11 +48,13 @@ export interface SaveSettings {
 }
 
 export interface Snapshot {
+  commandSavePending?: boolean;
+  deliveryScope?: string;
   settings: Settings;
   portal: PortalState;
   background?: BackgroundState;
   chatScene?: ChatScene;
-  chatSessions?: ChatScene[];
+  chatSessions?: (ChatScene & { removalVersion?: string })[];
   notice?: string;
 }
 
@@ -63,8 +66,61 @@ export interface DesktopAPI
   ): () => void;
   home?: import('./home/api').HomeAPI;
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
+  onDeviceNotice?(callback: (notice: import('./devices').DeviceNotice) => void): () => void;
+  onDeviceDraft?(callback: (draft: import('./devices').DeviceDraft) => void): () => void;
+  answerDeviceDraft?(id: string, accepted: boolean): Promise<void>;
+  nativeDeviceStep?(
+    id: string,
+    step: import('./devices').NativeStep,
+  ): Promise<import('./devices').NativeResult>;
+  requestRecording?(
+    id: string,
+    action: 'start' | 'check' | 'settings',
+  ): Promise<import('./devices').MediaStatus>;
+  finishRecording?(id: string, bytes: Uint8Array): Promise<void>;
+  accessMode?(): Promise<import('./security').AccessMode>;
+  changeAccessMode?(
+    scope: string,
+    revision: number,
+    full: boolean,
+    approval?: string,
+  ): Promise<import('./security').AccessMode>;
+  onAccessModeChanged?(callback: () => void): () => void;
+  devicePermissions?(): Promise<import('./devices').DevicePermissions>;
+  changeDevicePermission?(
+    scope: string,
+    revision: number,
+    change: import('./devices').DeviceChange,
+  ): Promise<import('./devices').DevicePermissions>;
+  selectTaskWorkspace?(taskId: string): Promise<import('./security').TaskWorkspaceChoice | null>;
+  selectWorkspace?(): Promise<import('./security').WorkspaceSelection | null>;
+  workspacePermission?(): Promise<import('./security').WorkspacePermission>;
+  localFilePermissions?(
+    pick?: 'file' | 'folder',
+  ): Promise<import('./security').LocalFilePermissions | null>;
+  onWorkspaceFiles?(
+    id: string,
+    revision: number,
+    accept: (files: import('./security').WorkspaceInput[]) => void,
+  ): () => void;
+  saveFileRule?(
+    id: string,
+    revision: number,
+    rule: import('./security').ResourceRule | null,
+  ): Promise<void | import('./security').StopReport>;
+  setGrantBlocked?(
+    id: string,
+    revision: number,
+    blocked: boolean,
+  ): Promise<void | import('./security').StopReport>;
+  savedFileGrants?(): Promise<import('./security').SavedFileGrants>;
+  revokeWorkGrant?(id: string): Promise<void | import('./security').StopReport>;
+  revokeProjectGrant?(id: string): Promise<void | import('./security').StopReport>;
+  revokeFileGrant?(id: string, revision: number): Promise<void | import('./security').StopReport>;
+  waitingPermissions?: import('./security').FileReview['waitingPermissions'];
+  reviewPermission?: import('./security').FileReview['reviewPermission'];
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
-  answerToolApproval?(id: string, allowed: boolean | 'allow-turn'): Promise<void>;
+  answerToolApproval?(id: string, allowed: import('./security').ApprovalAnswer): Promise<void>;
   prepareWorkSessionDirectory?(
     endpoint: string,
     sceneId: string,
@@ -74,7 +130,6 @@ export interface DesktopAPI
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;
-  setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
   onToolApproval?(
     callback: (value: import('./security').ToolApprovalView | null) => void,
   ): () => void;
@@ -84,6 +139,7 @@ export interface DesktopAPI
     operation: 'select' | 'create' | 'delete',
     value: string,
     endpoint: string,
+    removalVersion?: string,
   ): Promise<Snapshot>;
   language?(
     preference?: import('./i18n').LanguagePreference,

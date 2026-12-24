@@ -4,13 +4,18 @@ import { chmod, copyFile, lstat, mkdir, readFile, stat } from 'node:fs/promises'
 import { removeFile as rm, writeFileAtomically } from '../platform/file-operations';
 import path from 'node:path';
 import type { BackgroundPortal } from '../portal/background';
-import { contentHash, fingerprint, type Service } from '../portal/service-record';
+import {
+  contentHash,
+  fingerprint,
+  permissionSubject,
+  type Service,
+} from '../portal/service-record';
 import { portalBinaryName } from '../portal/executable';
-import { unixRunner, windowsRunner } from '../portal/runner';
+import { unixRunner } from '../portal/runner';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { readPortalJson } from '../portal/read-json';
-import { portalConfig } from '../portal/config';
+import { legacyTaskRuntimeHints, portalConfig, taskRuntimeHint } from '../portal/config';
 import {
   ensurePortalRuntime,
   installedPortalRuntime,
@@ -256,15 +261,23 @@ export class RuntimeUpdater {
     // Refresh only an untouched client-generated config. Imported/edited files
     // keep their exact bytes, including an explicit screenshot opt-out.
     const defaults = portalConfig(settings);
+    const previousDefaults = legacyTaskRuntimeHints.map((hint) =>
+      defaults.replace(
+        'append_system_prompt = ' + JSON.stringify(taskRuntimeHint),
+        'append_system_prompt = ' + JSON.stringify(hint),
+      ),
+    );
     const beforeRuntimeHint = defaults.replace(/^append_system_prompt = .*\n/m, '');
     const generatedConfig =
       previous.generatedConfig !== false &&
       (!settings.portalConfigPath || settings.portalConfigPath === previous.configPath) &&
       (previous.generatedConfigHash
         ? contentHash(contents) === previous.generatedConfigHash
-        : contents === defaults ||
-          contents === beforeRuntimeHint ||
-          contents === beforeRuntimeHint.replace('screenshot = true', 'screenshot = false'));
+        : [defaults, ...previousDefaults, beforeRuntimeHint].some(
+            (template) =>
+              contents === template ||
+              contents === template.replace('screenshot = false', 'screenshot = true'),
+          ));
     const wasEnabled =
       installIntent?.services.find(
         (item) => item.service.root === previous.root && item.service.label === previous.label,
@@ -273,6 +286,11 @@ export class RuntimeUpdater {
     if (generatedConfig) config = path.join(root, 'portal.toml');
     const environment: Record<string, string> = {
       ...previous.environment,
+      HEART_PORTAL_PERMISSION_SUBJECT: permissionSubject(connection),
+      HEART_PORTAL_WORKSPACE: settings.workspace,
+      HEART_PORTAL_SHARED_WORKSPACE: connection.sharedWorkspace
+        ? JSON.stringify(connection.sharedWorkspace)
+        : '',
       HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
       ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
     };
@@ -312,18 +330,19 @@ export class RuntimeUpdater {
         path.join(root, this.platform === 'win32' ? 'connection.dpapi' : 'connection.url'),
       );
       const launchSettings = { ...settings, portalConfigPath: config };
-      await writeFileAtomically(
-        path.join(root, this.platform === 'win32' ? 'run.ps1' : 'run.sh'),
-        this.platform === 'win32'
-          ? '\ufeff' + windowsRunner(root, config, launchSettings, candidate.environment)
-          : unixRunner(
-              root,
-              config,
-              launchSettings,
-              this.background.macExecutable,
-              candidate.environment,
-            ),
-      );
+      if (this.platform === 'win32')
+        await this.background.prepareWindowsRunner(candidate, config, launchSettings);
+      else
+        await writeFileAtomically(
+          path.join(root, 'run.sh'),
+          unixRunner(
+            root,
+            config,
+            launchSettings,
+            this.background.macExecutable,
+            candidate.environment,
+          ),
+        );
       const target = path.join(root, portalBinaryName(this.platform));
       await copyFile(binary, target);
       await chmod(target, 0o700);

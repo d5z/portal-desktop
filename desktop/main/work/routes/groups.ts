@@ -1,12 +1,14 @@
 import { runGroupHint } from '../prompts';
+import { groupApprovals, internalLaunches } from '../permissions';
 import { t } from '../../locales/work';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { workFailureReason, type WorkItem } from '../../../shared/work/domain';
 import { workRequestId } from '../../../shared/work/location';
 import { AgentError } from '../../agent-bridge/protocol';
-import { workRunGroupRuns, workRunGroupSummary } from '../run-groups';
-import { launchStatus, startItem } from '../runs/dispatch';
+import { pendingGroupRuns, workRunGroupRuns, workRunGroupSummary } from '../run-groups';
+import { launchStatus } from '../queries/tasks';
+import { startItem } from '../runs/dispatch';
 import type { WorkState } from '../runtime';
 
 export async function runGroupRequest(
@@ -67,13 +69,8 @@ export async function runGroupRequest(
     if (!ctx.startingGroups.has(key)) {
       const children = new Map(state.items.map((item) => [item.id, item]));
       const receipt = (item: WorkItem) => launchStatus(ctx, endpoint, item, group.launchId);
-      const pending = group.runs.filter((run) => {
-        const child = children.get(run.itemId);
-        const status = child && receipt(child).status;
-        return requestId
-          ? status === 'not_started' && !run.error
-          : status !== 'started' && status !== 'starting' && status !== 'queued';
-      });
+      const pending = pendingGroupRuns(ctx, endpoint, children, group, !!requestId);
+      const approved = groupApprovals.get(request);
       if (!pending.length)
         return Response.json(workRunGroupSummary(state, itemId, group, false, receipt), {
           headers,
@@ -94,6 +91,9 @@ export async function runGroupRequest(
               child.executor !== run.executor
             )
               throw new AgentError(t('subtaskExecutorMismatch'), 409);
+            // A project that reappeared after review still needs its own approval.
+            if (approved && !approved.includes(run.itemId))
+              throw new AgentError(t('taskProjectUnavailable'), 409);
             const response = await startItem(
               ctx,
               endpoint,
@@ -104,6 +104,7 @@ export async function runGroupRequest(
               undefined,
               {
                 requestId: group.launchId,
+                internalOnly: internalLaunches.get(request),
                 executor: run.executor,
                 fallbackExecutor: run.fallbackExecutor,
                 instruction: run.instruction,

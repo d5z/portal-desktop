@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { workResultFileResource } from '../../desktop/shared/work/location';
-import { localFileReference } from '../../desktop/shared/files/local';
+import { displayLocalPath, localFileReference } from '../../desktop/shared/files/local';
 import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
 import { LocalFileLink } from '../../desktop/renderer/shared/components/local-file-link';
@@ -22,6 +22,12 @@ async function fixture() {
 }
 
 describe('local file references', () => {
+  it.each([
+    ['\\\\?\\R:\\资料\\文件', 'R:\\资料\\文件'],
+    ['\\\\?\\UNC\\server\\share\\folder', '\\\\server\\share\\folder'],
+    ['/shared/notes', '/shared/notes'],
+    ['\\\\?\\Volume{abc}\\files', '\\\\?\\Volume{abc}\\files'],
+  ])('displays %s without changing other namespaces', (input, expected) => expect(displayLocalPath(input)).toBe(expected));
   it.each([
     ['/Users/test/页面 demo.html', '/Users/test/页面 demo.html'], ['reports/demo.html', 'reports/demo.html'],
     ['file:///Users/test/%E9%A1%B5%E9%9D%A2%20demo.html', '/Users/test/页面 demo.html'],

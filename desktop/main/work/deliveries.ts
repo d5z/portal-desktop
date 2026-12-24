@@ -1,7 +1,7 @@
 import { t } from '../locales/work';
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, link, lstat, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
 import { marked, type Token } from 'marked';
@@ -206,7 +206,18 @@ export async function archiveWorkDelivery(
     const temporary = path.join(folder, `.${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, content, { mode: 0o600 });
-      await rename(temporary, archived);
+      try {
+        await link(temporary, archived);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        const existing = await lstat(archived);
+        if (
+          !existing.isFile() ||
+          existing.size !== content.length ||
+          !(await readFile(archived)).equals(content)
+        )
+          throw error;
+      }
     } finally {
       await rm(temporary, { force: true });
     }
@@ -222,15 +233,32 @@ export async function archiveWorkDelivery(
   }
 }
 
+export async function verifiedDelivery(file: WorkDeliveryFile) {
+  const info = await lstat(file.path).catch(() => undefined);
+  if (!info?.isFile() || info.size !== file.bytes) throw new AgentError(t('deliveryChanged'), 409);
+  const bytes = await readFile(file.path).catch(() => undefined);
+  if (
+    !bytes ||
+    bytes.length !== file.bytes ||
+    createHash('sha256').update(bytes).digest('hex') !== file.sha256
+  )
+    throw new AgentError(t('deliveryChanged'), 409);
+  return bytes;
+}
+
 export async function compareWorkFiles(
   before: WorkDeliveryFile | undefined,
   after: WorkDeliveryFile,
 ): Promise<WorkFileDiff> {
-  if (before?.sha256 === after.sha256) return { message: t('bothVersionsAreIdentical') };
+  if (before?.sha256 === after.sha256) {
+    await verifiedDelivery(after);
+    if (before.path !== after.path) await verifiedDelivery(before);
+    return { message: t('bothVersionsAreIdentical') };
+  }
   if (Math.max(before?.bytes || 0, after.bytes) > 512 * 1024) return { message: t('fileTooLarge') };
   const [oldBytes, newBytes] = await Promise.all([
-    before ? readFile(before.path) : Buffer.alloc(0),
-    readFile(after.path),
+    before ? verifiedDelivery(before) : Buffer.alloc(0),
+    verifiedDelivery(after),
   ]);
   if ([oldBytes, newBytes].some((bytes) => bytes.includes(0) || !isUtf8(bytes)))
     return { message: t('nonTextDiff') };

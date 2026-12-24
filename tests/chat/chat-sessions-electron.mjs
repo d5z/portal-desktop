@@ -22,13 +22,21 @@ review: try {
     import React, {useRef, useEffect, useState, useSyncExternalStore} from 'react';
     import {createRoot} from 'react-dom/client';
     import {AppModel} from './desktop/renderer/app/models/app';
+    import {HistoryCache} from './desktop/renderer/chat/history/history-cache';
+    window.seedLegacy = async row => {
+      const cache = new HistoryCache(app.snapshot.settings.endpoint);
+      await cache.write([row],row.seq);
+      cache.close();
+    };
     import {ChatSearch} from './desktop/renderer/app/components/search';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
     import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
     import {SbsControl} from './desktop/renderer/shared/components/sbs-control';
+    import {ChatHostContext} from './desktop/renderer/shared/components/chat-host';
     import {DesktopConversation} from './desktop/renderer/chat/desktop-conversation';
     import {createChatHost,useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
+    import {WorkTurn} from './desktop/renderer/work/sessions/turn';
     import {SubagentTaskPanel} from './desktop/renderer/subagent/components/tasks';
     import './desktop/renderer/app/styles.scss';
     const app = new AppModel(window.beings); app.showReasoning = true; (window as any).fixtureApp = app;
@@ -39,6 +47,7 @@ review: try {
       useChatBridge(app, frame, host);
       const [tasks, setTasks] = useState([]);
       const started = useRef(null);
+      if (${process.argv.includes('--work-turn')}) window.showWorkTurn = task => setTasks([task]);
       function showTask(status) {
         started.current ??= Date.now();
         const next = [{id:'budget-fixture',sceneId:app.snapshot.chatScene.scene_id,brief:'预算回归任务',status,createdAt:started.current,turns:${nativeReport?.budget?.turns ?? 0}}];
@@ -51,7 +60,7 @@ review: try {
         <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
           current={app.snapshot?.chatScene?.scene_id || ''} activity={app.chatSceneStatuses.current}
           select={id=>app.changeChatSession('select',id)}
-          remove={id=>app.changeChatSession('delete',id)}/></div>
+          remove={(id,version)=>app.changeChatSession('delete',id,undefined,version)}/></div>
         <SbsControl known={app.sbsKnown} enabled={app.sbsEnabled} origin={app.chatSbsOrigin}
           showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={!app.chatLoading && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
@@ -61,7 +70,9 @@ review: try {
           {[['运行中','running'],['任务完成','done'],['任务超时','timeout'],['任务取消','cancelled'],['历史预算用尽','budget_exhausted']].map(([label,status])=>
             <button key={status} onClick={()=>showTask(status)}>{label}</button>)}
         </div>}
-        <section id="chat-view" className="view"><div id="chat-frame" data-chat-host="desktop" ref={frame}>{host && <DesktopConversation key={app.chatSource} host={host} />}</div></section>
+        <section id="chat-view" className="view"><div id="chat-frame" data-chat-host="desktop" ref={frame}>{host && <ChatHostContext.Provider value={host}>{${process.argv.includes('--work-turn')} && tasks[0] ?
+          <WorkTurn task={tasks[0]} steps={[]} request={tasks[0].brief} detail={true} endpoint={app.snapshot.settings.endpoint} onPlace={()=>{}}/> :
+          <DesktopConversation key={app.chatSource} host={host} />}</ChatHostContext.Provider>}</div></section>
         <ChatSearch model={app} />
         <EditContextMenu edit={async () => true} rootSelector="#client-main, dialog[open]" selectionSelector=".reading-text, .dialog-body, #town-body" />
         {${budgetReview} && app.subagentTaskIds.length > 0 && <SubagentTaskPanel tasks={tasks} details={[]} error="" onRetry={()=>{}} onClose={app.closeSubagentTasks} />}
@@ -71,11 +82,27 @@ review: try {
   ` }, bundle: true, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' }, outfile: path.join(directory, 'shell.js') });
   await build({ stdin: { loader: 'ts', resolveDir: process.cwd(), contents: `
     const {contextBridge, ipcRenderer} = require('electron');
+    let proposal = 2;
+    let waiting = 'pending';
+    let submissions = 0;
+    const copyPath = () => 'reports/notes ('+proposal+').md';
     contextBridge.exposeInMainWorld('beings', {
+      coverStep:()=>{waiting='covered';return submissions;},
+      submissions:()=>submissions,
+      waitingPermissions:async()=>waiting ? [{task:'report',id:'first',revision:waiting==='covered'?4:3,
+        approved:waiting==='covered',missing:waiting==='covered'?0:2,target:'reports/input.md'}] : proposal ? [{task:'report',id:'pending',revision:4,approved:true,target:'reports/notes.md',copy:{number:proposal,target:copyPath()}}] : [],
+      reviewPermission:async(id,revision,copy)=>{
+        submissions++;
+        if(id==='first' && revision===4 && waiting==='covered' && !copy){waiting='';return;}
+        if(id!=='pending'||revision!==4||!proposal||copy.number!==proposal)throw Error('Unexpected submission');
+        if(copy.save && proposal===2){proposal++; return {delivery:'conflict'};}
+        const target=copyPath(); proposal=0;
+        return copy.save?{delivery:'saved',target}:{delivery:'cancelled'};
+      },
       platform: process.platform, snapshot: () => ipcRenderer.invoke('beings:snapshot'),
       sceneTasks: () => Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
       onWorkChanged: callback => { const listener = (_, endpoint) => callback(endpoint); ipcRenderer.on('work-changed', listener); return () => ipcRenderer.removeListener('work-changed', listener); },
-      changeChatSession: (operation,value,endpoint) => ipcRenderer.invoke('beings:chat-session',operation,value,endpoint),
+      changeChatSession: (...args) => ipcRenderer.invoke('beings:chat-session',...args),
     });
   ` }, bundle: true, platform: 'node', external: ['electron'], outfile: path.join(directory, 'preload.cjs') });
   await build({ stdin: { loader: 'ts', resolveDir: process.cwd(), contents: `
@@ -83,6 +110,7 @@ review: try {
     import {loadDesktopScene} from './desktop/main/chat/scene';
     import {createDesktopChat} from './desktop/main/chat/desktop';
     import {MutationQueue} from './desktop/main/app/mutations';
+    import {deliveryScope} from './desktop/main/portal/service-record';
     import {ChatProxy} from './desktop/main/chat/proxy';
     import {registerLocalProtocol, configureLocalSession} from './desktop/main/app/protocol';
     import {WorkNetwork} from './desktop/main/work/network';
@@ -93,11 +121,11 @@ review: try {
       const original = {...main,scene_meta:{...main.scene_meta,scene_label:'desktop-mac'}};
       const legacy = {scene_id:'feishu-shared',scene_meta:{client:'fixture',scene_label:'旧方案讨论'}};
       const temporary = {scene_id:'temporary-scene',scene_meta:{client:'fixture',scene_label:'临时场景'}};
+      const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
       const sceneFile = require('node:path').join(${JSON.stringify(directory)},'chat-sessions.json');
       if (!require('node:fs').existsSync(sceneFile)) await require('node:fs/promises').writeFile(sceneFile,
-        JSON.stringify({version:1,groups:{'https://fixture.test/being':{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
-      const connection = {endpoint:'https://fixture.test/being',being:'being',token:'fixture',relaySecret:'fixture',link:''};
-      const desktopChat = await createDesktopChat({directory:${JSON.stringify(directory)},
+        JSON.stringify({version:1,groups:{[deliveryScope(connection)]:{active:legacy.scene_id,scenes:[original,legacy,temporary]}}}));
+      const desktopChat = await createDesktopChat({clientContext:{hasSceneSends:async()=>false},directory:${JSON.stringify(directory)},
         store:{connection,connectionAllowed:true,snapshotSettings:{endpoint:connection.endpoint,being:'being',hasToken:true}},
         portal:{state:{phase:'stopped',message:'',logs:[]}},background:{}});
       const sessions = desktopChat.sessions;
@@ -108,7 +136,7 @@ review: try {
         {seq:4,role:'being',scene_id:'feishu-shared',from:'final',content:'升级前的旧回复'},
         {seq:5,role:'user',scene_id:'feishu-shared',content:'升级前另一条请求'},
         {seq:6,role:'system',type:'marker',scene_id:'feishu-shared',content:'[breath interrupted]'},
-      ]; globalThis.fixture = {requests, history, streams: new Map()};
+      ]; globalThis.fixture = {requests, history, connection, streams: new Map()};
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
         if (route.endsWith('/api/history')) return Response.json({messages:history});
@@ -209,7 +237,10 @@ review: try {
       for (const name of ['.portal-ready.json','.portal-work.json']) await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},name),JSON.stringify({pid:7,nonce:'dock',port:1,token:'fixture'}));
       work.sceneIds=()=>sessions.list(connection.endpoint).map(row=>row.scene_id);
       globalThis.fixture.work = work;
-      work.permissionMode = () => 'full-access';
+      // The plan fixture registers its temporary root and a project inside it.
+      const fixtureRoot = await require('node:fs/promises').realpath(${JSON.stringify(directory)});
+      work.confirmCommand = async (_title, detail) => detail === fixtureRoot ||
+        require('node:path').dirname(detail) === fixtureRoot;
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
       registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work });
@@ -296,6 +327,60 @@ review: try {
     assert.equal(await chat.getByText(/最终回复待确认/).count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS Work loop cutoff stays visible after desktop history refresh without resubmission');
+    break review;
+  }
+  if (process.argv.includes('--delivery-conflict')) {
+    await chat.getByRole('textbox',{name:'消息输入框'}).fill('整理资料并交付');
+    await chat.getByRole('button',{name:'发送消息'}).click();
+    await chat.getByText('回复：整理资料并交付',{exact:true}).waitFor();
+    await page.evaluate(async()=>{
+      const app=window.fixtureApp;
+      const {chatScene,settings}=await window.beings.snapshot();
+      const task={id:'report',sceneId:chatScene.scene_id,createdAt:Date.now(),brief:'整理资料并交付',status:'queued',waitingApproval:true,
+        fileProgress:[{id:'done',name:'summary.md',outcome:'created'},{id:'refused',name:'private.txt',outcome:'denied'}]};
+      window.finishPartial=()=>{
+        const done={...task,status:'done',waitingApproval:false};
+        if(window.showWorkTurn)window.showWorkTurn(done);
+        else app.post({type:'beings:scene-tasks',endpoint:settings.endpoint,subagentReady:true,tasks:[done]});
+      };
+      if(window.showWorkTurn)window.showWorkTurn(task);
+      else app.post({type:'beings:scene-tasks',endpoint:settings.endpoint,subagentReady:true,tasks:[task]});
+    });
+    await chat.getByRole('button',{name:'继续授权'}).waitFor({timeout:6000});
+    await chat.getByText('还有 2 项需要授权',{exact:true}).waitFor({timeout:6000});
+    assert.equal(await page.evaluate(()=>window.beings.coverStep()),0);
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    const resume=chat.getByRole('button',{name:'继续任务'});
+    await resume.waitFor({timeout:6000});
+    assert.equal(await page.evaluate(()=>window.beings.submissions()),0);
+    await resume.click();
+    const save=chat.getByRole('button',{name:'另存新副本'});
+    const cancel=chat.getByRole('button',{name:'取消交付'});
+    await save.waitFor({timeout:8000});
+    assert.equal(await save.count(),1);
+    await chat.getByText('部分完成',{exact:true}).waitFor({timeout:6000});
+    await chat.getByText('已新建 · summary.md',{exact:true}).waitFor({timeout:6000});
+    await chat.getByText('已跳过 · 未获允许 · private.txt',{exact:true}).waitFor({timeout:6000});
+    await chat.getByText(/notes \(2\).md/).waitFor();
+    await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(520,720));
+    await save.focus();
+    await page.keyboard.press('Enter');
+    await chat.getByText(/notes \(3\).md/).waitFor();
+    await cancel.scrollIntoViewIfNeeded();
+    await page.screenshot({path:process.argv.includes('--work-turn')?'test-results/delivery-work.png':'test-results/delivery-conflict.png'});
+    if(process.argv.includes('--cancel-delivery')) {
+      await cancel.click();
+      await chat.getByText(/已取消交付/).waitFor();
+    } else {
+      await save.click();
+      await chat.getByText(/已另存为/).waitFor();
+    }
+    assert.equal(await page.evaluate(()=>window.beings.submissions()),3);
+    await page.evaluate(()=>window.finishPartial());
+    await chat.getByText('已跳过 · 未获允许 · private.txt',{exact:true}).waitFor({timeout:6000});
+    assert.equal(await save.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS explicit continuation after settings, partial outcome and reason, inline collision, new suggestion, keyboard and explicit delivery choice');
     break review;
   }
   if (dockSpacing) {
@@ -500,6 +585,11 @@ review: try {
   assert.equal(await waiting.count(), 0);
   const legacyRequests = await application.evaluate((_,text)=>globalThis.fixture.requests.filter(row=>row.message.includes(text)),legacyMessage);
   assert.deepEqual(legacyRequests.map(row=>row.scene_id),['feishu-shared']);
+  if (process.argv.includes('--history-interrupt')) {
+    assert.deepEqual(errors,[]);
+    console.log('PASS Desktop history interruption releases the waiting turn and the next send succeeds');
+    break review;
+  }
   const mainHistory = page.waitForResponse(response => response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await chooseScene(original);
   const historyResponse = await mainHistory;
@@ -554,8 +644,9 @@ review: try {
   await moveToRemove();
   await removeScene.click();
   await removeDialog.getByText(/临时场景/).waitFor();
+  assert((await removeDialog.innerText()).includes('temporary-scene'));
   await removeDialog.screenshot({path:'test-results/work/delete-chat-scene.png'});
-  await removeDialog.getByRole('button',{name:'确认删除'}).click();
+  await removeDialog.getByRole('button',{name:'移除 1 个对话'}).click();
   await page.waitForFunction(id=>window.fixtureApp.snapshot.chatScene.scene_id===id,original);
   await legacyHistory.waitFor();
   await otherHistory.waitFor();
@@ -574,7 +665,7 @@ review: try {
   assert.match(createdId,/^desktop-[0-9a-f-]{36}$/);
   assert.notEqual(createdId,original);
   const saved = JSON.parse(await readFile(path.join(directory,'chat-sessions.json'),'utf8'));
-  assert.equal(saved.groups['https://fixture.test/being'].scenes.find(scene=>scene.scene_id===createdId)?.scene_meta.scene_label,'发布讨论');
+  assert.equal(saved.groups[await page.evaluate(()=>window.fixtureApp.snapshot.deliveryScope)].scenes.find(scene=>scene.scene_id===createdId)?.scene_meta.scene_label,'发布讨论');
   await legacyHistory.waitFor({state:'hidden'});
   await chat.locator('#input').fill('新场景第一条消息');
   const sceneSend = page.waitForResponse(r=>r.url()==='beings://chat/api/chat/stream' && r.request().method()==='POST');
@@ -1239,7 +1330,11 @@ review: try {
   const legacyRow = linkedChat.getByText('升级前的旧消息', { exact: true });
   await legacyRow.waitFor();
   await application.evaluate(() => { globalThis.fixture.history.length = 0; });
+  // The direct account now has its own cache. Seed an actual address-only row
+  // from before account partitioning, independently of that private cache.
+  await restarted.evaluate(()=>window.seedLegacy({seq:2,role:'user',scene_id:window.fixtureApp.snapshot.chatSessions[0].scene_id,content:'升级前的旧消息'}));
   const linkAccount = async accountId => {
+    await application.evaluate((_,accountId)=>{globalThis.fixture.connection.homeAccountId=accountId;},accountId);
     const visibleSearch = await restarted.evaluate(accountId => {
       const app = window.fixtureApp;
       app.updateHome({ desktopAccess: 'linked', accountId });
@@ -1253,6 +1348,7 @@ review: try {
     await waitForChatReady(restarted);
   };
   await linkAccount('alice');
+  assert.equal(await restarted.evaluate(()=>window.fixtureApp.snapshot.chatSessions.length),1);
   const offer = linkedChat.getByRole('button', { name: '导入旧聊天记录', exact: true });
   const confirm = linkedChat.getByRole('dialog', { name: '导入旧聊天记录' });
   await offer.click();

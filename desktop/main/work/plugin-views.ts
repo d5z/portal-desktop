@@ -154,11 +154,13 @@ export function pluginWorkQuestion({
     notification: resume
       ? callback?.delivered
         ? 'sent'
-        : callback?.retryAt
-          ? 'retrying'
-          : callback?.error
-            ? 'failed'
-            : 'pending'
+        : callback?.unconfirmed
+          ? 'unconfirmed'
+          : callback?.retryAt
+            ? 'retrying'
+            : callback?.error
+              ? 'failed'
+              : 'pending'
       : undefined,
   };
 }

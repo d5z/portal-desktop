@@ -23,6 +23,9 @@ import { ChatHost } from '../../shared/services/chat-host';
 export function createChatHost(app: AppModel, source: string) {
   let pendingFeedback: { id: string; context: string | undefined } | undefined;
   return new ChatHost(source, {
+    hasScene: (id) =>
+      app.chatSource === source &&
+      !!app.snapshot?.chatSessions?.some((scene) => scene.scene_id === id),
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
@@ -135,18 +138,10 @@ export function useChatBridge(
   useEffect(() => {
     app.post({
       type: 'beings:permission-state',
-      mode: app.snapshot?.settings.permissionMode ?? 'supervised',
       open: app.permissionSettingsOpen,
       revision: host?.revision,
     });
-  }, [
-    app,
-    host,
-    app.chatLoading,
-    app.snapshot?.settings.permissionMode,
-    app.permissionSettingsOpen,
-    app.chatSource,
-  ]);
+  }, [app, host, app.chatLoading, app.permissionSettingsOpen, app.chatSource]);
   const sceneIds = app.snapshot?.chatSessions?.map((scene) => scene.scene_id).join('|');
   useEffect(() => {
     if (app.homeOnly) return;
@@ -314,28 +309,38 @@ export function useChatBridge(
         const source = host.source;
         const sceneId = app.snapshot?.chatScene?.scene_id ?? '';
         const homeSession = app.homeState?.sessionVersion;
+        const homeContext = app.homeState?.contextVersion;
+        const profile = app.homeState?.beingProfileId;
+        const account = app.homeState?.accountId;
         const current = () =>
           app.chatSource === source &&
           app.homeState?.sessionVersion === homeSession &&
+          app.homeState?.contextVersion === homeContext &&
+          app.homeState?.beingProfileId === profile &&
+          app.homeState?.accountId === account &&
           (app.snapshot?.chatScene?.scene_id ?? '') === sceneId &&
           sceneId === message.sceneId;
         if (!current()) return;
         if (operation === 'enable-batch') {
           if (!Array.isArray(message.items) || !message.items.length || message.items.length > 500)
             return;
-          const items = (message.items as { action?: unknown; binding?: unknown }[]).flatMap(
-            (item) => {
-              const action = chatConnectorAction(item?.action);
-              const binding = chatConnectorAction(item?.binding);
-              if (
-                !action ||
-                chatConnectorOperation(action) !== 'enable' ||
-                binding?.kind !== 'connector_tool_enablement'
-              )
-                return [];
-              return [{ action, binding }];
-            },
-          );
+          const items = (
+            message.items as { action?: unknown; binding?: unknown; writes?: unknown }[]
+          ).flatMap((item) => {
+            const action = chatConnectorAction(item?.action);
+            const binding = chatConnectorAction(item?.binding);
+            const accessRevision = (item?.binding as { accessRevision?: unknown })?.accessRevision;
+            if (
+              !action ||
+              chatConnectorOperation(action) !== 'enable' ||
+              typeof item.writes !== 'boolean' ||
+              typeof accessRevision !== 'number' ||
+              !Number.isSafeInteger(accessRevision) ||
+              binding?.kind !== 'connector_tool_enablement'
+            )
+              return [];
+            return [{ action, binding: { ...binding, accessRevision }, writes: item.writes }];
+          });
           if (items.length !== message.items.length) return;
           void enableChatConnectorBatch(app, items, current).then(
             (batch) => {
@@ -739,7 +744,6 @@ export function useChatBridge(
       if (message.type === 'beings:permission-state-request') {
         app.post({
           type: 'beings:permission-state',
-          mode: app.snapshot?.settings.permissionMode ?? 'supervised',
           open: app.permissionSettingsOpen,
           revision: message.revision,
         });

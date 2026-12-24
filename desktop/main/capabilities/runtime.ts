@@ -9,6 +9,12 @@ export interface InvocationContext {
   readonly endpoint: string;
   readonly sceneId?: string;
   readonly taskId?: string;
+  readonly submission?: {
+    id: string;
+    summary: string;
+    manual: boolean;
+    completion?: { taskId: string; subject: string };
+  };
   readonly generation: number;
   readonly signal: AbortSignal;
   readonly caller: 'heart' | 'subagent';
@@ -16,7 +22,10 @@ export interface InvocationContext {
 
 // A domain that supplies its own confirmation UI may skip it only when the
 // trusted policy has explicitly granted full access for this invocation.
-export type ExecutionContext = InvocationContext & { readonly fullAccess: boolean };
+export type ExecutionContext = InvocationContext & {
+  readonly fullAccess: boolean;
+  waitForApproval<T>(answer: Promise<T>): Promise<T>;
+};
 
 export type Effect = 'discover' | 'read' | 'write' | 'execute' | 'destructive';
 export interface Invocation {
@@ -203,7 +212,13 @@ export class ClientCapabilityRuntime {
         supervised: call.supervised,
       });
       signal.throwIfAborted();
-      if (timeout !== 'interactive') {
+      // A domain can ask for approval during execution. Only charge active work
+      // against the original budget. Cancellation remains live while the card is open.
+      let remaining = timeout;
+      let started: number;
+      const resume = () => {
+        if (remaining === 'interactive' || signal.aborted) return;
+        started = performance.now();
         timer = setTimeout(() => {
           cancellation.abort(
             new Error(
@@ -216,9 +231,25 @@ export class ClientCapabilityRuntime {
                 }),
             ),
           );
-        }, timeout);
-      }
-      return invocation.execute({ ...context, signal, fullAccess: decision === 'full-access' });
+        }, remaining);
+      };
+      resume();
+      return invocation.execute({
+        ...context,
+        signal,
+        fullAccess: decision === 'full-access',
+        async waitForApproval(answer) {
+          if (remaining === 'interactive' || !timer) return answer;
+          clearTimeout(timer);
+          timer = undefined;
+          remaining -= performance.now() - started;
+          try {
+            return await answer;
+          } finally {
+            resume();
+          }
+        },
+      });
     };
     try {
       return await Promise.race([stopped, run()]);

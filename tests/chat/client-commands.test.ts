@@ -23,7 +23,7 @@ describe('client commands', () => {
     let shown!: () => void;
     const ready = new Promise<void>(resolve => { shown = resolve; });
     const dialogs = new ApprovalDialogs(view => { if (view) shown(); });
-    const approval = new ToolApproval(() => 'supervised', input => dialogs.request(input));
+    const approval = new ToolApproval(input => dialogs.request(input));
     const server = new ClientCommandServer(path.join(directory, 'client.json'), () => 'fixture', {'security-approve':(request, signal) => approval.request(request, signal)});
     try {
       await server.start();
@@ -125,10 +125,48 @@ it('validates Desktop operations, retains user command routing and fences an ABA
   } finally { await server.close(); await rm(directory,{recursive:true,force:true}); }
 });
 
+it('keeps planning help out of Work operation approval and retains the source for record reads',async()=>{
+  const run=vi.fn(async()=> 'ok');
+  const runtime=new ClientCapabilityRuntime([workCapability(run)],async()=>{});
+  const submission={id:'message',summary:'Plan and check progress',manual:false};
+  const context={caller:'heart' as const,endpoint:'fixture',sceneId:'scene',generation:1,signal:new AbortController().signal,submission};
+  for (const operation of ['goal.plan','goal.list'])
+    await runtime.invoke({capability:'work',operation,input:{},supervised:true,allowExec:false},context);
+  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined,expect.any(Function),false);
+  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission,expect.any(Function),false);
+});
+
+it('charges the Work execution budget only outside domain approval and keeps cancellation live',async()=>{
+  vi.useFakeTimers();
+  try {
+    for (const outcome of ['allow','timeout','cancel']) {
+      const abort=new AbortController();
+      const run=vi.fn(async (_command,signal,_scene,_input,_source,waitForApproval)=>{
+        await new Promise(resolve=>setTimeout(resolve,3000));
+        await waitForApproval(new Promise(resolve=>setTimeout(resolve,10000)));
+        signal.throwIfAborted();
+        await new Promise(resolve=>setTimeout(resolve,outcome==='timeout'?5500:4500));
+        signal.throwIfAborted();
+        return 'created';
+      });
+      const runtime=new ClientCapabilityRuntime([workCapability(run)],async()=>{});
+      const response=runtime.invoke({capability:'work',operation:'goal.create',input:{title:'Test'},allowExec:true,supervised:true},
+        {caller:'heart',endpoint:'fixture',sceneId:'scene',generation:1,signal:abort.signal,submission:{id:'message',summary:'Create',manual:false}});
+      const check=outcome==='allow'?expect(response).resolves.toBe('created'):
+        expect(response).rejects.toThrow(outcome==='timeout'?'timeout':'cancelled');
+      await vi.advanceTimersByTimeAsync(12000);
+      if(outcome==='cancel')abort.abort(new Error('cancelled'));
+      await vi.advanceTimersByTimeAsync(7000);
+      await check;
+      expect(run).toHaveBeenCalledOnce();
+    }
+  } finally { vi.useRealTimers(); }
+});
+
 it('keeps discovery separate from execution and trusts the local policy over a caller grant',async()=>{
   const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
   const prompt=vi.fn(async()=>false);
-  const approval=new ToolApproval(()=> 'supervised',prompt);
+  const approval=new ToolApproval(prompt);
   const submit=(args:string,operation:string,allowExec:boolean)=>{
     const runtime=new ClientCapabilityRuntime([workCapability(async()=>args)],(context,plan)=>
       authorizeCapability(context,plan,approval,{allowExec,permissionMode:'supervised'}));
@@ -141,4 +179,28 @@ it('keeps discovery separate from execution and trusts the local policy over a c
   await expect(submit('read-items','task.list',false)).rejects.toThrow('approval_denied');
   expect(prompt).toHaveBeenCalledTimes(1);
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({tool:'portal_work',sceneId:'scene',detail:expect.stringContaining('task.list')}));
+});
+
+it('forwards a trusted full-access decision only to routine Work mutations with execution enabled', async () => {
+  const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
+  const approval = new ToolApproval(async () => false);
+  const decisions: boolean[] = [];
+  const runtime = new ClientCapabilityRuntime([
+    workCapability(async (_command, _signal, _scene, _input, _submission, _wait, fullAccess) => {
+      decisions.push(!!fullAccess);
+      return 'ok';
+    }),
+  ], (context, plan) => authorizeCapability(context, { ...plan, businessConfirmation: 'domain' },
+    approval, { allowExec: true, permissionMode: 'full-access' }));
+  const source = {
+    caller: 'heart' as const, endpoint: 'fixture', sceneId: 'scene', generation: 1,
+    signal: new AbortController().signal, submission: { id: 'message', summary: 'Run', manual: false },
+  };
+  const start = { capability: 'work', operation: 'run.start', allowExec: true, supervised: false,
+    input: { item_id: 'work_1', executor: 'codex' } };
+  await runtime.invoke(start, source);
+  await runtime.invoke({ ...start, supervised: true }, source);
+  await runtime.invoke({ ...start, operation: 'task.delete', input: { item_id: 'work_1' } }, source);
+  await expect(runtime.invoke({ ...start, allowExec: false }, source)).rejects.toThrow();
+  expect(decisions).toEqual([true, false, false]);
 });

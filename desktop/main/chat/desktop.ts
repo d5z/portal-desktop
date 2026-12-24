@@ -1,3 +1,4 @@
+import { deliveryScope } from '../portal/service-record';
 import { t } from '../locales/chat';
 import { app, net } from 'electron';
 import type { ChatScene } from '../../shared/chat/scenes';
@@ -7,12 +8,14 @@ import type { Exclusive } from '../app/mutations';
 import type { SettingsStore } from '../app/settings';
 import type { BackgroundPortal } from '../portal/background';
 import type { PortalSupervisor } from '../portal/supervisor';
+import type { ClientContextReader } from './client-context';
 import { ChatProxy } from './proxy';
 import { ChatSessions, loadDesktopScene } from './scene';
 import { withScenePortal } from './scene-portal';
 
 export async function createDesktopChat(options: {
   directory: string;
+  clientContext: Pick<ClientContextReader, 'hasSceneSends'>;
   store: SettingsStore;
   portal: PortalSupervisor;
   background: BackgroundPortal;
@@ -24,7 +27,17 @@ export async function createDesktopChat(options: {
   let chatSessions: ChatSessions | undefined;
   try {
     chatScene = await loadDesktopScene(directory, app.getVersion());
-    const sessions = new ChatSessions(directory, chatScene);
+    const sessions = new ChatSessions(
+      directory,
+      chatScene,
+      (scope, id) => options.clientContext.hasSceneSends(scope, id),
+      (endpoint) => {
+        const connection = store.connection;
+        if (!connection || connection.endpoint !== endpoint)
+          throw new Error(t('conversationChanged'));
+        return deliveryScope(connection);
+      },
+    );
     await sessions.load();
     chatSessions = sessions;
   } catch {
@@ -43,6 +56,8 @@ export async function createDesktopChat(options: {
       ),
     true,
     (details) => errorLog.info('chat-proxy', JSON.stringify(details)),
+    // Electron net.fetch can replay a POST after the peer reads it and disconnects.
+    (url, init) => fetch(url, init),
   );
   const currentPluginScene = () => chatSessions?.current(store.connection?.endpoint) || chatScene;
   return {
@@ -57,6 +72,8 @@ export async function createDesktopChat(options: {
     ) {
       const snapshot = () => ({
         settings: store.snapshotSettings,
+        commandSavePending: store.commandSavePending,
+        deliveryScope: store.connection ? deliveryScope(store.connection) : undefined,
         portal: store.connectionAllowed
           ? portal.state
           : { phase: 'stopped' as const, message: '', logs: [] },
@@ -65,14 +82,23 @@ export async function createDesktopChat(options: {
           ? sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene)
           : undefined,
         chatSessions: store.connectionAllowed
-          ? chatSessions?.list(store.connection?.endpoint).map((scene) => sceneWithPortal(scene)!)
+          ? chatSessions?.list(store.connection?.endpoint).map((scene) => ({
+              ...sceneWithPortal(scene)!,
+              removalVersion: store.connection
+                ? chatSessions?.removalVersion(
+                    store.connection.endpoint,
+                    scene.scene_id,
+                    store.removalRevision,
+                  )
+                : undefined,
+            }))
           : [],
         notice:
           [notice() && errorLog.report('startup-notice', notice()), chatSceneNotice]
             .filter(Boolean)
             .join('\n') || undefined,
       });
-      handle('beings:chat-session', (operation: string, value: string, endpoint: string) =>
+      handle('beings:chat-session', (operation, value, endpoint, removalVersion) =>
         exclusive(async () => {
           if (!chatSessions || !store.connection) throw new Error(t('connectToABeingOrCheck'));
           if (endpoint !== store.connection.endpoint)
@@ -80,8 +106,14 @@ export async function createDesktopChat(options: {
           const previousPluginScene = JSON.stringify(currentPluginScene());
           if (operation === 'select') chatSessions.select(endpoint, value);
           else if (operation === 'create') await chatSessions.create(endpoint, value);
-          else if (operation === 'delete') await chatSessions.remove(endpoint, value);
-          else throw new Error(t('invalidConversationAction'));
+          else if (operation === 'delete') {
+            if (
+              !removalVersion ||
+              removalVersion !== chatSessions.removalVersion(endpoint, value, store.removalRevision)
+            )
+              throw new Error(t('conversationChanged'));
+            await chatSessions.remove(endpoint, value);
+          } else throw new Error(t('invalidConversationAction'));
           if (JSON.stringify(currentPluginScene()) !== previousPluginScene) closePluginSessions();
           return snapshot();
         }),

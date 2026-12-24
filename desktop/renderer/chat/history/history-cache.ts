@@ -2,6 +2,7 @@ import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
 import { historyText, imageMessageId } from '../../../shared/chat/content';
 import { attachmentMessageId } from '../../../shared/chat/guide';
+import { directScopePrefix } from '../../../shared/chat/history';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
 import { messageScene } from '../models/scenes';
@@ -17,6 +18,7 @@ export interface HistoryMessage {
   at?: string;
   from?: string;
   type?: string;
+  stream_id?: string;
   scene_id?: string;
   scene_label?: string;
   attachmentRef?: string;
@@ -49,6 +51,8 @@ export function mergeHistoryRow(
     row.attachmentRef = attachment.attachmentRef;
     if (attachment.imageSource) row.imageSource = attachment.imageSource;
   } else if (incoming.missingImage || previous?.missingImage) row.missingImage = true;
+  if (typeof incoming.stream_id === 'string' && incoming.stream_id)
+    row.stream_id = incoming.stream_id;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -138,7 +142,10 @@ export function normalizeHistoryRows(
 
 export function historyCacheDatabaseName(endpoint: string) {
   // Keep the environment segment in the database name and the epoch key.
-  if (/^(?:home|loom):(?:dev:)?[^:]+:[^:]+$/.test(endpoint))
+  if (
+    /^(?:home|loom):(?:dev:)?[^:]+:[^:]+$/.test(endpoint) ||
+    (endpoint.startsWith(directScopePrefix) && endpoint.length > directScopePrefix.length)
+  )
     return `loom-history-${encodeURIComponent(endpoint)}`;
   try {
     const url = new URL(endpoint);

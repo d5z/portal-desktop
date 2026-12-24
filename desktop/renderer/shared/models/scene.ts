@@ -1,5 +1,6 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../locales/common';
+export const SCENE_DRAFT_MAX_LENGTH = 16000;
 export type SceneView =
   | 'work'
   | 'ui-examples'

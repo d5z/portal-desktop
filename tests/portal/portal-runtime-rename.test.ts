@@ -7,7 +7,7 @@ import { publicErrorMessage } from '../../desktop/shared/errors';
 
 vi.mock('node:fs/promises', () => ({
   access: vi.fn(), cp: vi.fn(), mkdir: vi.fn(), readFile: vi.fn(),
-  rename: vi.fn(), rm: vi.fn(), stat: vi.fn(),
+  rename: vi.fn(), lstat: vi.fn(), rm: vi.fn(), stat: vi.fn(),
 }));
 vi.mock('../../desktop/main/platform/file-operations', () => ({ removeFile: fs.rm, renameFile: fs.rename }));
 
@@ -27,6 +27,7 @@ beforeEach(() => {
     if (file === path.join(source, 'runtime.json')) return manifest;
     throw Object.assign(new Error('missing'), { code: 'ENOENT' });
   });
+  vi.mocked(fs.lstat).mockRejectedValue(Object.assign(new Error('absent'), { code: 'ENOENT' }));
   vi.mocked(fs.stat).mockResolvedValue({ isFile: () => true } as Awaited<ReturnType<typeof fs.stat>>);
   for (const operation of [fs.access, fs.cp, fs.mkdir, fs.rename, fs.rm]) vi.mocked(operation).mockResolvedValue(undefined);
 });
@@ -40,7 +41,7 @@ afterEach(() => {
 it('waits for temporary Windows locks without copying or deleting the candidate again', async () => {
   vi.mocked(fs.rename).mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
   const installs = Promise.all(Array.from({ length: 3 }, () => ensurePortalRuntime(binary, profile)));
-  await vi.advanceTimersByTimeAsync(999);
+  await vi.advanceTimersByTimeAsync(1499);
   expect(fs.rename).toHaveBeenCalledTimes(2);
   expect(fs.cp).toHaveBeenCalledTimes(1);
   expect(fs.rm).toHaveBeenCalledTimes(1);
@@ -52,16 +53,41 @@ it('waits for temporary Windows locks without copying or deleting the candidate 
   expect(fs.cp).toHaveBeenCalledTimes(1);
 });
 
-it('stops after ten seconds, preserves the original error and permits a fresh install', async () => {
+it('recovers beyond the former Windows deadline without restarting setup', async () => {
+  const busy = Object.assign(new Error('busy'), { code: 'EBUSY' });
+  vi.mocked(fs.rename).mockRejectedValue(busy);
+  const install = ensurePortalRuntime(binary, profile);
+  await vi.advanceTimersByTimeAsync(11_000);
+  vi.mocked(fs.rename).mockResolvedValue(undefined);
+  await vi.runAllTimersAsync();
+  expect(await install).toBe(destination);
+  expect(fs.cp).toHaveBeenCalledTimes(1);
+  expect(fs.rm).toHaveBeenCalledTimes(1);
+});
+
+it('does not retry over a destination created during the wait', async () => {
+  vi.mocked(fs.rename).mockRejectedValueOnce(denied);
+  vi.mocked(fs.lstat).mockResolvedValueOnce({} as Awaited<ReturnType<typeof fs.lstat>>);
+  const result = ensurePortalRuntime(binary, profile).catch(error => error);
+  await vi.runAllTimersAsync();
+  expect(await result).toBe(denied);
+  expect(fs.lstat).toHaveBeenCalledWith(destination);
+  expect(fs.rename).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(fs.rm).mock.calls.map(([file]) => file)).toEqual([
+    destination, vi.mocked(fs.rename).mock.calls[0][0],
+  ]);
+});
+
+it('stops after thirty seconds, preserves the original error and permits a fresh install', async () => {
   vi.mocked(fs.rename).mockRejectedValue(denied);
   const result = ensurePortalRuntime(binary, profile).catch(error => error);
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(30_000);
   const failure = await result;
   expect(failure.cause).toBe(denied);
-  expect(failure.message).toContain('已等待 10 秒');
+  expect(failure.message).toContain('已等待 30 秒');
   expect(failure.message).toContain(denied.message);
   expect(publicErrorMessage(failure)).toBe('Portal 运行时部署未完成，目录可能被占用，请稍后点击启动重试。');
-  expect(fs.rename).toHaveBeenCalledTimes(21);
+  expect(fs.rename).toHaveBeenCalledTimes(18);
   expect(fs.cp).toHaveBeenCalledTimes(1);
   expect(fs.rm).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
@@ -74,7 +100,7 @@ it('retains the deployment failure when the locked temporary directory cannot be
   vi.mocked(fs.rename).mockRejectedValue(denied);
   vi.mocked(fs.rm).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('EPERM: cleanup'));
   const result = ensurePortalRuntime(binary, profile).catch(error => error);
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(30_000);
   const failure = await result;
   expect(failure.message).toContain(denied.message);
   expect(failure.message).toContain('EPERM: cleanup');
@@ -96,7 +122,7 @@ it.each([['win32', 'ENOENT'], ['win32', 'EACCES'], ['linux', 'EPERM']])(
 it.skipIf(platform !== 'win32')('recovers after a real Windows child-file handle is released', async () => {
   vi.useRealTimers();
   const actual = await vi.importActual<typeof fs>('node:fs/promises');
-  for (const name of ['access', 'mkdir', 'readFile', 'rename', 'rm', 'stat'] as const) {
+  for (const name of ['access', 'lstat', 'mkdir', 'readFile', 'rename', 'rm', 'stat'] as const) {
     vi.mocked(fs[name]).mockImplementation(actual[name] as never);
   }
   const root = await actual.mkdtemp(path.join(os.tmpdir(), 'portal-rename-native-'));

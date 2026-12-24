@@ -38,17 +38,6 @@
   width: 10px;
   height: 10px;
 }
-#input-area #input-row > .permission-quick-trigger[data-mode='full-access'] {
-  color: #b65122;
-  background: #b6512210;
-}
-:root[data-theme='dark']
-  #input-area
-  #input-row
-  > .permission-quick-trigger[data-mode='full-access'] {
-  color: #ef9a65;
-  background: #ef9a6514;
-}
 #input-area #input-row:has(.permission-quick-trigger) > .composer-add {
   grid-column: 1;
 }

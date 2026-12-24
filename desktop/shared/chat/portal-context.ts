@@ -20,6 +20,10 @@ const label = (text: string) =>
     .trim()
     .slice(0, 128);
 
+const transitionPattern = /^【新消息来自 scene「[^」\r\n]{1,256}」】\r?\n\r?\n/;
+export function stripSceneHeaders(text: string) {
+  return stripScenePortalNotice(text).replace(transitionPattern, '');
+}
 export function stripScenePortalNotice(text: string): string {
   return text.replace(noticePattern, '');
 }

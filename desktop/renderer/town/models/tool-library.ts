@@ -8,6 +8,9 @@ import { errorText } from '../../shared/models/store';
 import type { TownServices } from '../../../shared/town/types';
 import type {
   ToolLibraryAPI,
+  LocalToolKind,
+  LocalToolInventory,
+  LocalToolPermission,
   LocalApp,
   LocalKit,
   KitLibrary,
@@ -27,6 +30,17 @@ export interface ToolEntry {
   app?: LocalApp;
   remote?: Data;
 }
+// Names can identify a catalog card, but only one matching receipt can link its switch.
+export function permissionKit(kits: LocalKit[], sourceId?: string, releaseId?: string) {
+  const matches = kits.filter(({ installSource }) => {
+    if (!installSource) return false;
+    if (sourceId && installSource.sourceId && sourceId !== installSource.sourceId) return false;
+    if (releaseId && installSource.releaseId) return releaseId === installSource.releaseId;
+    return Boolean(sourceId && sourceId === installSource.sourceId);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export function toolEntries(
   remote: Data[],
   kits: LocalKit[],
@@ -116,6 +130,74 @@ export function toolEntries(
 /** Own the local catalog, install ticket and credentials across Town and Connectors. */
 export class ToolLibrary {
   private installedRequest = 0;
+  readonly access: Record<
+    LocalToolKind,
+    {
+      inventory?: LocalToolInventory;
+      saving?: string;
+      loading?: boolean;
+      error?: 'load' | 'save';
+      request: number;
+    }
+  > = { kit: { request: 0 }, custom: { request: 0 } };
+
+  async loadAccess(kind: LocalToolKind) {
+    const state = this.access[kind];
+    if (!this.api.localToolPermissions || state.saving) return;
+    const request = ++state.request;
+    state.loading = true;
+    state.error = undefined;
+    this.changed();
+    try {
+      const inventory = await this.api.localToolPermissions(kind);
+      if (request === state.request) state.inventory = inventory;
+    } catch {
+      if (request === state.request) {
+        state.inventory = undefined;
+        state.error = 'load';
+      }
+    } finally {
+      if (request === state.request) {
+        state.loading = false;
+        this.changed();
+      }
+    }
+  }
+
+  async toggleTool(item: LocalToolPermission, selection?: { names: string[]; enabled: boolean }) {
+    const state = this.access[item.kind];
+    if (
+      !this.api.setLocalToolEnabled ||
+      state.loading ||
+      state.saving ||
+      !state.inventory?.items.includes(item)
+    )
+      return;
+    const request = ++state.request;
+    state.saving = item.choice.id;
+    state.error = undefined;
+    this.changed();
+    try {
+      const { id, revision, enabled } = item.choice;
+      const next = selection
+        ? await this.api.setLocalToolEnabled(
+            item.kind,
+            id,
+            revision,
+            selection.enabled,
+            selection.names,
+          )
+        : await this.api.setLocalToolEnabled(item.kind, id, revision, !enabled);
+      if (request === state.request) state.inventory = next;
+    } catch {
+      if (request === state.request) state.error = 'save';
+    } finally {
+      if (request === state.request) {
+        state.saving = undefined;
+        this.changed();
+      }
+    }
+  }
   private lifecycleRevision = 0;
   apps: LocalApp[] = [];
   appsError = '';
@@ -142,7 +224,17 @@ export class ToolLibrary {
     ++this.installedRequest;
     this.loading = false;
   }
+  accessRevision = 0;
+  resetAccess() {
+    ++this.accessRevision;
+    for (const kind of ['kit', 'custom'] as const) {
+      const current = this.access[kind];
+      this.access[kind] = { request: ++current.request };
+    }
+    this.changed();
+  }
   reset() {
+    this.resetAccess();
     ++this.lifecycleRevision;
     ++this.appsRequest;
     this.cancelRefresh();

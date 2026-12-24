@@ -8,6 +8,8 @@ import { app } from 'electron';
 import * as runtime from '../../desktop/main/updates/runtime';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
+import * as files from '../../desktop/main/platform/file-operations';
+import { savedConnection } from '../../desktop/main/app/workspace';
 import { SettingsStore } from '../../desktop/main/app/settings';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { kitLocation } from '../../desktop/main/kits/catalog';
@@ -53,17 +55,34 @@ async function fixture(contents?: string, installed = false, run?: Command) {
   vi.spyOn(background, 'portalState').mockResolvedValue(portal.state);
   vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
   const changed = vi.fn();
+  const migrateWork = vi.fn(async()=>{});
+  const checkWorkMigration = vi.fn(async()=>{});
   const controller = await createPortalController({
-    directory, binary, store, portal, background, errorLog,
+    directory, binary, store, portal, background, errorLog, migrateWork, checkWorkMigration,
     mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
     window: () => null, isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: changed,
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });
-  return { controller, store, file, start, stop, ready, changed, background };
+  return { controller, store, file, portal, start, stop, ready, changed, background, migrateWork, checkWorkMigration };
 }
 
 const original = '[subagent]\nenabled=true\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="old-model"\napi_key="old-key"\n';
 const custom = { provider: 'openai', model: 'new-model', api_key: 'new-key', thinking: 'off' };
+
+it('restarts the previous foreground identity after a same-folder rotation fails',async()=>{
+ const {controller,store,portal,file,start,ready}=await fixture(original);
+ const previous={...store.settings};
+ const token=store.connection!.token;
+ vi.spyOn(portal,'managing','get').mockReturnValue(true);
+ store.confirmWorkspaceReuse=async()=>true;
+ ready.mockRejectedValueOnce(new Error('candidate failed'));
+ await expect(controller.save({...previous,connectionLink:'https://example.org/alice/?token=rotated'})).rejects.toThrow('candidate failed');
+ expect(store.connection!.token).toBe(token);
+ expect(store.settings).toEqual(previous);
+ expect(start).toHaveBeenCalledTimes(2);
+ expect(start.mock.calls.at(-1)?.[1].token).toBe(token);
+ expect(await readFile(file,'utf8')).toBe(original);
+});
 
 it.each([original, undefined])('rolls back the model file if readiness fails (previous=%s)', async contents => {
   const { controller, store, file, ready, changed } = await fixture(contents);
@@ -82,6 +101,7 @@ it.each([original, undefined])('rolls back the model file if readiness fails (pr
 
 it.each([
   { subagentEnabled: true }, { subagentSetup: custom },
+  {connectionLink:'https://example.org/alice/?token=rotated'},
 ])('resumes the legacy job with its original TOML after a failed settings migration (%o)', async input => {
   const contents = original.replace('enabled=true', 'enabled=false');
   let loaded = false;
@@ -99,6 +119,7 @@ it.each([
     return '';
   };
   const { controller, store, file, background } = await fixture(contents, true, run);
+  store.confirmWorkspaceReuse=async()=>true;
   await store.save({ ...store.settings, backgroundEnabled: true });
   const ready = vi.spyOn(background, 'waitReady').mockImplementation(async service => { await background.refresh(service); });
   await background.enable(store.settings, store.connection!);
@@ -109,7 +130,7 @@ it.each([
   ready.mockRejectedValueOnce(new Error('candidate failed'));
   await expect(controller.save({ ...store.settings, ...input })).rejects.toThrow('candidate failed');
   expect(launches).toHaveLength(2);
-  expect(parse(launches[0]).subagent).toMatchObject({ enabled: true });
+  expect(parse(launches[0]).subagent).toMatchObject({ enabled: 'subagentEnabled' in input });
   expect(launches[1]).toBe(contents);
   expect(background.installedService).toEqual(previous);
   expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
@@ -129,6 +150,7 @@ it('does not stop the working runtime or change its file when generation fails',
   const settingsFile = path.join(path.dirname(file), 'connection.json');
   const settingsBefore = await readFile(settingsFile, 'utf8');
   probe.mockRejectedValueOnce(new Error('HTTP 500'));
+  await mkdir(path.join(path.dirname(file),'candidate'));
   await expect(controller.save({ ...store.settings, workspace: path.join(path.dirname(file), 'candidate'), subagentInherit: true })).rejects.toThrow('HTTP 500');
   expect(await readFile(file, 'utf8')).toBe(original);
   expect(await readFile(settingsFile, 'utf8')).toBe(settingsBefore);
@@ -187,20 +209,20 @@ it('loads and enables the default on startup, recovering after a failed verifica
   expect(start).toHaveBeenCalledTimes(2);
 });
 
-it('enables the manually selected model at startup without loading the default', async () => {
+it('preserves the disabled custom executor at startup without loading the default', async () => {
   const { controller, file } = await fixture(original.replace('enabled=true', 'enabled=false'));
   await controller.start();
   expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({
-    enabled: true, model_source: 'custom', model: { model: 'old-model', api_key: 'old-key' },
+    enabled: false, model_source: 'custom', model: { model: 'old-model', api_key: 'old-key' },
   });
   const saved = await controller.subagentConfig();
-  expect(saved.profiles).toMatchObject([{ model: 'old-model', isDefault: true, selfHosted: false }]);
+  expect(saved).toMatchObject({enabled:false,model:'old-model'});
   expect(JSON.stringify(saved)).not.toContain('old-key');
   expect(probe).not.toHaveBeenCalled();
 });
 
 it.each([true, false])('initializes and synchronizes the installed runtime config after upgrade (generated=%s)', async generatedConfig => {
-  const { controller, store, file, start, background } = await fixture('[subagent]\nenabled=false\n', true);
+  const { controller, store, file, start, background } = await fixture('[subagent]\nenabled=false\ndesktop_retry_sync=true\n', true);
   vi.spyOn(app, 'isPackaged', 'get').mockReturnValue(true);
   vi.spyOn(runtime, 'loadRuntimeBundle').mockResolvedValue({ binary: '/unused/portal', bundle: {
     schema: 1, id: 'fixture', clientVersion: '1.0.0', portalVersion: '1.0.0', sha256: '', platform: process.platform, arch: process.arch,
@@ -221,7 +243,7 @@ it.each([true, false])('initializes and synchronizes the installed runtime confi
   expect(store.settings.portalConfigPath).toBe(file);
 });
 
-it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enabled=false')])('restarts an existing background runtime only when startup changes its subagent configuration (%s)', async contents => {
+it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enabled=false')])('does not re-enable a disabled background runtime on startup (%s)', async contents => {
   const { controller, store, file, background } = await fixture(contents, true);
   await store.save({ ...store.settings, backgroundEnabled: true });
   vi.spyOn(app, 'isPackaged', 'get').mockReturnValue(true);
@@ -237,8 +259,8 @@ it.each(['[subagent]\nenabled=false\n', original.replace('enabled=true', 'enable
     return background.state;
   });
   await controller.restoreStartup();
-  expect(runtimeEnabled).toBe(true);
-  expect(enable.mock.lastCall?.[2]).toBe(true);
+  expect(runtimeEnabled).toBe(false);
+  expect(enable.mock.lastCall?.[2]).toBe(false);
   await controller.restoreStartup();
   expect(enable.mock.lastCall?.[2]).toBe(false);
 });
@@ -537,7 +559,8 @@ it('resets a new Home binding and restores the first account on return', async (
   const privateFolder = path.join(path.dirname(file), 'account one');
   await controller.save({ ...store.settings, workspace: privateFolder });
   await bind({ ...home, homeAccountId: 'different-account' });
-  expect(store.settings.workspace).toBe(path.join(os.homedir(), 'portal-desktop Workspace'));
+  expect(store.settings.workspace).not.toBe(privateFolder);
+  expect(path.relative(path.dirname(file),store.settings.workspace).split(path.sep)[0]).toBe('workspaces');
   expect(parse(await readFile(store.settings.portalConfigPath!, 'utf8')).workspace).toBe(store.settings.workspace);
   await bind();
   expect(store.settings.workspace).toBe(privateFolder);
@@ -572,6 +595,64 @@ it('recognizes a committed copy after interruption only for the owning Home bind
   await store.load();
   await store.resumeWorkspaceChange(migrate);
   expect(migrate).toHaveBeenCalledTimes(2);
+});
+
+it('stages the permission change before engine startup and migrates only after a successful commit', async()=>{
+  const {controller,store,file,bind,ready,migrateWork}=await homeFixture();
+  await bind();
+  const root=path.dirname(file), source=path.join(root,'first'), target=path.join(root,'second');
+  await controller.save({...store.settings,workspace:source});
+  const change={...store.settings,workspace:target,workspaceChange:{from:source,copy:true}};
+  const pending=path.join(root,'workspace-pending.json');
+  const {DatabaseSync}=await import('node:sqlite');
+  await mkdir(path.join(root,'permissions'),{recursive:true});
+  const db=new DatabaseSync(path.join(root,'permissions','permissions.sqlite3'));
+  db.exec('CREATE TABLE workspace_commits(subject TEXT PRIMARY KEY,id TEXT NOT NULL)');
+  db.close();
+  const switchFolder=(approve:boolean)=>controller.save(change,undefined,async apply=>{
+    const id=store.stagePermissionWorkspace(target);
+    ready.mockImplementationOnce(async()=>{
+      expect(store.snapshotSettings.workspace).toBe(source);
+      expect(JSON.parse(await readFile(pending,'utf8'))).toMatchObject({workspaceChange:{id},settings:{workspace:target}});
+    });
+    await apply();
+    expect(store.snapshotSettings.workspace).toBe(source);
+    expect(migrateWork).not.toHaveBeenCalled();
+    expect(await readdir(root)).toContain('workspace-change.json');
+    if(!await store.finishWorkspace(approve))throw Error('permission commit refused');
+  });
+  await expect(switchFolder(false)).rejects.toThrow('permission commit refused');
+  expect(store.snapshotSettings.workspace).toBe(source);
+  expect(migrateWork).not.toHaveBeenCalled();
+  expect(await readdir(root)).not.toContain('workspace-pending.json');
+  await switchFolder(true);
+  expect(store.snapshotSettings.workspace).toBe(target);
+  expect(migrateWork).toHaveBeenCalledOnce();
+  expect(await readdir(root)).not.toContain('workspace-change.json');
+});
+
+it('checks copied tasks before commit and finishes an interrupted ledger before the next move', async()=>{
+  const {controller,store,bind,file,home,checkWorkMigration,migrateWork}=await homeFixture();
+  await bind();
+  const root=path.dirname(file), source=path.join(root,'first'), target=path.join(root,'second');
+  await controller.save({...store.settings,workspace:source});
+  const move=(workspace:string)=>controller.save({...store.settings,workspace,workspaceChange:{from:store.settings.workspace,copy:true}});
+  checkWorkMigration.mockRejectedValueOnce(new Error('missing task'));
+  await expect(move(target)).rejects.toThrow('missing task');
+  expect(store.snapshotSettings.workspace).toBe(source);
+  expect(migrateWork).not.toHaveBeenCalled();
+  migrateWork.mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('still full'));
+  await expect(move(target)).rejects.toThrow('disk full');
+  expect(store.snapshotSettings.workspace).toBe(target);
+  const journal=path.join(root,'workspace-change.json'), pending=await readFile(journal,'utf8');
+  const third=path.join(root,'third');
+  await expect(move(third)).rejects.toThrow('still full');
+  expect(await readFile(journal,'utf8')).toBe(pending);
+  await move(third);
+  expect(migrateWork.mock.calls).toEqual([
+    [home.endpoint,source,target],[home.endpoint,source,target],[home.endpoint,source,target],[home.endpoint,target,third],
+  ]);
+  expect(await readdir(root)).not.toContain('workspace-change.json');
 });
 
 it('stops the writer first, rolls back staged paths and retries only an identical copy', async () => {
@@ -657,6 +738,8 @@ it('rejects stale, overlapping and occupied migration folders before restart and
 it('respects the workspace from an external configuration across restarts', async () => {
   const { controller, store, file } = await fixture();
   const external = path.join(path.dirname(file), 'imported.toml');
+  await mkdir(path.join(path.dirname(file),'files'));
+  await mkdir(path.join(path.dirname(file),'changed'));
   await writeFile(external,'workspace = "./files"\n');
   await store.save({ ...store.settings, portalConfigPath: external });
   expect(store.snapshotSettings.managedPortalConfig).toBe(false);
@@ -684,4 +767,234 @@ it('preserves an invalid Home TOML during rollback recovery and rebuilds from co
   expect(parse(await readFile(config, 'utf8')).workspace).toBe(previous);
   const backup = (await readdir(root)).find(name => name.startsWith(path.basename(config)) && name.endsWith('.bak'));
   expect(await readFile(path.join(root, backup!), 'utf8')).toBe(invalid);
+});
+
+
+it('commits the chosen identity folder to managed TOML only after startup and rolls it back on failure', async()=>{
+ const {controller,store,file,ready,migrateWork}=await fixture('workspace = "./"\n'+original);
+ const previous={...store.settings};
+ const saved=await readFile(file,'utf8');
+ store.confirmWorkspaceReuse=vi.fn(async()=>false);
+ const rotate=()=>controller.save({...store.settings,connectionLink:'https://example.org/alice/?token=next-identity'});
+ ready.mockImplementationOnce(async()=>{
+   expect(store.snapshotSettings.workspace).toBe(previous.workspace);
+   expect(store.settings.workspace).not.toBe(previous.workspace);
+   expect(parse(await readFile(file,'utf8')).workspace).toBe(store.settings.workspace);
+   throw Error('restart failed');
+ });
+ await expect(rotate()).rejects.toThrow('restart failed');
+ expect(await readFile(file,'utf8')).toBe(saved);
+ await store.load();
+ expect(store.settings.workspace).toBe(previous.workspace);
+ expect(store.connection?.previousWorkSubject).toBeUndefined();
+ await rotate();
+ const next=store.settings.workspace;
+ expect(next).not.toBe(previous.workspace);
+ expect(parse(await readFile(file,'utf8')).workspace).toBe(next);
+ await store.load();
+ expect(store.settings.workspace).toBe(next);
+ expect(store.connection?.previousWorkSubject).toBeTruthy();
+ expect(migrateWork).not.toHaveBeenCalled();
+ expect(await readdir(path.dirname(file))).not.toContain('workspace-change.json');
+});
+
+it.each(['managed', 'legacy', 'external', 'both writes fail', 'restart fails'])(
+  'restores the previous background identity after the ready replacement fails to commit (%s)',
+  async (config) => {
+    let loaded = false;
+    const run: Command = async (_file, args) => {
+      if (args[0] === 'bootstrap') loaded = true;
+      if (args[0] === 'bootout') loaded = false;
+      if (args[0] === 'print') {
+        if (!loaded) throw new Error('not loaded');
+        return 'state = running';
+      }
+      return '';
+    };
+    const {
+      controller,
+      store,
+      background,
+      file: generated,
+    } = await fixture(original, config === 'legacy', run);
+    const file = config === 'external' ? path.join(path.dirname(generated), 'imported.toml') : generated;
+    if (config === 'external') {
+      await writeFile(file, original);
+      await store.save({ ...store.settings, portalConfigPath: file });
+    }
+    store.confirmWorkspaceReuse = async () => true;
+    await store.save({ ...store.settings, backgroundEnabled: true });
+    vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+      await background.refresh(service);
+    });
+    await background.enable(store.settings, store.connection!);
+    const previous = background.installedService!;
+    const connection = store.connection!;
+    const settings = { ...store.settings };
+    const save = store.save.bind(store);
+    let stoppedBeforeRestore = false;
+    vi.spyOn(store, 'save').mockImplementation(async (input, persist, candidate, before) => {
+      if (persist && candidate && candidate.token !== connection.token) {
+        expect(background.installedService?.fingerprint).not.toBe(previous.fingerprint);
+        expect(loaded).toBe(true);
+        if (config === 'restart fails')
+          vi.spyOn(background, 'enable').mockRejectedValueOnce(new Error('restart failed'));
+        throw new Error('commit failed');
+      }
+      if (persist && candidate?.token === connection.token) {
+        stoppedBeforeRestore = !loaded;
+        if (config === 'both writes fail') throw new Error('restore write failed');
+      }
+      return save(input, persist, candidate, before);
+    });
+    await expect(
+      controller.save({ ...settings, connectionLink: 'https://example.org/alice/?token=rotated' }),
+    ).rejects.toThrow('commit failed');
+    expect(stoppedBeforeRestore).toBe(true);
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(settings);
+    expect(await readFile(file, 'utf8')).toBe(original);
+    if (config === 'restart fails') {
+      expect(loaded).toBe(false);
+      expect(background.enable).toHaveBeenCalledOnce();
+    } else {
+      expect(background.installedService?.fingerprint).toBe(previous.fingerprint);
+      expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
+    }
+  },
+);
+
+it.each([false, true])(
+  'stops a ready external-config candidate on failed rotation with no previous process (background=%s)',
+  async (useBackground) => {
+    let loaded = false;
+    const run: Command = async (_file, args) => {
+      if (args[0] === 'bootstrap') loaded = true;
+      if (args[0] === 'bootout') loaded = false;
+      if (args[0] === 'print') {
+        if (!loaded) throw new Error('not loaded');
+        return 'state = running';
+      }
+      return '';
+    };
+    const { controller, store, background, portal, file, start, stop } = await fixture(
+      original,
+      false,
+      run,
+    );
+    const external = path.join(path.dirname(file), 'imported.toml');
+    await writeFile(external, original);
+    store.confirmWorkspaceReuse = async () => true;
+    await store.save({ ...store.settings, portalConfigPath: external, backgroundEnabled: useBackground });
+    let managing = false;
+    vi.spyOn(portal, 'managing', 'get').mockImplementation(() => managing);
+    start.mockImplementation(async () => {
+      managing = true;
+      return portal.state;
+    });
+    stop.mockImplementation(async () => {
+      managing = false;
+      return portal.state;
+    });
+    vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+      await background.refresh(service);
+    });
+    const connection = store.connection!;
+    const previous = { ...store.settings };
+    const save = store.save.bind(store);
+    let runningAtRestore = false;
+    vi.spyOn(store, 'save').mockImplementation(async (input, persist, candidate, before) => {
+      if (persist && candidate && candidate.token !== connection.token) {
+        expect(useBackground ? loaded : managing).toBe(true);
+        throw new Error('commit failed');
+      }
+      if (persist && candidate?.token === connection.token) runningAtRestore = loaded || managing;
+      return save(input, persist, candidate, before);
+    });
+    await expect(
+      controller.save({ ...previous, connectionLink: 'https://example.org/alice/?token=other' }),
+    ).rejects.toThrow('commit failed');
+    expect(runningAtRestore).toBe(false);
+    expect(loaded || managing).toBe(false);
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(previous);
+    expect(await readFile(external, 'utf8')).toBe(original);
+  },
+);
+
+it.each(['config', 'stop'])(
+  'restores the published identity without restarting when rotation rollback fails at %s',
+  async (failure) => {
+    const { controller, store, portal, file, start, stop, changed } = await fixture(original);
+    store.confirmWorkspaceReuse = async () => true;
+    vi.spyOn(portal, 'managing', 'get').mockReturnValue(true);
+    const connection = store.connection!;
+    const previous = { ...store.settings };
+    const record = path.join(path.dirname(file), savedConnection);
+    const before = await readFile(record);
+    const commitError = new Error('connection commit failed');
+    const write = files.writeFileAtomically;
+    let commitFailed = false;
+    let configAttempted = false;
+    vi.spyOn(files, 'writeFileAtomically').mockImplementation(async (target, contents, mode) => {
+      if (target === record) {
+        if (!commitFailed) {
+          commitFailed = true;
+          if (failure === 'stop') stop.mockRejectedValueOnce(new Error('stop unconfirmed'));
+        }
+        throw commitError;
+      }
+      if (commitFailed && target === file) {
+        configAttempted = true;
+        throw new Error('config restore failed');
+      }
+      return write(target, contents, mode);
+    });
+    await expect(
+      controller.save({ ...previous, connectionLink: 'https://example.org/alice/?token=rotated' }),
+    ).rejects.toBe(commitError);
+    expect(configAttempted).toBe(failure === 'config');
+    expect(store.connection).toEqual(connection);
+    expect(store.settings).toEqual(previous);
+    expect(store.directLoom).toBe(false);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+    expect(await readFile(record)).toEqual(before);
+  },
+);
+
+it('leaves the existing external-config service running when refresh fails before rotation', async () => {
+  let loaded = false;
+  const run: Command = async (_file, args) => {
+    if (args[0] === 'bootstrap') loaded = true;
+    if (args[0] === 'bootout') loaded = false;
+    if (args[0] === 'print') {
+      if (!loaded) throw new Error('not loaded');
+      return 'state = running';
+    }
+    return '';
+  };
+  const { controller, store, background, file } = await fixture(original, false, run);
+  const external = path.join(path.dirname(file), 'imported.toml');
+  await writeFile(external, original);
+  store.confirmWorkspaceReuse = async () => true;
+  await store.save({ ...store.settings, portalConfigPath: external, backgroundEnabled: true });
+  vi.spyOn(background, 'waitReady').mockImplementation(async (service) => {
+    await background.refresh(service);
+  });
+  const connection = store.connection!;
+  await background.enable(store.settings, connection);
+  const previous = background.installedService;
+  const disable = vi.spyOn(background, 'disable');
+  const load = vi.spyOn(background, 'load');
+  vi.spyOn(background, 'refresh').mockRejectedValueOnce(new Error('refresh failed'));
+  await expect(
+    controller.save({ ...store.settings, connectionLink: 'https://example.org/alice/?token=other' }),
+  ).rejects.toThrow('refresh failed');
+  expect(disable).not.toHaveBeenCalled();
+  expect(load).not.toHaveBeenCalled();
+  expect(background.installedService).toBe(previous);
+  expect(await background.refresh()).toMatchObject({ enabled: true, running: true });
+  expect(store.connection).toEqual(connection);
+  expect(await readFile(external, 'utf8')).toBe(original);
 });

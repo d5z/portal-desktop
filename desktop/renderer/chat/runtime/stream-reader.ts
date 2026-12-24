@@ -37,7 +37,7 @@ export function createStreamReader(
     queueDisconnectRecovery(streamId: string, seq: number): void;
     replayStream(data: ActiveStream): void;
     processReplayEvent(type: string, data: RoutedEvent, seq?: number): void;
-    finalizeReplayStream(): void;
+    finalizeReplayStream(): Promise<void>;
   },
 ) {
   const { apiUrl, fetch, traceNetwork } = transport;
@@ -384,7 +384,7 @@ export function createStreamReader(
         }
 
         if (data.finished) {
-          finalizeReplayStream();
+          await finalizeReplayStream();
           return;
         }
       } catch (e) {

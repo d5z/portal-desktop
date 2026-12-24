@@ -25,6 +25,45 @@ it('matches delayed Work execution by recorded request rather than timestamp or 
   expect(rows[1]).toBe(unrelated);
 });
 
+it('projects only file receipts for the active permission subject', () => {
+  const step = { id: 'step', outcome: 'created', name: 'report.txt' };
+  const tasks = [{ task_id: 'original', status: 'waiting_approval', created_ms: 1,
+    permission_subject: 'owner', checkpoint: { progress: [
+      { ...step, content: 'private', name: 'folder/report.txt' }, { ...step, outcome: 'unknown' },
+    ] },
+  }];
+  const read = (subject?: string) => publicSceneTasks({tasks},new Set(),[],subject)[0];
+  expect(read('owner').fileProgress).toEqual([step]);
+  expect(read('other')).toBeUndefined();
+  expect(read()).toBeUndefined();
+});
+
+it('filters scoped task content before applying the ledger limit', () => {
+  const task = {
+    task_id: 'sub_mine',
+    scene_id: 'room',
+    permission_subject: 'owner',
+    created_ms: 1,
+    status: 'done',
+    callback: 'sent',
+    result_head: 'original result',
+    user_message: 'original request',
+  };
+  const tasks = [
+    task,
+    { ...task, task_id: 'sub_unowned', permission_subject: undefined },
+    ...Array.from({ length: 200 }, (_, i) => ({
+      ...task,
+      task_id: 'sub_' + i,
+      permission_subject: 'another',
+    })),
+  ];
+  const visible = publicSceneTasks({ tasks }, new Set(['room']), [], 'owner');
+  expect(visible).toMatchObject([
+    { id: 'sub_mine', resultPreview: 'original result', userMessage: 'original request' },
+  ]);
+});
+
 it('keeps client-only unknown status out of Portal ledger results', () => {
   const tasks = ['unknown', 'queued', 'invalid'].map(status => ({
     task_id: status, scene_id: 'a', status, created_ms: 1,

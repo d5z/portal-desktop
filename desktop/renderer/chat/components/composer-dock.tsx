@@ -78,6 +78,10 @@ export function ComposerDock({
     [bridge],
   );
   const queue = useComposerQueue(state.items, state.currentScene.sceneId);
+  const visibleQueue =
+    state.currentScene.sceneId === state.mainSceneId
+      ? [...queue.items, ...state.removedSceneDrafts]
+      : queue.items;
   const editingQueued = queue.edit;
   const snapshot = editingQueued ? undefined : state.intelligentUITargetSnapshot;
   const target = useMemo(() => composerUITarget(snapshot), [snapshot]);
@@ -209,9 +213,9 @@ export function ComposerDock({
   const renderComposer = (inPopup: boolean) => {
     const editor = inPopup ? popupComposer : composer;
     const area = inPopup ? popupComposerArea : composerArea;
-    const outbox = !inPopup && queue.items.length > 0 && (
+    const outbox = !inPopup && visibleQueue.length > 0 && (
       <ComposerQueue
-        items={queue.items}
+        items={visibleQueue}
         saving={editingQueued?.saving}
         allowInterrupt={canSteer && !state.stopping}
         onEdit={editingQueued ? undefined : (item) => queue.begin(item, editor)}

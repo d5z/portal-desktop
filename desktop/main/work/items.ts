@@ -3,7 +3,7 @@ import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { writeWorkJson } from './persist';
+import { workStorageKey, writeWorkJson } from './persist';
 import type { RunReceipt, RunSubmission } from './runs/requests';
 import {
   newWorkGoalFields,
@@ -60,6 +60,8 @@ export interface PendingWorkResult {
   deferCallback?: boolean;
 }
 export interface WorkData {
+  // Localized text must not change under an outstanding event ID.
+  callbackMessages?: Record<string, { scope: string; title: string; summary: string }>;
   runRequests?: Record<string, RunReceipt>;
   creations?: Record<string, { id: string; fingerprint: string }>;
   splits?: WorkSplitRecord[];
@@ -73,6 +75,9 @@ export interface WorkData {
   results: WorkResult[];
   pending: PendingWorkResult[];
   nativeSessionIds?: string[];
+  // Historical import choices are never live session membership.
+  archivedTaskIds?: string[];
+  archivedProjectIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];
   since: number;
@@ -107,6 +112,7 @@ export function managedNativeSessions(data: WorkData) {
 export function nativeSourceScenes(data: WorkData) {
   const scenes = new Map<string, string>();
   for (const row of [...data.results, ...data.pending]) {
+    if ('archivedSession' in row && row.archivedSession) continue;
     if (row.taskId.startsWith('agent_') && row.sceneId && !scenes.has(row.taskId))
       scenes.set(row.taskId, row.sceneId);
   }
@@ -453,9 +459,10 @@ export class WorkItems {
   constructor(
     private directory: string,
     private onSaved?: (endpoint: string, previous: WorkData, current: WorkData) => void,
+    private readonly subject?: string,
   ) {}
   private file(endpoint: string) {
-    return path.join(this.directory, createHash('sha256').update(endpoint).digest('hex') + '.json');
+    return path.join(this.directory, workStorageKey(endpoint, this.subject) + '.json');
   }
   read(endpoint: string) {
     let data = this.loads.get(endpoint);
@@ -511,12 +518,17 @@ export class WorkItems {
     await this.writing;
     return this.read(endpoint);
   }
-  update<T>(endpoint: string, change: (data: WorkData) => T, publish = true) {
+  update<T>(
+    endpoint: string,
+    change: (data: WorkData) => T,
+    publish: boolean | (() => void) = true,
+  ) {
+    const beforeCommit = typeof publish === 'function' ? publish : undefined;
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
-      await writeWorkJson(this.file(endpoint), data);
+      await writeWorkJson(this.file(endpoint), data, beforeCommit);
       this.loads.set(endpoint, Promise.resolve(data));
       if (publish) this.onSaved?.(endpoint, previous, data);
       return value;

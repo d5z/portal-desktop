@@ -2,6 +2,7 @@ import type { FeedbackDraft } from '../../../shared/chat/feedback';
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
+  hasScene?(id: string): boolean;
   ready(): void;
   feedback?(text: string): void;
   requestFeedbackDraft?(fromFloatingComposer: boolean): string | undefined;

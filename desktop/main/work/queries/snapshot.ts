@@ -2,7 +2,7 @@ import { workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import path from 'node:path';
 import type { SceneTask } from '../../../shared/subagent/tasks';
-import type { WorkSnapshot } from '../../../shared/work/types';
+import type { WorkProject, WorkSnapshot } from '../../../shared/work/types';
 import {
   workAwaitingContinuation,
   workDirectoryKey,
@@ -35,6 +35,26 @@ export async function hasWorkProject(ctx: WorkState, endpoint: string, id: strin
   return snapshot.projects.some((project) => project.id === id);
 }
 
+/** Imported projects may have only an archive ID, or a local row without a directory. */
+export async function needsDispatchCatalog(
+  ctx: WorkState,
+  endpoint: string,
+  projects: WorkProject[],
+  projectIds: string[],
+) {
+  const placeholders = new Set<string>();
+  for (const id of projectIds) {
+    if (!id) continue;
+    const project = projects.find((row) => row.id === id);
+    if (!project) return true;
+    if (project.directory === '') placeholders.add(id);
+  }
+  return (
+    placeholders.size > 0 &&
+    (await ctx.imports.read(endpoint)).projectIds.some((id) => placeholders.has(id))
+  );
+}
+
 /** Local dispatch needs executor capabilities and the task's prior runs, never a session catalog. */
 export async function dispatchSnapshot(
   ctx: WorkState,
@@ -45,9 +65,10 @@ export async function dispatchSnapshot(
 ): Promise<WorkSnapshot> {
   const data = await ctx.items.read(endpoint);
   const projects = item.projectId ? await ctx.projects.list(endpoint, data) : [];
+  if (await needsDispatchCatalog(ctx, endpoint, projects, [item.projectId]))
+    return workSnapshot(ctx, 'dispatch');
   const project = projects.find((row) => row.id === item.projectId);
   const executor = preferred || project?.rules?.executor;
-  if (item.projectId && !project) return workSnapshot(ctx);
 
   const selected = new Set(executor ? [executor] : ctx.host.bridge?.executorIds());
   if (fallback) selected.add(fallback);
@@ -71,6 +92,8 @@ export async function dispatchSnapshot(
     goals: data.goals,
     tasks: [...(snapshot?.tasks ?? []), ...(native ?? []).map(recordedTaskStatus(data.results))],
     subagentReady: snapshot?.subagentReady,
+    subagentEnabled: snapshot?.subagentEnabled,
+    subagentDisabledAt: snapshot?.subagentDisabledAt,
     portalWorkflowCallbacks: capability?.workflowCallbacks === true,
     agents: [
       { id: 'internal', name: t('builtInSubagent'), available: !!snapshot?.subagentReady },
@@ -79,7 +102,13 @@ export async function dispatchSnapshot(
   };
 }
 
-export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
+export async function workSnapshot(
+  ctx: WorkState,
+  mode: boolean | 'dispatch-preview' | 'dispatch' = false,
+): Promise<WorkSnapshot> {
+  const readOnly = mode === true || mode === 'dispatch-preview';
+  const dispatch = mode === 'dispatch-preview' || mode === 'dispatch';
+  const { connectionRevision, approvalRevision } = ctx.current();
   const snapshot = await ctx.host.readTasks();
   const [selection, data] = await Promise.all([
     ctx.imports.read(snapshot.endpoint),
@@ -101,7 +130,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     [];
   const aliases = codexProjectAliases(imported);
   const selectedProjects = new Set(
-    await ctx.imports.reconcileProjects(snapshot.endpoint, selection, aliases),
+    readOnly
+      ? selection.projectIds.map((id) => aliases.get(id) || id)
+      : await ctx.imports.reconcileProjects(snapshot.endpoint, selection, aliases),
   );
   const projectIds = new Set(selectedProjects);
   const tasks =
@@ -125,6 +156,8 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const registered = local.filter((project) => !project.executor && project.directory);
   const removed = (data.removedProjects || []).filter((project) => project.directory);
   const removedDirs = new Set(removed.map((row) => workDirectoryKey(row.directory)));
+  for (const row of data.removedProjects ?? [])
+    if (!row.directory) projectIds.delete(aliases.get(row.id) || row.id);
   const registeredRoots = [...registered, ...removed];
   const inferredParents = new Map<string, string>();
   for (const project of imported) {
@@ -163,17 +196,46 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
         if (parent) worktreeParents.set(project.id, parent);
       }),
     );
-  const projects = mergeProjects(
-    local,
-    imported.filter(
-      (project) =>
-        projectIds.has(project.id) &&
-        !inferredParents.has(project.id) &&
-        !worktreeParents.has(project.id) &&
-        !removedDirs.has(workDirectoryKey(project.directory)) &&
-        !workspaceDirs.has(workDirectoryKey(project.directory)),
-    ),
+  const visible = imported.filter(
+    (project) =>
+      projectIds.has(project.id) &&
+      !inferredParents.has(project.id) &&
+      !worktreeParents.has(project.id) &&
+      !removedDirs.has(workDirectoryKey(project.directory)) &&
+      !workspaceDirs.has(workDirectoryKey(project.directory)),
   );
+  // Resolve a historical placeholder only for the duration of an explicit selection.
+  const byId = new Map(visible.map((row) => [row.id, row]));
+  const projects = mergeProjects(
+    local.map((row) => {
+      const source = byId.get(row.id);
+      if (!source || row.directory) return row;
+      byId.delete(row.id);
+      if (
+        !selectedProjects.has(row.id) ||
+        registered.some(
+          (project) => workDirectoryKey(project.directory) === workDirectoryKey(source.directory),
+        )
+      )
+        return row;
+      return {
+        ...row,
+        directory: source.directory,
+        executor: source.executor,
+        nativeId: source.nativeId,
+      };
+    }),
+    [...byId.values()],
+  );
+  // A historical project remains visible until explicitly selected, without
+  // contributing its discovered directory to execution or workspace matching.
+  for (const id of data.archivedProjectIds ?? []) {
+    if (projects.some((row) => row.id === id) || data.removedProjects?.some((row) => row.id === id))
+      continue;
+    const source = imported.find((row) => row.id === id);
+    if (source)
+      projects.push({ id, name: source.name, directory: '', createdAt: source.createdAt });
+  }
   const projectByDirectory = new Map(
     projects
       .filter((project) => project.directory)
@@ -203,16 +265,19 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
     const id = resolvedProjectIds.get(native);
     if (id && id !== inferred) itemAliases.set(inferred, id);
   }
+  const projectAlias = (item: WorkItem, state: typeof data) => {
+    const id = itemAliases.get(item.projectId);
+    return id && !state.removedProjects?.some((project) => project.id === id) ? id : undefined;
+  };
   const renamedAliases =
     data.projectNames &&
     [...itemAliases].some(([from, to]) => data.projectNames?.[from] && !data.projectNames[to]);
   const savedData =
-    renamedAliases || data.items.some((item) => itemAliases.has(item.projectId))
+    !readOnly && (renamedAliases || data.items.some((item) => itemAliases.has(item.projectId)))
       ? await ctx.items.update(snapshot.endpoint, (state) => {
           for (const item of state.items) {
-            const id = itemAliases.get(item.projectId);
-            if (id && !state.removedProjects?.some((project) => project.id === id))
-              item.projectId = id;
+            const id = projectAlias(item, state);
+            if (id) item.projectId = id;
           }
           if (state.projectNames) {
             for (const [from, to] of itemAliases) {
@@ -234,7 +299,12 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   const runDirectories = new Map(
     [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),
   );
+  const itemProjections: NonNullable<WorkSnapshot['itemProjections']> = {};
   const items = savedItems.map((item) => {
+    // Preview the same alias that dispatch will commit, without changing the ledger on denial.
+    const alias = mode === 'dispatch-preview' && projectAlias(item, data);
+    if (alias) item = { ...item, projectId: alias };
+    const savedDirectory = item.executionDirectory;
     const result = resultsById.get(item.executions?.at(-1)?.resultId || '');
     // Earlier ledgers first recorded a workdir when collecting the outcome.
     if (!item.executionDirectory && item.runIds.length) {
@@ -274,7 +344,12 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
           };
         }),
       };
-    return withCurrentLaunch(ctx, snapshot.endpoint, item);
+    const view = withCurrentLaunch(ctx, snapshot.endpoint, item);
+    const inferredDirectory = !savedDirectory && !!view.executionDirectory;
+    const interruptedLaunch = view.launches !== item.launches;
+    if (inferredDirectory || interruptedLaunch)
+      itemProjections[item.id] = { inferredDirectory, interruptedLaunch };
+    return view;
   });
   const internalReady = !!snapshot.subagentReady;
   const runtime = ctx.current();
@@ -374,13 +449,17 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       }
     }
   }
+  if (ctx.current().endpoint !== snapshot.endpoint) throw new Error(t('connectionChanged'));
   return {
     ...snapshot,
     workspace: {
       directory: ctx.projects.workspace(),
       managedRoot: ctx.projects.managedRoot(snapshot.endpoint),
     },
+    connectionRevision,
+    approvalRevision,
     items,
+    itemProjections: Object.keys(itemProjections).length ? itemProjections : undefined,
     splits: workSplitViews(
       data.splits?.filter((row) => row.targetIds.length),
       savedItems,
@@ -418,7 +497,11 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       },
       ...(external?.agents || []),
     ],
-    projects: projects.map((project) => namedWorkProject(project, savedData.projectNames)),
+    // A selected import needs its real directory. Keep unresolved placeholders visible
+    // in the UI, but never dispatch them as ordinary folderless projects.
+    projects: projects
+      .filter((project) => !dispatch || project.directory || !selectedProjects.has(project.id))
+      .map((project) => namedWorkProject(project, savedData.projectNames)),
     tasks: [...snapshot.tasks, ...tasks].map((task) => ({
       ...task,
       sceneId: task.sceneId || associated.get(task.id) || '',

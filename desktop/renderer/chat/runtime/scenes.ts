@@ -1,4 +1,5 @@
 import { attachmentFetch, hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import { deliveryScopeHeader } from '../../../shared/chat/history';
 import { isActiveStream } from './recovery';
 import { attachmentRequestSignal } from '../../../shared/files/attachments';
 import { localeTag } from '../../../shared/i18n';
@@ -19,6 +20,7 @@ import {
   inCurrentScene,
   messageScene,
   sceneTransitionNotice,
+  sameDeliveryScene,
   type HistoryScope,
 } from '../models/scenes';
 import { type MessageScene } from '../../shared/models/chat-activity';
@@ -94,6 +96,7 @@ export function createSceneRuntime(
   const pageLocation = typeof location === 'undefined' ? { search: '', origin: '' } : location;
   const params = state.params ?? new URLSearchParams(pageLocation.search);
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
+  const delivery = params.get('delivery_scope');
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
   const gatewayAttachments =
@@ -103,6 +106,8 @@ export function createSceneRuntime(
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {
     return (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
+      headers.set('X-Portal-Being-Endpoint', attachmentEndpoint);
+      if (delivery) headers.set(deliveryScopeHeader, delivery);
       if (sceneId) headers.set('X-Portal-Scene-Id', sceneId);
       return attachmentFetch(attachmentEndpoint, path, {
         ...init,
@@ -197,6 +202,7 @@ export function createSceneRuntime(
           (item) =>
             item.kind === 'message' &&
             item.role === 'user' &&
+            sameDeliveryScene(item, messageScene(view)) &&
             (item.attachmentViews?.some((v) => v.message_id === view.message_id) ||
               attachmentIds(item).includes(view.message_id)),
         );
@@ -260,6 +266,9 @@ export function createSceneRuntime(
             const view = views[index];
             if (
               view.channel !== 'portal' ||
+              item.attachmentRef !== view.message_id ||
+              // The outbox verifies scene and submitted text before acknowledging a pending send.
+              outbox.tracksAttachment(view.message_id) ||
               view.delivery_status === 'accepted' ||
               view.delivery_status === 'cancelled' ||
               item.sceneId !== view.scene_id ||
@@ -306,7 +315,7 @@ export function createSceneRuntime(
 
   const outbox = createSceneOutbox(state, {
     sessions,
-    cacheScope,
+    cacheScope: delivery || cacheScope,
     requestActive,
     publish,
     onUserTextChanged,
@@ -492,6 +501,11 @@ export function createSceneRuntime(
             .map((s) => s.runtime.recoverConnection(details)),
         );
       },
+      activeSbsStream: () => {
+        for (const { runtime } of sessions.values()) {
+          if (runtime.activeAutonomousOrigin()) return runtime.currentStreamId();
+        }
+      },
       historyOwner: () => (owner && owner !== session ? owner.runtime : null),
       liveReplyIds() {
         const replies = new Set<string>();
@@ -512,7 +526,7 @@ export function createSceneRuntime(
       onStopMarker(marker) {
         for (const target of sessions.values()) target.runtime.acceptStopMarker(marker);
       },
-      routeEvent(type, data, settled, source, proactive = false) {
+      routeEvent(type, data, settled, source, proactive = false, autonomousOrigin) {
         if (!Object.hasOwn(data, 'scene_id')) return false;
         const scene = messageScene(data);
         if (
@@ -524,7 +538,7 @@ export function createSceneRuntime(
           return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled, source, proactive);
+        target.runtime.acceptSceneEvent(type, data, settled, source, proactive, autonomousOrigin);
         return true;
       },
       finishRoutes() {
@@ -629,6 +643,21 @@ export function createSceneRuntime(
       const next = sessionFor(scene);
       if (next !== selected) state.resetScroll++;
       selected = next;
+      // All-history keeps messages from removed scenes, but their retry actions expire.
+      if (state.host?.actions.hasScene) {
+        for (const item of state.items) {
+          if (
+            item.kind === 'message' &&
+            item.notice === 'network' &&
+            item.retry &&
+            item.sceneId &&
+            !state.host.actions.hasScene(item.sceneId)
+          ) {
+            item.retry = undefined;
+            item.text = t('retrySceneRemoved');
+          }
+        }
+      }
       selected.local.currentScene = { ...scene };
       state.historyScope = scope;
       publish();
@@ -639,6 +668,8 @@ export function createSceneRuntime(
           if (scope === 'current') await owner.runtime.restoreSceneHistory(scene);
           if (disposed) return;
           await owner.runtime.refreshHistory();
+          if (!disposed)
+            for (const session of sessions.values()) session.runtime.settleHistoryReply();
         })
         .finally(() => {
           if (loading) {
@@ -709,6 +740,7 @@ export function createSceneRuntime(
     toggleSbs: () => owner.runtime.toggleSbs(),
     loadSbsState: () => owner.runtime.loadSbsState(),
     request: (path, init) => owner.runtime.request(path, init),
+    legacyDrafts: (claim) => outbox.legacyDrafts(sessionFor, claim),
     legacyHistoryAvailable: () => owner.runtime.legacyHistoryAvailable(),
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),

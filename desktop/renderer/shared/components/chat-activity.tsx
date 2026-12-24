@@ -18,6 +18,7 @@ import type {
   Run,
 } from '../models/chat-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
+import { permissionFeedback } from '../lib/permission-feedback';
 import { ChatStatusRow } from './chat-status-row';
 const duration = (seconds: number) =>
   seconds < 60
@@ -64,7 +65,11 @@ function ActivityStep({
   const detail = thought
     ? (payload?.text || entry.preview || t('waitingForReasoningFromServer')).slice(0, 20000)
     : '';
-  const summary = thought ? entry.preview || entry.text || '' : entry.arg || entry.result || '';
+  const feedback = permissionFeedback(
+    payload && payload !== entry ? { ...entry, resultDetail: payload.resultDetail } : entry,
+  );
+  const result = feedback ?? entry.result;
+  const summary = thought ? entry.preview || entry.text || '' : entry.arg || result || '';
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
   const toolStatus =
     entry.type === 'tool' && !entry.error
@@ -117,9 +122,7 @@ function ActivityStep({
             </>
           ) : (
             <div className="run-tool-details">
-              {(entry.arg || entry.result) && (
-                <p>{[entry.arg, entry.result].filter(Boolean).join('\n')}</p>
-              )}
+              {(entry.arg || result) && <p>{[entry.arg, result].filter(Boolean).join('\n')}</p>}
               {payload.nextAction && <p role="note">{payload.nextAction}</p>}
               {(entry.exitCode !== undefined ||
                 entry.durationMs !== undefined ||
@@ -158,7 +161,13 @@ function ActivityStep({
                   <pre>{payload.inputDetail}</pre>
                 </>
               )}
-              {payload.resultDetail && (
+              {feedback && entry.error && payload.resultDetail && (
+                <details>
+                  <summary>{t('errorDetails')}</summary>
+                  <pre>{payload.resultDetail}</pre>
+                </details>
+              )}
+              {!feedback && payload.resultDetail && (
                 <>
                   <h5>{t('result')}</h5>
                   <pre>{payload.resultDetail}</pre>

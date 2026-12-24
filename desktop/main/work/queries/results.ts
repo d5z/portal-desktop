@@ -69,10 +69,10 @@ export function portalCallbackState(
     !workAwaitingContinuation(result) &&
     !workflow.reviewError &&
     !results.some((row) => row.taskId === workflow.reviewTaskId);
-  const error = receipt?.error ?? result.delivery?.error;
-  const retryAt = receipt?.retryAt ?? result.delivery?.retryAt;
+  const { error, retryAt } = receipt ?? result.delivery ?? {};
   let portalCallback: WorkResult['portalCallback'];
-  if (receipt?.delivered || result.delivered) portalCallback = 'sent';
+  if (receipt ? receipt.delivered : result.delivered) portalCallback = 'sent';
+  else if ((receipt ?? result.delivery)?.unconfirmed) portalCallback = 'unconfirmed';
   else if (error) portalCallback = retryAt ? 'retrying' : 'failed';
   else if (waitingReview) portalCallback = 'waiting_review';
   else if (combined || beingReview) portalCallback = 'pending';

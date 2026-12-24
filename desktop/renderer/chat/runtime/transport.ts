@@ -6,6 +6,7 @@ import {
   fitsInlineGuide,
   attachmentContextHeading,
 } from '../../../shared/chat/guide';
+import { deliveryScopeHeader } from '../../../shared/chat/history';
 import type { createStreamScheduler } from './scheduler';
 import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
@@ -100,6 +101,8 @@ export function createChatTransport(
       init = { ...init, headers };
     } else if (state.desktop && params.get('history_scope')) {
       headers.set('X-Portal-Being-Endpoint', params.get('history_scope')!);
+      const delivery = params.get('delivery_scope');
+      if (delivery) headers.set(deliveryScopeHeader, delivery);
       if (path === '/api/chat/stream' && requestScene)
         headers.set('X-Portal-Scene-Id', requestScene);
       init = { ...init, headers };

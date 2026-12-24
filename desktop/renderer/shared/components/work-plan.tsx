@@ -22,7 +22,9 @@ const executors = localized((): Record<string, string> => ({
 
 // Older conversations used one string per criterion.
 export function readWorkPlan(text: string): Plan | undefined {
-  let plan: Omit<Plan, 'steps'> & { steps: (Omit<Step, 'after'> & { after: number | number[] })[] };
+  let plan: Omit<Plan, 'steps'> & {
+    steps: (Omit<Step, 'after'> & { after?: number | number[] })[];
+  };
   try {
     plan = JSON.parse(text);
   } catch {
@@ -72,7 +74,8 @@ export function readWorkPlan(text: string): Plan | undefined {
       typeof step.executor !== 'string'
     )
       return;
-    const after = Array.isArray(step.after) ? step.after : step.after === 0 ? [] : [step.after];
+    const { after: dependency = 0 } = step;
+    const after = Array.isArray(dependency) ? dependency : dependency === 0 ? [] : [dependency];
     if (!after.every((n) => Number.isInteger(n) && n > 0 && n <= index)) return;
     // Only an explicit local selection may pin a private model to a proposed task.
     steps.push({

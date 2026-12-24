@@ -44,12 +44,27 @@ export type TownPost =
   | { kind: 'dm'; recipient: string; content: string; replyTo?: string }
   | { kind: 'fireside'; firesideId: string; content: string; replyTo?: number };
 
+export type TownSendResult = TownResult & { acceptedOnly?: boolean };
+export interface TownPending {
+  id: string;
+  input: TownPost;
+  acceptedOnly?: boolean;
+}
+
 export interface TownAPI {
   town(query: TownQuery): Promise<TownResult>;
   townLive(): Promise<TownLiveState>;
   reconnectTown(): Promise<void>;
   onTownLive(callback: (state: TownLiveState) => void): () => void;
-  sendTown(input: TownPost): Promise<TownResult>;
+  readonly townSendReview?: true;
+  sendTown(
+    input: TownPost,
+    sender: { beingId: string; generation: number },
+  ): Promise<TownSendResult>;
+  pendingTownPosts?(
+    sender: { beingId: string; generation: number },
+    dismissId?: string,
+  ): Promise<TownPending[]>;
   townAuth(): Promise<{
     configured: boolean;
     beingId?: string;

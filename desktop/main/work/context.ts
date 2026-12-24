@@ -1,5 +1,8 @@
+import { t as workText } from '../../shared/locales/work';
+import { groupApprovals, internalLaunches, workDeletions, type WorkReview } from './permissions';
 import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { pathToFileURL } from 'node:url';
@@ -19,7 +22,7 @@ import {
   workCreationHint,
   projectHints,
 } from './prompts';
-import { prepareWorkProjectDirectory } from './projects';
+import { workProjectName, prepareWorkProjectDirectory } from './projects';
 import {
   workExecutors,
   workSessionTransport,
@@ -30,10 +33,16 @@ import { workCommandPayload, workCommands } from './commands';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
-import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
+import {
+  launchStatus,
+  rootTaskId,
+  workTaskSummary,
+  openBlockers,
+  withCurrentLaunch,
+} from './queries/tasks';
 import { resultPage } from './queries/results';
 import { runRequestKey, runRequestStatus } from './runs/requests';
-import { launchStatus, recoverLaunch } from './runs/dispatch';
+import { recoverLaunch } from './runs/dispatch';
 import { runResultPhase } from './runs/collection';
 import { projectRuleFields, projectGoal } from './routes/projects';
 import { launchNativeSession } from './runs/sessions';
@@ -68,8 +77,9 @@ export async function workContext(
   signal?: AbortSignal,
   sceneId?: string,
   workInput?: Record<string, unknown>,
+  review?: WorkReview,
 ) {
-  const endpoint = ctx.current().endpoint;
+  const { endpoint, connectionRevision } = ctx.current();
   if (!endpoint) throw new Error(t('connectABeingFirst'));
   if (/^work_[0-9a-f-]{36}$/.test(id)) id = 'read-item ' + JSON.stringify({ item_id: id });
   if (id.startsWith('context ') || (workInput && id === 'context')) {
@@ -388,7 +398,7 @@ export async function workContext(
       return encodeURIComponent(value);
     });
     const url = new URL(pathname, 'beings://desktop');
-    let deletionScope = '';
+
     if (spec.method === 'DELETE') {
       for (const [key, value] of Object.entries(body)) {
         if (!spec.query?.includes(key))
@@ -396,23 +406,29 @@ export async function workContext(
         if (typeof value !== 'boolean') throw new AgentError(t('invalidCascadeOption'), 400);
         url.searchParams.set(key, String(value));
       }
-      if (command === 'delete-goal')
-        deletionScope =
-          (input.deleteProjects === true ? t('deleteGoalProjects') : t('keepGoalProjects')) + '\n';
-      if (command === 'delete-project')
-        deletionScope =
-          input.deleteTasks === true ? t('alsoDeleteTasksInThisProject') : t('moveToUnassigned');
     }
-    if (spec.confirm) {
-      const livePermissionMode =
-        command === 'delete' ||
-        command === 'resolve-blocker' ||
-        (command === 'delete-goal' && !input.deleteProjects) ||
-        (command === 'delete-project' && !input.deleteTasks);
-      if (!livePermissionMode || ctx.host.permissionMode() !== 'full-access') {
+    if (spec.confirm && spec.method !== 'DELETE') {
+      const livePermissionMode = command === 'resolve-blocker' && input.action !== 'retry';
+      if (review) {
+        const retry =
+          command === 'retry' || (command === 'resolve-blocker' && input.action === 'retry');
+        const detail = (retry ? workText('retryRisk') + '\n' : '') + JSON.stringify(input, null, 2);
+        if (
+          !(await review.confirm(
+            spec.confirm,
+            detail,
+            undefined,
+            undefined,
+            retry ? 'retry' : 'impact',
+          ))
+        )
+          return JSON.stringify({ cancelled: true });
+      } else if (!review && (!livePermissionMode || ctx.host.permissionMode() !== 'full-access')) {
         const allowed = await ctx.host.confirmCommand(
           spec.confirm,
-          deletionScope + JSON.stringify(input, null, 2),
+          (command === 'retry' || (command === 'resolve-blocker' && input.action === 'retry')
+            ? workText('retryRisk') + '\n'
+            : '') + JSON.stringify(input, null, 2),
           signal ?? new AbortController().signal,
           livePermissionMode,
           commandScene,
@@ -420,6 +436,8 @@ export async function workContext(
         if (!allowed) return JSON.stringify({ cancelled: true });
       }
       ctx.checkRequest(endpoint, signal);
+      if (ctx.current().connectionRevision !== connectionRevision)
+        throw new AgentError(t('connectionChanged'), 409);
     }
     if (spec.requiresScene) body.scene_id = commandScene;
     if (command === 'link-project') {
@@ -452,19 +470,22 @@ export async function workContext(
       command === 'start' ? 'run.start-session' : command === 'send' ? 'run.send' : undefined;
     // Give older tools a lookup key too, even when they omit one.
     if (submission && body.request_id === undefined) body.request_id = randomUUID();
-    const operation = ctx.host.handle(
-      new Request(url, {
-        method: spec.method,
-        headers: {
-          'X-Being-Endpoint': endpoint,
-          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-          // Presence identifies a Being command even when its transport omits the scene.
-          'X-Work-Scene': commandScene || '',
-        },
-        body: hasBody ? JSON.stringify(body) : undefined,
-        signal,
-      }),
-    );
+    const request = new Request(url, {
+      method: spec.method,
+      headers: {
+        'X-Being-Endpoint': endpoint,
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+        // Presence identifies a Being command even when its transport omits the scene.
+        'X-Work-Scene': commandScene || '',
+      },
+      body: hasBody ? JSON.stringify(body) : undefined,
+      signal,
+    });
+    if (review?.groupItems) groupApprovals.set(request, review.groupItems);
+    if (review && spec.method === 'DELETE') workDeletions.set(request, review);
+    if (review && (review.internalOnly || command === 'start'))
+      internalLaunches.set(request, review);
+    const operation = ctx.host.handle(request);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const trackedCreation = command === 'create' && body.request_id !== undefined;
     let response =
@@ -621,43 +642,7 @@ export async function workContext(
       (typeof input.create_directory !== 'boolean' || input.directory === undefined)
     )
       throw new AgentError(t('createDirectoryPath'), 400);
-    const goalId = attach ? undefined : await projectGoal(ctx, endpoint, input.goal_id);
-    const prepared =
-      input.directory !== undefined || attach
-        ? await prepareWorkProjectDirectory(input.directory, input.create_directory === true)
-        : undefined;
-    let directory = prepared?.directory;
-    if (prepared) {
-      if (
-        ctx.host.permissionMode() !== 'full-access' &&
-        !(await ctx.host.confirmCommand(
-          prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory'),
-          prepared.directory,
-          signal ?? new AbortController().signal,
-          true,
-          sceneId,
-        ))
-      )
-        return JSON.stringify({ cancelled: true });
-    } else if (input.name === undefined) {
-      directory = (await ctx.host.chooseProject()) || undefined;
-      if (!directory && !signal?.aborted) return JSON.stringify({ cancelled: true });
-    }
-    if (signal?.aborted || ctx.current().endpoint !== endpoint)
-      throw new Error(t('projectCreationCancelled'));
-    const project = attach
-      ? await ctx.projects.attachDirectory(endpoint, input.project_id, directory, prepared)
-      : await ctx.projects.add(
-          endpoint,
-          { directory, name: input.name },
-          goalId,
-          undefined,
-          prepared,
-        );
-    return JSON.stringify({
-      project,
-      usage: project.directory ? projectHints.linked : projectHints.standalone,
-    });
+    return registerWorkProject(ctx, attach, input, signal, review);
   }
   if (id.startsWith('directory ')) {
     const directory: unknown = JSON.parse(id.slice('directory '.length));
@@ -783,4 +768,100 @@ function pagedContext(ctx: WorkState, endpoint: string, id: string, text: string
   const token = randomUUID();
   ctx.contexts.set(token, { endpoint, taskId: id, text, expires: Date.now() + 600000 });
   return contextPage(ctx, token, 0, endpoint);
+}
+
+async function registerWorkProject(
+  ctx: WorkState,
+  attach: boolean,
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+  review?: WorkReview,
+) {
+  const runtime = ctx.current();
+  const { endpoint } = runtime;
+  const check = () => {
+    if (
+      !endpoint ||
+      signal?.aborted ||
+      !ctx.host.isCurrentRuntime(runtime) ||
+      (review && !review.current())
+    )
+      throw new Error(t('projectCreationCancelled'));
+  };
+  check();
+  const projectId = typeof input.project_id === 'string' ? input.project_id : '';
+  if (attach && !/^[A-Za-z0-9_-]{1,160}$/.test(projectId))
+    throw new AgentError(t('projectIdRequired'), 400);
+  if (review && !input.directory) throw new AgentError(t('absoluteProjectPath'), 400);
+  if (
+    input.create_directory !== undefined &&
+    (typeof input.create_directory !== 'boolean' || input.directory === undefined)
+  )
+    throw new AgentError(t('createDirectoryPath'), 400);
+  const goalId = attach ? undefined : await projectGoal(ctx, endpoint, input.goal_id);
+  const prepared =
+    input.directory !== undefined || attach
+      ? await prepareWorkProjectDirectory(input.directory, input.create_directory === true, check)
+      : undefined;
+  let directory = prepared?.directory;
+  if (prepared) {
+    const name = attach
+      ? projectId
+      : input.name === undefined
+        ? path.basename(prepared.directory) || prepared.directory
+        : workProjectName(input.name);
+    const registration =
+      review &&
+      (await ctx.projects.registration(
+        endpoint,
+        prepared,
+        review.submission,
+        attach ? projectId : '',
+        name,
+        goalId,
+        runtime.workspace,
+      ));
+    check();
+    const existing = registration?.project;
+    if (registration?.reused && existing) {
+      const { id, name, directory, goalId, createdAt } = existing;
+      return JSON.stringify({
+        project: { id, name, directory, goalId, createdAt },
+        usage: projectHints.linked,
+      });
+    }
+    const targetGoal = goalId || existing?.goalId;
+    const detail = [
+      t('projectReviewName', { name: JSON.stringify(existing?.name ?? name) }),
+      existing?.id,
+      targetGoal && t('projectReviewGoal', { id: JSON.stringify(targetGoal) }),
+      prepared.directory,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const message = prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory');
+    const allowed = review
+      ? await review.confirm(message, detail, 'directory')
+      : ctx.host.permissionMode() === 'full-access' ||
+        (await ctx.host.confirmCommand(message, detail, signal ?? new AbortController().signal));
+    if (!allowed) return JSON.stringify({ cancelled: true });
+    if (prepared.review) prepared.review.remember = allowed === 'always';
+  } else if (input.name === undefined) {
+    directory = (await ctx.host.chooseProject()) || undefined;
+    if (!directory && !signal?.aborted) return JSON.stringify({ cancelled: true });
+  }
+  check();
+  const project = attach
+    ? await ctx.projects.attachDirectory(endpoint, projectId, directory, prepared)
+    : await ctx.projects.add(
+        endpoint,
+        { directory, name: input.name },
+        goalId,
+        undefined,
+        prepared,
+      );
+  return JSON.stringify({
+    project,
+    usage: project.directory ? projectHints.linked : projectHints.standalone,
+  });
 }

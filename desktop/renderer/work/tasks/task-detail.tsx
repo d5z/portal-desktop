@@ -409,9 +409,11 @@ export function WorkTaskDetail({
             reviewReceipt
               ? reviewReceipt.delivered
                 ? t('sentToBeingForVerification')
-                : reviewReceipt.error
-                  ? t('verificationRequestFailed')
-                  : t('verificationRequestPending')
+                : reviewReceipt.unconfirmed
+                  ? t('statusUnconfirmed')
+                  : reviewReceipt.error
+                    ? t('verificationRequestFailed')
+                    : t('verificationRequestPending')
               : item.stage === 'review' && automaticReview
                 ? t('waitingForAutomaticReview')
                 : undefined

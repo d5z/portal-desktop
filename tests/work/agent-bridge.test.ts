@@ -686,7 +686,7 @@ it.skipIf(process.platform === 'win32')('starts persistent Codex threads in the 
     await adapter.send('image-thread', '', 'agent_codex_image-thread:original');
     expect(calls.filter(call => call.method === 'turn/start').at(-1)?.params.input).toEqual([{type:'image',url:'data:image/png;base64,aGVsbG8='}]);
     const dialogs = new ApprovalDialogs(() => {});
-    adapter.confirmApproval = input => dialogs.request(input);
+    adapter.confirmApproval = async input => (await dialogs.request(input))===true;
     const peer = [...wss.clients][0];
     const ask = (id: string, action: string, extra = {}) => peer.send(JSON.stringify({ id, method: 'item/' + action + '/requestApproval',
       params: { threadId: 'native-thread', turnId: 'turn', itemId: 'operation', ...extra } }));
@@ -800,7 +800,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   const dialogs = new ApprovalDialogs(() => {});
   const adapter = new DeepSeekAdapter(home);
   adapter.permissionMode = () => 'full-access';
-  adapter.confirmApproval = input => dialogs.request(input);
+  adapter.confirmApproval = async input => (await dialogs.request(input))===true;
   let requestId = '';
   const presets:string[]=[];
   let toolPath='index.html';

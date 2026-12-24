@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as deliveries from '../../desktop/main/work/deliveries';
 import { recordWorkExecution } from '../../desktop/main/work/execution';
+import { reviewedWorkCommand } from '../../desktop/main/work/commands';
 import * as portal from '../../desktop/main/work/portal';
 import {
   workAcceptedDelivery,
@@ -10,6 +11,55 @@ import {
   workRunExecution,
 } from '../../desktop/shared/work/domain';
 import { createDeliveryFixture } from './delivery-fixture';
+
+it('authorizes the collected Being review without discarding the last dispatched run', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Deliver a report');
+  await f.api('work/items/' + item.id + '/automation', {
+    scene_id: f.scene,
+    handoff: { executor: 'being', instruction: 'Check the report' },
+  });
+  await f.run(item);
+  await f.finish('Report ready');
+  const data = await f.ledger();
+  const current = data.items.find((row) => row.id === item.id)!;
+  const execution = current.executions!.at(-1)!;
+  expect(current).toMatchObject({ stage: 'review', activeRun: { taskId: execution.taskId } });
+  const scope = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  const input = { item_id: item.id, resultId: execution.resultId, expectedVersion: 1 };
+  for (const operation of ['review-start', 'review-criterion', 'accept'])
+    expect(scope.authorize(data, reviewedWorkCommand(operation, input))).toBe('review');
+  current.activeRun = { taskId: 'sub_replacement' };
+  expect(scope.authorize(data, reviewedWorkCommand('accept', input))).toBeUndefined();
+});
+
+it('keeps the matching delivery readable after an independent review automatically passes', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Review a report');
+  await f.api(
+    'subagent/projects/' + item.projectId,
+    {
+      executor: 'internal',
+      handoff: { executor: 'internal', instruction: 'Check the report' },
+      portalCallback: true,
+    },
+    'PATCH',
+  );
+  await f.run(item);
+  await f.finish('Report ready');
+  const worker = (await f.get(item)).executions![0];
+  await f.finish('WORK_REVIEW_PASS ' + worker.resultId);
+  const data = await f.ledger();
+  const current = data.items.find((row) => row.id === item.id)!;
+  expect(current).toMatchObject({ stage: 'done', acceptedResultId: worker.resultId });
+  const scope = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  const query = (name: string, input: Record<string, unknown>) =>
+    scope.authorize(data, reviewedWorkCommand(name, input));
+  expect(query('read-item-deliveries', { item_id: item.id })).toBe('read');
+  expect(query('read-delivery', { result_id: worker.resultId })).toBe('read');
+  expect(query('read-delivery', { result_id: 'other' })).toBeUndefined();
+  expect(query('accept', { item_id: item.id, resultId: worker.resultId })).toBeUndefined();
+});
 
 async function report(name = 'report.txt') {
   const f = await createDeliveryFixture();
@@ -199,6 +249,36 @@ it('rejects a supplement if acceptance commits while its file is being archived'
   }
   await f.reopen().collectResults();
   expect(await f.get(item)).toMatchObject({ stage: 'done', artifacts: [], executions: [first] });
+});
+
+it.each([false, true])('keeps the original invitation read-only after supplements (review started: %s)', async (started) => {
+  const { f, item, base, extra } = await report();
+  await f.api(base + '/automation', { scene_id: f.scene, handoff: { executor: 'being', instruction: 'Review' } });
+  await f.run(item);
+  await f.finish('Report ready');
+  const before = workLatestDelivery(await f.get(item))!;
+  const old = f.network.callbackSubmission(f.submissions[0], f.scene)!;
+  if (started) await f.api(base + '/review-start', {resultId:before.resultId, expectedVersion:1});
+  await f.api(base + '/artifacts', {value:extra});
+  await writeFile(extra, 'TWO');
+  await f.api(base + '/artifacts', {value:extra});
+  await f.network.collectResults();
+  await f.network.collectResults();
+  const current = workLatestDelivery(await f.get(item))!;
+  const data = await f.ledger();
+  const query = reviewedWorkCommand('read-delivery', {result_id:current.resultId});
+  expect(old.authorize(data, query)).toBe('read');
+  const accept = (resultId: string) => reviewedWorkCommand('accept', {item_id:item.id,resultId});
+  expect(old.authorize(data, accept(before.resultId))).toBeUndefined();
+  expect(old.authorize(data, accept(current.resultId))).toBeUndefined();
+  expect(f.callbacks).toHaveLength(started ? 1 : 2);
+  if (!started) {
+    expect(f.callbacks[1].event_id).toBe(current.resultId + ':workflow');
+    const fresh=f.network.callbackSubmission(f.submissions[1], f.scene)!;
+    expect(fresh.authorize(data,accept(current.resultId))).toBe('review');
+  }
+  data.items.find(row=>row.id===item.id)!.executions!.at(-1)!.supplementOf='other';
+  expect(old.authorize(data,query)).toBeUndefined();
 });
 
 it('keeps a late Being acknowledgement on the old version without sending a duplicate event', async () => {

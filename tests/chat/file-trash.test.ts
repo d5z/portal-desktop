@@ -27,7 +27,7 @@ it('only trashes the reviewed regular file and never unlinks on failure', async 
       trashFile(
         request,
         new AbortController().signal,
-        new ToolApproval(() => 'supervised', prompt),
+        new ToolApproval(prompt),
         () => 'supervised',
         trash,
       );

@@ -12,6 +12,8 @@ import { record, str, list, date, type Data } from '../models/data';
 import { sceneExcerpt } from '../../shared/models/scene';
 import { Markdown } from '../../shared/components/markdown';
 import { ReadingActions } from './reading-actions';
+import { permissionKit } from '../models/tool-library';
+import { LocalToolAccess } from './local-tool-access';
 import type { LocalKit } from '../../../shared/host/tools';
 const scrollLabels = localized((): Record<string, Record<string, string>> => ({
   kind: {
@@ -622,6 +624,7 @@ export function KitDetail({ town, data }: { town: TownModel; data: Data }) {
     provision = record(manifest.provision),
     installed = data.kind === 'app' ? undefined : town.tools.findKit(str(data.name)),
     app = data.kind === 'app',
+    permission = !app && permissionKit(town.tools.library?.kits ?? [], str(data.id)),
     repo = app ? groveRepo(data) : '';
   const downloadable = !app && (data.has_bundle === true || Boolean(str(data.source_url)));
   const requirements = [
@@ -726,13 +729,13 @@ export function KitDetail({ town, data }: { town: TownModel; data: Data }) {
           {t('readTogether')}
         </button>
       </div>
+      {permission && <LocalToolAccess town={town} kit={permission} />}
       {installed ? (
         <p className="field-help">
           {installed.problem
             ? t('localKitConflict')
             : t('versionVersionIsInstalledSeeLocal', {
                 version: installed.version,
-                value: town.tools.library?.enabled === false ? t('kitsAreDisabledInPortal') : '',
               })}
         </p>
       ) : app ? (
@@ -875,6 +878,7 @@ export function LocalKitDetail({ town, kit }: { town: TownModel; kit: LocalKit }
       <InstalledKitStatus kit={kit} />
       <p>{kit.description}</p>
       <code className="local-path">{kit.directory}</code>
+      {!kit.problem && <LocalToolAccess town={town} kit={kit} />}
       <div className="kit-actions">
         <button
           className="scene-select"

@@ -1,3 +1,8 @@
+// Only for display. Keep the original path for identity checks and I/O.
+export function displayLocalPath(file: string) {
+  return file.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\(?=[a-z]:\\)/i, '');
+}
+
 /** A local reference, never a network URL. Relative paths resolve against the Portal workspace. */
 export function localFileReference(value: unknown, decodeURLPath = false): string | undefined {
   if (

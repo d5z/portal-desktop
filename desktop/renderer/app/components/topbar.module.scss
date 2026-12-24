@@ -11,6 +11,10 @@
   user-select: none;
 }
 
+.bar.bar[data-intro] {
+  position: relative;
+}
+
 .bar::before {
   content: '';
   position: absolute;

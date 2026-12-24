@@ -1,6 +1,8 @@
 import { letterRowId } from '../models/letter-history';
 import type { ApprovalReceipt } from '../../shared/components/chat-host';
 import { LetterArchive, LetterCard } from './letter-card';
+import { DevicePermissionNotice } from '../../shared/components/device-permission-notice';
+import { TaskFileReview } from '../../shared/components/task-file-review';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
 import { t } from '../../locales/chat';
@@ -145,7 +147,7 @@ export function SystemStatusRow({
       : undefined;
   const retry = item.retry && {
     label: networkFailure
-      ? t('resend')
+      ? item.retryLabel || t('resend')
       : timeout
         ? t('checkReplyStatus')
         : item.retryLabel || commonText('retry'),
@@ -432,6 +434,9 @@ export function ChatMessages({
                 : undefined
             }
           />
+          {item.scheduling?.tasks.map((task) => (
+            <TaskFileReview key={task.id} task={task} />
+          ))}
         </Fragment>
       );
     const globalBeingMessage = isGlobalBeingMessage(item);
@@ -569,7 +574,12 @@ export function ChatMessages({
           : undefined,
     };
     const historicalActivity = item.subagentReceipts?.length ? (
-      <HistoricalSubagentActivity tasks={item.subagentReceipts} onOpen={openSubagents} />
+      <>
+        <HistoricalSubagentActivity tasks={item.subagentReceipts} onOpen={openSubagents} />
+        {item.subagentReceipts.map((task) => (
+          <TaskFileReview key={task.id} task={task} />
+        ))}
+      </>
     ) : null;
     const instant = info.time === undefined ? undefined : new Date(info.time);
     const dateTime =
@@ -772,6 +782,7 @@ export function ChatMessages({
                                     reject(new Error(t('submissionUnconfirmedCheckWorkFirst')));
                                   void runtime
                                     .send(message, [], {
+                                      permissionPlan: item.permissionPlan,
                                       preserveComposer: true,
                                       onAdmission: (ok) => (ok ? resolve() : failed()),
                                     })
@@ -856,6 +867,9 @@ export function ChatMessages({
                     <p role="status">{t('invalidTheme')}</p>
                   ))}
               </MessageHoverRow>
+              {item.role === 'user' && (
+                <DevicePermissionNotice kind="message" id={item.id} scene={item.sceneId} />
+              )}
               {cards}
             </ImageMessageTime.Provider>
           )}

@@ -1,3 +1,5 @@
+import { portalCapability } from '../work/portal';
+import { permissionSubject } from './service-record';
 import { t } from '../locales/portal';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, writeFile, access } from 'node:fs/promises';
@@ -36,6 +38,19 @@ export class PortalSupervisor extends EventEmitter {
   private launchNonce = '';
   private logPublishTimer: ReturnType<typeof setTimeout> | null = null;
   state: PortalState = { phase: 'stopped', ...portalMessage('notStarted'), logs: [] };
+
+  setCommandPreference(pid: number, enabled: boolean) {
+    if (!this.run || this.child?.pid !== pid) return false;
+    this.run.settings.allowExec = enabled;
+    return true;
+  }
+
+  // The settings store can already contain the next connection during takeover.
+  get runningSubject() {
+    return this.wanted && this.run && this.child?.pid && this.child.pid === this.state.pid
+      ? permissionSubject(this.run.connection)
+      : undefined;
+  }
 
   get managing() {
     return Boolean(this.child || this.wanted);
@@ -201,6 +216,11 @@ export class PortalSupervisor extends EventEmitter {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
+        HEART_PORTAL_PERMISSION_SUBJECT: permissionSubject(connection),
+        HEART_PORTAL_WORKSPACE: settings.workspace,
+        HEART_PORTAL_SHARED_WORKSPACE: connection.sharedWorkspace
+          ? JSON.stringify(connection.sharedWorkspace)
+          : '',
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',
@@ -345,6 +365,8 @@ export class PortalSupervisor extends EventEmitter {
       await this.stopPromise;
       return this.state;
     }
+    const subject = this.runningSubject;
+    const directory = this.state.runtimePath;
     this.wanted = false;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
@@ -399,8 +421,32 @@ export class PortalSupervisor extends EventEmitter {
       const timer = setTimeout(force, 12_000);
       child.once('exit', finish);
       child.once('error', finish);
-      if (process.platform === 'win32') force();
-      else child.kill('SIGTERM');
+      if (process.platform !== 'win32') child.kill('SIGTERM');
+      else if (subject && directory && child.pid) {
+        // Let this exact engine close its permission store cleanly. The
+        // existing deadline still covers legacy or unresponsive engines.
+        void (async () => {
+          const capability = await portalCapability({ directory, endpoint: '', pid: child.pid });
+          if (done) return;
+          if (!capability || capability.nonce !== this.launchNonce) return force();
+          const response = await fetch(`http://127.0.0.1:${capability.port}/api/permissions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${capability.token}`,
+              'X-Portal-Subject': subject,
+            },
+            body: JSON.stringify({ action: 'shutdown' }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!response.ok) force();
+        })().catch(() => {
+          // A clean exit can close the response socket before headers arrive.
+          // Keep the deadline in that case.
+          if (!done) console.warn('[portal-stop] Waiting for engine shutdown');
+        });
+      } else force();
       if (child.exitCode !== null || child.signalCode !== null) finish();
     });
     try {
