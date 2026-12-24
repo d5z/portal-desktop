@@ -3,7 +3,13 @@ import type { ChatItem, Message } from './chat';
 // A server can publish history before the stream ends, even before the first
 // delta. Only the row directly after this confirmed question belongs to it.
 export function savedReplyFor(items: ChatItem[], message: Message) {
-  if (!message.requestMessageId || message.proactive || message.historySeq) return;
+  if (
+    !message.requestMessageId ||
+    message.proactive ||
+    message.historySeq ||
+    message.replyStreamConflict
+  )
+    return;
   const request = items.findLast((item) => item.id === message.requestMessageId);
   if (request?.kind !== 'message' || !request.historySeq || request.sceneId !== message.sceneId)
     return;
@@ -17,7 +23,8 @@ export function savedReplyFor(items: ChatItem[], message: Message) {
       !item.replyId &&
       !item.interim &&
       !item.proactive &&
-      !item.persistedStreamId,
+      (!item.persistedStreamId ||
+        item.persistedStreamId === (message.replyStreamId ?? message.textStreamId)),
   );
 }
 

@@ -65,7 +65,9 @@ function ActivityStep({
   const detail = thought
     ? (payload?.text || entry.preview || t('waitingForReasoningFromServer')).slice(0, 20000)
     : '';
-  const feedback = permissionFeedback(entry);
+  const feedback = permissionFeedback(
+    payload && payload !== entry ? { ...entry, resultDetail: payload.resultDetail } : entry,
+  );
   const result = feedback ?? entry.result;
   const summary = thought ? entry.preview || entry.text || '' : entry.arg || result || '';
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
@@ -161,13 +163,13 @@ function ActivityStep({
                   <pre>{payload.inputDetail}</pre>
                 </>
               )}
-              {feedback && entry.error && entry.resultDetail && (
+              {feedback && entry.error && payload.resultDetail && (
                 <details>
                   <summary>{t('errorDetails')}</summary>
-                  <pre>{entry.resultDetail}</pre>
+                  <pre>{payload.resultDetail}</pre>
                 </details>
               )}
-              {!feedback && entry.resultDetail && (
+              {!feedback && payload.resultDetail && (
                 <>
                   <h5>{t('result')}</h5>
                   <pre>{payload.resultDetail}</pre>

@@ -150,11 +150,11 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
-普通工具错误只标黄该次调用，展开可查看原始结果。Heart 对已匹配的 `portal_work` 调用明确返回工具循环中断时，当前轮次仍允许 Being 给出最终说明。若流结束时没有回复，客户端显示调用中断并提示先核对事项回执，释放发送队列。单次工具失败、阶段结束或单独的 SSE 结束都不能证明派发失败。桌面有活动轮次、错误或超时时，刷新按钮使用当前会话协调器同步历史，保留现场。迟到的最终回复可以更新同一轮的状态，刷新不会重发请求。
+普通工具错误只标黄该次调用，展开时按需读取完整结果。权限错误保留本地化提示和可展开的原始详情。Heart 对已匹配的 `portal_work` 调用明确返回工具循环中断时，当前轮次仍允许 Being 给出最终说明。若流结束时没有回复，客户端显示调用中断并提示先核对事项回执，释放发送队列。单次工具失败、阶段结束或单独的 SSE 结束都不能证明派发失败。桌面有活动轮次、错误或超时时，刷新按钮使用当前会话协调器同步历史，保留现场。迟到的最终回复可以更新同一轮的状态，刷新不会重发请求。
 
 [历史同步](../desktop/renderer/chat/history/sync.ts)在旧服务上先读取最近一页，立即合并原游标及之前的缺失记录，再从原游标补拉。补拉失败时保留原游标和已补回的记录。`history_epoch` 改变时移除旧版已结束的流式回复，清空各场景的表单选择和单次编辑意图，保留在途回复、待发消息和文字草稿。表单和消息块的存储键按版本隔离。未提供版本的服务沿用原键。
 
-流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
+流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。同一提问的紧邻历史回复补全流式前缀时，原位更新气泡。有流标识时须一致。断线后仅回放元数据或缺少匹配的最终回执时，显示补全的正文仍保留投递待确认项。
 
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。桌面端在聊天面板内挂载和定位[待发消息预览](../desktop/renderer/chat/components/composer-queue-content.tsx)，保留原文换行，长文在预览框内滚动。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
 

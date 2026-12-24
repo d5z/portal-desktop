@@ -61,6 +61,8 @@ export interface Message extends MessageScene {
   persistedStreamId?: string;
   /** Local one-use permission handle for the proposal in this live reply. */
   permissionPlan?: string;
+  /** Text source for display reconciliation. It does not confirm delivery. */
+  textStreamId?: string;
   /** Source of the live reply, independent of its later history row. */
   replyStreamId?: string;
   replyStreamConflict?: boolean;

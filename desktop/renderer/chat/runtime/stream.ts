@@ -1,4 +1,3 @@
-import { visibleMessageText } from '../history/reconcile';
 import { createTranscript } from './transcript';
 import {
   probeStream,
@@ -35,6 +34,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   const turn = new StreamTurn();
   let replayingInitialEvents = false;
   let replayedTool = false;
+  let replayPrefixId: string | undefined;
   function recordCompletedReply(streamId: string | null, seq: number) {
     if (!streamId || seq <= (options.completedReplyCursors.get(streamId) ?? 0)) return;
     const cursors = options.completedReplyCursors;
@@ -105,7 +105,6 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     addMessageNotice,
     removeMessage,
     addBreathMarker,
-    updateMessage,
     setMessageStreaming,
     appendStreamText,
     splitStreamProgress,
@@ -189,7 +188,15 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     queueDisconnectRecovery,
     replayStream,
     processReplayEvent,
-    finalizeReplayStream,
+    finalizeReplayStream: async () => {
+      // Metadata alone cannot turn the prefix from the disconnected reader
+      // into a final receipt. Reconcile it against the original question.
+      if (turn.delivery && replayPrefixId && transcript.message?.id === replayPrefixId) {
+        options.finishRoutes?.();
+        turn.streaming = false;
+        await recoverViaHistory();
+      } else finalizeReplayStream();
+    },
   });
   const wait = createReplyWait(context, {
     onReplyConfirmed() {
@@ -288,6 +295,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     turn.lastStreamId = streamId;
     turn.seq = fromSeq;
     turn.transportProgressAt = Date.now();
+    replayPrefixId = turn.delivery ? transcript.message?.id : undefined;
     if (transcript.message) setMessageStreaming(transcript.message, true);
     setStatus('thinking');
     pollActiveStream(streamId, fromSeq);
@@ -308,12 +316,9 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     const partialMessage = transcript.message;
     if (partialMessage) {
       partialMessage.interim = partialMessage.persistedFrom !== 'final';
-      if (!tracked) {
-        finalizePartialBubble();
-        history.reconciler.reconcileTruncatedReplies([partialMessage]);
-      }
+      finalizePartialBubble();
+      history.reconciler.reconcileTruncatedReplies([partialMessage]);
     }
-    const partialText = transcript.text;
     transcript.resetReply();
     turn.streaming = false;
     turn.routed = false;
@@ -336,15 +341,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       (!pending &&
         !!previousItems &&
         state.items.some((item) => !previousItems.has(item) && isFinalReplyFor(item, streamId)));
-    if (recovered) {
-      // The saved reply supersedes the local partial bubble.
-      if (partialMessage !== finalReply) removeMessage(partialMessage);
-    } else if (tracked && partialMessage) {
-      setMessageStreaming(partialMessage, false);
-      const visible = visibleMessageText('being', partialText);
-      if (visible) updateMessage(partialMessage, visible);
-      else removeMessage(partialMessage);
-    }
+    if (recovered && partialMessage !== finalReply && !partialMessage?.historySeq)
+      removeMessage(partialMessage);
 
     // A vanished disconnected stream leaves an actionable outbox entry.
     // Do not hold unrelated scenes waiting for a second history probe.
@@ -404,7 +402,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     }
     // There is no reader left to wait on. Poll even a quiet stream from
     // the saved cursor instead of replaying its entire prefix on discovery.
-    if (turn.delivery) {
+    if (turn.delivery && !transcript.message) {
       turn.recovery = null;
       const action = await applyProbeVerdict(verdict, r.streamId, r.localSeq);
       if (action === 'stalled') turn.recovery = r;
@@ -578,8 +576,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
         }
         break;
       case 'content_block_delta':
-        if (typeof data.delta !== 'string' && data.delta?.text)
-          appendStreamText(data.delta.text, proactive, data.stream_id);
+        if (typeof data.delta !== 'string' && data.delta?.text) {
+          replayPrefixId = undefined;
+          appendStreamText(data.delta.text, proactive, data.stream_id, turn.streamId);
+        }
         break;
       case 'thinking':
       case 'reasoning': {

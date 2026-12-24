@@ -135,6 +135,14 @@ try {
           resultDetail: 'result-' + 'r'.repeat(19000),
         },
         { type: 'think', done: true, preview: 'reasoning', text: 'thinking-' + 'z'.repeat(14000) },
+        {
+          type: 'tool',
+          name: 'portal_exec',
+          done: true,
+          error: true,
+          result: 'failed',
+          resultDetail: 'Tool error: Tool approval denied by user',
+        },
       ],
     });
     state.changed();
@@ -175,7 +183,8 @@ try {
   const run = page.locator('.run-activity');
   await run.locator(':scope > summary').click();
   assert.equal(await page.evaluate(() => window.stepReads), 0);
-  const tool = run.locator('.run-entry[data-tool]');
+  const toolSteps = run.locator('.run-entry[data-tool]');
+  const tool = toolSteps.first();
   await tool.locator('summary').click();
   await tool.locator('pre').last().waitFor();
   assert.deepEqual(await tool.locator('pre').allTextContents(), [
@@ -188,6 +197,15 @@ try {
   await tool.locator('summary').click();
   await tool.locator('pre').last().waitFor();
   assert.equal(await page.evaluate(() => window.stepReads), 2);
+  const denied = toolSteps.last();
+  await denied.locator(':scope > summary').click();
+  const errorDetails = denied.locator('.run-tool-details details');
+  await errorDetails.waitFor();
+  assert.equal(await errorDetails.evaluate((el) => el.open), false);
+  assert.match(await denied.locator('.run-entry-chip').innerText(), /你已拒绝此请求/);
+  await errorDetails.locator('summary').click();
+  assert.equal(await errorDetails.locator('pre').innerText(), 'Tool error: Tool approval denied by user');
+  assert.equal(await page.evaluate(() => window.stepReads), 3);
   await page.evaluate(() => {
     navigator.clipboard.writeText = async (text) => {
       window.copied = JSON.parse(text);
