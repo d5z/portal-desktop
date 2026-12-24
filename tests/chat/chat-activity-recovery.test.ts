@@ -450,6 +450,31 @@ async function desktopAttempt(initialMeta = true) {
   return {...f, writes, store, attempt, review, prompts};
 }
 
+it.each(['interrupted', 'superseded', 'no-reply'])(
+  'settles the echoed desktop send without replay when history reports %s',
+  async (reason) => {
+    const f = await desktopAttempt(false);
+    try {
+      const scene_id = 'room';
+      f.history.push({seq:1, role:'user', content:f.attempt.text, scene_id, at:new Date().toISOString()});
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(f.review()).toHaveLength(1);
+      if (reason !== 'no-reply')
+        f.history.push({seq:2, role:'system', type:'marker', content:'[breath ' + reason + ']', scene_id});
+      await vi.advanceTimersByTimeAsync(2200);
+      expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({
+        status: reason === 'no-reply' ? 'error' : 'stopped', waitingForReply:false,
+      });
+      expect(f.review()).toHaveLength(0);
+      expect(f.prompts()).toHaveLength(0);
+      expect(f.writes.mock.calls.filter(([id]) => id === f.attempt.id)).toHaveLength(1);
+      expect(f.posts).toHaveLength(1);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
 it.each(['stalled', 'offline'])(
   'recovers the original receipt after a reader timeout (%s)',
   async (mode) => {

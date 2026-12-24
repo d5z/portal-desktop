@@ -585,6 +585,11 @@ review: try {
   assert.equal(await waiting.count(), 0);
   const legacyRequests = await application.evaluate((_,text)=>globalThis.fixture.requests.filter(row=>row.message.includes(text)),legacyMessage);
   assert.deepEqual(legacyRequests.map(row=>row.scene_id),['feishu-shared']);
+  if (process.argv.includes('--history-interrupt')) {
+    assert.deepEqual(errors,[]);
+    console.log('PASS Desktop history interruption releases the waiting turn and the next send succeeds');
+    break review;
+  }
   const mainHistory = page.waitForResponse(response => response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await chooseScene(original);
   const historyResponse = await mainHistory;

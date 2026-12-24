@@ -884,9 +884,12 @@ export function createMessageSender(
           state.desktop &&
           !confirmed &&
           (turn.pendingReply.directReply?.replyStreamConflict ||
-            (!turn.pendingReply.diagnostics.lastEvent && !turn.pendingReply.diagnostics.boundary))
+            (!receipt &&
+              !turn.pendingReply.diagnostics.lastEvent &&
+              !turn.pendingReply.diagnostics.boundary))
         ) {
-          // EOF with no reply evidence is not an acknowledgement.
+          // Keep tracked text waiting for history, even on a bare EOF. A conflicting
+          // stream or an unconfirmed attachment still requires manual reconciliation.
           markUnconfirmed();
         } else {
           // Reasoning/tool events are not a final reply. Every unresolved EOF
@@ -917,7 +920,8 @@ export function createMessageSender(
       if (state.desktop && (unconfirmed || turn.recoveryId)) offerReview();
       if (
         turn.delivery?.confirm === confirm &&
-        (!turn.delivery.reply.streamId || attachmentDelivery)
+        (attachmentDelivery ||
+          (!turn.delivery.reply.streamId && turn.delivery.reply !== turn.pendingReply))
       )
         turn.delivery = undefined;
       if (!handedOff) {

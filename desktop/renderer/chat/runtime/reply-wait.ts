@@ -207,7 +207,12 @@ export function createReplyWait(
     const outcome = answer ? 'done' : timeout ? 'timeout' : 'error';
     const event = cutoff ? 'work-loop-stopped' : 'no-reply';
     logReplyWait(answer ? 'replied' : timeout ? 'timeout' : event, turn.pendingReply, timeout);
-    turn.unresolvedReply = !answer && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
+    const unresolved = !answer && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
+    // A late answer to a tracked POST still needs its original stream identity.
+    if (unresolved && unresolved.reply.directReply !== undefined) {
+      turn.releasedReply = unresolved;
+      turn.unresolvedReply = null;
+    } else turn.unresolvedReply = unresolved;
     turn.pendingReply = null;
     stopCatchUpWatcher();
     activityLog.finishReasoning();
@@ -395,7 +400,18 @@ export function createReplyWait(
     const reply = pending ?? released?.reply;
     if (!reply || (reply.interrupted && reply.diagnostics.httpStatus === undefined)) return;
     const answer = findPendingReply(reply);
-    if (!answer) return;
+    if (!answer) {
+      // Only an interruption in the echoed question's own history segment can end it.
+      if (pending && !pending.previous && delivery?.reply === pending && !delivery.attachment) {
+        const result = findReplyResult(pending);
+        if (result?.kind === 'separator') {
+          delivery.confirm();
+          interruptPendingReply(result);
+          return true;
+        }
+      }
+      return;
+    }
     if (pending) {
       turn.pendingReply = null;
       stopCatchUpWatcher();
@@ -441,7 +457,7 @@ export function createReplyWait(
     // A 202 follows a shared reader. Its EOF may belong to the previous input.
     const tracked = reply.directReply !== undefined || !!turn.delivery || !!reply.previous;
     const closed =
-      !tracked &&
+      (!tracked || (!reply.previous && !turn.delivery?.attachment)) &&
       diagnostics.httpStatus === 200 &&
       !!diagnostics.boundary &&
       diagnostics.boundary !== 'message-stop';
@@ -473,8 +489,20 @@ export function createReplyWait(
       diagnostics.history = { at: Date.now(), failed: state.historyLoadFailed };
       if (tracked ? settleReply() : settlePendingReply()) return;
       if (ended && !state.historyLoadFailed && !turn.streaming && !transport.inFlight) {
-        finishPendingReply('no-reply');
-        return;
+        // EOF alone is not a receipt. Require server evidence for a tracked send.
+        const echoed = state.items.some(
+          (item) =>
+            item.kind === 'message' &&
+            item.role === 'user' &&
+            item.id === reply.requestMessageId &&
+            item.historySeq,
+        );
+        if (!tracked || echoed || reply.workLoopStopped) {
+          if (echoed && turn.delivery?.reply === reply && !turn.delivery.attachment)
+            turn.delivery.confirm();
+          finishPendingReply('no-reply');
+          return;
+        }
       }
       changed();
       if (!turn.pendingReply || catchUpTimer) return;
