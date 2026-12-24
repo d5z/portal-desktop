@@ -341,26 +341,26 @@
       flex: none;
       width: auto;
     }
+  }
 
-    .web-app-back,
-    .connector-detail-actions > .connector-refresh {
-      display: grid;
-      place-items: center;
-      flex: none;
-      width: 36px;
-      height: 36px;
-      padding: 0;
-      border: 1px solid var(--line);
-      border-radius: 50%;
-      color: var(--text);
-      background: var(--settings-card);
+  .web-app-back,
+  .connector-detail-heading .connector-detail-actions > .connector-refresh {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    color: var(--text);
+    background: var(--settings-card);
 
-      &:hover:not(:disabled) {
-        background: var(--settings-hover);
-      }
-      &:active:not(:disabled) {
-        background: var(--dialogue-selected);
-      }
+    &:hover:not(:disabled) {
+      background: var(--settings-hover);
+    }
+    &:active:not(:disabled) {
+      background: var(--dialogue-selected);
     }
   }
 
@@ -400,12 +400,12 @@
         height: 36px;
         flex-basis: 36px;
       }
+    }
 
-      .web-app-back,
-      .connector-detail-actions > .connector-refresh {
-        width: 44px;
-        height: 44px;
-      }
+    .web-app-back,
+    .connector-detail-heading .connector-detail-actions > .connector-refresh {
+      width: 44px;
+      height: 44px;
     }
 
     .connector-action-row button,

@@ -3,10 +3,9 @@ import { t as commonText } from '../../shared/locales/common';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { ConnectorSession } from '../runtime/connector-session';
-import type { ConnectorContext } from '../../../shared/home/connectors';
-import type { AppModel } from '../../app/models/app';
+import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 import type {
+  HomeConnectorAPI,
   HomeConnectorAccount,
   HomeConnectorBeingAccess,
   HomeConnectorEnableAll,
@@ -16,25 +15,37 @@ import type {
 import { publicErrorMessage } from '../../../shared/errors';
 import { toolKey } from '../models/catalog';
 
+export type BotToolAPI = Pick<HomeConnectorAPI, 'tools' | 'setTool'>;
+type ToolSource =
+  | {
+      botChannel: { id: string; installationId: string; actionPrefix: string };
+      api: BotToolAPI;
+    }
+  | {
+      botChannel?: undefined;
+      api: Pick<HomeConnectorAPI, 'tools' | 'setTool' | 'beingAccess'>;
+    };
+
 export function useConnectorTools({
-  model,
-  session,
+  api,
+  resources,
+  sessionVersion,
   activeAccount,
   activeInstallation,
+  botChannel,
   navigation,
   currentAccount,
   setError,
-}: {
-  model: AppModel;
-  session: ConnectorSession;
+}: ToolSource & {
+  resources?: ConnectorResources;
+  sessionVersion?: () => number | undefined;
   activeAccount?: HomeConnectorAccount;
   activeInstallation?: HomeConnectorInstallation;
   navigation: RefObject<number>;
   currentAccount: () => string | undefined;
   setError: (message: string) => void;
 }) {
-  const accountId = activeAccount?.id;
-  const { api, resources } = session;
+  const accountId = botChannel?.id ?? activeAccount?.id;
   const [tools, setTools] = useState<HomeConnectorTool[]>();
   const [toolBusy, setToolBusy] = useState<Set<string>>(new Set());
   const [enablingAll, setEnablingAll] = useState(false);
@@ -50,7 +61,7 @@ export function useConnectorTools({
   >(undefined);
   const [installationAccess, setBeingAccess] = useState<{
     installationId: string;
-    access: HomeConnectorBeingAccess;
+    access?: HomeConnectorBeingAccess;
   }>();
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
@@ -58,7 +69,7 @@ export function useConnectorTools({
     confirm,
     cancel: cancelToolConfirmation,
     dialog: toolConfirmation,
-  } = useConfirmation({ modal: false });
+  } = useConfirmation({ modal: !!botChannel });
   const confirmToolWrite = (message: string) =>
     confirm({
       title: t('enableWriteTools'),
@@ -67,7 +78,7 @@ export function useConnectorTools({
     });
   const toolRequest = useRef(0);
   const toolsCache = useRef(
-    new Map<string, { tools: HomeConnectorTool[]; access: HomeConnectorBeingAccess }>(),
+    new Map<string, { tools: HomeConnectorTool[]; access?: HomeConnectorBeingAccess }>(),
   );
   const toolsInstallation = useRef<string | undefined>(undefined);
   const toolsLoadingInstallation = useRef<string | undefined>(undefined);
@@ -98,9 +109,20 @@ export function useConnectorTools({
     setToolsLoading(true);
     setToolsError('');
     try {
+      // Bot channels share Kit tools, but have no personal-account access record.
+      const readTools = async () => {
+        const result = await api.tools(installationId);
+        return botChannel
+          ? result.filter(
+              (tool) =>
+                tool.connection_id === botChannel.id &&
+                tool.action.startsWith(botChannel.actionPrefix),
+            )
+          : result;
+      };
       const [initialTools, access] = await Promise.all([
-        api.tools(installationId),
-        api.beingAccess(installationId),
+        readTools(),
+        botChannel ? undefined : api.beingAccess(installationId),
       ]);
       if (request !== toolRequest.current) return;
       setBeingAccess({ installationId, access });
@@ -111,7 +133,7 @@ export function useConnectorTools({
         for (let retry = 0; retry < 3 && !result.length; retry++) {
           await new Promise((resolve) => window.setTimeout(resolve, 3000));
           if (request !== toolRequest.current) return;
-          result = await api.tools(installationId);
+          result = await readTools();
           if (request !== toolRequest.current) return;
         }
         if (!result.length) {
@@ -133,7 +155,7 @@ export function useConnectorTools({
     }
   });
 
-  const activeInstallationId = activeInstallation?.id;
+  const activeInstallationId = botChannel?.installationId ?? activeInstallation?.id;
   const canEnableAll =
     !!resources &&
     !!activeAccount?.usable &&
@@ -202,10 +224,10 @@ export function useConnectorTools({
       return;
     const request = toolRequest.current;
     const view = navigation.current;
-    const session = model.homeState?.sessionVersion;
+    const session = sessionVersion?.();
     const sameAccount = () =>
       view === navigation.current &&
-      model.homeState?.sessionVersion === session &&
+      sessionVersion?.() === session &&
       currentAccount() === accountId;
     const current = () => request === toolRequest.current && sameAccount();
     enablingTools.current = true;
@@ -310,7 +332,7 @@ export function useConnectorTools({
       const request = toolRequest.current;
       const currentPage = navigation.current;
       if (enabled && !tool.read_only) {
-        const session = model.homeState?.sessionVersion;
+        const session = sessionVersion?.();
         const confirmed = await confirmToolWrite(
           t('enableWriteToolConfirm', { name: tool.export }),
         );
@@ -318,7 +340,7 @@ export function useConnectorTools({
           !confirmed ||
           request !== toolRequest.current ||
           currentPage !== navigation.current ||
-          session !== model.homeState?.sessionVersion
+          session !== sessionVersion?.()
         )
           return;
       }
@@ -349,7 +371,11 @@ export function useConnectorTools({
           setTools((current) => current?.map(merge));
         } else {
           toolsCache.current.delete(installationId);
-          if (currentPage === navigation.current && currentAccount() === tool.connection_id)
+          if (
+            !botChannel &&
+            currentPage === navigation.current &&
+            currentAccount() === tool.connection_id
+          )
             await loadTools(installationId, true);
         }
       } catch (e) {

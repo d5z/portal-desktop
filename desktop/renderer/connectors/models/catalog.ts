@@ -16,10 +16,60 @@ export const isLocalKit = (kit: HomeConnectorCatalogItem) =>
   kit.local_install === undefined
     ? hasLocalRuntime(kit) && !hasRemoteRuntime(kit)
     : kit.local_install?.kind === 'town';
+// A desktop catalog destination, never a release ID for the Kit API.
+const botEntry = Symbol('feishu');
+export interface FeishuEntry extends HomeConnectorCatalogItem {
+  [botEntry]: true;
+  legacy: HomeConnectorCatalogItem[];
+  bound: boolean;
+}
+export const isFeishuEntry = (kit: HomeConnectorCatalogItem): kit is FeishuEntry => botEntry in kit;
+export const isFeishuKit = (kit: HomeConnectorCatalogItem) =>
+  !isLocalKit(kit) &&
+  (kit.account_providers?.includes('feishu_app_bot') ||
+    (kit.account_providers?.includes('feishu') &&
+      kit.kit_id.split('/').at(-1)?.toLowerCase() === 'feishu'));
+
+export function feishuEntry(
+  kits: HomeConnectorCatalogItem[],
+  installations: HomeConnectorInstallation[],
+  name: string,
+  description: string,
+  bound: boolean,
+): FeishuEntry {
+  const matches = kits.filter(isFeishuKit);
+  const legacy = matches.filter(
+    (kit) =>
+      kit.account_providers.includes('feishu') &&
+      kit.installation_ids.some((id) =>
+        installations.some((item) => item.id === id && item.desired_state !== 'removed'),
+      ),
+  );
+  return {
+    [botEntry]: true,
+    release_id: 'builtin:feishu',
+    kit_id: 'feishu',
+    name,
+    description,
+    icon_url: matches.find((kit) => kit.icon_url)?.icon_url,
+    version: '',
+    category: '',
+    runtimes: ['cloud'],
+    account_providers: ['feishu_app_bot'],
+    requires_accounts: false,
+    availability: 'listed',
+    unavailable_reason: null,
+    installation_ids: legacy.flatMap((kit) => kit.installation_ids),
+    legacy,
+    bound,
+  };
+}
+
 export const localSourceId = (kit: HomeConnectorCatalogItem) =>
   kit.local_install?.source_id ||
   (kit.local_install === undefined && hasLocalRuntime(kit) ? kit.kit_id : undefined);
 export function localKitFor(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
+  if (isFeishuEntry(kit)) return;
   const sourceId = localSourceId(kit);
   return localKits.find(
     (item) =>

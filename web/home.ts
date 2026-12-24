@@ -1,4 +1,5 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
+import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { appMethods, computerMethod } from './app-routes';
 import { PortalError, portalFileContent, portalRequest } from './portal';
 import { loadDeployment } from './deployment';
@@ -78,7 +79,7 @@ export async function homeRequest<T>(
     const value = await response.json().catch(() => null);
     throw Object.assign(Error(t('homeUnavailable')), {
       status: response.status,
-      code: value?.error,
+      code: path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error,
     });
   }
   // Match portalRequest for successful actions that return no JSON body.

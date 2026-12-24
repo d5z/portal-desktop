@@ -1,3 +1,4 @@
+import { feishuBotPath, validFeishuRequest } from '../../shared/home/feishu';
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HomeSessionExpired, type HomeClient } from './client';
 import type { HomeService } from './service';
@@ -71,14 +72,19 @@ export class HomeConnectorResources {
       const check = file ? await this.home.fileAccess() : current;
       current();
       const body = await request.text();
-      if (body) {
+      if (body || (url.pathname === feishuBotPath && request.method === 'PUT')) {
         let value: any;
         try {
           value = JSON.parse(body);
         } catch {
           return Response.json({ error: 'invalid_request' }, { status: 400 });
         }
-        if (!value || typeof value !== 'object' || Array.isArray(value))
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          (url.pathname === feishuBotPath && !validFeishuRequest(value))
+        )
           return Response.json({ error: 'invalid_request' }, { status: 400 });
         if (
           url.pathname.endsWith('/weixin-qr/verify') &&

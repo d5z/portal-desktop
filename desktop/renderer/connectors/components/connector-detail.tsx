@@ -86,7 +86,9 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
   tool,
   disabled,
   onToggle,
+  extra,
 }: {
+  extra?: ReactNode;
   installationId: string;
   tool: HomeConnectorTool;
   disabled: boolean;
@@ -94,8 +96,9 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
 }) {
   useLocale();
 
+  const Row = extra ? 'div' : 'label';
   return (
-    <label className="connector-tool">
+    <Row className="connector-tool">
       <span>
         <strong>{tool.action || tool.export.replaceAll('_', ' ')}</strong>
         <small>
@@ -106,6 +109,7 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
           <small>{t('enabledButCurrentlyUnavailable')}</small>
         )}
       </span>
+      {extra}
       <input
         type="checkbox"
         role="switch"
@@ -114,7 +118,7 @@ const ConnectorToolRow = memo(function ConnectorToolRow({
         disabled={disabled}
         onChange={(event) => onToggle(installationId, tool, event.target.checked)}
       />
-    </label>
+    </Row>
   );
 });
 
@@ -710,11 +714,8 @@ export function ConnectorDetailView({
   );
 }
 
-export function ConnectorResources({
-  kit,
-  detail,
-  account,
-  installation,
+export function ConnectorTools({
+  installationId,
   busy,
   toolBusy,
   onToggleTool,
@@ -724,13 +725,118 @@ export function ConnectorResources({
   enablingAll,
   onEnableAll,
   onLoadTools,
+  actions,
+  children,
+  renderAction,
+  searchLabel,
+}: ConnectorToolProps & {
+  installationId: string;
+  actions?: ReactNode;
+  children?: ReactNode;
+  renderAction?: (tool: HomeConnectorTool) => ReactNode;
+  searchLabel?: (tool: HomeConnectorTool) => string;
+}) {
+  const [toolsExpanded, setToolsExpanded] = useState(false);
+  return (
+    <section className="connector-tools-section" aria-label={commonText('tools')}>
+      <div className="connector-section-heading">
+        <h4>{commonText('tools')}</h4>
+        <div className="connector-action-row">
+          {actions}
+          {(onEnableAll || enablingAll) && (
+            <button
+              type="button"
+              disabled={busy || toolsLoading || enablingAll || toolBusy.size > 0}
+              onClick={onEnableAll}
+            >
+              {enablingAll ? t('enabling') : t('enableAll')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="connector-refresh"
+            aria-label={t('refreshTools')}
+            onClick={() => onLoadTools(installationId, true)}
+            disabled={busy || toolsLoading || enablingAll}
+          >
+            <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {children}
+      <div className="connector-tools">
+        <button
+          className="connector-tools-toggle"
+          type="button"
+          aria-expanded={toolsExpanded}
+          onClick={() => setToolsExpanded((value) => !value)}
+        >
+          <span className={!tools && !toolsLoading ? 'form-error' : undefined}>
+            {tools
+              ? t('enabledCount', {
+                  length: tools.filter((tool) => tool.enabled).length,
+                  length2: tools.length,
+                })
+              : toolsLoading
+                ? t('loadingTools')
+                : t('loadFailed')}
+          </span>
+          <Icon
+            className="connector-line-icon"
+            name="chevron-down"
+            aria-hidden="true"
+            style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }}
+          />
+        </button>
+        {toolsError && (
+          <p className="form-error" role="alert">
+            {toolsError}
+          </p>
+        )}
+        {toolsExpanded && tools?.some((tool) => tool.enabled && !tool.available) && (
+          <p className="field-help">{t('someEnabledToolsAreUnavailableCheck')}</p>
+        )}
+        {toolsExpanded && tools && tools.length > 0 && (
+          <ConnectorToolList
+            key={installationId}
+            tools={tools}
+            searchText={(tool) =>
+              `${tool.action} ${tool.export} ${tool.description} ${searchLabel?.(tool) ?? ''}`
+            }
+            renderTool={(tool) => (
+              <ConnectorToolRow
+                key={toolKey(tool)}
+                installationId={installationId}
+                tool={tool}
+                disabled={
+                  busy ||
+                  enablingAll ||
+                  toolBusy.has(toolKey(tool)) ||
+                  (!tool.enabled && !tool.account_authorized)
+                }
+                onToggle={onToggleTool}
+                extra={renderAction?.(tool)}
+              />
+            )}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function ConnectorResources({
+  kit,
+  detail,
+  account,
+  installation,
+  ...toolProps
 }: ConnectorToolProps & {
   kit: HomeConnectorCatalogItem;
   detail: HomeConnectorDetail;
   account?: HomeConnectorAccount;
   installation?: HomeConnectorInstallation;
 }) {
-  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [skillsExpanded, setSkillsExpanded] = useState(false);
   const installationId = installation?.id;
   const skills = detail.skills || [];
@@ -741,91 +847,14 @@ export function ConnectorResources({
   return (
     <>
       {installationId && (
-        <section className="connector-tools-section" aria-label={commonText('tools')}>
-          <div className="connector-section-heading">
-            <h4>{commonText('tools')}</h4>
-            <div className="connector-action-row">
-              {(onEnableAll || enablingAll) && (
-                <button
-                  type="button"
-                  disabled={busy || toolsLoading || enablingAll || toolBusy.size > 0}
-                  onClick={onEnableAll}
-                >
-                  {enablingAll ? t('enabling') : t('enableAll')}
-                </button>
-              )}
-              <button
-                type="button"
-                className="connector-refresh"
-                aria-label={t('refreshTools')}
-                onClick={() => onLoadTools(installationId, true)}
-                disabled={busy || toolsLoading || enablingAll}
-              >
-                <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+        <ConnectorTools installationId={installationId} {...toolProps}>
           {!account?.usable && <p className="field-help">{t('accountExpired')}</p>}
           {installation && installation.desired_state !== 'enabled' && (
             <p className="field-help" role="status">
               {t('reconnectDisabledAccount')}
             </p>
           )}
-          <div className="connector-tools">
-            <button
-              className="connector-tools-toggle"
-              type="button"
-              aria-expanded={toolsExpanded}
-              onClick={() => setToolsExpanded((value) => !value)}
-            >
-              <span className={!tools && !toolsLoading ? 'form-error' : undefined}>
-                {tools
-                  ? t('enabledCount', {
-                      length: tools.filter((tool) => tool.enabled).length,
-                      length2: tools.length,
-                    })
-                  : toolsLoading
-                    ? t('loadingTools')
-                    : t('loadFailed')}
-              </span>
-              <Icon
-                className="connector-line-icon"
-                name="chevron-down"
-                aria-hidden="true"
-                style={{ transform: toolsExpanded ? 'rotate(180deg)' : undefined }}
-              />
-            </button>
-            {toolsError && (
-              <p className="form-error" role="alert">
-                {toolsError}
-              </p>
-            )}
-            {toolsExpanded && tools?.some((tool) => tool.enabled && !tool.available) && (
-              <p className="field-help">{t('someEnabledToolsAreUnavailableCheck')}</p>
-            )}
-            {toolsExpanded && tools && tools.length > 0 && (
-              <ConnectorToolList
-                key={installationId}
-                tools={tools}
-                searchText={(tool) => `${tool.action} ${tool.export} ${tool.description}`}
-                renderTool={(tool) => (
-                  <ConnectorToolRow
-                    key={toolKey(tool)}
-                    installationId={installationId}
-                    tool={tool}
-                    disabled={
-                      busy ||
-                      enablingAll ||
-                      toolBusy.has(toolKey(tool)) ||
-                      (!tool.enabled && !tool.account_authorized)
-                    }
-                    onToggle={onToggleTool}
-                  />
-                )}
-              />
-            )}
-          </div>
-        </section>
+        </ConnectorTools>
       )}
       <section className="connector-info-section">
         <h4 className="connector-apps-heading">

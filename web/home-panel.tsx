@@ -9,7 +9,11 @@ import { beingTabs } from '../desktop/renderer/app/components/workspace-options'
 import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
-import { AppTools } from './app-tools';
+import { AppBack, AppTools } from './app-tools';
+import { FeishuDetail } from '../desktop/renderer/connectors/components/feishu-detail';
+import { useFeishuCatalog } from '../desktop/renderer/connectors/hooks/use-feishu-catalog';
+import { isFeishuEntry } from '../desktop/renderer/connectors/models/catalog';
+import { createFeishuClient } from './feishu';
 import { phoneQuery } from './viewport';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { lazy, Suspense, useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
@@ -175,7 +179,15 @@ export function HomePanel({
               />
             </Suspense>
           ) : section === 'apps' ? (
-            <Apps key={connection.endpoint} connection={connection} town={town} />
+            <Apps
+              key={JSON.stringify([
+                connection.endpoint,
+                connection.portalAccount?.user,
+                connection.beingId,
+              ])}
+              connection={connection}
+              town={town}
+            />
           ) : me?.being && me.computer_enabled ? (
             <Computer
               key={connection.endpoint}
@@ -229,7 +241,9 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
   const search = missing ? '' : query;
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<
-    { account: string; profile: string } & Awaited<ReturnType<typeof catalog>>
+    { account: string; profile: string; feishu: ReturnType<typeof createFeishuClient> } & Awaited<
+      ReturnType<typeof catalog>
+    >
   >();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -246,7 +260,12 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
           const me = await appIdentity(connection, signal);
           const result = await catalog(connection, signal, search);
           if (signal.aborted) return;
-          setPage({ ...result, account: me.user.id, profile: me.being!.id });
+          setPage({
+            ...result,
+            account: me.user.id,
+            profile: me.being!.id,
+            feishu: createFeishuClient(connection, me.user.id, me.being!.id, revision, signal),
+          });
           if (!result.kits) {
             setMissing(true);
             setError(t('cloudCatalogUnavailable'));
@@ -273,17 +292,43 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
     setMissing(false);
     setRevision((value) => value + 1);
   };
+  const { visible } = useFeishuCatalog(
+    page?.kits?.enabled ? page.feishu.resources : undefined,
+    page?.kits?.items ?? [],
+    page?.installations ?? [],
+    query,
+    selected,
+  );
   if (selected && page)
     return (
       <div data-no-swipe>
-        <AppTools
-          kit={selected}
-          scope={{ connection, account: page.account, profile: page.profile }}
-          back={(changed) => {
-            setSelected(undefined);
-            if (changed) load();
-          }}
-        />
+        {isFeishuEntry(selected) ? (
+          <div className="connector-settings web-app-detail">
+            <FeishuDetail
+              kit={selected}
+              resources={page.feishu.resources}
+              api={page.feishu.api}
+              back={
+                <AppBack
+                  onClick={() => {
+                    setSelected(undefined);
+                    load();
+                  }}
+                />
+              }
+              onLegacy={setSelected}
+            />
+          </div>
+        ) : (
+          <AppTools
+            kit={selected}
+            scope={{ connection, account: page.account, profile: page.profile }}
+            back={(changed) => {
+              setSelected(undefined);
+              if (changed) load();
+            }}
+          />
+        )}
       </div>
     );
   const added =
@@ -295,6 +340,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
         )
       : [];
   const connect = (kit: HomeConnectorCatalogItem) => {
+    if (isFeishuEntry(kit)) return setSelected(kit);
     window.open(installURL(connection, kit.release_id), '_blank', 'noopener,noreferrer');
   };
   return (
@@ -348,7 +394,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       {missing && town && runtimeFilter === 'all' && <GroveDirectory town={town} query={query} />}
       {page?.kits && (
         <ConnectorCatalog
-          catalog={page.kits.items}
+          catalog={visible}
           localUnavailable={t('desktopOnly')}
           installations={page.installations}
           installationsAvailable={page.installationsAvailable}

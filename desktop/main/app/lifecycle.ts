@@ -2,7 +2,8 @@ import { HOME_SCHEME } from '../../shared/home/api';
 import { setConfirmationsBlocked, showConfirmation } from './confirmation';
 import { t } from '../locales/app';
 import { homeFileReference } from '../../shared/files/being';
-import { app, BrowserWindow, dialog, type Tray } from 'electron';
+import { feishuAppId, feishuChatUrl } from '../../shared/home/feishu';
+import { app, BrowserWindow, dialog, shell, type Tray } from 'electron';
 import type { ClientBrowser } from '../browser/browser';
 import { installerTarget } from '../updates/installer-events';
 import type { ClientErrorLog } from './error-log';
@@ -229,6 +230,11 @@ export class DesktopLifecycle {
         try {
           if (homeFileReference(url)) return;
           const parsed = new URL(url);
+          const appId = parsed.searchParams.get('appId');
+          if (appId && feishuAppId.test(appId) && url === feishuChatUrl(appId)) {
+            void shell.openExternal(url).catch(() => this.browser?.open(url));
+            return;
+          }
           if (['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password)
             this.browser?.open(url);
         } catch {

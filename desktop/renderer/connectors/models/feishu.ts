@@ -1,0 +1,53 @@
+import type { FeishuBot, FeishuReadTool } from '../../../shared/home/feishu';
+import { t } from '../../locales/home';
+
+export function feishuStatus(state: FeishuBot['state']) {
+  return t(
+    (
+      {
+        not_connected: 'fsNotConnected',
+        pending: 'fsPending',
+        check_app: 'fsCheck',
+        expired: 'fsExpired',
+        starting: 'fsStarting',
+        connected: 'fsOnline',
+        disabled: 'fsStopped',
+        offline: 'fsOffline',
+      } as const
+    )[state],
+  );
+}
+
+const scopes: Record<FeishuReadTool, string> = {
+  list_chats: 'im:chat:read',
+  search_chats: 'im:chat:read',
+  list_messages: 'im:message:readonly + im:message.group_msg',
+  get_message: 'im:message:readonly + im:message.group_msg',
+  get_wiki_node: 'wiki:node:read',
+  fetch_document: 'docx:document:readonly',
+};
+
+export function feishuError(error: unknown, read?: FeishuReadTool) {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  switch (code) {
+    case 'feishu_bot_permission_denied':
+      return read ? t('fsScope', { scope: scopes[read] }) : t('fsDenied');
+    case 'feishu_bot_no_being':
+      return t('fsNoBeing');
+    case 'home_session_changed':
+    case 'feishu_bot_changed':
+      return t('fsChanged');
+    case 'feishu_bot_invalid_credentials':
+      return t('fsCredentials');
+    case 'feishu_bot_in_use':
+      return t('fsInUse');
+    case 'feishu_bot_profile_unavailable':
+      return t('fsProfile');
+    case 'feishu_gateway_unavailable':
+      return t('fsGateway');
+    case 'feishu_bot_unavailable':
+      return t('fsUnavailable');
+    default:
+      return read ? t('fsReadFailed') : t('fsError');
+  }
+}

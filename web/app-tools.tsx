@@ -27,6 +27,27 @@ type Detail = Extract<HomeAppDetail, { kind: 'cloud_connector' }>;
 const root = (id: string) => '/v1/me/kit-installations/' + encodeURIComponent(id);
 const idleTools = new Set<string>();
 
+export function AppBack({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      className="web-app-back"
+      type="button"
+      aria-label={t('backToApps')}
+      title={t('backToApps')}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <Icon
+        className="connector-line-icon"
+        name="chevron-left-20"
+        width="22"
+        height="22"
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
 export function AppTools({
   kit,
   scope,
@@ -231,22 +252,7 @@ export function AppTools({
     <div className="connector-settings web-app-detail">
       <div className="connector-detail">
         <div className="connector-detail-heading">
-          <button
-            className="web-app-back"
-            type="button"
-            aria-label={t('backToApps')}
-            title={t('backToApps')}
-            onClick={() => back(changed.current)}
-            disabled={busy}
-          >
-            <Icon
-              className="connector-line-icon"
-              name="chevron-left-20"
-              width="22"
-              height="22"
-              aria-hidden="true"
-            />
-          </button>
+          <AppBack onClick={() => back(changed.current)} disabled={busy} />
           <ConnectorIcon name={app.name} iconURL={kit.icon_url} />
           <div className="connector-detail-name">
             <h3>{detail?.name || app.name}</h3>

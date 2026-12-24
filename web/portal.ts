@@ -1,3 +1,4 @@
+import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { llmMethods } from '../desktop/shared/llm';
 import { connectorGuide } from '../desktop/shared/chat/connectors';
 import { fitsInlineGuide, withConnectorGuidance } from '../desktop/shared/chat/guide';
@@ -103,10 +104,8 @@ export async function portalResponse(
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     if (data?.error === 'reauthentication_required') verification(portal, user);
-    throw new PortalError(
-      response.status,
-      typeof data?.error === 'string' ? data.error : undefined,
-    );
+    const code = path === feishuBotPath ? (data?.error?.code ?? data?.error) : data?.error;
+    throw new PortalError(response.status, typeof code === 'string' ? code : undefined);
   }
   return response;
 }
