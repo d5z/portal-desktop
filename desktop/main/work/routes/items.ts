@@ -16,15 +16,16 @@ import {
   workRunScene,
   workStages,
   workVerdicts,
+  type WorkDeliveryFile,
   type WorkItem,
   type WorkOrderGroup,
   type WorkQuestion,
   type WorkStage,
 } from '../../../shared/work/domain';
 import { directoryProject } from '../../agent-bridge/project-identity';
-import { archiveWorkDelivery, compareWorkFiles } from '../deliveries';
+import { archiveWorkDelivery, compareWorkFiles, workDeliveryFileLimit } from '../deliveries';
 import { AgentError } from '../../agent-bridge/protocol';
-import { queueBlocker, recordWorkExecution, setWorkStage } from '../execution';
+import { queueBlocker, setWorkStage, supplementWorkDelivery } from '../execution';
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
@@ -38,6 +39,13 @@ import { savePlan } from './plan';
 import { checkWorkDependencyCycle, creationRequest, linkWorkGoal, savedCreation } from '../items';
 import { saveTask } from './save-task';
 import { readItem } from './read-item';
+
+// Only a pending delivery can be revised. After acceptance, attachments are task materials.
+function pendingDelivery(item: WorkItem) {
+  const last = item.executions?.at(-1);
+  if (item.stage === 'review' && last?.status === 'done' && !workAwaitingContinuation(last))
+    return workLatestDelivery(item);
+}
 
 export async function itemRequest(
   ctx: WorkState,
@@ -336,6 +344,7 @@ export async function itemRequest(
         owner.stage !== 'review' ||
         !ctx.host.sceneIds().includes(scene) ||
         !beingReviewState(owner) ||
+        workLatestDelivery(owner)?.resultId !== callback.resultId ||
         callback.resultId !== input?.resultId ||
         (owner.planHistory?.at(-1)?.version ?? 1) !== input.expectedVersion
       )
@@ -493,12 +502,12 @@ export async function itemRequest(
     let value = typeof input?.value === 'string' ? input.value.trim() : '';
     if (!value || value.length > (action === 'notes' ? 8000 : 2048))
       throw new AgentError(t('enterValidContent'), 400);
-    let archive: Awaited<ReturnType<typeof archiveWorkDelivery>>;
-    const lastResult = item.stage !== 'in_progress' ? item.executions?.at(-1) : undefined;
+    let archive: WorkDeliveryFile | undefined;
+    const delivery = pendingDelivery(item);
     if (
       action === 'artifacts' &&
       input.result_id !== undefined &&
-      (!lastResult || input.result_id !== lastResult.resultId)
+      input.result_id !== delivery?.resultId
     )
       throw new AgentError(t('latestRunOnly'), 409);
     if (action === 'artifacts') {
@@ -512,9 +521,9 @@ export async function itemRequest(
         const snapshot = await workSnapshot(ctx);
         const projectId = snapshot.items?.find((owner) => owner.id === id)?.projectId;
         const project = snapshot.projects.find((row) => row.id === projectId);
-        const taskId = lastResult?.taskId || item.activeRun?.taskId || item.runIds.at(-1);
+        const taskId = delivery?.taskId || item.activeRun?.taskId || item.runIds.at(-1);
         const directory =
-          data.results.find((result) => result.id === lastResult?.resultId)?.workdir ||
+          data.results.find((result) => result.id === delivery?.resultId)?.workdir ||
           snapshot.tasks.find((task) => task.id === taskId)?.workdir ||
           item.executionDirectory?.directory ||
           item.workspace?.directory ||
@@ -525,20 +534,27 @@ export async function itemRequest(
           throw new AgentError(t('existingFileRequired'), 400);
         value = file;
         ctx.checkRequest(endpoint, request.signal);
-        if (
-          lastResult?.status === 'done' &&
-          !workAwaitingContinuation(lastResult) &&
-          !lastResult.files?.some((saved) => saved.source === file)
-        )
+        if (delivery) {
+          if (
+            delivery.files &&
+            delivery.files.length >= workDeliveryFileLimit &&
+            !delivery.files.some((saved) => saved.source === file)
+          )
+            throw new AgentError(
+              t('deliveryFileLimit', { limit: workDeliveryFileLimit, files: value }),
+              400,
+            );
           archive = await archiveWorkDelivery(
             path.join(ctx.projectDirectory, 'deliveries'),
             directory,
             file,
           );
+        }
       }
     }
     const updated = await ctx.updateRequest(endpoint, request, (current) => {
-      const saved = current.items.find((row) => row.id === id)!;
+      const saved = current.items.find((row) => row.id === id);
+      if (!saved) throw new AgentError(t('workItemNotFound'), 404);
       if (action === 'notes') {
         if (savedCreation(current, appendRequest)) return saved;
         saved.notes.push({ text: value, at: Date.now() });
@@ -547,17 +563,24 @@ export async function itemRequest(
             id,
             fingerprint: appendRequest.fingerprint,
           };
-      } else if (!saved.artifacts.includes(value)) saved.artifacts.push(value);
-      if (
-        archive &&
-        saved.stage !== 'in_progress' &&
-        saved.executions?.at(-1)?.resultId === lastResult?.resultId
-      ) {
-        const result = current.results.find((row) => row.id === lastResult?.resultId);
-        if (result && !result.files?.some((file) => file.source === archive!.source)) {
-          result.files = [...(result.files || []), archive];
-          recordWorkExecution(saved, result);
+      } else {
+        // The file copy runs outside the ledger transaction. Check its target again before commit.
+        if (archive || input.result_id !== undefined) {
+          const pending = pendingDelivery(saved);
+          if (
+            ctx.startingItems.has(endpoint + ':' + id) ||
+            saved.handoff?.status === 'starting' ||
+            !pending ||
+            pending.resultId !== delivery?.resultId
+          )
+            throw new AgentError(t('deliveryStatusChanged'), 409);
+          if (archive) {
+            const result = current.results.find((row) => row.id === pending.resultId);
+            if (!result) throw new AgentError(t('deliveryStatusChanged'), 409);
+            supplementWorkDelivery(current, saved, pending, result, archive);
+          }
         }
+        if (!saved.artifacts.includes(value)) saved.artifacts.push(value);
       }
       saved.updatedAt = Date.now();
       return saved;

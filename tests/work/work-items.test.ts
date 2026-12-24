@@ -1720,7 +1720,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     bridge.invalidate();
     await Promise.all([network.collectResults(), network.collectResults()]);
     expect(submitted.map(task => task.executor)).toEqual(['codex', 'deepseek']);
-    expect(submitted[1].brief).toContain(path.join(submitted[0].workdir!, 'release.zip'));
+    expect(submitted[1].brief).not.toContain(path.join(submitted[0].workdir!, 'release.zip'));
     expect(submitted[1].brief).not.toContain('first result');
     await expect(command('automate', { item_id: primary.id, scene_id: 'scene', handoff: null })).rejects.toThrow('请等待本轮审核结束');
     verdicts.set(submitted[1].id, 'Reviewer evidence only');
@@ -1758,6 +1758,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(submitted[3].brief).toContain(primary.title);
     const archivedZip = items.find(item => item.id === primary.id)?.executions?.[0].files?.find(file => file.name === 'release.zip');
     expect(archivedZip).toBeDefined();
+    expect(submitted[1].brief).toContain(archivedZip!.path);
     expect(submitted[3].brief).toContain(archivedZip!.path);
     expect(submitted[3].brief).not.toContain('first result');
     expect(submitted[3].brief).not.toContain('Reviewer evidence only');

@@ -118,6 +118,7 @@ export function historyIdentity(message: HistoryMessage, scene = messageScene(me
         : undefined,
     historySeq: Number(message.seq) || undefined,
     attachmentRef: message.attachmentRef,
+    imageSource: message.imageSource,
     missingImage: message.missingImage,
     connectorRecords: message.connectorRecords,
     timestamp: formatHistoryTime(message.at),
@@ -350,14 +351,86 @@ export function createHistoryReconciler(
     changed();
   }
 
+  // A tentative caption is a real history row. Keep its place, but let the
+  // original upload (including its request and reply links) follow its receipt.
+  function detachCaption(photo: Message) {
+    if (!photo.historySeq) return;
+    const caption: Message = {
+      kind: 'message',
+      id: `message-${options.nextId()}`,
+      role: 'user',
+      historySeq: photo.historySeq,
+      sceneId: photo.sceneId,
+      sceneLabel: photo.sceneLabel,
+      text: photo.text,
+      archived: photo.archived,
+      timestamp: photo.timestamp,
+      createdAt: photo.createdAt,
+      label: photo.label,
+      consecutive: photo.consecutive,
+      streaming: false,
+    };
+    state.items.splice(state.items.indexOf(photo), 0, caption);
+    delete photo.historySeq;
+    return caption;
+  }
+
   function mergePersistedHistory(row: HistoryMessage) {
     resolvePersistedGroup(row);
-    const message = state.items.find(
+    let message = state.items.find(
       (item): item is Message =>
         item.kind === 'message' &&
         item.historySeq === Number(row.seq) &&
         item.role === (row.role === 'user' ? 'user' : 'being'),
     );
+    const image = row.attachmentRef && imageMessageId.test(row.attachmentRef);
+    // A search or pagination read can finish after a newer, authoritative page.
+    if (
+      image &&
+      row.imageSource !== 'client_ref' &&
+      state.items.some(
+        (item) =>
+          item.kind === 'message' &&
+          item.imageSource === 'client_ref' &&
+          item.sceneId === row.scene_id &&
+          (item.historySeq === row.seq || item.attachmentRef === row.attachmentRef),
+      )
+    ) {
+      delete row.attachmentRef;
+      delete row.imageSource;
+    } else if (image && row.imageSource !== 'caption') {
+      if (
+        message?.imageSource === 'caption' &&
+        message.attachmentUploads &&
+        message.attachmentRef !== row.attachmentRef
+      )
+        message = detachCaption(message);
+      const photo = state.items.find(
+        (item): item is Message =>
+          item.kind === 'message' &&
+          (item.imageSource === 'caption' ||
+            (!item.imageSource &&
+              row.imageSource === 'client_ref' &&
+              (!!item.historySeq || (!!message && !!item.attachmentUploads)))) &&
+          item.sceneId === row.scene_id &&
+          item.attachmentRef === row.attachmentRef &&
+          item.historySeq !== row.seq,
+      );
+      if (photo?.attachmentUploads) {
+        detachCaption(photo);
+        localEchoes = localEchoes.filter((echo) => echo.message !== photo);
+        if (message) {
+          moveMessageReferences(new Set([message.id]), photo.id);
+          state.items = state.items.filter((item) => item !== message);
+        }
+        message = photo;
+      } else if (photo) {
+        // Reopened history has no live upload or pending request to move.
+        delete photo.attachmentRef;
+        delete photo.imageSource;
+        options.onUserTextChanged(photo);
+      }
+    }
     if (!message) return false;
     applyHistoryIdentity(message, historyIdentity(row));
     message.historyContentError =
@@ -486,6 +559,7 @@ export function createHistoryReconciler(
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
     if (history.missingImage && !message.attachmentRef) message.missingImage = true;
+    if (history.attachmentRef) message.imageSource = history.imageSource;
     if (history.attachmentRef && message.attachmentRef !== history.attachmentRef) {
       message.missingImage = undefined;
       message.attachmentRef = history.attachmentRef;
@@ -591,6 +665,7 @@ export function createHistoryReconciler(
     text: string,
     scene: MessageScene,
     history: Partial<Message>,
+    batch: HistoryMessage[],
   ) {
     if (role === 'user') {
       const body = visibleMessageText(role, text || '');
@@ -652,9 +727,21 @@ export function createHistoryReconciler(
           !echo.message.queued &&
           imageMessageId.test(echo.message.attachmentRef ?? '') &&
           echo.texts.includes(t) &&
-          Math.abs((history.createdAt ?? Date.now()) - echo.notedAt) <= ECHO_FALLBACK_MS,
+          // Older servers may round timestamps down to a whole second.
+          (history.createdAt === undefined ||
+            Math.floor(history.createdAt / 1000) >= Math.floor(echo.notedAt / 1000)) &&
+          (history.createdAt ?? Date.now()) - echo.notedAt <= ECHO_FALLBACK_MS &&
+          !batch.some(
+            (row) =>
+              row.scene_id === scene.sceneId &&
+              row.attachmentRef === echo.message.attachmentRef &&
+              row.imageSource !== 'caption',
+          ),
       );
-      if (photos.length === 1) match = photos[0];
+      if (photos.length === 1) {
+        match = photos[0];
+        match.echo.message.imageSource = 'caption';
+      }
     }
     if (!match && role === 'being') {
       const fallback = candidates.filter(
@@ -703,7 +790,8 @@ export function createHistoryReconciler(
       ),
     );
     let added = false;
-    for (const message of normalizeHistoryRows(cached, true)) {
+    const rows = normalizeHistoryRows(cached, true);
+    for (const message of rows) {
       // Cache rows can fill gaps anywhere in the timeline. Preserve live bubbles
       // using the same identity/echo reconciliation as network history.
       const marker = isHistoryMarker(message);
@@ -711,14 +799,14 @@ export function createHistoryReconciler(
         if (!marker) mergePersistedHistory(message);
         continue;
       }
+      if (!initial && !marker && mergePersistedHistory(message)) continue;
       const identity = historyIdentity(message);
       if (!initial && marker && mergeContinuationMarker(message.content, identity)) continue;
       const role = message.role === 'user' ? 'user' : 'being';
       if (
         !initial &&
         !marker &&
-        (mergePersistedHistory(message) ||
-          consumeLocalEcho(role, message.content, messageScene(message), identity))
+        consumeLocalEcho(role, message.content, messageScene(message), identity, rows)
       )
         continue;
       const text = marker

@@ -45,6 +45,7 @@
 
   .composer-queue-item {
     flex-shrink: 0;
+    flex-wrap: wrap;
     height: auto;
     min-height: calc(var(--queue-action-size) + 4px);
     gap: var(--space-sm);
@@ -73,7 +74,16 @@
     color: var(--chat-secondary);
   }
 
+  // Leave enough space for a usable preview when the status and controls wrap.
+  .composer-queue-copy {
+    flex-basis: 6em;
+  }
+
   .composer-queue-row-actions {
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--space-xs);
     flex-shrink: 0;

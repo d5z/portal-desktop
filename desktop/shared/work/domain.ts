@@ -222,6 +222,8 @@ export interface WorkRecentArtifact {
 export interface WorkExecutionVersion {
   runPolicy?: import('./executor').WorkRunPolicy;
   resultId: string;
+  /** Adding a file revises the delivery without running its executor again. */
+  supplementOf?: string;
   taskId: string;
   executor: string;
   at: number;
@@ -411,6 +413,17 @@ export function workAwaitingContinuation(
   run?: Pick<WorkExecutionVersion, 'needsInput' | 'progressOnly'>,
 ) {
   return !!(run?.needsInput || run?.progressOnly);
+}
+
+/** Supplements revise a delivery without running the worker or reviewer again. */
+export function workRunExecution(
+  item: Pick<WorkItem, 'executions'>,
+  taskId: string | undefined,
+  latestTurnId?: string,
+) {
+  return item.executions?.findLast(
+    (run) => !run.supplementOf && (run.taskId === taskId || run.taskId === latestTurnId),
+  );
 }
 
 /** Review reports, progress and requests for input are separate from delivery versions. */
@@ -927,6 +940,7 @@ export interface WorkResult {
   delivered?: boolean;
   deferCallback?: boolean;
   executorFailure?: true;
+  deliveryError?: string;
   delivery?: { error: string; retryAt?: number };
   /** Direct callback state reported by the built-in Subagent ledger. */
   internalCallback?: import('../subagent/tasks').TaskCallbackState;

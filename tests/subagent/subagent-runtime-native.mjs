@@ -105,6 +105,8 @@ const readSheet=[
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':total,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(?)',(total,)); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
+let archiveReply,archiveWorkdir;
+const archiveReads=[];
 const reworkQuestions={
  reworkDetails:'报告标题和日期都要改吗？',
  reworkPath:"Please provide the missing path. I haven't changed any files.",
@@ -311,6 +313,25 @@ const server=createServer(async(req,res)=>{
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
   let step=computerModelStep(name,d.tools??[],results,currentMessages)??steps[name]?.[index];
+  let archiveAnswer;
+  if(name==='archiveWorker'||name==='archiveConsumer'){
+   const prompt=d.messages[promptIndex].content.map(block=>block.text).join("\n");
+   const pass=prompt.match(/WORK_REVIEW_PASS sub_[\w-]+/)?.[0];
+   if(!pass && name==='archiveWorker') archiveAnswer=archiveReply;
+   else {
+    const file=prompt.split('\n').find(line=>line.endsWith('agenda.txt')&&line.includes('deliveries'));
+    assert.ok(file,prompt);
+    assert.ok(!prompt.includes('attendance.csv'));
+    if(!index){
+     if(pass)await writeFile(path.join(archiveWorkdir,'agenda.txt'),'CHANGED');
+     step=['portal_file_read',{path:file}];
+    } else {
+     assert.match(results[0].content,/CONFIRMED/);
+     archiveReads.push(file);
+     archiveAnswer=pass||'已核对';
+    }
+   }
+  }
   if(name==='computerParallelScreenshot'&&!index) batch=[step,['portal_file_list',{}]];
   if(name==='crashForeground'||name==='crashBackground'){
    if(!index)step=['portal_exec',script('node crash-probe.cjs '+name,{background:name==='crashBackground'})];
@@ -555,6 +576,7 @@ const server=createServer(async(req,res)=>{
    }
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
+  else if(archiveAnswer){chunk({role:'assistant',content:archiveAnswer});chunk({},'stop');}
   else if(reworkQuestions[name]){chunk({role:'assistant',content:reworkQuestions[name]});chunk({},'stop');}
   else {chunk({role:'assistant',content:name.startsWith('workDirectory')?'[交付文件]('+(name==='workDirectoryRework'?'revised.txt':'report.txt')+')':name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
@@ -859,6 +881,46 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).files[0].source,movedReport.source);
  assert.deepEqual((await readdir(root)).filter(name=>name===path.basename(old)),[]);
  console.log('PASS Portal restart, original offline, migrated task rerun, queued task migration and archived bytes');
+ // Portal and Pi execute the actual file operations. The model only chooses tools and replies.
+ const source=await post('work/items',{title:'CASE:archiveWorker',executor:'internal',acceptanceCriteria:['必须交 agenda.txt']});
+ const consumer=await post('work/items',{title:'CASE:archiveConsumer',executor:'internal'});
+ const upstream='work/items/'+source.id+'/';
+ const readItem=async item=>(await workNetwork.snapshot()).items.find(row=>row.id===item.id);
+ await post(upstream+'automation',{scene_id,handoff:{executor:'internal',instruction:'检查文件'}});
+ await post('work/items/'+consumer.id+'/automation',{scene_id,wakeup:{kind:'task_done',itemId:source.id,executor:'internal',instruction:'读取议程'}});
+ for(const request_id of ['missing','error','valid']){
+  archiveReply=request_id==='error'?'网络错误，请稍后重试。':'本轮交付：[议程](agenda.txt)。其他任务：`attendance.csv`。';
+  steps.archiveWorker=request_id==='valid'?[['portal_file_write',{path:'agenda.txt',content:'CONFIRMED'}]]:
+   request_id==='missing'?[['portal_file_write',{path:'attendance.csv',content:'UNRELATED'}]]:[];
+  const launch=await post(upstream+'runs',{scene_id,executor:'internal',request_id});
+  assert.equal((await finish(launch)).status,'done');
+  await workNetwork.collectResults();
+  const owner=await readItem(source);
+  if(request_id==='valid')break;
+  archiveWorkdir=owner.executionDirectory.directory;
+  assert.equal(owner.stage,'blocked');
+  assert.equal(owner.executions.at(-1).files,undefined);
+  assert.ok((await blockers()).some(row=>row.reason.includes('agenda.txt')));
+  await post(upstream+'acceptance',{resultId:launch.task_id,expectedVersion:1},409);
+  assert.equal((await readItem(consumer)).stage,'todo');
+  workNetwork=openWorkNetwork();
+ }
+ await workNetwork.collectResults();
+ const pending=await readItem(source);
+ const master=pending.executions.at(-1);
+ assert.equal(master.deliveryVersion,1);
+ assert.equal(master.files.length,1);
+ assert.equal((await finish({task_id:pending.activeRun.taskId})).status,'done');
+ await workNetwork.collectResults();
+ assert.equal((await readItem(source)).acceptedResultId,master.resultId);
+ await post(upstream+'artifacts',{value:'attendance.csv'});
+ workNetwork=openWorkNetwork();
+ await workNetwork.collectResults();
+ assert.equal((await readItem(source)).executions.find(row=>row.resultId===master.resultId).files.length,1);
+ assert.equal((await finish({task_id:(await readItem(consumer)).activeRun.taskId})).status,'done');
+ await workNetwork.collectResults();
+ assert.deepEqual(archiveReads,[master.files[0].path,master.files[0].path]);
+ console.log('PASS missing and error replies blocked, reviewer and consumer read only accepted bytes after source change and late artifact (real Portal + Pi)');
  report.cases.push({name:'work-default-directory',status:'done'});
 }
 async function runBudgetCases() {

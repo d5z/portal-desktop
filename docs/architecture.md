@@ -129,7 +129,9 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，沿用网关的 `msg_` 引用。升级前已上传的附件继续原事务。
 
-旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。缓存保留本机图片引用，重载后仍能显示预览。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
+旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。同批回执先按明确的 `client_ref` 分配图片，按文字匹配的记录会标记来源。后续页面出现明确引用时，[历史同步](../desktop/renderer/chat/history/sync.ts)会同时纠正气泡和 IndexedDB 中的归属，保留原来的纯文字消息。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
+
+[发件箱](../desktop/renderer/chat/runtime/outbox.ts)在打开队列编辑器之前先把草稿写入 IndexedDB。草稿即使为空也暂停发送，刷新、重开或换房间后仍可继续编辑。刷新时若输入还在等待写入，当前标签页在 `pagehide` 时将未提交的草稿暂存于 `sessionStorage`。恢复时核对账号范围、房间、排队记录和版本，只补回仍在暂停的同版草稿。保存后只发送修改稿，Esc 恢复原稿排队，取消排队则删除记录。[队列存储](../desktop/renderer/chat/runtime/queue.ts)在同一个读写事务中核对记录版本并提交变更。多页同时领取时，只有成功写入发送状态的页面会提交请求。
 
 图片预览以 Blob 保存在本机，按历史缓存范围、历史版本、房间和引用读取。桌面端收到回执后若预览写入失败，会提示用户并保留发件箱中的图片。重启时只重试保存预览，不重发消息。缺少引用的旧图文历史保留文字和图片占位。搜索、最近提问和事项来源只读取文字。
 
@@ -294,6 +296,8 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 [交付归档](../desktop/main/work/deliveries.ts)支持逐行列出的工作区相对路径。[待你处理](../desktop/renderer/work/components/attention.tsx)按交付版本列出归档文件，执行说明可展开查看。纯文本交付直接展示正文。[当前交付](../desktop/renderer/shared/components/work-artifact-file.tsx)保留清单中的原件路径 `source` 和快照路径 `path`。预览和定位文件优先用原件，只有文件检查明确返回缺失且用户确认后才改用快照。历史交付、对比和另存版本始终用快照。待验收页与任务小窗只从清单打开文件，执行说明中的路径不作为交付依据。
 
+[结果收集](../desktop/main/work/runs/collection.ts)先确定本轮声明的文件，再逐件归档。明确声明的文件缺失或无法归档时，保留执行记录并提示补交，暂不生成可验收版本。待验收时补件产生新结果 ID 和版本，旧分项判定留在原版。验收后新增的任务资料不改变已验收清单。自动审核和下游派发均引用对应版本的归档路径，子目录中的资源另标工作目录内的相对路径。
+
 “要求修改”在交付所属的执行会话里[起草返工意见](../desktop/renderer/work/models/rework-context.ts)。有退回的分项时带上核对依据，否则填写修改意见后才能发送。草稿优先列出交付文件的原路径。未归档时可从回执中提取本地路径，当前版本没有位置时还会查找同一执行会话已加载的历史交付。路径只提供线索，续聊沿用原工作目录和权限。
 
 [执行回执](../desktop/main/work/execution.ts)中的 `done` 表示本轮执行结束。按返工草稿执行时，文件交付要提供本轮新增或内容有变化的文件链接。纯文本或工作区外的成果要附上内容或修改说明，并在末行写 `WORK_DELIVERED`。需要用户补充时末行写 `WORK_NEEDS_INPUT`。客户端也兼容旧回执中明确要求补充信息或声明未修改文件的中英文表述。等待补充的轮次只记执行历史，保留上一版交付和分项结论，暂停复核。用户在阻塞提示中提交答复后继续原会话。
@@ -372,7 +376,9 @@ Desktop and Web send PNG, JPEG, GIF and WebP images directly to Heart through [c
 
 Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference. Already uploaded files finish their original transaction.
 
-When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. The cache retains the local image reference for reloads.
+When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. An explicit `client_ref` takes precedence over caption matching. When the reference arrives on a later page, [history sync](../desktop/renderer/chat/history/sync.ts) corrects both the visible messages and IndexedDB, preserving the plain text row.
+
+The [outbox](../desktop/renderer/chat/runtime/outbox.ts) persists a draft before opening the queue editor. Even an empty draft pauses delivery across reloads, restarts and room changes. On `pagehide`, a tab uses `sessionStorage` to retain edits still waiting for IndexedDB. Recovery applies them only to the same paused revision in the same account and room. Saving queues the revision, Escape restores the original and cancelling removes the row. The [queue store](../desktop/renderer/chat/runtime/queue.ts) checks each revision and updates the row in one IndexedDB transaction. Only the tab that commits the sending state submits the request.
 
 The client stores preview Blobs locally by history scope, epoch, room and reference. If a preview write fails after admission, desktop shows a warning and retains the bytes in the outbox. On restart it retries only the local write. Legacy image rows without a reference keep their caption and an image placeholder. Search, recent questions and work source lookup read only the text.
 
@@ -525,6 +531,8 @@ Being sets the permission ceiling with Ask every time or Full access. The [execu
 [Work session transport](../desktop/shared/work/transport.ts) keeps native Codex, DeepSeek and Pi requests intact. Other CLIs can accept binary uploads through [single-use receipts](../desktop/main/work/agent-uploads.ts) scoped to the Being, conversation and executor. Receipts expire after 15 minutes. Before `start` or `send` returns, the adapter [copies the files](../desktop/main/agent-bridge/attachments.ts) into a per-turn workspace folder for the CLI and subsequent retries. A retry returns 409 if a copy is missing or its size or SHA-256 digest has changed. Antigravity also receives image blocks when its ACP handshake advertises image support.
 
 Executor adapters use turn-level errors from Codex, DeepSeek and legacy Gemini even when a completion flag is present. Pi uses the Portal ledger. [Antigravity ACP](../desktop/main/agent-bridge/antigravity-acp.ts) sometimes sends a standalone access denial warning followed by `end_turn`. The adapter recognizes this terminal diagnostic on completion, when opening older sessions and during native history replay. A discussion of HTTP 403 or a tool error alone does not fail the turn.
+
+[Result collection](../desktop/main/work/runs/collection.ts) selects the declared files before archiving them. Missing or unreadable outputs block review and leave the execution history available for resubmission. Supplementing a pending delivery creates a new result ID and version. Previous decisions remain on the previous version. Adding task materials after acceptance leaves the accepted list intact. Automated review and downstream dispatch use the same archived paths and identify nested assets by their original relative paths.
 
 Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
 

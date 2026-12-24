@@ -7,6 +7,7 @@ import {
   workItemSignal,
   workInputs,
   workDispatchStatus,
+  workRunExecution,
   workRunQuestions,
   workAcceptedDelivery,
   workLatestDelivery,
@@ -93,10 +94,9 @@ export function workReadTask(
   blocker?: WorkBlocker,
   items: WorkItem[] = [item],
 ) {
-  const execution = item.executions?.at(-1);
-  const runId = item.activeRun?.taskId || item.runIds.at(-1) || execution?.taskId;
+  const runId = item.activeRun?.taskId || item.runIds.at(-1) || item.executions?.at(-1)?.taskId;
   const session = runId ? tasks.get(runId) : undefined;
-  const recorded = execution?.taskId === runId ? execution : undefined;
+  const recorded = workRunExecution(item, runId);
   const active = item.stage === 'in_progress' && item.activeRun;
   const dispatch = workDispatchStatus(item);
   const queued = dispatch === 'queued';

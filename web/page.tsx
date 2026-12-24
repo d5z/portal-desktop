@@ -43,14 +43,7 @@ import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
 import { isChatSceneActivityMap } from '../desktop/shared/chat/activity';
-import {
-  tabs,
-  primaryTab,
-  WebRail,
-  MobileNavigation,
-  TownHome,
-  DiscoverHome,
-} from './screens';
+import { tabs, primaryTab, WebRail, MobileNavigation, TownHome, DiscoverHome } from './screens';
 import logo from '../resources/branding/logo.png';
 import logoWhite from '../resources/branding/logo-white.png';
 import type { InstallController } from './install';

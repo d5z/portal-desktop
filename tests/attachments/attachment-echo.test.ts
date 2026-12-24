@@ -43,6 +43,46 @@ beforeEach(() => {
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals();});
 async function start(){const state=new ChatState();const runtime=createChatRuntime(state);const starting=runtime.start();await vi.advanceTimersByTimeAsync(50);await starting;await vi.advanceTimersByTimeAsync(0);return {state,runtime};}
 describe('desktop attachment queue and echo',()=>{
+  it.each(['same batch', 'next refresh', 'next cached page', 'reference first', 'updated receipt'])(
+    'assigns a photo to its explicit receipt, keeping the identical plain message (%s)',
+    async order => {
+      const {state,runtime}=await start();
+      try {
+        await runtime.send('春季报价单',[{...file(),name:'quote.png',type:'image/png'}]);
+        await vi.advanceTimersByTimeAsync(0);
+        const ref=posts[0].scene_meta.client_ref;
+        const caption={role:'user',content:'春季报价单',scene_id:'room',at:new Date().toISOString()};
+        const plain={...caption,seq:1};
+        const photo={...caption,seq:2,scene_meta:{client_ref:ref}};
+        const users=()=>state.items.filter(i=>i.kind==='message' && i.role==='user');
+        const local=users()[0];
+        const refresh=async()=>{
+          const request=runtime.refreshHistory();
+          await vi.advanceTimersByTimeAsync(50);
+          await request;
+        };
+        if (order==='next cached page') {
+          runtime.revealHistory([plain]);
+          runtime.revealHistory([{...caption,seq:2,attachmentRef:ref}]);
+        } else {
+          if (order!=='same batch') {
+            history=order==='updated receipt' ? [plain, {...caption,seq:2}] : [order==='reference first'?photo:plain];
+            await refresh();
+          }
+          history=[plain,photo];
+          await refresh();
+        }
+        expect(users()).toHaveLength(2);
+        expect(users()[0]).toMatchObject({historySeq:1,text:caption.content});
+        expect(users()[0]).not.toHaveProperty('attachmentRef',ref);
+        expect(users()[0]).not.toHaveProperty('attachmentUploads',expect.any(Array));
+        expect(users()[1]).toBe(local);
+        expect(users()[1]).toMatchObject({historySeq:2,attachmentRef:ref,attachmentUploads:[{name:'quote.png'}]});
+        expect(posts).toHaveLength(1);
+      } finally {runtime.dispose();}
+    },
+  );
+
   it('keeps one photo bubble when history only echoes its caption, without swallowing a repeat', async () => {
     const {state,runtime}=await start();
     try {
@@ -59,14 +99,14 @@ describe('desktop attachment queue and echo',()=>{
     } finally {runtime.dispose();}
   });
 
-  it('ignores older, other-room and conflicting image receipts before a caption-only echo', async () => {
+  it.each([116000, 180000])('ignores older (%i ms), other-room and conflicting image receipts before a caption-only echo', async age => {
     const {state,runtime}=await start();
     try {
       await runtime.send('caption',[{...file(),name:'photo.png',type:'image/png'}]);
       await vi.advanceTimersByTimeAsync(0);
       const row={role:'user',content:'caption',scene_id:'room'};
       history=[
-        {...row,seq:1,at:new Date(Date.now()-180000).toISOString()},
+        {...row,seq:1,at:new Date(Date.now()-age).toISOString()},
         {...row,seq:2,scene_id:'other'},
         {...row,seq:3,scene_meta:{client_ref:'img_'+crypto.randomUUID()}},
         {...row,seq:4,content:posts[0].content},

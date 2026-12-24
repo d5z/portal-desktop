@@ -7,8 +7,14 @@ import {
   type WorkResult,
 } from '../../../shared/work/domain';
 import { archiveWorkDeliveries } from '../deliveries';
-import { agentTaskId, executorFailure } from '../../agent-bridge/protocol';
-import { isReviewRun, queueBlocker, recordWorkExecution, setContinuedRun } from '../execution';
+import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
+import {
+  isReviewRun,
+  queueBlocker,
+  recordWorkExecution,
+  setContinuedRun,
+  workReceiptMarker,
+} from '../execution';
 import { taskDetail } from '../queries/snapshot';
 import { applyRunOutcome, resultStatus } from './lifecycle';
 import { publishResults } from './callbacks';
@@ -232,17 +238,26 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
               : projects.find((row) => row.id === item?.projectId)?.directory);
           result.workdir = directory;
           if (
-            !directory ||
-            (!item && !ctx.projects.ownsExecutionDirectory(endpoint, directory)) ||
+            (!item && (!directory || !ctx.projects.ownsExecutionDirectory(endpoint, directory))) ||
             (item && isReviewRun(item, root))
           )
             return;
-          const files = await archiveWorkDeliveries(
-            path.join(ctx.projectDirectory, 'deliveries'),
-            directory,
-            result.summary,
-          );
-          if (files.length) result.files = files;
+          const marker = workReceiptMarker.exec(result.summary.trim())?.[1];
+          if (marker && marker !== 'WORK_DELIVERED') return;
+          const version = result.planVersion ?? item?.runPlans?.[result.taskId];
+          const plan = item?.planHistory?.find((row) => row.version === version) ?? item;
+          try {
+            const files = await archiveWorkDeliveries(
+              path.join(ctx.projectDirectory, 'deliveries'),
+              directory,
+              result.summary,
+              plan,
+            );
+            if (files.length) result.files = files;
+          } catch (error) {
+            if (!(error instanceof AgentError)) throw error;
+            result.deliveryError = error.message;
+          }
         }),
     );
   }

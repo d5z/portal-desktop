@@ -20,6 +20,8 @@ export interface HistoryMessage {
   scene_id?: string;
   scene_label?: string;
   attachmentRef?: string;
+  /** A legacy caption match can be superseded by a later client_ref. */
+  imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   connectorRecords?: ChatConnectorRecord[];
   proactive?: boolean;
@@ -36,9 +38,17 @@ export function mergeHistoryRow(
     role: incoming.role,
     content: incoming.content.trim() ? incoming.content : previous?.content || incoming.content,
   };
-  const ref = incoming.attachmentRef ?? previous?.attachmentRef;
-  if (row.role === 'user' && ref) row.attachmentRef = ref;
-  else if (incoming.missingImage || previous?.missingImage) row.missingImage = true;
+  const attachment =
+    previous?.attachmentRef &&
+    (!incoming.attachmentRef ||
+      incoming.imageSource === 'caption' ||
+      (previous.imageSource === 'client_ref' && incoming.imageSource !== 'client_ref'))
+      ? previous
+      : incoming;
+  if (row.role === 'user' && attachment.attachmentRef) {
+    row.attachmentRef = attachment.attachmentRef;
+    if (attachment.imageSource) row.imageSource = attachment.imageSource;
+  } else if (incoming.missingImage || previous?.missingImage) row.missingImage = true;
   const proactive = incoming.proactive ?? previous?.proactive;
   if (typeof proactive === 'boolean') row.proactive = proactive;
   for (const key of ['at', 'from', 'type', 'scene_id', 'scene_label'] as const) {
@@ -50,6 +60,24 @@ export function mergeHistoryRow(
   }
   if (previous?.connectorRecords) row.connectorRecords = previous.connectorRecords;
   return row;
+}
+
+// Old caches kept the reference without its source. Only a server receipt can
+// disambiguate two such rows, regardless of which one has the higher sequence.
+function clearDisplacedImage(row: HistoryMessage, receipts: HistoryMessage[]) {
+  if (
+    row.attachmentRef &&
+    row.imageSource !== 'client_ref' &&
+    receipts.some(
+      (receipt) =>
+        receipt.scene_id === row.scene_id &&
+        receipt.attachmentRef === row.attachmentRef &&
+        receipt.seq !== row.seq,
+    )
+  ) {
+    delete row.attachmentRef;
+    delete row.imageSource;
+  }
 }
 
 export function normalizeHistoryRows(
@@ -85,6 +113,12 @@ export function normalizeHistoryRows(
       role,
       content,
       attachmentRef,
+      imageSource:
+        message.scene_meta?.client_ref && attachmentRef && imageMessageId.test(attachmentRef)
+          ? 'client_ref'
+          : includeLocalRecords
+            ? message.imageSource
+            : undefined,
       missingImage:
         role === 'user' &&
         !attachmentRef &&
@@ -94,7 +128,12 @@ export function normalizeHistoryRows(
       row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
   }
-  return [...rows.values()].sort((a, b) => a.seq - b.seq);
+  const ordered = [...rows.values()].sort((a, b) => a.seq - b.seq);
+  if (includeLocalRecords) {
+    const receipts = ordered.filter((row) => row.imageSource === 'client_ref');
+    for (const row of ordered) clearDisplacedImage(row, receipts);
+  }
+  return ordered;
 }
 
 export function historyCacheDatabaseName(endpoint: string) {
@@ -566,13 +605,51 @@ export class HistoryCache {
       const done = transactionDone(tx);
       void done.catch(() => {});
       const store = tx.objectStore('messages');
+      const meta = tx.objectStore('meta');
+      const receipts = rows.filter((row) => row.imageSource === 'client_ref');
       for (const m of rows) {
         // Read/merge/write within one transaction; concurrent pages cannot
         // erase scene metadata or any row absent from the incoming page.
         const previous = store.get(m.seq);
-        previous.onsuccess = () => store.put(mergeHistoryRow(previous.result, m));
+        previous.onsuccess = () => {
+          const row = mergeHistoryRow(previous.result, m);
+          clearDisplacedImage(row, receipts);
+          if (!row.scene_id || !row.attachmentRef || !imageMessageId.test(row.attachmentRef))
+            return store.put(row);
+          // Keep the confirmed sequence across restarts. Pending caption keys
+          // share its prefix, so a later receipt only reads that photo's claims.
+          const key = ['image-ref', row.scene_id, row.attachmentRef];
+          if (row.imageSource !== 'client_ref') {
+            const owner = meta.get(key);
+            owner.onsuccess = () => {
+              if (!owner.result) meta.put({ key: [...key, row.seq], seq: row.seq });
+              else if (owner.result.seq !== row.seq) {
+                delete row.attachmentRef;
+                delete row.imageSource;
+              }
+              store.put(row);
+            };
+            return;
+          }
+          store.put(row);
+          meta.put({ key, seq: row.seq });
+          const range = IDBKeyRange.bound([...key, 0], [...key, Infinity]);
+          const claims = meta.getAll(range);
+          meta.delete(range);
+          claims.onsuccess = () => {
+            for (const { seq } of claims.result) {
+              if (seq === row.seq) continue;
+              const old = store.get(seq);
+              old.onsuccess = () => {
+                const prior: HistoryMessage = old.result;
+                if (!prior) return;
+                clearDisplacedImage(prior, [row]);
+                store.put(prior);
+              };
+            }
+          };
+        };
       }
-      const meta = tx.objectStore('meta');
       const previous = meta.get('state');
       previous.onsuccess = () => {
         if (

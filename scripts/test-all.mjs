@@ -138,6 +138,7 @@ try {
   await step('intelligent-ui-chat', process.execPath, ['tests/intelligent-ui/intelligent-ui-chat.mjs']);
   await step('intelligent-ui-surfaces', process.execPath, ['tests/intelligent-ui/intelligent-ui-surfaces.mjs']);
   await step('chat-send-queue', process.execPath, ['tests/chat/chat-send-queue.mjs']);
+  await step('chat-queue-recovery', process.execPath, ['tests/chat/chat-queue-recovery.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);

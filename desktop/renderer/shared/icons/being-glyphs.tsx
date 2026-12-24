@@ -98,7 +98,7 @@ export const beingGlyphs = {
   ),
   stop: glyph(
     16,
-    <rect x="4.500" y="4.500" width="7" height="7" rx="1.500" fill="currentColor" stroke="none" />,
+    <rect x="4" y="4" width="8" height="8" rx="1.500" fill="currentColor" stroke="none" />,
   ),
   clock: glyph(
     16,

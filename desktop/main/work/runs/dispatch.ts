@@ -4,6 +4,7 @@ import { t } from '../../locales/work';
 import { t as sharedText } from '../../../shared/locales/work';
 import { rootTaskId } from '../queries/tasks';
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import {
   workDirectoryMode,
@@ -340,10 +341,16 @@ export async function startItem(
       const outcome = delivery
         ? data.results.find((result) => result.id === delivery.resultId)
         : data.results.findLast((result) => result.taskId === taskId);
-      const files = (delivery?.files || outcome?.files)?.map((file) =>
-        review ? file.source : file.path,
-      );
-      const text = files?.length ? files.join('\n') : outcome?.summary;
+      // Review and downstream work read the same files, even if the worktree changes.
+      const files = (delivery?.files || outcome?.files)?.map((file) => {
+        const relative = outcome?.workdir && path.relative(outcome.workdir, file.source);
+        return relative && relative !== file.name
+          ? executorPrompt.snapshotName(relative.split(path.sep).join('/')) + file.path
+          : file.path;
+      });
+      const text = files?.length
+        ? executorPrompt.snapshotInput + files.join('\n')
+        : outcome?.summary;
       const limit = review ? 1400 : 300;
       const excerpt =
         !files?.length && text && text.length > limit ? '…' + text.slice(-limit) : text;
@@ -421,7 +428,7 @@ export async function startItem(
         .filter((check) => check.verdict !== 'pass')
         .map((check) => executorPrompt.recheck(check.index, check.evidence)),
       ...(delivery?.files?.map((file) => file.source) || []),
-      ...current.artifacts.slice(-5),
+      ...(reviewTarget?.files?.length ? [] : current.artifacts.slice(-5)),
     ];
     for (const input of new Set(inputs)) {
       if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= workDispatchBytes)

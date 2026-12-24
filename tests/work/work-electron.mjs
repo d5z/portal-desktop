@@ -2607,7 +2607,7 @@ workTest: try {
     const exchange = await runBookExchange({app, page, bookModel, callWork, projectDirectory, output, tasks, details, verifyDeliveryLink: attentionDelivery});
     if (attentionDelivery) {
       const { runAttentionDelivery } = await import('../support/work-attention-delivery.mjs');
-      await runAttentionDelivery({ app, page, callWork, exchange });
+      await runAttentionDelivery({ app, page, callWork, exchange, tasks, details });
     }
     assert.deepEqual(errors, []);
     break workTest;

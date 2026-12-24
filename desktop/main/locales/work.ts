@@ -222,8 +222,8 @@ export const messages = {
     zh: '给已有任务添加备注。逐项验收结论和证据用 delivery.review-criterion 写入对应交付。',
   },
   taskArtifactHelp: {
-    en: 'Register the path of an existing artifact. Pass result_id to link it to a delivery receipt.',
-    zh: '给任务登记已实际生成的产物路径，可传 result_id 关联交付回执。',
+    en: 'Register an existing artifact. Adding a file during review creates a new delivery version. Pass result_id to target the pending delivery, then read the new ID before reviewing it. Accepted deliveries stay unchanged.',
+    zh: '给任务登记已生成的产物路径。待验收时新增文件会生成新交付版本，可传 result_id 指定当前待验收交付。补件后请重读新交付 ID 并重新核验。已验收版本保持不变。',
   },
   taskAskHelp: {
     en: 'For questions before dispatch, omit blocking and wait for the user’s answer before calling run.start. If an existing run needs an answer to continue, set blocking:true only in the conversation that owns the current run. That conversation receives a receipt when the user answers.',
@@ -1419,6 +1419,33 @@ export const messages = {
 
   // Run history and deliverables
   bothVersionsAreIdentical: { en: 'Both versions are identical.', zh: '两版文件内容相同。' },
+  deliveryInvalidPath: {
+    en: 'Invalid file path “{file}”. Link to a file with an extension.',
+    zh: '文件路径「{file}」无效，请提供带扩展名的文件链接。',
+  },
+  deliveryFileMissing: {
+    en: 'File does not exist — {file}',
+    zh: '文件不存在，无法归档「{file}」。',
+  },
+  deliveryFileDenied: {
+    en: 'Permission denied while archiving {file}.',
+    zh: '权限不足，无法归档「{file}」。',
+  },
+  deliveryNotFile: {
+    en: 'Expected a regular file for {file}.',
+    zh: '「{file}」是目录或非常规文件。',
+  },
+  deliveryOutsideFolder: {
+    en: '{file} is outside the working folder.',
+    zh: '「{file}」位于工作目录之外。',
+  },
+  deliveryTooLarge: { en: '{file} exceeds 32 MiB.', zh: '「{file}」超过 32 MiB。' },
+  deliveryArchiveFailed: { en: 'Could not archive {file}.', zh: '无法归档「{file}」。' },
+  deliveryFileLimit: {
+    en: 'A delivery can include up to {limit} files. Package these extra files with the others and resubmit — {files}',
+    zh: '每次最多交付 {limit} 个文件，超出上限的文件有 {files}。请打包后重新交付。',
+  },
+  requiredFileMissing: { en: 'Required file missing — {file}', zh: '未收到必交文件「{file}」。' },
   fileTooLarge: {
     en: 'This file is large. Open the archived version to view it.',
     zh: '文件较大，可打开归档版本查看。',

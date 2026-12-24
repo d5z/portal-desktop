@@ -1,5 +1,5 @@
 import { t } from '../../locales/work';
-import { workAcceptedDelivery, type WorkItem } from '../../../shared/work/domain';
+import { workAcceptedDelivery, workRunExecution, type WorkItem } from '../../../shared/work/domain';
 import { workSessionStages, workStatus } from '../../../shared/work/view';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -26,7 +26,7 @@ export function WorkTaskCheckpoints({
     { kind: 'worker', id: workflow.workerTaskId, label: t('run') },
     { kind: 'review', id: workflow.reviewTaskId, label: t('automaticReview') },
   ].map((step) => {
-    const execution = item.executions?.findLast((run) => run.taskId === step.id);
+    const execution = workRunExecution(item, step.id);
     const task = runs.find((run) => run.id === step.id || run.task?.id === step.id)?.task;
     return {
       ...step,

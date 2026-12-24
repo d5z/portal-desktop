@@ -27,7 +27,9 @@ if (deployment?.portal) {
   root.render(
     <main className="web-login web-config-error">
       <p role="alert">{t(deployment ? 'missingHomeConfig' : 'deploymentLoadFailed')}</p>
-      <button className="primary" onClick={() => location.reload()}>{appText('reload')}</button>
+      <button className="primary" onClick={() => location.reload()}>
+        {appText('reload')}
+      </button>
     </main>,
   );
 }

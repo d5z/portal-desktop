@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import {
   workAwaitingContinuation,
   workQuestionMatchesRun,
+  workReviewing,
   workRunQuestions,
   type WorkResult,
 } from '../../../shared/work/domain';
@@ -161,6 +162,9 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       if (workRunQuestions(item).length) return [];
       const run = item.executions?.at(-1);
       if (!run || run.status === 'cancelled') return [];
+      // Portal accepts only one workflow event per built-in run. A supplement can
+      // join an unsent request, but it cannot inherit or resend an earlier review.
+      if (run.supplementOf && !workReviewing(item)) return [];
       if (
         run.status === 'done'
           ? item.stage !== 'review' || !run.deliveryVersion
@@ -292,12 +296,15 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
         if (reviewRuleId && workerResultId) {
           const owner = current.items.find((row) => row.id === itemId);
           const rule = owner?.handoff;
-          if (
-            !rule ||
-            rule.id !== reviewRuleId ||
-            owner?.executions?.at(-1)?.resultId !== workerResultId
-          )
-            continue;
+          const latest = owner?.executions?.at(-1);
+          if (!rule || rule.id !== reviewRuleId || !latest) continue;
+          if (latest.resultId !== workerResultId) {
+            // An addition can commit while Portal is acknowledging the original
+            // review. Record that acknowledgement against the original ID only.
+            const sent = owner.executions?.find((row) => row.resultId === workerResultId);
+            if (!delivery.delivered || !latest.supplementOf || sent?.taskId !== latest.taskId)
+              continue;
+          }
           rule.callback = {
             resultId: workerResultId,
             delivered: delivery.delivered,

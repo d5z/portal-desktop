@@ -1,6 +1,79 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { HistoryCache, mergeHistoryRow, normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
 import { SceneHistoryStatuses } from '../../desktop/renderer/chat/history/scene-history-status';
+import { createHistoryReconciler } from '../../desktop/renderer/chat/history/reconcile';
+import { ChatState, type Message } from '../../desktop/renderer/chat/models/chat';
+
+function imageHistory() {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room'));
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const state = new ChatState();
+  let id = 0;
+  const history = createHistoryReconciler(state, {
+    nextId: () => ++id, selectedScene: () => ({ sceneId: 'room' }), historyOwner: () => null,
+    liveReplyIds: () => new Set(), onStopMarker: vi.fn(), onUserTextChanged: vi.fn(), restoredHistory: new WeakSet(),
+  }, new Map(), () => 0, () => true, vi.fn(), vi.fn());
+  const upload = (name: string) => {
+    const message: Message = {
+      id: name, kind: 'message', role: 'user', text: 'same', sceneId: 'room', timestamp: '', label: 'you',
+      consecutive: false, streaming: false, attachmentRef: 'img_' + crypto.randomUUID(),
+      attachmentUploads: [{ name, size: 3, direct: true }],
+    };
+    state.items.push(message);
+    history.noteLocalEcho('user', message.text, message, message);
+    return message;
+  };
+  return { state, upload, insert: history.insertCachedHistory };
+}
+
+const caption = { role: 'user', scene_id: 'room', content: 'same' };
+
+it.each(['before', 'after'])('ignores an obsolete caption page replayed %s the receipt', order => {
+  const { state, insert } = imageHistory();
+  const ref = 'img_' + crypto.randomUUID();
+  const stale = { ...caption, seq: 1, attachmentRef: ref, imageSource: 'caption' as const };
+  const receipt = { ...caption, seq: 2, attachmentRef: ref, imageSource: 'client_ref' as const };
+  if (order === 'before') insert([stale]);
+  insert([receipt]);
+  insert([stale]);
+  insert([{ ...stale, seq: 2, attachmentRef: 'img_' + crypto.randomUUID() }]);
+  expect(state.items).toHaveLength(2);
+  expect(state.items[0]).not.toHaveProperty('attachmentRef', ref);
+  expect(state.items[1]).toMatchObject({ historySeq: 2, attachmentRef: ref, imageSource: 'client_ref' });
+});
+
+it.each(['same page', 'separate pages'])('keeps both uploads when delayed receipts shift two same-caption photos (%s)', order => {
+  const { state, upload, insert } = imageHistory();
+  const a = upload('a.png');
+  insert([{ ...caption, seq: 1 }]);
+  const b = upload('b.png');
+  insert([{ ...caption, seq: 2 }]);
+  const rows = [a, b].map((message, index) => ({
+    ...caption, seq: index + 2, attachmentRef: message.attachmentRef, imageSource: 'client_ref' as const,
+  }));
+  if (order === 'same page') insert(rows);
+  else for (const row of rows) insert([row]);
+  expect(state.items).toHaveLength(3);
+  expect(state.items[0]).not.toHaveProperty('attachmentUploads');
+  expect(state.items[1]).toBe(a);
+  expect(state.items[2]).toBe(b);
+  for (const [i, message] of [a, b].entries())
+    expect(message).toMatchObject({ historySeq: i + 2, attachmentRef: rows[i].attachmentRef, imageSource: 'client_ref' });
+});
+
+it('moves a tentative upload aside when its sequence receives a different photo', () => {
+  const { state, upload, insert } = imageHistory();
+  const a = upload('a.png');
+  const original = a.attachmentRef;
+  insert([{ ...caption, seq: 1 }]);
+  const b = upload('b.png');
+  insert([{ ...caption, seq: 1, attachmentRef: b.attachmentRef, imageSource: 'client_ref' }]);
+  expect(a.attachmentRef).toBe(original);
+  insert([{ ...caption, seq: 2, attachmentRef: original, imageSource: 'client_ref' }]);
+  expect(state.items).toHaveLength(2);
+  expect(state.items[0]).toBe(b);
+  expect(state.items[1]).toBe(a);
+});
 
 describe('durable history rows', () => {
   it('retains only the attachment identity from transient scene metadata', () => {
@@ -16,7 +89,7 @@ describe('durable history rows', () => {
     const ref = 'img_' + crypto.randomUUID();
     const content = [{type:'text',text:'caption'},{type:'image',media_type:'image/png',data:'YWJj'}];
     const rows=normalizeHistoryRows([{seq:3,role:'user',content,scene_meta:{client_ref:ref}}]);
-    expect(rows).toEqual([{seq:3,role:'user',content:'caption',attachmentRef:ref}]);
+    expect(rows).toEqual([{seq:3,role:'user',content:'caption',attachmentRef:ref,imageSource:'client_ref'}]);
     expect(normalizeHistoryRows(rows,true)).toEqual(rows);
   });
   it('retains readable cached content when a later snapshot is blank, and accepts a repaired reply', () => {
