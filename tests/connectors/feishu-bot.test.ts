@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { botAccessDenied } from '../../desktop/renderer/connectors/models/feishu';
 import { appMethods } from '../../web/app-routes';
 import { connectorResourceMethods } from '../../desktop/shared/home/connectors';
 import {
@@ -23,6 +24,14 @@ const command = (action: unknown) =>
   validFeishuRequest({ expected_being_id: bot.being_id, action });
 
 describe('Feishu bot resource', () => {
+  it('distinguishes Home access restrictions from Feishu permissions and network errors', () => {
+    expect(botAccessDenied({ status: 403, code: 'access_denied' })).toBe(true);
+    expect(botAccessDenied({ status: 403, code: 'insufficient_scope' })).toBe(true);
+    expect(botAccessDenied({ status: 403, code: 'feishu_bot_permission_denied' })).toBe(false);
+    expect(botAccessDenied({ status: 401, code: 'access_denied' })).toBe(false);
+    expect(botAccessDenied(new TypeError('network'))).toBe(false);
+  });
+
   it('only accepts targeted commands on the fixed route', () => {
     expect(connectorResourceMethods(feishuBotPath)).toEqual(['GET', 'PUT']);
     expect(connectorResourceMethods(feishuBotPath + '/other')).toBeUndefined();

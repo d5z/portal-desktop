@@ -27,7 +27,19 @@ const scopes: Record<FeishuReadTool, string> = {
   fetch_document: 'docx:document:readonly',
 };
 
+export function botAccessDenied(error: unknown) {
+  return (
+    !!error &&
+    typeof error === 'object' &&
+    'status' in error &&
+    error.status === 403 &&
+    'code' in error &&
+    (error.code === 'access_denied' || error.code === 'insufficient_scope')
+  );
+}
+
 export function feishuError(error: unknown, read?: FeishuReadTool) {
+  if (botAccessDenied(error)) return t('fsAccessHint');
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
     case 'feishu_bot_permission_denied':

@@ -19,6 +19,15 @@ export const messages = {
     en: 'Feishu denied access. Check the app permission {scope}.',
     zh: '飞书拒绝了读取。请检查应用权限 {scope}。',
   },
+  fsAccessRestricted: { en: 'Bot access restricted', zh: '机器人权限受限' },
+  fsAccessHint: {
+    en: 'This session does not have permission to manage Feishu bots. Contact your administrator to request access.',
+    zh: '当前登录会话没有管理飞书机器人的权限。请联系管理员开通。',
+  },
+  fsPersonalOnly: {
+    en: 'You can manage your personal Feishu account here. This session does not have permission to manage bots.',
+    zh: '这里可以管理你的飞书个人账号。当前登录会话没有管理机器人的权限。',
+  },
   fsDenied: {
     en: 'Check your Feishu app permissions and try again.',
     zh: '请检查飞书应用的权限后重试。',

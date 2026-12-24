@@ -292,45 +292,52 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
     setMissing(false);
     setRevision((value) => value + 1);
   };
-  const { visible } = useFeishuCatalog(
+  const { visible, restricted } = useFeishuCatalog(
     page?.kits?.enabled ? page.feishu.resources : undefined,
     page?.kits?.items ?? [],
     page?.installations ?? [],
     query,
     selected,
   );
-  if (selected && page)
+  if (selected && page) {
+    const back = (changed: boolean) => {
+      setSelected(undefined);
+      if (changed) load();
+    };
+    const tools = (kit: HomeConnectorCatalogItem, botRestricted = false) => (
+      <AppTools
+        kit={kit}
+        botRestricted={botRestricted}
+        scope={{ connection, account: page.account, profile: page.profile }}
+        back={back}
+      />
+    );
+    // The catalog may still be loading the bot status when the user opens the detail.
+    const personal =
+      isFeishuEntry(selected) && selected.legacy.length === 1
+        ? tools(selected.legacy[0], true)
+        : undefined;
     return (
       <div data-no-swipe>
-        {isFeishuEntry(selected) ? (
-          <div className="connector-settings web-app-detail">
+        <div className="connector-settings web-app-detail">
+          {!isFeishuEntry(selected) ? (
+            tools(selected)
+          ) : restricted && personal ? (
+            personal
+          ) : (
             <FeishuDetail
               kit={selected}
               resources={page.feishu.resources}
               api={page.feishu.api}
-              back={
-                <AppBack
-                  onClick={() => {
-                    setSelected(undefined);
-                    load();
-                  }}
-                />
-              }
+              back={<AppBack onClick={() => back(true)} />}
+              restrictedFallback={personal}
               onLegacy={setSelected}
             />
-          </div>
-        ) : (
-          <AppTools
-            kit={selected}
-            scope={{ connection, account: page.account, profile: page.profile }}
-            back={(changed) => {
-              setSelected(undefined);
-              if (changed) load();
-            }}
-          />
-        )}
+          )}
+        </div>
       </div>
     );
+  }
   const added =
     missing && page && runtimeFilter === 'all'
       ? page.installations.filter(

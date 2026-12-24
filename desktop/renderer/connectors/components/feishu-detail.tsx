@@ -57,6 +57,7 @@ export function FeishuDetail({
   api,
   sessionVersion,
   back,
+  restrictedFallback,
   onLegacy,
 }: {
   kit: FeishuEntry;
@@ -64,11 +65,14 @@ export function FeishuDetail({
   api: BotToolAPI;
   sessionVersion?: () => number | undefined;
   back?: ReactNode;
+  restrictedFallback?: ReactNode;
   onLegacy: (kit: HomeConnectorCatalogItem) => void;
 }) {
-  const { bot, run, busy, error, toolError, refresh, request } = useFeishuBot(resources);
+  const { bot, run, busy, restricted, error, toolError, refresh, request } =
+    useFeishuBot(resources);
   const { confirm, dialog } = useConfirmation();
   const [manual, setManual] = useState(false);
+  if (restricted && restrictedFallback) return restrictedFallback;
   const state = bot?.state;
   const setup = state === 'not_connected' || state === 'check_app' || state === 'expired';
   const online = state === 'connected';
@@ -123,7 +127,13 @@ export function FeishuDetail({
             <span className="connector-runtime-tab">{t('cloud')}</span>
           </div>
           <div className={styles.status} role="status" data-state={state}>
-            {state ? feishuStatus(state) : busy ? common('loading') : t('loadFailed')}
+            {state
+              ? feishuStatus(state)
+              : restricted
+                ? t('fsAccessRestricted')
+                : busy
+                  ? common('loading')
+                  : t('loadFailed')}
             {bot && <span>{bot.being_id}</span>}
           </div>
         </div>
@@ -163,10 +173,16 @@ export function FeishuDetail({
           </button>
         </div>
       </header>
-      {error && (
-        <p role="alert" className="form-error">
-          {error}
+      {restricted ? (
+        <p className={styles.note} role="status">
+          {kit.legacy.length ? t('fsPersonalOnly') : error}
         </p>
+      ) : (
+        error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )
       )}
       {setup && (
         <section className={styles.setup}>

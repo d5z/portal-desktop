@@ -46,7 +46,9 @@ export function AppTools({
   kit,
   scope,
   back,
+  botRestricted,
 }: {
+  botRestricted?: boolean;
   kit: HomeConnectorCatalogItem;
   scope: Scope;
   back(changed: boolean): void;
@@ -243,7 +245,7 @@ export function AppTools({
   }
 
   return (
-    <div className="connector-settings web-app-detail">
+    <>
       <div className="connector-detail">
         <div className="connector-detail-heading">
           <AppBack onClick={() => back(changed.current)} disabled={busy} />
@@ -275,6 +277,11 @@ export function AppTools({
             )}
           </div>
         </div>
+        {botRestricted && (
+          <p className="field-help" role="status">
+            {home('fsPersonalOnly')}
+          </p>
+        )}
         {app.description && <p className="connector-detail-description">{app.description}</p>}
         {page && !!detail?.accounts.length && (
           <section className="connector-account">
@@ -400,6 +407,6 @@ export function AppTools({
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

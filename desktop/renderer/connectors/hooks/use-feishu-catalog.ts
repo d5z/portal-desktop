@@ -3,7 +3,7 @@ import type { HomeConnectorCatalogItem, HomeConnectorInstallation } from '../../
 import type { ConnectorResources } from '../../../shared/home/connectors';
 import { feishuBotPath, type FeishuBot } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
-import { feishuStatus } from '../models/feishu';
+import { botAccessDenied, feishuStatus } from '../models/feishu';
 import { feishuEntry, isFeishuKit } from '../models/catalog';
 
 export function useFeishuCatalog(
@@ -13,7 +13,7 @@ export function useFeishuCatalog(
   catalogQuery: string,
   selected?: HomeConnectorCatalogItem,
 ) {
-  const [botState, setBotState] = useState<FeishuBot['state']>();
+  const [botState, setBotState] = useState<FeishuBot['state'] | 'restricted'>();
   useEffect(() => {
     if (!resources || selected) return;
     const controller = new AbortController();
@@ -31,8 +31,8 @@ export function useFeishuCatalog(
         );
         if (!signal.aborted) setBotState(bot.state);
       })
-      .catch(() => {
-        if (!signal.aborted) setBotState(undefined);
+      .catch((error) => {
+        if (!signal.aborted) setBotState(botAccessDenied(error) ? 'restricted' : undefined);
       });
     return () => controller.abort();
   }, [resources, catalog, selected]);
@@ -41,7 +41,11 @@ export function useFeishuCatalog(
     catalog,
     installations,
     t('feishuName'),
-    botState ? feishuStatus(botState) : t('feishuIntro'),
+    botState === 'restricted'
+      ? t('fsAccessRestricted')
+      : botState
+        ? feishuStatus(botState)
+        : t('feishuIntro'),
     !!botState && ['connected', 'starting', 'offline', 'disabled'].includes(botState),
   );
   const visible = resources ? catalog.filter((kit) => !isFeishuKit(kit)) : catalog;
@@ -53,5 +57,5 @@ export function useFeishuCatalog(
   )
     visible.unshift(botEntry);
 
-  return { botEntry, visible };
+  return { botEntry, visible, restricted: botState === 'restricted' };
 }

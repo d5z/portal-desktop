@@ -3,13 +3,14 @@ import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 import { feishuBotPath, type FeishuAction, type FeishuBot } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
-import { feishuError } from '../models/feishu';
+import { botAccessDenied, feishuError } from '../models/feishu';
 
 export type BotRequest = (action?: FeishuAction, signal?: AbortSignal) => Promise<FeishuBot>;
 
 export function useFeishuBot(resources: ConnectorResources) {
   const [bot, setBot] = useState<FeishuBot>();
   const [error, setError] = useState('');
+  const [restricted, setRestricted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toolError, setToolError] = useState('');
   const lifetime = useRef<AbortController | null>(null);
@@ -60,6 +61,7 @@ export function useFeishuBot(resources: ConnectorResources) {
     if (!signal || signal.aborted || flight.current || (action && !bot)) return;
     flight.current = true;
     setBusy(true);
+    setRestricted(false);
     setError('');
     try {
       const result = await request(action);
@@ -90,6 +92,7 @@ export function useFeishuBot(resources: ConnectorResources) {
       return true;
     } catch (e) {
       if (signal.aborted) return;
+      setRestricted(!action && botAccessDenied(e));
       setError(feishuError(e));
       if (
         !action ||
@@ -130,5 +133,5 @@ export function useFeishuBot(resources: ConnectorResources) {
     };
   }, [bot?.state, refresh]);
 
-  return { bot, busy, error, toolError, run, request, refresh };
+  return { bot, busy, restricted, error, toolError, run, request, refresh };
 }
