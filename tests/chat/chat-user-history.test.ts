@@ -131,14 +131,18 @@ it.each([
   ['admitted', 'accepted'],
   ['reply', 'accepted'],
   ['rejected', 'failed'],
+  ['timeout', 'unknown'],
   ['gateway', 'unknown'],
 ])('records an attachment receipt from evidence, not headers (%s)', async (kind, expected) => {
   vi.stubGlobal('location', new URL('beings://chat/?scene_id=a&history_scope=fixture&delivery_scope=partition'));
+  const cancel = vi.fn();
   const post = vi.fn(() => {
     if (kind === 'cut') return new Response(new ReadableStream({ start(c) {c.error(new TypeError('lost'));} }));
     if (kind === 'empty') return new Response('');
     if (kind === 'reply') return new Response('event: meta\ndata: {"stream_id":"receipt","scene_id":"a"}\n\nevent: message_stop\ndata: {}\n\n');
-    return new Response(null, {status:kind === 'admitted' ? 202 : kind === 'rejected' ? 400 : 504});
+    if (kind === 'gateway' || kind === 'timeout')
+      return new Response(new ReadableStream({ cancel }), { status: kind === 'timeout' ? 408 : 504 });
+    return new Response(null, {status:kind === 'admitted' ? 202 : 400});
   });
   vi.stubGlobal('fetch', async (url:string, init:RequestInit) => {
     if (!url.endsWith('/api/chat/stream')) return Response.json({messages:[]});
@@ -150,7 +154,11 @@ it.each([
   try {
     await streams[0].send('attachment', [], {attachmentDelivery:delivery});
     expect(post).toHaveBeenCalledTimes(1);
-    expect(delivery.mock.calls).toEqual([['sending'],[expected]]);
+    if (kind === 'gateway' || kind === 'timeout') expect(cancel).toHaveBeenCalledOnce();
+    expect(delivery.mock.calls).toEqual([
+      ['sending'],
+      kind === 'rejected' ? [expected, {status:400, reason:expect.stringContaining('HTTP 400')}] : [expected],
+    ]);
   } finally { runtime.dispose(); }
 });
 

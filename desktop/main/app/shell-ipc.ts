@@ -13,6 +13,7 @@ import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../shared/host/window';
 import type { ClientBrowser } from '../browser/browser';
 import { type ApprovalDialogs } from '../chat/approval-dialogs';
 import { type AttachmentDownloads } from '../chat/downloads';
+import { sceneKey } from '../chat/scene-guide';
 import { focusedFloatingComposer } from './floating-composer';
 import { editChat } from './context-menu';
 import type { RegisterHandler } from './ipc';
@@ -34,6 +35,7 @@ export function registerShellIpc(options: {
   store: SettingsStore;
   localFiles: LocalFilePreviews;
   attachmentDownloads: AttachmentDownloads;
+  currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
   window(): BrowserWindow | null;
   browser(): ClientBrowser | undefined;
@@ -62,9 +64,13 @@ export function registerShellIpc(options: {
   handle('beings:download-directory', (change) =>
     attachmentDownloads.downloadDirectory(change === true),
   );
-  handle('beings:attachment-source', (filename: string) =>
-    attachmentDownloads.registerSource(filename),
-  );
+  handle('beings:attachment-source', (filename: string) => {
+    const connection = store.connection;
+    const scene = options.currentScene();
+    return connection && scene
+      ? attachmentDownloads.registerSource(filename, sceneKey(connection, scene))
+      : null;
+  });
   handle('beings:client-startup', (enabled?: boolean) =>
     clientStartup(app, process.platform, process.execPath, enabled),
   );

@@ -708,6 +708,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       store,
       localFiles,
       attachmentDownloads,
+      currentScene: () => chat.currentScene()?.scene_id,
       approvalDialogs,
       window: () => lifecycle.window,
       browser: () => lifecycle.browser,

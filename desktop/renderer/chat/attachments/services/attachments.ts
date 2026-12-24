@@ -15,6 +15,8 @@ import {
 
 export interface AttachmentTransfer {
   messageId?: string;
+  localRef?: string;
+  rejectionStatus?: number;
   submittedText?: string;
   delivery?: 'pending' | 'sending' | 'accepted' | 'unknown' | 'failed' | 'cancelled';
 }
@@ -91,6 +93,7 @@ export async function prepareAttachments(input: {
   key: string;
   text: string;
   files: Attachment[];
+  localFallback?: boolean;
   sceneId: string;
   sceneLabel?: string;
   transfer: AttachmentTransfer;
@@ -102,8 +105,29 @@ export async function prepareAttachments(input: {
 }): Promise<AttachmentContext> {
   const { files, request, signal, transfer, save, show } = input;
   const views = new AttachmentMessages(request);
+  // Only desktop can resolve an original without a gateway record. Cancellation
+  // and failed outbox checkpoints must still stop dispatch.
+  function gatewayFailure(error: unknown) {
+    signal.throwIfAborted();
+    if (!input.localFallback) throw error;
+    return undefined;
+  }
+  function originals(client_ref: string): AttachmentContext {
+    return {
+      client_ref,
+      guide: '',
+      attachment_sources: files.map((file) => ({
+        id: file.attachmentId,
+        token: file.sourceToken,
+        localOnly: true,
+      })),
+    };
+  }
+  signal.throwIfAborted();
+  if (transfer.localRef) return originals(transfer.localRef);
   for (const file of files) {
     signal.throwIfAborted();
+    if (file.uploadProgress?.phase === 'local') continue;
     if (!file.uploadKey) {
       file.uploadKey = crypto.randomUUID();
       await save();
@@ -127,9 +151,11 @@ export async function prepareAttachments(input: {
           file.uploadProgress = value;
           input.progress?.(file, value);
         },
-      );
-      file.attachmentId = attachment.attachment_id;
-      file.uploadProgress = { phase: 'complete', loaded: file.size, total: file.size };
+      ).catch(gatewayFailure);
+      if (attachment) file.attachmentId = attachment.attachment_id;
+      file.uploadProgress = attachment
+        ? { phase: 'complete', loaded: file.size, total: file.size }
+        : { phase: 'local', loaded: 0, total: file.size };
       input.progress?.(file, file.uploadProgress);
       // Uploading a part is not a receipt for the message. The outbox owns
       // the original bytes until delivery is confirmed or the user removes it.
@@ -137,21 +163,31 @@ export async function prepareAttachments(input: {
       await save();
     }
   }
-  let view = transfer.messageId
-    ? await views.get(transfer.messageId, true)
-    : await views.create(input.key, {
+  signal.throwIfAborted();
+  const uploaded = files.filter((file) => file.attachmentId);
+  let view: AttachmentMessage | undefined;
+  if (transfer.messageId) view = await views.get(transfer.messageId, true);
+  else if (uploaded.length)
+    view = await views
+      .create(input.key, {
         text: input.text,
         scene_id: input.sceneId,
         scene_label: input.sceneLabel,
-        attachment_ids: files.map((file) => file.attachmentId),
-      });
+        attachment_ids: uploaded.map((file) => file.attachmentId),
+      })
+      .catch(gatewayFailure);
+  if (!view) {
+    transfer.localRef = 'doc_' + input.key;
+    await save();
+    return originals(transfer.localRef);
+  }
   transfer.messageId = view.message_id;
   transfer.delivery = view.delivery_status as AttachmentTransfer['delivery'];
   await save();
   show(view);
   if (['accepted', 'sending', 'unknown', 'cancelled'].includes(view.delivery_status))
     throw new Error(t('duplicateSend'));
-  for (const file of files) {
+  for (const file of uploaded) {
     signal.throwIfAborted();
     if (file.jobId) continue;
     const part = view.parts.find(
@@ -171,14 +207,18 @@ export async function prepareAttachments(input: {
     await save();
   }
   signal.throwIfAborted();
-  const jobs = files.flatMap((file) =>
+  const jobs = uploaded.flatMap((file) =>
     file.jobId ? [{ attachment_id: file.attachmentId, job_id: file.jobId }] : [],
   );
   if (jobs.length || view.delivery_status !== 'pending') {
-    view = await views.update(view.message_id, {
-      ...(jobs.length && { jobs }),
-      delivery_status: 'pending',
-    });
+    const registered = await views
+      .update(view.message_id, {
+        ...(jobs.length && { jobs }),
+        delivery_status: 'pending',
+      })
+      .catch(gatewayFailure);
+    if (!registered) return originals(view.message_id);
+    view = registered;
     show(view);
   }
 
@@ -232,7 +272,7 @@ export async function prepareAttachments(input: {
   for (const [index, file] of files.entries()) {
     const parsed = results[index];
     sources.push({
-      id: file.attachmentId!,
+      id: file.attachmentId,
       token: file.sourceToken,
       ...(!parsed && { localOnly: true }),
     });

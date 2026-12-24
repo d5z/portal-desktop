@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.stubGlobal('location',new URL('beings://chat/?history_scope='+encodeURIComponent(endpoint)+'&scene_id=room'));
   vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible',documentElement:{dataset:{chatHost:'desktop'}}}));vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{onLine:true});
   vi.stubGlobal('requestAnimationFrame',(fn:()=>void)=>setTimeout(fn,16));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
-  vi.spyOn(HistoryCache.prototype,'saveImages').mockResolvedValue(true);
+  vi.spyOn(HistoryCache.prototype,'savePreviews').mockResolvedValue(true);
   vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row=>{if(typeof row==='string')rows.delete(row);else rows.set(row.id,structuredClone(row));});
   vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async ()=>structuredClone([...rows.values()]));
   vi.stubGlobal('fetch',vi.fn(async (input:string,init:RequestInit={})=>{
@@ -159,7 +159,7 @@ describe('desktop attachment queue and echo',()=>{
 
   it('does not persist previews for rejected Web photos',async()=>{
     vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
-    const store=vi.mocked(HistoryCache.prototype.saveImages);
+    const store=vi.mocked(HistoryCache.prototype.savePreviews);
     sendStatus=400;
     const {runtime}=await start();
     try {
@@ -171,7 +171,7 @@ describe('desktop attachment queue and echo',()=>{
   });
 
   it('reconciles a queued Web photo interrupted after admission without a caption', async()=>{
-    const store=vi.mocked(HistoryCache.prototype.saveImages);
+    const store=vi.mocked(HistoryCache.prototype.savePreviews);
     vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
     const key=crypto.randomUUID(), ref='img_'+key;
     rows.set(key,{id:key,endpoint:location.origin,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
@@ -179,7 +179,7 @@ describe('desktop attachment queue and echo',()=>{
     history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
     const {state,runtime}=await start();
     try {
-      expect(store).toHaveBeenCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(store).toHaveBeenCalledWith('room',ref,{images:[{name:'photo.png',blob:expect.any(Blob)}]});
       expect(rows.size).toBe(0);
       expect(state.sendWillQueue).toBe(false);
       expect(posts).toHaveLength(0);
@@ -193,7 +193,7 @@ describe('desktop attachment queue and echo',()=>{
       onloadend=()=>{};
       readAsDataURL(){this.onloadend();}
     });
-    const store=vi.mocked(HistoryCache.prototype.saveImages).mockResolvedValue(false);
+    const store=vi.mocked(HistoryCache.prototype.savePreviews).mockResolvedValue(false);
     const current=await start();
     try {
       await current.runtime.send('',[{name:'photo.png',type:blob.type,size:blob.size,base64:'',blob}]);
@@ -215,7 +215,7 @@ describe('desktop attachment queue and echo',()=>{
   it('keeps acknowledged bytes until preview storage recovers without blocking or resending', async()=>{
     const key=crypto.randomUUID(), ref='img_'+key;
     const blob=new Blob(['abc'],{type:'image/png'});
-    const store=vi.mocked(HistoryCache.prototype.saveImages).mockResolvedValue(false);
+    const store=vi.mocked(HistoryCache.prototype.savePreviews).mockResolvedValue(false);
     rows.set(key,{id:key,endpoint,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
       attachment:{delivery:'sending'},files:[{name:'photo.png',type:blob.type,size:blob.size,base64:'',blob}]});
     history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
@@ -231,7 +231,7 @@ describe('desktop attachment queue and echo',()=>{
     history=[];
     const next=await start();
     try {
-      expect(store).toHaveBeenLastCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(store).toHaveBeenLastCalledWith('room',ref,{images:[{name:'photo.png',blob:expect.any(Blob)}]});
       expect(rows.size).toBe(0);
       expect(posts).toHaveLength(0);
     } finally {next.runtime.dispose();}
@@ -301,7 +301,7 @@ describe('desktop attachment queue and echo',()=>{
     const key = crypto.randomUUID();
     const ref = 'img_' + key;
     const blob = new Blob(['abc'], {type:'image/png'});
-    const store = vi.mocked(HistoryCache.prototype.saveImages);
+    const store = vi.mocked(HistoryCache.prototype.savePreviews);
     rows.set(key, {
       id:key,endpoint,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
       attachment:{delivery:'sending'},
@@ -310,7 +310,7 @@ describe('desktop attachment queue and echo',()=>{
     history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
     const {runtime}=await start();
     try {
-      expect(store).toHaveBeenCalledWith('room',ref,[{name:'photo.png',blob:expect.any(Blob)}]);
+      expect(store).toHaveBeenCalledWith('room',ref,{images:[{name:'photo.png',blob:expect.any(Blob)}]});
       expect(rows.size).toBe(0);
       expect(posts).toHaveLength(0);
     } finally {runtime.dispose();}
@@ -390,21 +390,122 @@ describe('desktop attachment queue and echo',()=>{
     } finally { runtime.dispose(); }
   });
 
-  it('lets ordinary messages pass a failed attachment while keeping it retryable',async()=>{
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', (input:string,init:RequestInit={}) =>
-      new URL(input).pathname === '/api/attachments'
-        ? Promise.resolve(Response.json({error:'Upload failed'},{status:503}))
-        : original(input,init));
+  it('lets ordinary messages pass a rejected attachment while keeping it retryable',async()=>{
+    sendStatus=400;
     const {state,runtime}=await start();try {
       await runtime.send('bad attachment',[file()]);await vi.advanceTimersByTimeAsync(4000);
       const failed=state.items.find((m:any)=>m.retry) as any;
       expect(failed).toBeDefined();expect(state.attachmentPending).toBe(false);
+      sendStatus=202;
       await runtime.send('continue without attachment',[]);await vi.advanceTimersByTimeAsync(0);
-      expect(posts).toHaveLength(1);expect(posts[0].message).toContain('continue without attachment');
+      expect(posts).toHaveLength(2);expect(posts[1].message).toContain('continue without attachment');
       expect(failed.retry).toBeTypeOf('function');expect(rows.size).toBe(1);
       await failed.cancelQueued();expect(rows.size).toBe(0);
     }finally{runtime.dispose();}
+  });
+
+  it.each(['upload', 'create', 'jobs', 'metadata'])('keeps the caption and original when the gateway fails at %s', async stage => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input:string, init:RequestInit={}) => {
+      const path = new URL(input).pathname;
+      if (init.method === 'POST' && (
+        (stage === 'upload' && path === '/api/attachments') ||
+        (stage === 'create' && path === '/api/attachment-messages') ||
+        (path === '/api/attachment-messages/' + id &&
+          (stage === 'metadata' || (stage === 'jobs' && JSON.parse(init.body as string).jobs)))
+      )) return Response.json({error:{code:'UNSUPPORTED_TYPE'}},{status:415});
+      return original(input,init);
+    });
+    const {state,runtime} = await start();
+    try {
+      await runtime.send('原始问题',[{...file(),sourceToken:'original'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].message).toBe('原始问题');
+      const meta=posts[0].scene_meta;
+      expect(meta.client_ref).toMatch(['upload','create'].includes(stage) ? /^doc_[a-f0-9-]{36}$/ : /^msg_/);
+      expect(meta.attachment_sources).toEqual([{token:'original',localOnly:true,...(stage!=='upload' && {id:'att_one'})}]);
+      expect(meta.guide).toBe('');
+      if (stage === 'upload' || stage === 'create') {
+        expect(HistoryCache.prototype.savePreviews).toHaveBeenCalledWith('room',meta.client_ref,{
+          images:[],localNames:['notes.txt'],
+        });
+      }
+      expect(requests.some(path=>path.startsWith('/api/media-jobs/'))).toBe(false);
+      expect(rows.size).toBe(0);
+      expect(state.items.some((m:any)=>m.retry)).toBe(false);
+    } finally {runtime.dispose();}
+  });
+
+  it('keeps document order when the gateway rejects only one upload and an image is inlined',async()=>{
+    const original=globalThis.fetch;
+    vi.stubGlobal('fetch',async (input:string,init:RequestInit={})=>{
+      const url=new URL(input);
+      if(url.searchParams.get('filename')==='disk.dmg')throw new TypeError('network unavailable');
+      if(url.pathname==='/api/attachment-messages' && init.method==='POST')
+        expect(JSON.parse(init.body as string).attachment_ids).toEqual(['att_one']);
+      return original(input,init);
+    });
+    const {runtime}=await start();
+    try {
+      await runtime.send('',[{...file(),name:'disk.dmg',sourceToken:'disk'},{...file(),name:'photo.png',type:'image/png'},{...file(),sourceToken:'notes'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      const {content,scene_meta:meta}=posts[0];
+      expect(content[0].text).toContain('disk.dmg');
+      expect(content[1]).toEqual({type:'image',media_type:'image/png',data:'YWJj'});
+      expect(meta.client_ref).toBe(id);
+      expect(meta.attachment_sources).toEqual([{token:'disk',localOnly:true},{id:'att_one',token:'notes'}]);
+      expect(meta.guide).toContain('第 2 个附件');
+      expect(meta.guide).toContain('解析资料');
+      expect(rows.size).toBe(0);
+    } finally {runtime.dispose();}
+  });
+
+  it('reconciles an unconfirmed local document only against its exact submission after restart',async()=>{
+    const original=globalThis.fetch;
+    vi.stubGlobal('fetch',async(input:string,init:RequestInit={})=>new URL(input).pathname==='/api/attachments'
+      ? Response.json({error:{code:'UNSUPPORTED_TYPE'}},{status:415}) : original(input,init));
+    failSend=true;
+    let current=await start();
+    try {
+      await current.runtime.send('',[{...file(),name:'disk.dmg',sourceToken:'disk'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      const {message,scene_meta}=posts[0];
+      expect(message).toContain('disk.dmg');
+      expect([...rows.values()][0].attachment).toMatchObject({delivery:'unknown',submittedText:message,localRef:scene_meta.client_ref});
+      current.runtime.dispose();
+      const receipt={role:'user',content:message,scene_id:'room',scene_meta,at:new Date().toISOString()};
+      history=[{...receipt,seq:1,scene_id:'other'},{...receipt,seq:2,content:'different'}];
+      current=await start();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(1);
+      history.push({...receipt,seq:3});
+      await current.runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(1);
+      expect(requests.some(path=>path.includes('/attachment-messages/doc_'))).toBe(false);
+    }finally{current.runtime.dispose();}
+  });
+
+  it('retains the HTTP status and safe rejection code without persisting the response body',async()=>{
+    const original=globalThis.fetch;
+    vi.stubGlobal('fetch',async(input:string,init:RequestInit={})=>new URL(input).pathname==='/api/chat/stream'
+      ? Response.json({error:{code:'INVALID_MESSAGE',message:'https://invalid.test/?token=private'}},{status:422}) : original(input,init));
+    let current=await start();
+    try {
+      await current.runtime.send('',[file()]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(delivery).toBe('failed');
+      expect(JSON.stringify([...rows.values()])).not.toContain('private');
+      for(const restart of [false,true]){
+        if(restart){current.runtime.dispose();current=await start();}
+        const failed=current.state.items.find((m:any)=>m.retry);
+        expect(failed).toMatchObject({queueHttpStatus:422,queueNotice:expect.stringMatching(/HTTP 422.*INVALID_MESSAGE/)});
+      }
+    }finally{current.runtime.dispose();}
   });
   it('merges discovered other-scene attachments chronologically with Heart history',async()=>{
     const now=Date.now();history=[{seq:1,role:'user',content:'最新提问',scene_id:'room',at:new Date(now).toISOString()},{seq:2,role:'assistant',content:'最新回复',scene_id:'room',at:new Date(now+1000).toISOString()}];
@@ -644,7 +745,7 @@ describe('desktop attachment queue and echo',()=>{
       await runtime.send('',[file()]);
       await vi.advanceTimersByTimeAsync(3000);
       expect(posts).toHaveLength(1);
-      expect(posts[0]).toMatchObject({message:'',scene_meta:{
+      expect(posts[0]).toMatchObject({message:expect.stringContaining('notes.txt'),scene_meta:{
         client_ref:id,guide:'',attachment_sources:[{id:'att_one',localOnly:true}],
       }});
       expect(rows.size).toBe(0);
@@ -653,8 +754,8 @@ describe('desktop attachment queue and echo',()=>{
   });
   it.each([['原始问题',true],['',true],['',false]] as const)('merges the attachment echo for "%s" with metadata=%s',async(text,hasMeta)=>{
     const {state,runtime}=await start();try{await runtime.send(text,[file()]);await vi.advanceTimersByTimeAsync(0);
-      expect(posts[0].message).toBe(text);
-      history=[{seq:1,role:'user',content:text,scene_meta:hasMeta ? posts[0].scene_meta : undefined,scene_id:'room',at:new Date().toISOString()}];
+      expect(posts[0].message).toEqual(text || expect.stringContaining('notes.txt'));
+      history=[{seq:1,role:'user',content:posts[0].message,scene_meta:hasMeta ? posts[0].scene_meta : undefined,scene_id:'room',at:new Date().toISOString()}];
       const refreshing=runtime.refreshHistory();await vi.advanceTimersByTimeAsync(50);await refreshing;
       const users=state.items.filter((m:any)=>m.kind==='message'&&m.role==='user') as any[];
       expect(users).toHaveLength(1);expect(users[0].historySeq).toBe(1);expect(users[0].attachmentViews[0].message_id).toBe(id);

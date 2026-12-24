@@ -46,7 +46,10 @@ type StreamSendOptions = ChatSendOptions & {
   received?: (status: number) => void;
   historyReceipt?: () => () => void;
   unconfirmed?: () => void;
-  attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
+  attachmentDelivery?(
+    status: 'sending' | 'accepted' | 'failed' | 'unknown',
+    rejection?: { status: number; reason: string },
+  ): Promise<void>;
 };
 
 export function createMessageSender(
@@ -259,7 +262,7 @@ export function createMessageSender(
     const cache = (options.historyOwner() ?? history).historySearchCache();
     return () => {
       void cache
-        .saveImages(message.sceneId ?? '', ref, images)
+        .savePreviews(message.sceneId ?? '', ref, { images })
         .catch(() => false)
         .then((stored) => {
           if (lifetime.aborted) return;
@@ -295,6 +298,31 @@ export function createMessageSender(
     if (response.status === 202) return 'accepted';
     if (response.ok) return 'streaming';
     return response.status >= 500 || response.status === 408 ? 'unknown' : 'failed';
+  }
+
+  async function recordAttachmentResponse(
+    response: Response,
+    outcome: ReturnType<typeof received>,
+    deliver: NonNullable<StreamSendOptions['attachmentDelivery']>,
+  ) {
+    if (response.ok) return deliver('accepted');
+    const failure = transport.responseFailure(response);
+    if (outcome === 'unknown' || failure === 'cancelled') {
+      response.body?.cancel().catch(() => {});
+      return deliver('unknown');
+    }
+    // Keep arbitrary response bodies and credentials out of the durable outbox.
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code ?? body?.code;
+    const hint = sendFailureHint(failure, response.status);
+    const reason = [
+      t('attachmentDeclined', { status: response.status }),
+      hint,
+      typeof code === 'string' && /^[a-z][a-z0-9_-]{1,63}$/i.test(code) && code,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return deliver('failed', { status: response.status, reason });
   }
 
   async function spliceSend(
@@ -375,9 +403,7 @@ export function createMessageSender(
     const outcome = received(res, sendOptions);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery && (!state.desktop || outcome !== 'streaming'))
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
-      );
+      await recordAttachmentResponse(res, outcome, sendOptions.attachmentDelivery);
     segment.diagnostics.httpStatus = res.status;
     if (res.status === 202 && !segment.diagnostics.lastEvent && !segment.diagnostics.boundary)
       segment.phase = 'queued';
@@ -736,12 +762,13 @@ export function createMessageSender(
     const outcome = received(res, sendOptions);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery && (!state.desktop || outcome !== 'streaming'))
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
-      );
+      await recordAttachmentResponse(res, outcome, sendOptions.attachmentDelivery);
     // Both recording delivery and reading an error body can outlive this POST.
     const error =
-      !res.ok && request === admitted && !(homeChat && res.status >= 500)
+      !res.ok &&
+      !sendOptions.attachmentDelivery &&
+      request === admitted &&
+      !(homeChat && res.status >= 500)
         ? await res.text().catch(() => '')
         : '';
     if (turn.reader !== sendController) {

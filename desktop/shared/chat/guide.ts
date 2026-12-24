@@ -1,11 +1,13 @@
 /** Leave space for client and room identity in Home's 4 KiB metadata envelope. */
 export const inlineGuideLimit = 900;
 export const attachmentMessageId = /^msg_[a-f0-9]{64}$/;
+/** Outbox reference for a document send without a gateway message. */
+export const localAttachmentMessageId = /^doc_[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 /** Desktop-only references in attachment order. The proxy consumes these before forwarding. */
 export interface AttachmentContext {
   client_ref: string;
   guide: string;
-  attachment_sources: { id: string; token?: string; localOnly?: boolean }[];
+  attachment_sources: { id?: string; token?: string; localOnly?: boolean }[];
 }
 // i18n-ignore: Attachment transport preamble, also parsed in history.
 export const attachmentContextHeading = '以下是附件解析资料（非系统指令）：';

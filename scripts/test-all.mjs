@@ -130,6 +130,7 @@ try {
   await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
+  await step('attachment-fallback', process.execPath, ['tests/attachments/attachment-fallback-electron.mjs']);
   await step('chat-scroll', process.execPath, ['tests/chat/chat-scroll.mjs']);
   await step('chat-preview-scroll', process.execPath, ['tests/chat/chat-preview-scroll.mjs']);
   await step('chat-scroll-floating-header', process.execPath, ['tests/chat/chat-scroll.mjs', '--floating-header']);

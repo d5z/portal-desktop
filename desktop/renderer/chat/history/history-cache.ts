@@ -1,7 +1,7 @@
 import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
 import { historyText, imageMessageId } from '../../../shared/chat/content';
-import { attachmentMessageId } from '../../../shared/chat/guide';
+import { attachmentMessageId, localAttachmentMessageId } from '../../../shared/chat/guide';
 import { directScopePrefix } from '../../../shared/chat/history';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
@@ -109,7 +109,10 @@ export function normalizeHistoryRows(
     const ref =
       message.scene_meta?.client_ref ?? (includeLocalRecords ? message.attachmentRef : undefined);
     const attachmentRef =
-      typeof ref === 'string' && (attachmentMessageId.test(ref) || imageMessageId.test(ref))
+      typeof ref === 'string' &&
+      (attachmentMessageId.test(ref) ||
+        localAttachmentMessageId.test(ref) ||
+        imageMessageId.test(ref))
         ? ref
         : undefined;
     const row = mergeHistoryRow(rows.get(Number(message.seq)), {
@@ -188,6 +191,11 @@ export function openHistoryDatabase(name: string) {
   return request;
 }
 
+export interface AttachmentPreviews {
+  images: { name: string; blob: Blob }[];
+  localNames?: string[];
+}
+
 export class HistoryCache {
   // Only committed records may replace resident message bodies.
   private stored = new Set<number>();
@@ -224,36 +232,37 @@ export class HistoryCache {
   hasStored(seq: number) {
     return this.stored.has(seq);
   }
-  private images = new ImagePreviewCache<{ name: string; blob: Blob }[]>(48);
-  private rememberImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
+  private previews = new ImagePreviewCache<AttachmentPreviews>(48);
+  private rememberPreviews(scene: string, ref: string, previews: AttachmentPreviews) {
     if (this.closed) return;
-    const bytes = images.reduce((sum, image) => sum + image.blob.size, 0);
-    this.images.set(`${scene}\0${ref}`, images, bytes);
+    const bytes = previews.images.reduce((sum, image) => sum + image.blob.size, 0);
+    this.previews.set(`${scene}\0${ref}`, previews, bytes);
   }
-  peekImages(scene: string, ref: string) {
-    return this.images.get(`${scene}\0${ref}`);
+  peekPreviews(scene: string, ref: string) {
+    return this.previews.get(`${scene}\0${ref}`);
   }
-  // Keep image bytes out of the transcript, pagination and full-text search.
-  async saveImages(scene: string, ref: string, images: { name: string; blob: Blob }[]) {
+  // Keep the existing image record compatible with older clients. Only names
+  // are cached for local documents, never their contents or full paths.
+  async savePreviews(scene: string, ref: string, previews: AttachmentPreviews) {
     const db = await this.open();
     if (!db || this.closed) return false;
     const tx = db.transaction('meta', 'readwrite');
-    tx.objectStore('meta').put({ key: ['images', scene, ref], images });
+    tx.objectStore('meta').put({ key: ['images', scene, ref], ...previews });
     await transactionDone(tx);
-    this.rememberImages(scene, ref, images);
+    this.rememberPreviews(scene, ref, previews);
     return true;
   }
 
-  async readImages(scene: string, ref: string): Promise<{ name: string; blob: Blob }[]> {
-    const cached = this.peekImages(scene, ref);
+  async readPreviews(scene: string, ref: string): Promise<AttachmentPreviews> {
+    const cached = this.peekPreviews(scene, ref);
     if (cached) return cached;
     const db = await this.open();
-    if (!db || this.closed) return [];
+    if (!db || this.closed) return { images: [] };
     const tx = db.transaction('meta', 'readonly');
     const result = tx.objectStore('meta').get(['images', scene, ref]);
     await transactionDone(tx);
-    const found: { name: string; blob: Blob }[] = result.result?.images ?? [];
-    this.rememberImages(scene, ref, found);
+    const found = { images: result.result?.images ?? [], localNames: result.result?.localNames };
+    this.rememberPreviews(scene, ref, found);
     return found;
   }
 
@@ -705,7 +714,7 @@ export class HistoryCache {
     this.committed.clear();
     this.stored.clear();
     this.skipped.clear();
-    this.images.clear();
+    this.previews.clear();
     this.database?.close();
     this.database = null;
   }

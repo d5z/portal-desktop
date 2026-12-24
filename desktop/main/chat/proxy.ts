@@ -14,7 +14,11 @@ import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
-import { attachmentContextHeading, attachmentMessageId } from '../../shared/chat/guide';
+import {
+  attachmentContextHeading,
+  attachmentMessageId,
+  localAttachmentMessageId,
+} from '../../shared/chat/guide';
 import {
   chatText,
   historyText,
@@ -497,22 +501,19 @@ export class ChatProxy {
         // The main process owns the client, room, Portal and work source identities.
         const meta = message.scene_meta;
         let context: string = meta?.guide ?? '';
+        const ref = typeof meta?.client_ref === 'string' ? meta.client_ref : '';
+        const documents = attachmentMessageId.test(ref) || localAttachmentMessageId.test(ref);
         let clientRef =
-          typeof meta?.client_ref === 'string' &&
-          (attachmentMessageId.test(meta.client_ref) ||
-            (message.content && imageMessageId.test(meta.client_ref)))
-            ? meta.client_ref
-            : undefined;
+          documents || (message.content && imageMessageId.test(ref)) ? ref : undefined;
         const { key } = turn;
-        const paths =
-          clientRef && attachmentMessageId.test(clientRef)
-            ? await this.attachmentSources?.sourcePaths(
-                connection.endpoint,
-                key,
-                meta.attachment_sources,
-                controller.signal,
-              )
-            : undefined;
+        const paths = documents
+          ? await this.attachmentSources?.sourcePaths(
+              connection.endpoint,
+              key,
+              meta.attachment_sources,
+              controller.signal,
+            )
+          : undefined;
         controller.signal.throwIfAborted();
         const splits = this.onWorkSplit ? submittedWorkSplits(text) : [];
         if (splits.length) {
