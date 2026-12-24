@@ -1,4 +1,3 @@
-import { directScopePrefix } from '../../../shared/chat/history';
 import { imageMessageId, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { directImage, imagePreviews } from '../attachments/services/image-previews';
 import { HistoryCache } from '../history/history-cache';
@@ -12,7 +11,7 @@ import {
   type AttachmentRequest,
 } from '../attachments/services/messages';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
-
+import { inCurrentScene, stripSceneTransition } from '../models/scenes';
 import type {
   Attachment,
   ChatRuntime,
@@ -21,13 +20,6 @@ import type {
   ChatSendOptions,
   Message,
 } from '../models/chat';
-import {
-  inCurrentScene,
-  messageScene,
-  sameDeliveryScene,
-  stripSceneTransition,
-} from '../models/scenes';
-
 import type { MessageScene } from '../../shared/models/chat-activity';
 import { computerUseError } from './composer-draft';
 import { SceneQueueStore, type SavedSceneSend } from './queue';
@@ -141,9 +133,9 @@ export function createSceneOutbox(
       ? commonText('retry')
       : t('retryAttachmentProcessing');
     entry.message.retry = async () => {
-      const next = { ...saved, phase: 'queued' as const, recovered: undefined, error: undefined };
-      await queueStore.write(next);
-      Object.assign(saved, next);
+      saved.phase = 'queued';
+      saved.error = undefined;
+      await queueStore.write(saved);
       entry.message.retry = undefined;
       entry.message.queueNotice = undefined;
       scheduleDrain();
@@ -191,7 +183,7 @@ export function createSceneOutbox(
         queued.claimed ||
         queued.cancelled ||
         !queued.persisted ||
-        (saved.phase !== 'queued' && !(saved.recovered && saved.editText !== undefined)) ||
+        saved.phase !== 'queued' ||
         saved.attachment ||
         !sendQueue.includes(queued)
       )
@@ -225,13 +217,8 @@ export function createSceneOutbox(
         saved.sendOptions = entry.sendOptions = sendOptions;
         entry.text = entry.message.text = saved.text = text;
         onUserTextChanged(entry.message);
-        if (saved.recovered) {
-          offerAttachmentRetry(queued);
-          entry.message.retryLabel = t('sendRecoveredDraft');
-        } else {
-          entry.message.queueNotice = undefined;
-          entry.message.retry = undefined;
-        }
+        entry.message.queueNotice = undefined;
+        entry.message.retry = undefined;
         return true;
       } catch {
         entry.message.queueNotice = t('unableToSaveEditsTryAgain');
@@ -334,7 +321,6 @@ export function createSceneOutbox(
           queued.claimed ||
           !sendQueue.includes(queued) ||
           !queued.persisted ||
-          queuePlan().held.has(target) ||
           saved.phase !== 'queued' ||
           saved.attachment
         )
@@ -356,11 +342,10 @@ export function createSceneOutbox(
             target.runtime.send(entry.text, entry.files, {
               ...entry.sendOptions,
               queuedMessage: entry.message,
-              ...deliveryRecord(target, saved),
             }),
           )
             .then(() => {
-              if (!disposed && !state.desktop) return queueStore.write(saved.id);
+              if (!disposed) return queueStore.write(saved.id);
             })
             .catch(() => {
               /* Keep the durable uncertain record for reconciliation. */
@@ -408,70 +393,6 @@ export function createSceneOutbox(
       message.queueNotice = undefined;
     }
     return true;
-  }
-  function deliveryRecord(target: SceneSession, saved: SavedSceneSend, direct = false) {
-    if (!state.desktop) return {};
-    // A retry has its own receipt. It cannot resolve a previous uncertain POST.
-    let attempt = saved;
-    let initial = true;
-    function showReview(row: SavedSceneSend) {
-      if (disposed) return;
-      const existing = sendQueue.find((queued) => queued.saved.id === row.id);
-      if (existing) return existing;
-      // Match startup recovery without replacing the original bubble or current draft.
-      const entry = target.runtime.stageQueuedSend(row.text, row.files, row.sendOptions);
-      if (!entry) return;
-      entry.message.createdAt = row.createdAt;
-      return attachQueued(target, entry, row);
-    }
-    function clearReceipt(received: SavedSceneSend) {
-      const { id } = received;
-      void queueStore.write(id).then(
-        () => {
-          if (disposed) return;
-          const review = sendQueue.find((row) => row.saved.id === id);
-          if (!review || !detachQueued(review)) return;
-          state.items = state.items.filter((item) => item !== review.entry.message);
-          publish();
-        },
-        () => {
-          // Storage failed, not delivery. Keep the exact row removable without resending.
-          const review = showReview(received);
-          if (!review) return;
-          review.entry.message.queueNoticeTone = 'error';
-          review.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
-          publish();
-        },
-      );
-    }
-    return {
-      // Bind the exact attempt before any later retry gets its own ID.
-      historyReceipt() {
-        const row = attempt;
-        return () => clearReceipt(row);
-      },
-      async beforePost() {
-        const first = initial;
-        initial = false;
-        if (!first) attempt = { ...saved, id: crypto.randomUUID(), createdAt: Date.now() };
-        if (direct || !first) await queueStore.create(attempt);
-      },
-      unconfirmed() {
-        if (showReview(attempt)) publish();
-      },
-      received(status: number) {
-        // The local proxy rejects a removed destination before forwarding.
-        if (
-          status === 409 &&
-          saved.scene.sceneId &&
-          state.host?.actions.hasScene?.(saved.scene.sceneId) === false
-        )
-          return;
-        if (!disposed && status >= 200 && status < 500 && status !== 408 && status !== 204) {
-          clearReceipt(attempt);
-        }
-      },
-    };
   }
   async function cachePreviews(
     saved: SavedSceneSend,
@@ -530,9 +451,31 @@ export function createSceneOutbox(
   }
 
   function restoredSendWasAccepted(queued: QueuedSend) {
-    const { attachment, scene, phase } = queued.saved;
+    const messageId = queued.saved.attachment?.messageId;
+    if (messageId)
+      return state.items.some(
+        (item) =>
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          item.historySeq &&
+          attachmentIds(item).includes(messageId),
+      );
     if (queued.saved.phase !== 'sending') return false;
-    if (!attachment?.messageId && !attachment?.localRef && queued.saved.files.some(directImage))
+    if (queued.saved.attachment?.localRef) {
+      const { localRef, submittedText, delivery } = queued.saved.attachment;
+      if (submittedText === undefined || (delivery !== 'sending' && delivery !== 'unknown'))
+        return false;
+      return state.items.some(
+        (item) =>
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          item.historySeq &&
+          item.sceneId === queued.saved.scene.sceneId &&
+          item.attachmentRef === localRef &&
+          item.text.replace(/\r\n/g, '\n').trim() === submittedText.replace(/\r\n/g, '\n').trim(),
+      );
+    }
+    if (queued.saved.attachment || queued.entry.message.attachmentRef)
       return state.items.some(
         (item) =>
           item.kind === 'message' &&
@@ -541,28 +484,6 @@ export function createSceneOutbox(
           item.sceneId === queued.saved.scene.sceneId &&
           item.attachmentRef === 'img_' + queued.saved.id,
       );
-    if (attachment) {
-      const { messageId, localRef, submittedText, delivery } = attachment;
-      // A file reference may be quoted in any message, even before parsing
-      // succeeds. Only the actual submitted envelope can acknowledge a send.
-      if (
-        (!messageId && !localRef) ||
-        submittedText === undefined ||
-        phase !== 'sending' ||
-        (delivery !== 'sending' && delivery !== 'unknown')
-      )
-        return false;
-      return state.items.some(
-        (item) =>
-          item.kind === 'message' &&
-          item.role === 'user' &&
-          item.historySeq &&
-          sameDeliveryScene(item, scene) &&
-          (messageId ? attachmentIds(item).includes(messageId) : item.attachmentRef === localRef) &&
-          item.text.replace(/\r\n/g, '\n').trim() === submittedText.replace(/\r\n/g, '\n').trim(),
-      );
-    }
-
     const expected = stripSceneTransition(queued.saved.text || '')
       .replace(/\r\n/g, '\n')
       .trim();
@@ -601,14 +522,6 @@ export function createSceneOutbox(
     if (next.cancelled) throw new DOMException(t('attachmentSendCanceled'), 'AbortError');
     await queueStore.write(next.saved);
   }
-  // A saved, unacknowledged POST holds its own scene only. Keep the shared
-  // order among eligible scenes and still check the live stream before dispatch.
-  function queuePlan() {
-    const held = new Set<SceneSession>();
-    for (const row of sendQueue) if (row.saved.phase === 'sending') held.add(row.session);
-    const next = sendQueue.find((row) => row.saved.phase !== 'failed' && !held.has(row.session));
-    return { held, next };
-  }
   function scheduleDrain() {
     if (disposed || !queueReady || drainTimer || drainScheduled || dispatching || !sendQueue.length)
       return;
@@ -619,13 +532,14 @@ export function createSceneOutbox(
         retryDrain();
         return;
       }
-      const { next } = queuePlan();
+      const next = sendQueue.find((next) => next.saved.phase !== 'failed');
       if (
         !next ||
         next.saved.editText !== undefined ||
         next.claimed ||
         next.cancelled ||
         next.session.local.stopping ||
+        ['sending', 'failed'].includes(next.saved.phase) ||
         !next.persisted
       )
         return;
@@ -754,8 +668,7 @@ export function createSceneOutbox(
                 next.entry.message.queued = false;
               } else {
                 transfer.delivery = status;
-                if (status === 'accepted') detachQueued(next, true);
-                else if (status === 'unknown') next.entry.message.queued = true;
+                if (status === 'accepted' || status === 'unknown') detachQueued(next, true);
                 else {
                   next.saved.phase = 'failed';
                   next.saved.error = rejection?.reason;
@@ -790,7 +703,7 @@ export function createSceneOutbox(
           } else if (transfer.delivery === 'accepted') {
             if (previewsStored) await queueStore.write(next.saved.id);
           } else {
-            next.entry.message.queued = true;
+            detachQueued(next, true);
             next.entry.message.queueNotice = t('deliveryUnconfirmed');
           }
           return;
@@ -814,11 +727,10 @@ export function createSceneOutbox(
         await next.session.runtime.send(next.entry.text, next.entry.files, {
           ...next.entry.sendOptions,
           queuedMessage: next.entry.message,
-          ...deliveryRecord(next.session, next.saved),
         });
         // If refresh interrupts the request, retain the uncertain record instead
         // of risking a duplicate send on the next page load.
-        if (!disposed && !state.desktop) await queueStore.write(next.saved.id);
+        if (!disposed) await queueStore.write(next.saved.id);
       } catch (error) {
         if (next.saved.attachment && !disposed && !next.cancelled) {
           next.saved.phase =
@@ -850,65 +762,13 @@ export function createSceneOutbox(
     });
   }
 
-  // Older versions could remove a scene while its outbox still had records.
-  // Keep these local previews outside both the dispatch queue and chat history.
-  function keepRemovedDraft(row: SavedSceneSend) {
-    const source = [row.scene.sceneLabel, row.scene.sceneId].filter(Boolean).join(' · ');
-    const message: Message = {
-      ...row.scene,
-      kind: 'message',
-      id: row.id,
-      role: 'user',
-      text: row.text,
-      createdAt: row.createdAt,
-      timestamp: '',
-      streaming: false,
-      consecutive: false,
-      label: 'you',
-      queuePhase: 'removed',
-      queueNotice:
-        row.phase === 'sending' || row.recovered === 'uncertain'
-          ? t('removedSceneUnknown', { source })
-          : t('removedSceneDraft', { source }),
-      attachmentUploads: row.files.map(({ name, type, size, blob }) => ({
-        name,
-        size,
-        mime: type,
-        blob,
-      })),
-      async cancelQueued() {
-        if (message.queueBusy) return;
-        message.queueBusy = true;
-        publish();
-        try {
-          await queueStore.write(row.id);
-          state.removedSceneDrafts = state.removedSceneDrafts.filter((item) => item !== message);
-        } catch {
-          message.queueNoticeTone = 'error';
-          message.queueNotice = t('unableToSaveCancellationTryAgain');
-        } finally {
-          message.queueBusy = false;
-          publish();
-        }
-      },
-    };
-    state.removedSceneDrafts.push(message);
-  }
-
-  async function restore(
-    sessionFor: (scene: MessageScene) => SceneSession,
-    rows?: SavedSceneSend[],
-  ) {
-    const saved = rows ?? (await queueStore.read());
+  async function restore(sessionFor: (scene: MessageScene) => SceneSession) {
+    const saved = await queueStore.read();
     if (disposed) return;
     for (const row of saved) {
       // Never put an acknowledged upload back in the dispatch queue.
       if (row.attachment?.delivery === 'accepted') {
         acceptedPreviews.push(row);
-        continue;
-      }
-      if (row.scene.sceneId && state.host?.actions.hasScene?.(row.scene.sceneId) === false) {
-        keepRemovedDraft(row);
         continue;
       }
       const target = sessionFor(row.scene);
@@ -944,12 +804,7 @@ export function createSceneOutbox(
             ? t('queueAttachmentDiagnostic', { detail: row.error })
             : row.error || t('queueAttachmentFailed');
 
-        if (row.editText === undefined) offerAttachmentRetry(queued);
-        if (row.recovered) {
-          entry.message.queueNotice =
-            row.recovered === 'uncertain' ? t('legacySendUnknown') : t('legacySendDraft');
-          entry.message.retryLabel = t('sendRecoveredDraft');
-        }
+        offerAttachmentRetry(queued);
       }
     }
   }
@@ -978,30 +833,6 @@ export function createSceneOutbox(
         if (disposed) return;
       }
       detachQueued(queued);
-      const id = queued.saved.attachment?.messageId;
-      if (id) {
-        const view = messageViews.cache.get(id);
-        if (
-          view &&
-          view.channel === 'portal' &&
-          view.delivery_status !== 'accepted' &&
-          view.delivery_status !== 'cancelled' &&
-          sameDeliveryScene(queued.saved.scene, messageScene(view))
-        ) {
-          try {
-            const accepted = await new AttachmentMessages(attachmentRequest(view.scene_id)).update(
-              id,
-              { delivery_status: 'accepted' },
-            );
-            messageViews.cache.set(id, accepted);
-            for (const item of state.items)
-              if (item.kind === 'message' && item.attachmentViews?.includes(view))
-                item.attachmentViews = item.attachmentViews.map((v) => (v === view ? accepted : v));
-          } catch {
-            // The exact history receipt remains valid even when metadata sync is unavailable.
-          }
-        }
-      }
       state.items = state.items.filter(
         (item) => item !== queued.entry.message || (item.kind === 'message' && !!item.historySeq),
       );
@@ -1038,23 +869,7 @@ export function createSceneOutbox(
     };
     if (onAdmission) sendOptions.onAdmission = reportAdmission;
     const dispatch = () => {
-      const record =
-        state.desktop && text.trim() && !(override ?? sendSnapshot?.files)?.length
-          ? deliveryRecord(
-              target,
-              {
-                id: crypto.randomUUID(),
-                endpoint: queueStore.endpoint,
-                scene: { ...target.local.currentScene },
-                text,
-                files: [],
-                createdAt: Date.now(),
-                phase: 'sending',
-              },
-              true,
-            )
-          : undefined;
-      const sending = target.runtime.send(text, override, { ...sendOptions, ...record });
+      const sending = target.runtime.send(text, override, sendOptions);
       if (sendOptions.onAdmission) {
         const finishUnaccepted = () => reportAdmission(false);
         void Promise.resolve(sending).then(finishUnaccepted, finishUnaccepted);
@@ -1081,10 +896,8 @@ export function createSceneOutbox(
         sendOptions.workDispatch ||
         hasAttachments ||
         othersBusy ||
-        // Even an independent message must pass requestActive when a prior
-        // POST has no receipt. The drain can skip only the affected scenes.
         (sendOptions.mode !== 'interrupt' &&
-          (sendQueue.some((row) => row.saved.phase !== 'failed') || busy(target)))
+          (sendQueue.some((next) => next.saved.phase !== 'failed') || busy(target)))
       ) {
         const entry = target.runtime.stageQueuedSend(text, override, sendOptions);
         if (!entry) {
@@ -1160,31 +973,16 @@ export function createSceneOutbox(
 
   return {
     restore,
-    async legacyDrafts(sessionFor: (scene: MessageScene) => SceneSession, claim: boolean) {
-      if (!state.desktop || !cacheScope.startsWith(directScopePrefix) || disposed) return false;
-      const rows = await queueStore.legacy(attachmentEndpoint, claim, () => !disposed);
-      if (claim && !disposed) {
-        await restore(sessionFor, rows);
-        publish();
-      }
-      return rows.length > 0;
-    },
     reconcile,
     send,
     preparingMessage,
-    tracksAttachment(id: string) {
-      return sendQueue.some((row) => row.saved.attachment?.messageId === id);
-    },
     scheduleDrain,
     get ready() {
       return queueReady;
     },
     status(session: SceneSession) {
-      // A restored send without a receipt waits for review, not dispatch.
       const queued = sendQueue.some(
-        (next) =>
-          next.session === session &&
-          (next.saved.phase === 'queued' || next.saved.phase === 'preparing'),
+        (next) => next.session === session && next.saved.phase !== 'failed',
       );
       const failed = sendQueue.some(
         (next) => next.session === session && next.saved.phase === 'failed',
@@ -1193,7 +991,6 @@ export function createSceneOutbox(
       return { queued, failed };
     },
     updateQueueState(selected: SceneSession) {
-      const { held, next } = queuePlan();
       for (const queued of sendQueue) {
         const { saved, entry, claimed, persisted } = queued;
         entry.message.queuePhase = saved.phase;
@@ -1205,12 +1002,13 @@ export function createSceneOutbox(
           !claimed &&
           saved.phase === 'queued' &&
           saved.editText === undefined &&
-          !held.has(queued.session) &&
           !saved.attachment;
       }
 
       state.attachmentPending = !!preparingMessage(selected);
-      state.sendWillQueue = held.has(selected) || !!next || [...sessions.values()].some(busy);
+      state.sendWillQueue =
+        sendQueue.some((next) => next.saved.phase !== 'failed') ||
+        [...sessions.values()].some(busy);
       state.canInterruptQueue = ![...sessions.values()].some(
         (session) => session !== selected && busy(session),
       );

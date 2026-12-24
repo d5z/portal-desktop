@@ -119,9 +119,7 @@ try {
   assert.match(JSON.stringify(nodeResult),/BUNDLED_NODE_OK/);
   const runtimeFile = path.join(path.dirname(binary),'portal-runtime/runtime.json');
   const beforeRuntime = await readFile(runtimeFile,'utf8');
-  // A version probe needs no shell-specific syntax. PowerShell provider
-  // diagnostics on stderr would be merged into the version string.
-  const pnpmResult = await call('portal_exec',{command:'pnpm --version'});ok(pnpmResult);
+  const pnpmResult = await call('portal_exec',shellArgs('pnpm --version'));ok(pnpmResult);
   assert.equal(pnpmResult.result.content[0].text.trim(), JSON.parse(beforeRuntime).pnpm.version);
   await mkdir(path.join(workspace,'project'));
   await writeFile(path.join(workspace,'project/package.json'),JSON.stringify({scripts:{check:'node -e "console.log(1234567)"'}}));
@@ -181,8 +179,7 @@ console.log('PROJECT_PATH_OK');`);
   assert.match(JSON.stringify(nodeTests),/bundled Node worker and dependency/);
   assert.match(JSON.stringify(nodeTests),/fork IPC and piped child output/);
   console.log('Task fixtures: Word, Excel, PowerPoint, PDF, PNG, CSV/SQLite/ZIP/UTF-8, venv, offline pip wheel and pnpm local dependency passed.');
-  // Keep byte budgets and interactive process output free of shell startup diagnostics.
-  const started = await call('portal_exec',{command:`node -e "console.log('BUNDLED_BACKGROUND_OK')"`,background:true});ok(started);
+  const started = await call('portal_exec',{...shellArgs(`node -e "console.log('BUNDLED_BACKGROUND_OK')"`),background:true});ok(started);
   const session = JSON.parse(started.result.content[0].text).session_id;
   let log;
   for(let i=0;i<10;i++){
@@ -194,19 +191,19 @@ console.log('PROJECT_PATH_OK');`);
   const nonzero = await call('portal_exec',shellArgs('node -e "console.log(\'BEFORE_ERROR\');console.error(\'EXPECTED_STDERR\');process.exit(7)"'+(process.platform === 'win32' ? '; exit $LASTEXITCODE' : '')));failed(nonzero);
   assert.equal(nonzero.result.exit_code,7);
   assert.match(JSON.stringify(nonzero),/BEFORE_ERROR/);assert.match(JSON.stringify(nonzero),/EXPECTED_STDERR/);
-  const bounded = await call('portal_exec',{command:'node -e "process.stdout.write(\'界\'.repeat(10000))"',max_output_bytes:257});ok(bounded);
+  const bounded = await call('portal_exec',{...shellArgs('node -e "process.stdout.write(\'界\'.repeat(10000))"'),max_output_bytes:257});ok(bounded);
   assert.equal(bounded.result.truncated,true);assert.equal(bounded.result.total_output_bytes,30000);
   assert(!bounded.result.content[0].text.includes('\ufffd'),'Truncation must retain complete UTF-8 characters');
   // Include native ACL setup in the deadline and leave the write beyond it.
   const timed = await call('portal_exec',{...shellArgs('node -e "console.log(\'TIMEOUT_STDOUT\');console.error(\'TIMEOUT_STDERR\');setTimeout(()=>require(\'fs\').writeFileSync(\'outputs/timeout-leak.txt\',\'leaked\'),15000)"'),timeout_secs:10});failed(timed);
   assert.equal(timed.result.failure_code,'command_timeout');assert.match(JSON.stringify(timed),/TIMEOUT_STDOUT/);assert.match(JSON.stringify(timed),/TIMEOUT_STDERR/);
-  const interactive = await call('portal_exec',{command:'node -e "process.stdin.once(\'data\',d=>{console.log(\'STDIN_OK\',d.toString().trim());process.exit(0)})"',background:true});ok(interactive);
+  const interactive = await call('portal_exec',{...shellArgs('node -e "process.stdin.once(\'data\',d=>{console.log(\'STDIN_OK\',d.toString().trim());process.exit(0)})"'),background:true});ok(interactive);
   const interactiveId = JSON.parse(interactive.result.content[0].text).session_id;
   allow=false;failed(await call('portal_process',{action:'write',session_id:interactiveId,data:'must not arrive\n'}));
   allow=true;ok(await call('portal_process',{action:'write',session_id:interactiveId,data:'你好 Portal\n'}));
   const interactiveLog = await call('portal_process',{action:'poll',session_id:interactiveId,timeout_ms:10000});ok(interactiveLog);
   assert.match(JSON.parse(interactiveLog.result.content[0].text).output,/STDIN_OK 你好 Portal/);
-  const cancellable = await call('portal_exec',{command:'node -e "console.log(\'CANCEL_READY\');setTimeout(()=>require(\'fs\').writeFileSync(\'outputs/cancel-leak.txt\',\'leaked\'),2500)"',background:true});ok(cancellable);
+  const cancellable = await call('portal_exec',{...shellArgs('node -e "console.log(\'CANCEL_READY\');setTimeout(()=>require(\'fs\').writeFileSync(\'outputs/cancel-leak.txt\',\'leaked\'),2500)"'),background:true});ok(cancellable);
   const cancelId = JSON.parse(cancellable.result.content[0].text).session_id;
   const cancelReady = await call('portal_process',{action:'poll',session_id:cancelId,timeout_ms:10000});ok(cancelReady);
   assert.match(JSON.parse(cancelReady.result.content[0].text).output,/CANCEL_READY/);
@@ -269,11 +266,10 @@ console.log('PROJECT_PATH_OK');`);
   const escalated = {...externalCommand,sandbox_permissions:'require_escalated',justification:'Write the isolated external fixture'};
   failed(await call('portal_exec',escalated));
   assert.equal(await readFile(outside,'utf8'),'approved edit');
-  allow = true;
-  failed(await call('portal_exec',escalated));
-  assert.equal(approvals.length,beforeSandbox+1);
-  assert.equal(await readFile(outside,'utf8'),'approved edit');
-  allow = false;
+  allow = true; ok(await call('portal_exec',escalated));
+  assert.equal(approvals.at(-1).isolation,'host-tool');
+  assert.equal(await readFile(outside,'utf8'),'host write');
+  allow = false; failed(await call('portal_exec',escalated));
   failed(await call('portal_tools_reload',{}));
   assert.equal(await exists(mcpMarker),false);
   allow = true; ok(await call('portal_tools_reload',{}));
@@ -283,20 +279,16 @@ console.log('PROJECT_PATH_OK');`);
   failed(await call('portal_file_write',{path:outside,content:'no automatic write'}));
   await start('full-access');
   const beforeFull = approvals.length;
-  failed(await call('portal_exec',shellArgs(chain(`${python} --version`,'node --version','pnpm --version'))));
-  assert.equal(approvals.length,beforeFull+1);
-  assert.equal(approvals.at(-1).tool,'portal_exec');
-  const original = await readFile(outside,'utf8');
-  failed(await call('portal_file_write',{path:outside,content:'cancelled overwrite'}));
-  assert.equal(await readFile(outside,'utf8'),original);
-  allow = true;
+  ok(await call('portal_exec',shellArgs(chain(`${python} --version`,'node --version','pnpm --version'))));
+  const fullAccessPath = await call('portal_exec',projectPath);ok(fullAccessPath);
+  assert.match(JSON.stringify(fullAccessPath),/PROJECT_PATH_OK/);
+  if (process.platform === 'win32') {
+    ok(await call('portal_exec',shellArgs(`$env:HEART_PORTAL_SANDBOX='1'; ${python} -I -c "import inspect,os; assert inspect.isbuiltin(os.mkdir)"`)));
+  }
   ok(await call('portal_file_write',{path:outside,content:'full file write'}));
-  assert.equal(await readFile(outside,'utf8'),'full file write');
-  failed(await call('portal_exec',shellArgs(writeCommand(outside,'full shell write'))));
-  assert.equal(await readFile(outside,'utf8'),'full file write');
-  assert.equal(approvals.length,beforeFull+4);
-  assert(approvals.slice(beforeFull).every(a=>!('livePermissionMode' in a)));
-  assert(approvals.slice(beforeFull+1,beforeFull+3).every(a=>a.confirmReplacement));
+  ok(await call('portal_exec',shellArgs(writeCommand(outside,'full shell write'))));
+  assert.equal(await readFile(outside,'utf8'),'full shell write');
+  assert.equal(approvals.length,beforeFull,'Full access must not ask through any file/shell path');
   assert.doesNotMatch(diagnostics,/Sandbox ACL cleanup failed/);
   // Desktop's background engine has no sidecar; the runtime lives elsewhere.
   // In particular, the Windows sandbox launcher must retain this explicit path.
@@ -330,7 +322,7 @@ console.log('PROJECT_PATH_OK');`);
     assert.match(JSON.stringify(nonExecutable),/Bundled interpreter is not executable/);
   }
   console.log('Runtime PATH and damaged installation checks passed.');
-  console.log('Portal native permissions: bundled Python/Node, automatic foreground/background environment, immutable runtime, per-call sandbox consent, exact external file grants, host escalation refusal, denial, no grant reuse, MCP startup gate and legacy profile isolation passed.');
+  console.log('Portal native permissions: bundled Python/Node, automatic foreground/background environment, immutable runtime, per-call sandbox consent, exact external file grants, explicit host execution, denial, no grant reuse, MCP startup gate and full access passed.');
 } finally {
   await stop(); for (const entry of pending.values()) clearTimeout(entry.timer);
   for (const socket of sockets.clients) socket.terminate();

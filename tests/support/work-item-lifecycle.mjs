@@ -375,11 +375,11 @@ export async function runWorkItemLifecycle({ page, baseline }) {
     await page.getByRole('menu', { name: '任务操作', exact: true }).getByRole('menuitem', { name: '删除任务', exact: true }).click();
   };
   await clickDelete();
-  await remove.getByText('子任务上移一级 · ' + JSON.stringify(child.title) + ' · ' + child.id).waitFor();
+  await remove.getByText('子任务将移到上一级。').waitFor();
   await remove.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal((await read(child.id)).parentId, parent.id);
   await clickDelete();
-  await remove.getByRole('button', { name: '删除 1 条本机记录' }).click();
+  await remove.getByRole('button', { name: '确认删除' }).click();
   await remove.waitFor({ state: 'hidden' });
   await assert.rejects(read(parent.id));
   assert.equal((await read(child.id)).parentId, '');

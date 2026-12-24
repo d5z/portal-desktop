@@ -64,7 +64,6 @@ export class ChatSessions {
     operation: Parameters<DesktopAPI['changeChatSession']>[0],
     value: string,
     historySeq?: number,
-    removalVersion?: string,
   ) => {
     const app = this.app;
     if (operation === 'create' && !app.sceneCreationEnabled)
@@ -72,7 +71,7 @@ export class ChatSessions {
     const endpoint = app.snapshot?.settings.endpoint;
     if (!endpoint) throw new Error(t('connectABeingFirst'));
     const request = ++this.sessionChange;
-    const next = await app.api.changeChatSession(operation, value, endpoint, removalVersion);
+    const next = await app.api.changeChatSession(operation, value, endpoint);
     if (app.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
     const keepCurrent =
       operation === 'delete' && next.chatScene?.scene_id === app.snapshot.chatScene?.scene_id;

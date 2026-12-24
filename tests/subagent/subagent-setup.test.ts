@@ -5,12 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parse } from 'smol-toml';
-import { legacyTaskRuntimeHints, taskRuntimeHint } from '../../desktop/main/portal/config';
 import { parseConnection } from '../../desktop/main/chat/connection';
 const { launch, probe } = vi.hoisted(() => ({ launch: vi.fn(), probe: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../desktop/main/subagent/probe', () => ({ probeSubagentModel: probe }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: launch }));
-import { setupSubagent, syncSubagentModel, validateSubagentSetup, readSubagentExecutionEnabled, readSubagentConfig, saveSubagentPreferences, setSubagentEnabled } from '../../desktop/main/subagent/setup';
+import { setupSubagent, syncSubagentModel, validateSubagentSetup, readSubagentConfig, saveSubagentPreferences, setSubagentEnabled } from '../../desktop/main/subagent/setup';
 import type { Settings } from '../../desktop/shared/types';
 const settings: Settings = { endpoint: '', being: '', hasToken: false, workspace: '/workspace', portalBinary: '/bundled/portal', portalName: 'test', autoStart: false, allowExec: true, kitsEnabled: true };
 const input = { provider: 'openai', model: 'fixture-model', api_key: 'secret-fixture', thinking: 'medium' };
@@ -178,11 +177,10 @@ it('does not revalidate unchanged defaults on every Portal startup', async () =>
   expect(probe).toHaveBeenCalledTimes(2);
 });
 
-it('retries a failed automatic sync only after startup verification succeeds', async () => {
+it('reenables a disabled default only after startup verification succeeds', async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-disabled-'));
   const file = await saveSubagentPreferences(directory, settings, undefined, connection);
-  await setSubagentEnabled(directory, { ...settings, portalConfigPath: file }, 'sync-failed');
-  expect(await readSubagentExecutionEnabled(directory,settings)).toBe(true);
+  await setSubagentEnabled(directory, { ...settings, portalConfigPath: file }, false);
   probe.mockRejectedValueOnce(new Error('HTTP 500'));
   await expect(syncSubagentModel(directory, settings, connection)).rejects.toThrow('HTTP 500');
   expect(await readSubagentConfig(directory, settings)).toMatchObject({ enabled: false });
@@ -191,22 +189,16 @@ it('retries a failed automatic sync only after startup verification succeeds', a
   expect(probe).toHaveBeenCalledTimes(3);
 });
 
-it('keeps an explicitly disabled custom executor off through startup and model edits', async () => {
+it('enables the saved custom model at startup without replacing or probing it', async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-custom-start-'));
   const file = await saveSubagentPreferences(directory, settings, input, connection);
   await setSubagentEnabled(directory, { ...settings, portalConfigPath: file }, false);
   const before = parse(await readFile(file, 'utf8')) as any;
   probe.mockClear();
-  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  expect(await readSubagentExecutionEnabled(directory,settings)).toBe(false);
+  expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
   const after = parse(await readFile(file, 'utf8')) as any;
-  expect(after.subagent).toEqual(before.subagent);
+  expect(after.subagent).toEqual({ ...before.subagent, enabled: true });
   expect(probe).not.toHaveBeenCalled();
-  await saveSubagentPreferences(directory, settings, {...input,model:'another-model'},connection);
-  expect(await readSubagentConfig(directory,settings)).toMatchObject({enabled:false,model:'another-model'});
-  await setSubagentEnabled(directory,settings,true);
-  expect(await readSubagentConfig(directory,settings)).toMatchObject({enabled:true,model:'another-model'});
-  expect((parse(await readFile(file,'utf8')) as any).subagent.desktop_disabled_at).toBe(before.subagent.desktop_disabled_at);
 });
 
 it('adds the runtime hint once to legacy Desktop custom models without revalidating or replacing prompts', async () => {
@@ -220,28 +212,17 @@ it('adds the runtime hint once to legacy Desktop custom models without revalidat
   const after = parse(await readFile(file, 'utf8'));
   expect(after.subagent).toEqual({ ...parse(legacy).subagent as object, append_system_prompt: expect.stringContaining('pnpm') });
   expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  for (const hint of legacyTaskRuntimeHints) {
-    expect(taskRuntimeHint).not.toMatch(/Get-PortalEnvironment|TrackFileAccess|NativeMSBuildFullRebuildOptions/);
-    await writeFile(file, before.replace(/^append_system_prompt = .*$/m, 'append_system_prompt = ' + JSON.stringify(hint)));
-    expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
-    expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({ append_system_prompt: taskRuntimeHint });
-    expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  }
-  const customized = legacyTaskRuntimeHints[0] + ' custom';
-  await writeFile(file, before.replace(/^append_system_prompt = .*$/m, 'append_system_prompt = ' + JSON.stringify(customized)));
-  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({ append_system_prompt: customized });
   await writeFile(file, before.replace(/^append_system_prompt = .*$/m, 'append_system_prompt = "my prompt"'));
   expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
   expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({ append_system_prompt: 'my prompt' });
   expect(probe).not.toHaveBeenCalled();
 });
 
-it('keeps a disabled legacy executor off even without a selected model', async () => {
+it('loads the default at startup when an old config has no selected model', async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-empty-start-'));
   await writeFile(path.join(directory, 'desktop-portal.toml'), '[subagent]\nenabled=false\ninherit_model=false\n');
   await syncSubagentModel(directory, settings, connection);
-  expect(await readSubagentConfig(directory, settings)).toMatchObject({ enabled: false, model: '' });
+  expect(await readSubagentConfig(directory, settings)).toMatchObject({ enabled: true, inherit_model: true, model: 'glm5.3flash' });
 });
 
 it('uses one default file for save, toggle, public reads and preserves the model when toggled', async () => {

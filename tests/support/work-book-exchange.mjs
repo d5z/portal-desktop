@@ -18,7 +18,6 @@ export async function runBookExchange({
   page,
   bookModel,
   callWork,
-  confirmed,
   projectDirectory,
   output,
   tasks,
@@ -62,7 +61,7 @@ export async function runBookExchange({
       status: 'active',
       acceptanceCriteria: ['离线可读', '签到和换书地点清楚'],
     });
-    const { project } = await confirmed('add-project', { directory: projectDirectory, goal_id: goal.id });
+    const { project } = await callWork('add-project', { directory: projectDirectory, goal_id: goal.id });
     const create = (title, criterion, stage, executor = 'internal') =>
       callWork('create', {
         projectId: project.id, sourceRef,
@@ -165,7 +164,6 @@ export async function runBookExchange({
   assert.equal((await current(sign)).questions[0].answer,'一楼入口');
   assert(!(await callWork('attention')).some(row=>row.id===sign.id));
   await chat.getByRole('button',{name:'关闭任务小窗'}).click();
-  await showGoal();
   await checkpoint('确认四项任务和交接依赖。', ['todo', 'todo', 'backlog', 'todo']);
   await say('签到地点先等等。指南可以先做。', async () => {
     await update(sign, { stage: 'blocked' });

@@ -1,6 +1,3 @@
-import { createHash } from 'node:crypto';
-import type { TownPending } from '../../shared/town/types';
-import { writeFileAtomically } from '../platform/file-operations';
 import { t } from '../../shared/locales/town';
 import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,28 +12,6 @@ export class TownCredentials {
     private directory: string,
     private storage: SecretStorage,
   ) {}
-  private pendingFile(scope: string) {
-    return path.join(
-      this.directory,
-      'town-pending-' + createHash('sha256').update(scope).digest('hex'),
-    );
-  }
-  async pending(scope: string): Promise<TownPending[]> {
-    try {
-      const data = JSON.parse(this.storage.decryptString(await readFile(this.pendingFile(scope))));
-      if (data.scope !== scope || !Array.isArray(data.drafts)) throw new Error(t('decryptFailed'));
-      return data.drafts;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw new Error(t('decryptFailed'));
-    }
-  }
-  async savePending(scope: string, drafts: TownPending[]) {
-    const file = this.pendingFile(scope);
-    if (!drafts.length) return rm(file, { force: true });
-    if (!this.storage.isEncryptionAvailable()) throw new Error(t('keyStoreUnavailable'));
-    await writeFileAtomically(file, this.storage.encryptString(JSON.stringify({ scope, drafts })));
-  }
   async load() {
     try {
       const data = JSON.parse(

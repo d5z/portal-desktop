@@ -113,7 +113,7 @@
 
 .portal-config-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: start;
   gap: var(--space-lg);
 
@@ -127,14 +127,13 @@
 }
 
 .portal-config-options {
-  margin-top: var(--space-lg);
-  border-top: 1px solid var(--line);
+  margin-top: var(--space-xl);
 }
 
 #client-settings-dialog .portal-config-options > .settings-item {
   margin: 0;
-  padding: 14px 0;
-  border-radius: 0;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: var(--radius-sm);
   background: transparent;
 }
 
@@ -143,6 +142,11 @@
   background: var(--settings-hover);
 }
 
+#client-settings-dialog .portal-config-options > .settings-item + .settings-item {
+  border-top: 1px solid var(--line);
+}
+
+.portal-config-options > h3,
 .portal-config .permission-section-heading {
   margin: 0 0 var(--space-sm);
   font-size: var(--font-ui);
@@ -164,13 +168,11 @@
 
 .portal-config #existing-config-note {
   overflow-wrap: anywhere;
-  margin-top: 6px;
-  summary {
-    cursor: pointer;
-  }
-  div {
-    padding: 6px 0;
-    user-select: text;
+}
+
+@container (max-width: 520px) {
+  .portal-config-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import type { HomeKitPreparation } from '../../desktop/shared/home/api';
 import { localKits } from '../../desktop/main/kits/catalog';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, open, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { c as archive } from 'tar';
@@ -49,35 +49,6 @@ it('downloads and atomically activates a Kit for Portal without a manual import'
   expect(f.requests[0][1].headers.Authorization).toBeUndefined();
   await expect(f.installer.prepare('fixture-id', f.settings)).rejects.toThrow('同名');
 });
-it.skipIf(process.platform !== 'win32')('publishes the same Kit after a Windows reader releases its manifest', async () => {
-  const f = await fixture();
-  const plan = await f.installer.prepare('fixture-id', f.settings);
-  const target = path.join(f.kits, plan.name);
-  const move = fileOperations.renameFile;
-  const moves = vi.spyOn(fileOperations, 'renameFile').mockImplementationOnce(async (from, to) => {
-    const reader = await open(path.join(from, 'manifest.json'), 'r');
-    try {
-      await move(from, to);
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'EPERM', failure: { win32Code: 5 } });
-      expect(existsSync(target)).toBe(false);
-      throw error;
-    } finally {
-      await reader.close();
-    }
-  });
-  try {
-    await f.installer.install({ ticket: plan.ticket, environment: {} }, f.settings);
-    expect(moves.mock.calls.length).toBeGreaterThan(1);
-    expect(new Set(moves.mock.calls.map(([from]) => from)).size).toBe(1);
-    const receipt = JSON.parse(await readFile(path.join(target, '.beings-install.json'), 'utf8'));
-    expect(receipt.sha256).toBe(plan.sha256);
-    await expect(f.installer.install({ ticket: plan.ticket, environment: {} }, f.settings)).rejects.toThrow('已过期');
-  } finally {
-    moves.mockRestore();
-  }
-}, 40_000);
-
 it.each([false, true])('installs a Node Kit through pnpm after approval (legacy lock: %s)', async legacy => {
   const pkg = {name: 'kit-test', version: '1.0.0', scripts: {postinstall: 'node install.cjs'}};
   const f = await fixture({command: ['node', '{{KIT_DIR}}/server.mjs']}, {

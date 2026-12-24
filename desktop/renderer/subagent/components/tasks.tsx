@@ -1,4 +1,3 @@
-import { TaskFileReview } from '../../shared/components/task-file-review';
 import { localized, listSeparator, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
@@ -83,7 +82,6 @@ export function SubagentTasks({ app }: { app: AppModel }) {
           tasks={tasks}
           details={details}
           error={error}
-          fileReview={app.api}
           onWork={(id) => app.openWork(id)}
           onRetry={() => setRetry((value) => value + 1)}
           onClose={app.closeSubagentTasks}
@@ -101,9 +99,7 @@ export function SubagentTaskPanel({
   onClose,
   initialSelectedId,
   onWork,
-  fileReview,
 }: {
-  fileReview?: import('../../../shared/security').FileReview;
   onWork?: (id?: string) => void;
   initialSelectedId?: string;
   tasks: SceneTask[];
@@ -167,7 +163,6 @@ export function SubagentTaskPanel({
     });
   }
   function phase(task: SceneTask) {
-    if (task.waitingApproval) return commonText('waitingForPermission');
     if (task.status !== 'running') return labels()[task.status];
     const activity = details.find((item) => item.taskId === task.id)?.steps || [];
     const pending = activity.filter(
@@ -290,11 +285,7 @@ export function SubagentTaskPanel({
                           : 'error'
                   }
                 />
-                <strong>
-                  {selected.waitingApproval
-                    ? commonText('waitingForPermission')
-                    : labels()[selected.status]}
-                </strong>
+                <strong>{labels()[selected.status]}</strong>
               </span>
               <span>
                 {elapsed(selected)}
@@ -308,7 +299,6 @@ export function SubagentTaskPanel({
               </summary>
               <p>{steps.find((step) => step.kind === 'started')?.input || selected.brief}</p>
             </details>
-            <TaskFileReview key={selected.id} task={selected} api={fileReview} />
             {onWork && (
               <button type="button" onClick={() => onWork(selected.id)}>
                 {t('continueInTasks')}

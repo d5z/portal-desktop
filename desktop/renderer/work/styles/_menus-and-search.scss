@@ -149,16 +149,6 @@
     margin-block-start: 8px;
   }
 }
-.deleteList {
-  max-height: 38vh;
-  margin: 12px 0 0;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: var(--font-sm);
-  line-height: 1.6;
-}
-
 .deleteActions {
   display: flex;
   justify-content: flex-end;

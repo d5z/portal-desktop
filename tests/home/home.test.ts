@@ -286,16 +286,6 @@ function serviceFixture(lifecycle?: { computer: string; filesystem: string }) {
     mismatch: () => { heart = { ...heart, heart_being_id: 'other' }; } };
 }
 describe('Home operation and account lifecycle', () => {
-  it('publishes the verified profile separately from the chat ID and discards it on session change', async () => {
-    const f = serviceFixture();
-    const ready = await f.service.refresh();
-    expect(ready.beingProfileId).toBe(f.me.being.id);
-    expect(ready.beingProfileId).not.toBe(f.me.being.being_id);
-    f.client.sessionVersion++;
-    expect(f.service.update().beingProfileId).toBeUndefined();
-    f.me.being.id = 'next-profile';
-    expect((await f.service.refresh()).beingProfileId).toBe(f.me.being.id);
-  });
   it('does not poll the computer or a pending operation on account refresh', async () => {
     const f = serviceFixture();
     await f.service.action('wake');

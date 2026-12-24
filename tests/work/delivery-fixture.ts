@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, onTestFinished } from 'vitest';
-import { WorkItems } from '../../desktop/main/work/items';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import type { WorkItem } from '../../desktop/shared/work/domain';
@@ -29,7 +28,6 @@ export async function createDeliveryFixture() {
   );
   const tasks: SceneTask[] = [];
   const details = new Map<string, SubagentTaskDetail>();
-  const submissions: string[] = [];
   const callbacks: { event_id: string; summary: string }[] = [];
   function connect() {
     const network = new WorkNetwork(
@@ -50,7 +48,6 @@ export async function createDeliveryFixture() {
           return Response.json({ task_id: id }, { status: 201 });
         }
         expect(String(url)).toMatch(/\/api\/subagent\/results$/);
-        submissions.push(new Headers(init?.headers).get('X-Work-Submission')!);
         callbacks.push(body);
         return Response.json({ delivered: true });
       },
@@ -114,8 +111,6 @@ export async function createDeliveryFixture() {
     tasks,
     details,
     callbacks,
-    submissions,
-    ledger: () => new WorkItems(path.join(root, 'work-projects', 'items')).read(endpoint),
     request,
     api,
     make,

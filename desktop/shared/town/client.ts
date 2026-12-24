@@ -1,7 +1,7 @@
 import { t as sharedT } from '../locales/common';
 import { clauseSeparator } from '../i18n';
 import { t } from '../locales/town';
-import type { TownPost, TownQuery, TownResult, TownSendResult } from './types';
+import type { TownPost, TownQuery, TownResult } from './types';
 import { normalizeTownDisplay, normalizeTownIdentity, validTownIdentity } from './identity';
 
 export const TOWN_ORIGIN = 'https://beings.town';
@@ -191,50 +191,6 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
   }
 }
 
-export function townPostRequest(input: TownPost, sender: string) {
-  if (!input || typeof input.content !== 'string' || !input.content.trim())
-    throw new Error(t('emptyMessage'));
-  const limit = input.kind === 'bonfire' ? 4000 : 32000;
-  if ([...input.content].length > limit) throw new Error(t('messageTooLong', { limit }));
-  let route: string, body: Record<string, unknown>;
-  if (input.replyTo !== undefined) {
-    if (
-      input.kind === 'dm'
-        ? typeof input.replyTo !== 'string' || !idPattern.test(input.replyTo)
-        : typeof input.replyTo !== 'number' ||
-          !Number.isSafeInteger(input.replyTo) ||
-          input.replyTo < 1
-    )
-      throw new Error(t('invalidReply'));
-  }
-  if (input.kind === 'bonfire') {
-    route = '/api/bonfire/speak';
-    body = { message: input.content };
-  } else if (input.kind === 'dm') {
-    if (
-      typeof input.recipient !== 'string' ||
-      !input.recipient.trim() ||
-      input.recipient.length > 160
-    )
-      throw new Error(t('enterRecipient'));
-    if (input.recipient.trim() === sender) throw new Error(t('selfRecipient'));
-    route = '/api/messages';
-    body = { recipient: input.recipient.trim(), content: input.content };
-  } else if (input.kind === 'fireside') {
-    if (
-      typeof input.firesideId !== 'string' ||
-      !/^\d{1,16}$/.test(input.firesideId) ||
-      !Number.isSafeInteger(Number(input.firesideId)) ||
-      Number(input.firesideId) < 1
-    )
-      throw new Error(t('invalidFireside'));
-    route = '/api/fireside/speak';
-    body = { fireside_id: Number(input.firesideId), message: input.content };
-  } else throw new Error(t('unsupportedSend'));
-  if (input.replyTo !== undefined) body.reply_to = input.replyTo;
-  return { route, body };
-}
-
 export class TownClient {
   private conditionalCache = new Map<
     string,
@@ -389,10 +345,49 @@ export class TownClient {
       throw new Error(`${message}\n${sharedT('traceId', { traceId: error.traceId })}`);
     }
   }
-  async send(input: TownPost, traceId?: string): Promise<TownSendResult> {
+  async send(input: TownPost, traceId?: string): Promise<TownResult> {
     const token = this.getToken();
     if (!token) return { ok: false, code: 'auth', message: t('pairFirst') };
-    const { route, body } = townPostRequest(input, this.getBeingId());
+    if (!input || typeof input.content !== 'string' || !input.content.trim())
+      throw new Error(t('emptyMessage'));
+    const limit = input.kind === 'bonfire' ? 4000 : 32000;
+    if ([...input.content].length > limit) throw new Error(t('messageTooLong', { limit }));
+    let route: string, body: Record<string, unknown>;
+    if (input.replyTo !== undefined) {
+      if (
+        input.kind === 'dm'
+          ? typeof input.replyTo !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.replyTo)
+          : typeof input.replyTo !== 'number' ||
+            !Number.isSafeInteger(input.replyTo) ||
+            input.replyTo < 1
+      )
+        throw new Error(t('invalidReply'));
+    }
+    if (input.kind === 'bonfire') {
+      route = '/api/bonfire/speak';
+      body = { message: input.content };
+    } else if (input.kind === 'dm') {
+      if (
+        typeof input.recipient !== 'string' ||
+        !input.recipient.trim() ||
+        input.recipient.length > 160
+      )
+        throw new Error(t('enterRecipient'));
+      if (input.recipient.trim() === this.getBeingId()) throw new Error(t('selfRecipient'));
+      route = '/api/messages';
+      body = { recipient: input.recipient.trim(), content: input.content };
+    } else if (input.kind === 'fireside') {
+      if (
+        typeof input.firesideId !== 'string' ||
+        !/^\d{1,16}$/.test(input.firesideId) ||
+        !Number.isSafeInteger(Number(input.firesideId)) ||
+        Number(input.firesideId) < 1
+      )
+        throw new Error(t('invalidFireside'));
+      route = '/api/fireside/speak';
+      body = { fireside_id: Number(input.firesideId), message: input.content };
+    } else throw new Error(t('unsupportedSend'));
+    if (input.replyTo !== undefined) body.reply_to = input.replyTo;
     try {
       const request = await this.request(
         route,
@@ -409,16 +404,6 @@ export class TownClient {
           signal: AbortSignal.timeout(20000),
         },
         async (response) => {
-          if (response.status === 202) {
-            await response.body?.cancel().catch(() => {});
-            return {
-              ok: true,
-              acceptedOnly: true,
-              data: {},
-              fetchedAt: new Date().toISOString(),
-            } as TownSendResult;
-          }
-          if (response.status === 408 || response.status >= 500) throw new Error('unconfirmed');
           if (!response.ok) return await townError(response, token);
           const data = await readTownJson(response);
           if (data.ok !== true) throw new Error('unconfirmed');

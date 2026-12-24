@@ -37,7 +37,6 @@ export function createStreamStop(
         request: number;
         at: number;
         historyFloor: number;
-        streamId: string | null;
         run: Run | null;
         confirmed: boolean;
         confirm: () => void;
@@ -50,7 +49,6 @@ export function createStreamStop(
       lifetime.aborted ||
       attempt.request !== transport.revision ||
       !marker.stopMarker ||
-      (marker.persistedStreamId && marker.persistedStreamId !== attempt.streamId) ||
       !marker.historySeq ||
       marker.historySeq <= attempt.historyFloor ||
       marker.createdAt === undefined ||
@@ -68,7 +66,6 @@ export function createStreamStop(
   async function stopCurrentTurn() {
     if (!turn.streaming || state.stopping) return;
     const targetStreamId = turn.streamId;
-    const targetDelivery = turn.delivery;
     const targetReader = turn.reader;
     const targetRequest = transport.revision;
     const targetRun = turn.run;
@@ -83,7 +80,6 @@ export function createStreamStop(
       request: targetRequest,
       at: Date.now(),
       historyFloor: history.historyCursor(),
-      streamId: targetStreamId,
       run: targetRun,
       confirmed: false,
       confirm: () => {},
@@ -117,14 +113,6 @@ export function createStreamStop(
         return;
       }
 
-      // A matching stop acknowledges this POST only. Earlier effects may remain.
-      // Cancelling a local wait without a stream ID leaves delivery unknown.
-      if (
-        targetStreamId &&
-        targetDelivery?.reply.streamId === targetStreamId &&
-        turn.delivery === targetDelivery
-      )
-        targetDelivery.confirm();
       onStopped();
       if (targetRun && state.items.includes(targetRun))
         markStoppedRun(targetRun, targetStreamId ? t('stopped') : t('stoppedWaiting'));

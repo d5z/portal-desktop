@@ -305,21 +305,20 @@ export function ConnectorCard({
   const mixedScopes =
     operation === 'enable' &&
     new Set(
-      cards.flatMap((item) =>
+      available.flatMap((item) =>
         item.card?.toolBinding ? [connectorToolScope(item.card.toolBinding)] : [],
       ),
     ).size > 1;
   const canConfirm =
     available.length > 0 &&
     !mixedScopes &&
-    (operation !== 'enable' ||
-      available.every(({ card }) => card?.toolBinding && typeof card.writes === 'boolean')) &&
+    (operation !== 'enable' || available.every((item) => item.card?.toolBinding)) &&
     cards.every(
       (item) =>
         !item.failed &&
         ((item.action && item.card?.status === 'available') || item.card?.status === 'ready'),
     );
-  const update = async (requestedOperation: ChatConnectorOperation, resume = false) => {
+  const update = async (requestedOperation: ChatConnectorOperation) => {
     const read = requestedOperation === 'read';
     const targets = (read ? candidates : available).flatMap(({ action, key }) =>
       action ? [{ action, key }] : [],
@@ -328,7 +327,7 @@ export function ConnectorCard({
     const request = ++sequence.current;
     pending.current = true;
     setBusy(true);
-    if (!read) setBatchError(false);
+    setBatchError(false);
     const resolved = new Map<
       string,
       { result: ChatConnectorCardState | null | undefined; lookup: boolean }
@@ -336,54 +335,41 @@ export function ConnectorCard({
     let ready = true;
     const apply = async ({ key, action }: (typeof targets)[number]) => {
       const result = await bridge.connectorCard(
-        toolBindings.current.get(key) ?? action,
-        operation === 'enable' ? 'read' : requestedOperation,
+        read ? (toolBindings.current.get(key) ?? action) : action,
+        requestedOperation,
       );
       if (request !== sequence.current) return false;
       if (action.kind === 'connector_tool_enablement_ref' && result?.toolBinding)
         toolBindings.current.set(key, result.toolBinding);
-      const reviewed = cards.find((item) => item.key === key)?.card;
       resolved.set(key, { result, lookup: action.kind === 'dev_feishu_tool_lookup' });
-      return (
-        result?.status === 'ready' &&
-        (read ||
-          operation !== 'enable' ||
-          (result.writes === reviewed?.writes &&
-            result.toolBinding?.accessRevision === reviewed?.toolBinding?.accessRevision)) &&
-        (operation !== 'enable' ||
-          (action.kind !== 'connect' && Date.parse(action.expires_at) > Date.now()))
-      );
+      return result?.status === 'ready';
     };
     try {
-      if (read) {
-        const states = await Promise.all(targets.map(apply));
-        ready = states.every(Boolean);
-        if (request === sequence.current && targets.every(({ key }) => resolved.get(key)?.result))
-          setBatchError(false);
-      } else if (operation === 'enable') {
+      if (read) await Promise.all(targets.map(apply));
+      else if (operation === 'enable') {
         const selected = targets.flatMap(({ key, action }) => {
           const card = available.find((item) => item.key === key)?.card;
-          return card?.toolBinding && typeof card.writes === 'boolean'
-            ? [{ action, binding: card.toolBinding, writes: card.writes }]
-            : [];
+          return card?.toolBinding ? [{ key, action, card, binding: card.toolBinding }] : [];
         });
         const batch =
           selected.length === targets.length
-            ? await bridge.enableConnectorBatch(selected)
+            ? await bridge.enableConnectorBatch(
+                selected.map(({ action, binding }) => ({ action, binding })),
+              )
             : undefined;
         if (request !== sequence.current) return;
-        // A receipt confirms this request. A fresh read confirms what can be used now.
-        // A lost receipt never causes a second write or an automatic chat turn.
-        const confirmed = batch && 'statuses' in batch && batch.statuses.length === selected.length;
-        const states = await Promise.all(
-          cards.map(({ key, action }) => (action ? apply({ key, action }) : false)),
-        );
-        if (request !== sequence.current) return;
-        ready =
-          !!confirmed &&
-          batch.statuses.every((status) => status === 'ready') &&
-          states.every(Boolean);
-        setBatchError(!confirmed && !states.every(Boolean));
+        if (batch && 'statuses' in batch) {
+          selected.forEach(({ key, card }, index) =>
+            resolved.set(key, {
+              result: { ...card, status: batch.statuses[index] },
+              lookup: false,
+            }),
+          );
+          ready = batch.statuses.every((status) => status === 'ready');
+        } else {
+          ready = false;
+          setBatchError(true);
+        }
       } else {
         ready = await apply(targets[0]);
       }
@@ -417,7 +403,7 @@ export function ConnectorCard({
         setBusy(false);
       }
     }
-    if ((!read || resume) && ready && request === sequence.current) onContinue?.();
+    if (!read && ready && request === sequence.current) onContinue?.();
   };
   const refresh = useEffectEvent(() => {
     void update('read');
@@ -436,11 +422,7 @@ export function ConnectorCard({
   const nextExpiry = Math.min(
     Infinity,
     ...cards.flatMap(({ card, expiry }) =>
-      (card?.status === 'available' || (card?.status === 'ready' && onContinue)) &&
-      expiry !== undefined &&
-      expiry > Date.now()
-        ? [expiry]
-        : [],
+      card?.status === 'available' && expiry !== undefined ? [expiry] : [],
     ),
   );
   useEffect(() => {
@@ -541,13 +523,8 @@ export function ConnectorCard({
     .slice(0, 2)
     .map((item) => (item.card?.name ?? item.fallback).replace(/^.*\./, ''))
     .join(listSeparator);
-  const canResume =
-    allReady &&
-    onContinue &&
-    !mixedScopes &&
-    cards.every(({ action, expiry }) => action && expiry !== undefined && expiry > Date.now());
   const actions =
-    !cancelled && (batchError || failed || canConfirm || canResume) ? (
+    !cancelled && (batchError || failed || canConfirm || (allReady && onContinue)) ? (
       <div className="chat-connector-buttons">
         {batchError || failed ? (
           <button type="button" disabled={busy} onClick={() => void update('read')}>
@@ -584,7 +561,7 @@ export function ConnectorCard({
             type="button"
             data-primary
             disabled={busy || continueDisabled}
-            onClick={() => void update('read', true)}
+            onClick={onContinue}
           >
             {t('resumeTask')}
           </button>
@@ -598,12 +575,7 @@ export function ConnectorCard({
       iconURL={sharedApp ? first.card?.iconURL : undefined}
       meta={
         grouped
-          ? [
-              t('permissionCount', { length: cards.length }),
-              !mixedScopes && first.card?.accountName,
-            ]
-              .filter(Boolean)
-              .join(' · ')
+          ? t('permissionCount', { length: cards.length })
           : [appName ? first.card?.name : undefined, first.card?.accountName]
               .filter(Boolean)
               .join(' · ')
@@ -622,7 +594,6 @@ export function ConnectorCard({
       ready={allReady}
       actions={actions}
     >
-      {operation === 'enable' && canConfirm && !batchError && <p>{t('cloudToolScope')}</p>}
       {grouped && (
         <details key={allExpired ? 'expired' : 'permissions'} className="chat-connector-details">
           <summary>

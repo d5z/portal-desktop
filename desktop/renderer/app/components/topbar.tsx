@@ -9,7 +9,6 @@ import {
   shortcutLabel,
   useShortcutBindings,
 } from '../../shared/shortcuts';
-import { SceneQueueStore } from '../../chat/runtime/queue';
 import { ChatHistoryPicker } from '../../shared/components/chat-history-picker';
 import { AnimatePresence } from 'motion/react';
 import { DropdownMenuMotion } from '../../shared/components/animate-ui/dropdown-menu-motion';
@@ -106,22 +105,18 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
     void app.updates.download();
   };
   return (
-    <header className={`topbar ${styles.bar}`} data-intro={app.showFirstAccess || undefined}>
+    <header className={`topbar ${styles.bar}`}>
       {scene ? (
         <div className={styles.sceneName} title={sceneTitle}>
           {sessions.length > 1 || canCreateScene ? (
             <ChatHistoryPicker
-              key={app.snapshot?.deliveryScope ?? app.snapshot?.settings.endpoint}
-              pendingSends={(id) => {
-                const scope = app.snapshot?.deliveryScope;
-                return scope ? SceneQueueStore.hasPending(scope, id) : Promise.resolve(true);
-              }}
+              key={app.snapshot?.settings.endpoint}
               sessions={sessions}
               mainTitle={app.chatSceneTitle(sessions[0]?.scene_id)}
               current={scene.scene_id}
               activity={app.chatSceneStatuses.current}
               select={(id) => void app.run(() => app.changeChatSession('select', id))}
-              remove={(id, version) => app.changeChatSession('delete', id, undefined, version)}
+              remove={(id) => app.changeChatSession('delete', id)}
               onCreate={canCreateScene ? () => setCreatingScene(true) : undefined}
             />
           ) : (

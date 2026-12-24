@@ -28,7 +28,6 @@ export interface FeedReply {
   context?: string;
   recipient?: string;
   recipientName?: string;
-  recipientIsName?: boolean;
 }
 export const newFeedFilters = (): FeedFilters => ({
   relation: 'all',
@@ -202,7 +201,7 @@ export const hasFeedName = (name: string, id: string) =>
   Boolean(name) && !(name === id && id.startsWith('t_'));
 export const feedDisplayName = (name: string, id: string) =>
   hasFeedName(name, id) ? name : t('unnamedBeing');
-function mailAddress(entry: Data, sent: boolean) {
+function mailAddress(entry: Data, sent: boolean): string {
   const side = sent ? 'recipient' : 'sender';
   const nested = [
     entry[side],
@@ -217,7 +216,7 @@ function mailAddress(entry: Data, sent: boolean) {
     entry[side],
   ];
   const townId = townIds.find((value) => validTownIdentity(value) && value.startsWith('t_'));
-  if (typeof townId === 'string') return { recipient: townId, recipientIsName: false };
+  if (typeof townId === 'string') return townId;
   const names = [
     entry[`${side}_name`],
     entry[`${side}_display_name`],
@@ -226,11 +225,11 @@ function mailAddress(entry: Data, sent: boolean) {
   const displays = [entry[`${side}_display`], ...nested.map((value) => value.display)];
   const name =
     firstText(...displays).replace(/\s+\(t_[a-zA-Z0-9_-]+\)$/, '') || firstText(...names);
-  return { recipient: name.trim(), recipientIsName: true };
+  return name.trim();
 }
 export function mailReply(message: FeedMessage): FeedReply | undefined {
   const id = str(message.entry.id || message.entry.message_id);
-  const { recipient, recipientIsName } = mailAddress(message.entry, message.mine);
+  const recipient = mailAddress(message.entry, message.mine);
   if (
     !/^[a-zA-Z0-9_-]{1,160}$/.test(id) ||
     !recipient ||
@@ -245,7 +244,6 @@ export function mailReply(message: FeedMessage): FeedReply | undefined {
     preview: message.content.slice(0, 500),
     content: message.content,
     recipient,
-    ...(recipientIsName ? { recipientIsName } : {}),
     ...(message.entry.reply_to != null
       ? {
           context: t('replyContext', {
@@ -267,7 +265,6 @@ export function feedDraft(
   input: string,
   recipient: string,
   ringTitle: string,
-  draftOnly = false,
 ) {
   const description = input.trim();
   const content = reply?.content.trim() || '';
@@ -290,7 +287,7 @@ export function feedDraft(
   return (
     reply
       ? [
-          draftOnly ? t('requestDraftOnly') : t('draftAReplySendItDirectly'),
+          t('draftAReplySendItDirectly'),
           t('locationPlace', { place }),
           t('replyToAuthor', { author: reply.author }),
           reply.context ? t('threadContext', { value: quote(reply.context) }) : '',
@@ -298,7 +295,7 @@ export function feedDraft(
           description ? t('replyInstructions', { value: quote(description) }) : '',
         ]
       : [
-          draftOnly ? t('requestDraftOnly') : t('useMyDescriptionAndTheCurrent'),
+          t('useMyDescriptionAndTheCurrent'),
           t('currentLocationPlace', { place }),
           t('myDescriptionNValue', { value: quote(description) }),
         ]

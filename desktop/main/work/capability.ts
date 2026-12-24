@@ -1,4 +1,4 @@
-import type { Capability, Effect, ExecutionContext } from '../capabilities/runtime';
+import type { Capability, Effect } from '../capabilities/runtime';
 import { t } from '../locales/work';
 import { workCliCommand, workCommandPayload, workCommands } from './commands';
 
@@ -7,9 +7,6 @@ type WorkHandler = (
   signal: AbortSignal,
   sceneId?: string,
   input?: Record<string, unknown>,
-  submission?: ExecutionContext['submission'],
-  waitForApproval?: ExecutionContext['waitForApproval'],
-  fullAccess?: boolean,
 ) => Promise<string>;
 
 // Commands outside the Work HTTP method table are local domain operations.
@@ -85,16 +82,7 @@ export function workCapability(run: WorkHandler): Capability {
         input: workInput ?? command,
         timeout: method?.confirm || action?.interactive ? 'interactive' : undefined,
         timeoutMessage: key === 'create' ? t('createTaskTimeout') : undefined,
-        execute: ({ signal, sceneId, submission, waitForApproval, fullAccess }) =>
-          run(
-            command,
-            signal,
-            sceneId,
-            workInput,
-            effect === 'discover' ? undefined : submission,
-            waitForApproval,
-            fullAccess && (effect === 'write' || effect === 'execute') && !businessConfirmation,
-          ),
+        execute: ({ signal, sceneId }) => run(command, signal, sceneId, workInput),
       };
     },
   };

@@ -1,8 +1,9 @@
-import { chatCacheScope, directScopePrefix } from '../../shared/chat/history';
 import { createHash, createHmac } from 'node:crypto';
+import { chatCacheScope } from '../../shared/chat/history';
 import path from 'node:path';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
+import { permissionMode } from '../../shared/security';
 
 export const contentHash = (value: string | Buffer) =>
   createHash('sha256').update(value).digest('hex');
@@ -28,7 +29,6 @@ export interface ServiceRegistration {
   runtimeId?: string;
   configPath?: string;
   generatedConfig?: boolean;
-  liveCommands?: boolean;
   cwd?: string;
   binary?: string;
 }
@@ -37,41 +37,32 @@ export function serviceLabel(directory: string) {
   return `town.beings.portal-desktop.portal.${hash(path.resolve(directory))}`;
 }
 
-// Home sessions can rotate credentials. Direct links have no verified account
-// ID, so changing either credential must start a different partition.
-export function permissionSubject(connection: Connection) {
-  return connection.homeAccountId
-    ? contentHash(JSON.stringify(['home', connection.endpoint, connection.homeAccountId]))
-    : createHmac('sha256', connection.token)
-        .update(JSON.stringify(['direct', connection.endpoint, connection.relaySecret]))
-        .digest('hex');
-}
-
-// Retain linked accounts' existing outboxes. An address alone cannot establish
-// ownership of an old direct queue, so leave those records untouched.
+// Bind a queued Skydive launch to its account even when two logins share an endpoint.
 export function deliveryScope(connection: Connection) {
-  return connection.homeAccountId
-    ? chatCacheScope(connection.endpoint, {
-        desktopAccess: 'linked',
-        accountId: connection.homeAccountId,
-      })
-    : directScopePrefix + permissionSubject(connection);
+  if (connection.homeAccountId)
+    return chatCacheScope(connection.endpoint, {
+      desktopAccess: 'linked',
+      accountId: connection.homeAccountId,
+    });
+  const subject = createHmac('sha256', connection.token)
+    .update(JSON.stringify(['direct', connection.endpoint, connection.relaySecret]))
+    .digest('hex');
+  return 'direct:' + subject;
 }
 
 export function fingerprint(settings: Settings, connection: Connection) {
   return hash(
     JSON.stringify([
       connection.link,
-      permissionSubject(connection),
       settings.portalBinary,
       settings.portalConfigPath,
       settings.portalName,
       settings.workspace,
-      ...(connection.sharedWorkspace ? [connection.sharedWorkspace.identity] : []),
       settings.portalEnvironmentPath,
       settings.allowExec,
       settings.kitsEnabled,
-      'client-tools-v10-workspace-commit',
+      permissionMode(settings.permissionMode),
+      'client-tools-v8-explicit-consent',
     ]),
   );
 }

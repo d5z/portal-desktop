@@ -11,9 +11,6 @@ const assets = await standaloneChat();
 const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
   import {useState} from 'react';
   import {createRoot} from 'react-dom/client';
-  import {initializeLocale} from './desktop/shared/i18n';
-  import {useLocale} from './desktop/renderer/shared/hooks/use-locale';
-  window.switchLanguage = initializeLocale;
   import {PermissionSettings,ToolApprovalDialog} from './desktop/renderer/app/components/permissions';
   import {WorkBlockerDialog} from './desktop/renderer/work/components/blocker-dialog';
   import {AppModel} from './desktop/renderer/app/models/app';
@@ -26,27 +23,9 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   window.answers=[];
   window.approval = (id, fields) => listener({...request(id), ...fields});
   const api = {save:async settings=>({...app.snapshot,settings}),toolApprovalPending:async()=>null,onToolApproval:fn=>{listener=fn;return()=>{};},answerToolApproval:async(id,allowed)=>{
-    if(id==='unavailable' && allowed) throw Error('Error invoking remote method: private diagnostic');
     window.answers.push({id,allowed});listener(null);
     if(id==='first'){listener(request('second'));await new Promise(resolve=>window.resolveOld=resolve);}
   }};
-  window.nativeSteps=[];
-  api.nativeDeviceStep=async(id,step)=>{
-    window.nativeSteps.push([id,step]);
-    if(id==='calendarDay'){
-      const label='项目账号 · 项目安排',zone='Asia/Shanghai';
-      if(step.kind==='list')return {state:'ready',zone,targets:[{key:'chosen',label,rules:[
-        {day:'2028-02-27',rule:'allow'},{day:'2028-02-28',rule:'deny'}
-      ]}]};
-      if(step.kind==='review')return {state:'review',token:'fixed-day',scope:{
-        key:'scope',source:'calendar',operation:'read',label,zone,day:step.date
-      }};
-    }
-    if (step.kind==='list' && id!=='pickPhoto') return {state:'ready',targets:[{
-      key:'reviewed',label:id==='selectedMail'?'工作 · 收件箱\\n2027-04-08 14:00 · Asia/Shanghai\\n项目安排':'个人 · 计划\\n2027-04-08 09:00 · Asia/Shanghai\\n周末清单'
-    }]};
-    listener(null);return {state:'done'};
-  };
   const app=new AppModel(api);
   app.snapshot={settings:{permissionMode:'supervised',hasToken:true,being:'Fixture',endpoint:'https://fixture.test'},portal:{phase:'stopped',logs:[]}};
   let pending=[], changed;
@@ -65,11 +44,8 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   app.workspace.compose=draft=>{window.draft=draft;};
   window.connectChat=()=>{app.chatSource='beings://chat/';};
   window.reviewDeferred=()=>{app.work.blockerItemId='work_fixture';app.work.changed();};
-  window.waiting=[];
-  api.waitingPermissions=async()=>{if(!window.waiting)throw Error('offline');return window.waiting;};
-  api.reviewPermission=async(id,revision)=>{window.reviewed=[id,revision];};
-  window.permissionState=()=>[app.settingsRoute,app.snapshot.settings.permissionMode];
-  function Permissions(){useLocale();useModel(app);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app}/></>;}
+  window.permissionMode=()=>app.snapshot.settings.permissionMode;
+  function Permissions(){useModel(app);const [request,setRequest]=useState(null);return <><button style={{position:'absolute',top:10,left:360}} onClick={()=>app.openPermissionSettings()}>电脑操作权限</button><WorkBlockerDialog app={app}/><PermissionSettings app={app}/><ToolApprovalDialog app={app} request={request} setRequest={setRequest}/></>;}
   const run={kind:'run',id:'failure',start:1,end:1000,status:'done',outcome:'done',label:'执行记录',entries:[{type:'tool',id:'timeout',name:'portal_exec',done:true,error:true,result:'命令运行超过 30 秒，进程已终止。',nextAction:'查看已保留的输出；长任务使用 background=true。',resultDetail:'started\\nCommand timed out after 30s',durationMs:30000}]};
   createRoot(document.getElementById('root')).render(<><div className="workspace-stage" style={{height:'100vh'}}><main style={{marginLeft:340,padding:24,width:'min(660px, 100%)'}}><ChatActivity run={run}/></main></div><Permissions/></>);
 `},bundle:true,write:false,outdir:'/fixture',jsx:'automatic',loader:{'.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false'}});
@@ -162,25 +138,15 @@ try {
   const menu=page.getByRole('menu',{name:'电脑操作权限',exact:true});
   await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
   await menu.waitFor();
-  assert.equal(await menu.getByRole('menuitemradio').count(),0);
+  assert.equal(await menu.getByRole('menuitemradio').count(),2);
+  assert.equal(await menu.getByRole('menuitemradio',{name:/每次询问/}).getAttribute('aria-checked'),'true');
   await mkdir('output/playwright',{recursive:true});
-  await menu.screenshot({path:'output/playwright/portal-local-permissions.png'});
-  assert.equal(await menu.getByRole('menuitem',{name:/本机权限/}).count(),0);
-  await menu.getByText('暂无待处理的授权申请').waitFor();
-  await page.keyboard.press('Escape');
-  await menu.waitFor({state:'hidden'});
-  assert.deepEqual(await page.evaluate(()=>window.permissionState()),['','supervised']);
-  await page.evaluate(()=>{window.waiting=null;});
+  await menu.screenshot({path:'output/playwright/portal-permissions-two-options.png'});
+  await menu.getByRole('menuitemradio',{name:/完全访问/}).click();
+  await page.waitForFunction(()=>window.permissionMode()==='full-access');
   await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
-  await menu.getByText(/未能读取权限/).waitFor();
-  await page.keyboard.press('Escape');
-  await menu.waitFor({state:'hidden'});
-  await page.evaluate(()=>{window.waiting=[{id:'pending',task:'待核对的文件',target:'report.txt',revision:2,approved:false}];});
-  await page.getByRole('button',{name:'电脑操作权限',exact:true}).click();
-  await menu.getByRole('menuitem',{name:/待核对的文件/}).click();
-  await menu.waitFor({state:'hidden'});
-  assert.deepEqual(await page.evaluate(()=>window.reviewed),['pending',2]);
-  console.log('PASS: pending approvals only, empty, unavailable and review');
+  await menu.getByRole('menuitemradio',{name:/每次询问/}).click();
+  await page.waitForFunction(()=>window.permissionMode()==='supervised');
   await page.evaluate(()=>window.approval('first'));
   const approvalDialog=page.getByRole('dialog',{name:'此操作需要你的允许'});
   await approvalDialog.waitFor();
@@ -189,24 +155,29 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.answers),[]);
   await page.keyboard.press('Tab');
   assert.equal(await approvalDialog.evaluate(dialog=>dialog.contains(document.activeElement) && document.activeElement.tagName==='BUTTON'),true);
-  await page.getByRole('button',{name:'允许一次',exact:true}).click();
+  await page.getByRole('button',{name:'允许这一次',exact:true}).click();
   await page.waitForFunction(()=>window.resolveOld);
   await page.evaluate(()=>window.resolveOld());
   await page.waitForFunction(()=>document.querySelector('dialog[open]'));
   assert.equal(await approvalDialog.evaluate(dialog=>document.activeElement===dialog),true);
-  await page.getByRole('button',{name:'允许一次',exact:true}).click();
+  await page.getByRole('button',{name:'允许这一次',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
   assert.deepEqual(await page.evaluate(()=>window.answers),[{id:'first',allowed:true},{id:'second',allowed:true}]);
   await mkdir('output/playwright',{recursive:true});
   await page.screenshot({path:'output/playwright/portal-reliability-light.png'});
   await page.evaluate(()=>{document.documentElement.dataset.theme='dark';window.approval('third');});
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
+  await page.getByRole('button',{name:'允许这一次',exact:true}).waitFor();
   const dialog=await page.locator('dialog[open]').boundingBox();assert.ok(dialog.width<=390);
   await page.screenshot({path:'output/playwright/portal-approval-dark-narrow.png'});
   await page.keyboard.press('Escape');
-  assert.equal((await page.evaluate(()=>window.answers)).at(-1).allowed,false);
-  for (const [title, scope, button, allowed] of [['Codex 执行器', 'turn', '确认继续', true], ['DeepSeek Harness', undefined, '拒绝', false]]) {
+  await approvalDialog.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.answers.length),2,'Escape defers the decision');
+  await page.getByRole('button',{name:'等待审批'}).click();
+  await approvalDialog.getByRole('button',{name:'拒绝',exact:true}).click();
+  await approvalDialog.waitFor({state:'hidden'});
+  assert.deepEqual((await page.evaluate(()=>window.answers)).at(-1),{id:'third',allowed:false});
+  for (const [title, scope, button, allowed] of [['Codex 执行器', 'turn', '允许本轮', true], ['DeepSeek Harness', undefined, '拒绝', false]]) {
     await page.evaluate(({title, scope})=>window.approval(title, {title, scope, message:'允许这次操作？', detail:'index.html'}), {title, scope});
     const approval = page.getByRole('dialog', { name:'此操作需要你的允许' });
     await approval.getByText(title, {exact:false}).waitFor();
@@ -215,86 +186,6 @@ try {
     await approval.waitFor({state:'hidden'});
     assert.deepEqual((await page.evaluate(()=>window.answers)).at(-1), {id:title,allowed});
   }
-  for (const [id, fields] of [
-    ...['captureDesktop','captureWindow','pageDown','calendarDay','remindersDay','contactEmail',
-      'selectedMail','selectedNote','pickPhoto'].map(action=>[action,{native:{action,appName:'Fixture'}}]),
-    ...['microphone','camera'].map(source=>[source,{media:{source,appName:'Fixture'}}]),
-  ]) {
-    await page.evaluate(({id,fields})=>window.approval(id,{...fields,message:id}),{id,fields});
-    const footer=approvalDialog.locator('footer');
-    const deny=footer.getByRole('button',{name:'拒绝',exact:true});
-    await deny.waitFor();
-    assert.equal(await footer.getByText('跳过',{exact:true}).count(),0);
-    assert.equal(await footer.locator('[data-approval-action=deny]').innerText(),'拒绝');
-    assert.equal(await footer.locator('.primary').count(),1);
-    assert.equal(await footer.locator('[data-approval-action=allow-options]').count(),0);
-    assert(await footer.evaluate(el=>el.scrollWidth<=el.clientWidth && el.firstElementChild.dataset.approvalAction==='deny'));
-    await deny.press('Enter');
-    await approvalDialog.waitFor({state:'hidden'});
-    assert.deepEqual((await page.evaluate(()=>window.answers)).at(-1),{id,allowed:false});
-  }
-  assert.deepEqual(await page.evaluate(()=>window.nativeSteps),[]);
-  console.log('PASS device cards share the deny button and reject before any native action');
-  for(const [action,message] of [['selectedMail','整理这封邮件的要点'],['selectedNote','整理这条备忘录'],['pickPhoto','把选中的照片放进草稿']]){
-    await page.evaluate(({action,message})=>window.approval(action,{native:{action,appName:'Fixture'},message,title:'确认本机操作'}),{action,message});
-    const card=page.locator('#tool-approval-dialog[open]');
-    await card.getByText(message,{exact:true}).waitFor();
-    if(action!=='pickPhoto'){
-      const read=card.getByRole('button',{name:'仅本次将正文加入草稿'});
-      assert.equal(await read.count(),0);
-      await card.getByRole('button',{name:'核对当前选择'}).click();
-      await card.getByText(action==='selectedMail'?/项目安排/:/周末清单/).waitFor();
-      assert.equal(await card.locator('select,input').count(),0);
-      await read.waitFor();
-    }
-    assert(await card.evaluate(el=>el.scrollWidth<=el.clientWidth));
-    await card.screenshot({path:'output/playwright/native-'+action+'.png'});
-    await card.getByRole('button',{name:action==='pickPhoto'?'选择一张照片':'仅本次将正文加入草稿',exact:true}).click();
-    await card.waitFor({state:'hidden'});
-  }
-  assert.deepEqual(await page.evaluate(()=>window.nativeSteps),[
-    ['selectedMail',{kind:'list'}],['selectedMail',{kind:'apply',key:'reviewed',date:undefined}],
-    ['selectedNote',{kind:'list'}],['selectedNote',{kind:'apply',key:'reviewed',date:undefined}],
-    ['pickPhoto',{kind:'list'}],
-  ]);
-  console.log('PASS native mail, note and photo task cards with isolated selection adapters');
-  await page.evaluate(()=>window.approval('calendarDay',{native:{action:'calendarDay',appName:'Fixture',grants:true,being:'Test'},message:'核对项目日程',title:'确认本机操作'}));
-  const calendarCard=page.locator('#tool-approval-dialog[open]');
-  await calendarCard.getByText('核对权限并选择日历').click();
-  await calendarCard.getByRole('combobox').selectOption('chosen');
-  const day=calendarCard.locator('input[type=date]');
-  await day.fill('2028-02-27');
-  const use=calendarCard.getByRole('button',{name:'加入草稿',exact:true});
-  assert(await use.isEnabled());
-  await day.fill('2028-02-28');
-  assert(await use.isDisabled());
-  await day.fill('2028-02-29');
-  await calendarCard.locator('[data-approval-action=allow-options]').press('Enter');
-  await calendarCard.getByRole('menuitem',{name:'始终允许'}).press('Enter');
-  await calendarCard.getByText('2028-02-29',{exact:false}).waitFor();
-  assert(await calendarCard.evaluate(el=>el.scrollWidth<=el.clientWidth));
-  await calendarCard.screenshot({path:'output/playwright/system-grant-calendar.png'});
-  assert.equal(await calendarCard.locator('[data-approval-action=deny]').innerText(),'取消');
-  await calendarCard.getByRole('button',{name:'确认允许'}).press('Enter');
-  await calendarCard.waitFor({state:'hidden'});
-  assert.deepEqual((await page.evaluate(()=>window.nativeSteps)).slice(-2),[
-    ['calendarDay',{kind:'review',key:'chosen',date:'2028-02-29'}],
-    ['calendarDay',{kind:'confirm',token:'fixed-day'}],
-  ]);
-  console.log('PASS scoped calendar approval, saved access and denial');
-  const unavailableCard=page.locator('#tool-approval-dialog[open]');
-  await page.evaluate(()=>window.approval('unavailable'));
-  await unavailableCard.locator('[data-approval-action=allow]').click();
-  const answerError=unavailableCard.getByRole('alert');
-  await unavailableCard.getByText('未能确认处理结果',{exact:false}).waitFor();
-  assert.doesNotMatch(await answerError.innerText(),/private diagnostic/);
-  await page.evaluate(()=>window.switchLanguage('en'));
-  await unavailableCard.getByText('Could not confirm your decision',{exact:false}).waitFor();
-  assert.doesNotMatch(await answerError.innerText(),/private diagnostic/);
-  await unavailableCard.locator('[data-approval-action=deny]').click();
-  await unavailableCard.waitFor({state:'hidden'});
-  await page.evaluate(()=>window.switchLanguage('zh'));
-  console.log('PASS localized approval errors after switching language');
   // Seed a failed outbox row, then let the real chat restore and remove it.
   await page.evaluate(async()=>{
     const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('portal-scene-outbox',1);request.onupgradeneeded=()=>request.result.createObjectStore('sends',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
@@ -317,5 +208,5 @@ try {
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="alert"]')).filter(item=>item.textContent.includes('LLM API error 429 Too Many Requests: Rate exceeded.')).length===2);
   assert.equal(await rateLimit.count(),2,'A new request must retain its own failure');
   assert.deepEqual(errors,[]);
-  console.log('Portal reliability UI passed: pending requests without a second settings entry, consecutive approval, visible recovery, narrow/dark dialog, restored failure/removal, repeated 429 once per turn.');
+  console.log('Portal reliability UI passed: two permission options and saving, consecutive approval, visible recovery, narrow/dark dialog, restored failure/removal, repeated 429 once per turn.');
 } finally {await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

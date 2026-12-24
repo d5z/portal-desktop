@@ -57,15 +57,6 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
     ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
   app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium',inherit_model:false,api_key_configured:true});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
-  if (new URLSearchParams(location.search).get('startup') === 'loading') {
-    window.decisions = [];
-    app.api.onToolApproval = receive => {
-      window.showRequest = id => receive({id,title:'任务 · 文档',message:'读取文件？',detail:'documents/notes.txt',
-        resumable:true,focusDialog:true,expiresAt:Date.now()+60000});
-      return () => {delete window.showRequest;};
-    };
-    app.api.answerToolApproval = async (id,choice) => window.decisions.push([id,choice]);
-  }
   window.fixtureApp = app;
   window.fixtureDsh = dshRuntime;
   createRoot(document.getElementById('root')).render(<App model={app} />);

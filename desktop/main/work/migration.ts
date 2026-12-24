@@ -8,7 +8,7 @@ import type { WorkData } from './items';
 
 // Only relocate copied task directories of this Being. Executor sessions, projects,
 // immutable snapshots and launch receipts keep their original identities.
-export async function checkWorkDirectories(data: WorkData, previous: string, next: string) {
+export async function migrateWorkDirectories(data: WorkData, previous: string, next: string) {
   const actual = await realpath(next).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   });
@@ -29,11 +29,6 @@ export async function checkWorkDirectories(data: WorkData, previous: string, nex
     )
       throw new AgentError(t('defaultDirectoryMoved'), 409);
   }
-  return copied;
-}
-
-export async function migrateWorkDirectories(data: WorkData, previous: string, next: string) {
-  const copied = await checkWorkDirectories(data, previous, next);
   if (!copied.size) return;
   const results = new Map(data.results.map((result) => [result.id, result]));
   const owned = new Map<string, typeof data.results>();

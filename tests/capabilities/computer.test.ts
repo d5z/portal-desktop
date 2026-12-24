@@ -42,7 +42,7 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
   const close = vi.fn();
   const prompt = vi.fn(async (_input: ApprovalPrompt) => true);
   const settings = { allowExec: true, permissionMode };
-  const approvals = new ToolApproval(prompt);
+  const approvals = new ToolApproval(() => settings.permissionMode, prompt);
   const current = vi.fn(() => true);
   const publish = vi.fn<ConstructorParameters<typeof ComputerPreview>[0]>();
   const stopPreview = vi.fn();

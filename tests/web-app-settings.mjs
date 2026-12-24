@@ -109,7 +109,6 @@ test('shared app cards respect host capabilities and runtime filters', () => {
     kit('OnlyLocal', ['local']),
     kit('CloudKit', ['shared']),
     kit('HybridKit', ['cloud', 'local']),
-    { ...kit('HybridWithInstaller', ['shared', 'local']), local_install: { kind: 'town', source_id: 'installer', used_before: true } },
   ];
   const render = (runtimeFilter, desktop = false) =>
     renderToStaticMarkup(
@@ -131,7 +130,6 @@ test('shared app cards respect host capabilities and runtime filters', () => {
   const cloud = render('cloud');
   assert.match(cloud, /CloudKit/);
   assert.match(cloud, /HybridKit/);
-  assert.match(cloud, /HybridWithInstaller/);
   assert.doesNotMatch(cloud, /OnlyLocal|desktop-required|disabled/);
   assert.doesNotMatch(render('all', true), /desktop-required|disabled/);
 });

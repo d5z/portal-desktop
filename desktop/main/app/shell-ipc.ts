@@ -12,6 +12,7 @@ import path from 'node:path';
 import { CLIPBOARD_TEXT_MAX_LENGTH } from '../../shared/host/window';
 import type { ClientBrowser } from '../browser/browser';
 import { type ApprovalDialogs } from '../chat/approval-dialogs';
+import type { ClientErrorLog } from './error-log';
 import { type AttachmentDownloads } from '../chat/downloads';
 import { sceneKey } from '../chat/scene-guide';
 import { showConfirmation } from './confirmation';
@@ -41,6 +42,8 @@ export function registerShellIpc(options: {
   attachmentDownloads: AttachmentDownloads;
   currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
+  revokeComputerApprovals(): void;
+  errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
   showWindow(): void;
   browser(): ClientBrowser | undefined;
@@ -54,6 +57,7 @@ export function registerShellIpc(options: {
     localFiles,
     attachmentDownloads,
     approvalDialogs,
+    errorLog,
     window: getWindow,
     browser: getBrowser,
   } = options;
@@ -61,6 +65,19 @@ export function registerShellIpc(options: {
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
     approvalDialogs.answer(id, allowed),
+  );
+  handle('beings:tool-approval-mode', (id: unknown, mode: unknown) =>
+    exclusive(async () => {
+      const pending = approvalDialogs.current();
+      if (!pending || pending.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (!pending.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
+      if (mode !== 'supervised' && mode !== 'full-access')
+        throw new Error(t('invalidComputerAccessPermission'));
+      await store.save({ ...store.settings, permissionMode: mode });
+      options.revokeComputerApprovals();
+      approvalDialogs.renewScope(mode === 'full-access' ? pending.id : undefined);
+      errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
+    }),
   );
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
   handle('beings:local-file-reveal', (reference: unknown) =>

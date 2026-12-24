@@ -31,15 +31,9 @@ export async function portalRequest(
   input: object,
   signal: AbortSignal,
   headers: Record<string, string>,
-  launch?: Pick<
-    LaunchTransport,
-    'submission' | 'key' | 'submissionId' | 'beforePortalSubmit' | 'onSubmit'
-  >,
+  launch?: LaunchTransport,
 ) {
   const capability = await portalCapability(runtime);
-  const changed = () =>
-    Response.json({ error: t('portalChangedTryAgain') }, { status: 409, headers });
-  if (!ctx.host.isCurrentRuntime(runtime)) return changed();
   if (!capability) return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
   // Only task submissions require executor policy support. Receipts and recovery
   // still have to reach the Portal that owns an earlier run.
@@ -52,12 +46,13 @@ export async function portalRequest(
     return Response.json({ error: t('portalPermissionUnsupported') }, { status: 409, headers });
   if ('modelSelection' in input && capability.modelSelection !== true)
     return Response.json({ error: t('portalModelUnsupported') }, { status: 400, headers });
-  if (launch?.beforePortalSubmit) {
-    await launch.beforePortalSubmit(
+  if (launch?.onPortalSend)
+    await launch.onPortalSend(
       (typeof capability.launchAdmission === 'string' && capability.launchAdmission) || undefined,
     );
-  }
-  if (!ctx.host.isCurrentRuntime(runtime)) return changed();
+  const current = ctx.current();
+  if (current.endpoint !== runtime.endpoint || current.pid !== runtime.pid)
+    return Response.json({ error: t('portalChangedTryAgain') }, { status: 409, headers });
   if (launch?.submission) {
     await launch.submission.admit();
     // The caller may have already received a pending receipt when Portal replies.
@@ -71,15 +66,11 @@ export async function portalRequest(
     headers: {
       'Content-Type': binary ? 'application/octet-stream' : 'application/json',
       Authorization: `Bearer ${capability.token}`,
-      ...(launch?.submissionId ? { 'X-Work-Submission': launch.submissionId } : {}),
       ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}),
     },
     signal,
     redirect: 'error',
   };
-  if (!ctx.host.isCurrentRuntime(runtime)) return changed();
-  signal.throwIfAborted();
-  launch?.onSubmit?.();
   const response = await ctx.fetcher(`http://127.0.0.1:${capability.port}${pathname}`, request);
   return new Response(response.body, {
     status: response.status,

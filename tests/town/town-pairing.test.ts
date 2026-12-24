@@ -76,7 +76,7 @@ async function fixture(options: { chat?: typeof fetch; confirm?: typeof fetch; t
   const restart = vi.spyOn(live, 'restart').mockImplementation(() => {});
   const store = { connection: { ...connection }, settings: { being: 'willow' } } as SettingsStore;
   const handlers = new Map<string, (...args: any[]) => any>();
-  const dispose = registerTownIpc({ confirm: vi.fn(), handle: (name, handler) => { handlers.set(name, handler); }, exclusive: options.exclusive || (operation => operation()),
+  const dispose = registerTownIpc({ handle: (name, handler) => { handlers.set(name, handler); }, exclusive: options.exclusive || (operation => operation()),
     town, townLive: live, townCredentials: credentials, store, secretStorage: storage, fetcher: chat as typeof fetch,
     pairTimeoutMs: options.timeout, getWarning: () => undefined, clearWarning: vi.fn(), open: vi.fn() });
   cleanups.push(async () => { dispose(); live.dispose(); await rm(directory, { recursive: true, force: true }); });

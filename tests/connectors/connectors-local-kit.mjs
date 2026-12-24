@@ -109,7 +109,7 @@ try {
   await localSettings.getByRole('button', { name: '查看 Local Kit 详情', exact: true }).click();
   assert.equal(await localPage.evaluate(() => localKitFixture.detailReads), 0, 'Opening local Kit details never fetches a Home connector');
   assert.deepEqual(await localPage.evaluate(() => localKitFixture.appDetailReads), ['Local Kit']);
-  await localSettings.getByRole('button', { name: '包含 1 个工具', exact: true }).click();
+  await localSettings.getByRole('button', { name: '1 个工具', exact: true }).click();
   await localSettings.getByText('declared_search', { exact: true }).waitFor();
   const beforeFocus = await localPage.evaluate(() => localKitFixture.catalogReads);
   await localPage.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -164,12 +164,12 @@ try {
   await localPage.evaluate(() => { localKitFixture.enabled = true; localKitFixture.installed = true; window.dispatchEvent(new Event('focus')); });
   await localSettings.getByRole('button', { name: '查看 Local Kit 详情', exact: true }).click();
   await localSettings.getByText('此 Kit 未声明工具。', { exact: true }).waitFor();
-  assert.equal(await localSettings.getByRole('button', { name: '包含 0 个工具', exact: true }).count(), 0);
+  assert.equal(await localSettings.getByRole('button', { name: '0 个工具', exact: true }).count(), 0);
   assert.equal(await localSettings.getByRole('button', { name: '查看本机 Kit', exact: true }).count(), 0, 'Local details do not redirect into the old tool library');
   assert.equal(await localPage.evaluate(() => fixtureApp.view), previousView);
   await localSettings.getByText('已安装到本机', { exact: true }).waitFor();
   await localPage.evaluate(() => { localKitFixture.tools = [{name: 'local_search', description: 'Installed tool'}]; window.dispatchEvent(new Event('focus')); });
-  await localSettings.getByRole('button', { name: '包含 1 个工具', exact: true }).click();
+  await localSettings.getByRole('button', { name: '1 个工具', exact: true }).click();
   await localSettings.getByText('local_search', { exact: true }).waitFor();
   assert.equal(await localSettings.getByText('declared_search', { exact: true }).count(), 0, 'Installed details show the actual local tools');
   await localPage.setViewportSize({width:1280,height:860});
@@ -185,139 +185,6 @@ try {
   assert(await localSettings.isVisible(), 'Uninstall remains inside settings');
   assert.equal(await localPage.evaluate(() => fixtureApp.view), previousView);
   assert.deepEqual(errors, []);
-  await localPage.setViewportSize({width:1280,height:860});
-  await localPage.getByText(/local-kit 已删除/).waitFor({ state: 'hidden' });
-  await localPage.evaluate(() => {
-    const { api } = fixtureApp;
-    const installed = [
-      { name: 'notes', directory: '/local/notes', version: '2.1', installSource: { sourceId: 'notes', releaseId: 'new' } },
-      { name: 'Manual', directory: '/local/manual', version: '1.0' },
-      { name: 'Private', directory: '/local/private', version: '1.2' },
-    ].map(kit => ({ ...kit, description: '', tools: ['read','edit'].map(action => ({name:kit.name+'_'+action,description:action,enabled:true})) }));
-    api.localKits = async () => ({ directory: '/local', kits: installed });
-    api.home.connectors.catalog = async ({ q }) => {
-      const items = ['old', 'new', 'Manual'].map(id => ({
-        name: id === 'Manual' ? id : 'Notes app', kit_id: id, release_id: id,
-        local_install: {kind: 'town', source_id: id === 'Manual' ? id : 'notes'},
-        runtimes: ['local'], availability: 'listed', installation_ids: [],
-      }));
-      localKitFixture.items = q ? [] : items;
-      return { enabled: true, items: localKitFixture.items };
-    };
-    const access = {
-      kit: installed.map(kit => ({ ...kit, kind: 'kit', available: true, choice: {id: kit.name, revision: 1, enabled: false} })),
-      custom: [],
-    };
-    window.toggled = [];
-    api.localToolPermissions = async kind => {
-      localKitFixture.permissionReads = (localKitFixture.permissionReads ?? 0) + 1;
-      return structuredClone({being:'测试伙伴',items:access[kind]});
-    };
-    window.toolChanges = [];
-    api.setLocalToolEnabled = async (kind,id,revision,enabled,names) => {
-      const item = access[kind].find(row => row.choice.id === id && row.choice.revision === revision);
-      if (names) {
-        if (localKitFixture.failSave) throw new Error('save failed');
-        if (!item.choice.enabled) throw new Error('app is off');
-        for (const name of names) item.tools.find(tool => tool.name === name).enabled = enabled;
-        toolChanges.push({ id, enabled, names });
-        item.choice.revision++;
-      } else {
-        item.choice = {id,revision:revision+1,enabled};
-        toggled.push(id);
-      }
-      return api.localToolPermissions(kind);
-    };
-    window.addCustom = () => access.custom.push({kind:'custom',name:'Custom search',tools:[],available:true,choice:{id:'search',revision:1,enabled:false}});
-  });
-  const back = localSettings.getByRole('button', { name: '返回应用', exact: true });
-  await back.click();
-  await localSettings.getByRole('radio', {name:'本地',exact:true}).click();
-  const added = localSettings.getByRole('heading', {name:'已添加（3）'});
-  await added.waitFor();
-  assert.equal(await localSettings.locator('.connector-card').count(), 3);
-  assert.equal(await localSettings.getByText(/已安装的 Kit|自定义工具/).count(), 0);
-  await localSettings.screenshot({ path: 'test-results/local-apps-added.png', animations: 'disabled' });
-  for (const name of ['Notes app', 'Manual', 'Private']) {
-    await localSettings.getByRole('button',{name:'查看 '+name+' 详情',exact:true}).click();
-    const panel = localSettings.locator('.connector-local-detail');
-    await panel.getByRole('heading', { name: '应用权限', exact: true }).waitFor();
-    const toggle = panel.getByRole('switch', { name: /允许 测试伙伴 使用此应用/ });
-    await toggle.waitFor();
-    assert.equal(await panel.getByRole('switch').count(), 1);
-    await panel.getByText(/仅可在本机使用已启用的工具/).waitFor();
-    const reads = await localPage.evaluate(() => localKitFixture.permissionReads);
-    await panel.getByRole('button', { name: '刷新应用权限' }).click();
-    await localPage.waitForFunction(before => localKitFixture.permissionReads > before, reads);
-    assert.equal(await toggle.isChecked(), false);
-    await panel.getByRole('button', { name: '已启用 2/2 个' }).click();
-    const toolSwitches = panel.locator('.connector-tools').getByRole('switch');
-    assert.equal(await toolSwitches.count(), 2);
-    assert(await toolSwitches.first().isDisabled());
-    const all = panel.getByRole('button', { name: '全部开启' });
-    assert.equal(await all.count(), 0);
-    await toggle.click();
-    await panel.locator('.connector-tool input:enabled').first().waitFor();
-    const edit = toolSwitches.last();
-    if (name === 'Notes app') {
-      assert.equal(await localPage.evaluate(() => localKitFixture.appDetailReads.at(-1)), 'new');
-      await localPage.evaluate(() => { localKitFixture.failSave = true; });
-      await edit.click();
-      await panel.getByRole('alert').waitFor();
-      assert(await edit.isChecked());
-      await localPage.evaluate(() => { localKitFixture.failSave = false; });
-    }
-    await edit.click();
-    await panel.getByText('已启用 1/2 个').waitFor();
-    assert(await toolSwitches.first().isChecked());
-    assert(!await edit.isChecked());
-    if (name === 'Notes app') {
-      await localSettings.screenshot({ path: 'test-results/local-apps-permission.png', animations: 'disabled' });
-      await toggle.click();
-      await all.waitFor({state:'hidden'});
-      assert(await edit.isDisabled());
-      await toggle.click();
-      await all.waitFor();
-      assert(!await edit.isChecked());
-      const dialog = localPage.getByRole('dialog', {name:'开启本地工具'});
-      await edit.click();
-      await dialog.getByRole('button', {name:'取消'}).click();
-      assert(!await edit.isChecked());
-      await edit.click();
-      await dialog.getByRole('button', {name:'确认开启'}).click();
-      await panel.getByText('已启用 2/2 个').waitFor();
-      await edit.click();
-      await panel.getByText('已启用 1/2 个').waitFor();
-      await toolSwitches.first().click();
-      await panel.getByText('已启用 0/2 个').waitFor();
-      await panel.getByRole('searchbox').fill('read');
-      assert.equal(await toolSwitches.count(), 1);
-      await all.click();
-      await dialog.getByText(/剩余的 2 个工具/).waitFor();
-      await dialog.getByRole('button', {name:'确认开启'}).click();
-      await panel.getByText('已启用 2/2 个').waitFor();
-      assert.deepEqual(await localPage.evaluate(() => toolChanges.at(-1)),
-        {id:'notes', enabled:true, names:['notes_read','notes_edit']});
-      assert.equal(await localPage.evaluate(() => toolChanges.length),5);
-    }
-    await back.click();
-    await added.waitFor();
-  }
-  assert.deepEqual(await localPage.evaluate(() => toggled), ['notes','notes','notes','Manual','Private']);
-  await localPage.evaluate(() => addCustom());
-  await localSettings.getByRole('radio',{name:'云端',exact:true}).click();
-  assert.equal(await localSettings.locator('.connector-card').count(), 0);
-  await localSettings.getByRole('radio',{name:'本地',exact:true}).click();
-  await localSettings.getByText('Custom search',{exact:true}).click();
-  await localSettings.getByRole('switch').click();
-  await localPage.waitForFunction(() => toggled.at(-1) === 'search');
-  const search = localSettings.getByRole('textbox',{name:'搜索应用'});
-  await search.fill('Private_read');
-  await search.press('Enter');
-  await localSettings.getByRole('heading',{name:'已添加（1）'}).waitFor();
-  assert.equal(await localSettings.locator('.connector-card').count(), 1);
-  assert.deepEqual(errors, []);
-  console.log('PASS: one card per installation, matching release, manual and unlisted permissions, custom access and search.');
   console.log('PASS: local focus isolation, local inventory failure/retry, blocked history and disabled catalog installation guards.');
 } finally {
   await browser?.close();

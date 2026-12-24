@@ -101,7 +101,6 @@ export interface HomeState {
   authenticating: boolean;
   username?: string;
   beingName?: string;
-  beingProfileId?: string;
   needsInitialization?: boolean;
   binding?: 'matched' | 'missing' | 'mismatch' | 'no-connection';
   enabled?: boolean;

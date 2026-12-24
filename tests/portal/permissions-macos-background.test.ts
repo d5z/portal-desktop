@@ -36,8 +36,8 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
   try{
     await background.enable(settings,connection);
     await vi.waitFor(()=>expect(generation).toBe(1),{timeout:20000});
-    expect((await call('portal_file_write',{path:'initial.txt',content:'full'})).result?.isError).toBe(true);
-    await expect(readFile(path.join(workspace,'initial.txt'))).rejects.toMatchObject({code:'ENOENT'});
+    expect((await call('portal_file_write',{path:'initial.txt',content:'full'})).result?.isError).not.toBe(true);
+    expect(await readFile(path.join(workspace,'initial.txt'),'utf8')).toBe('full');
     const oldRoot=background.installedService!.root;
     await background.disable();
     await background.enable({...settings,permissionMode:'supervised'},connection);

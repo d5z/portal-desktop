@@ -16,23 +16,10 @@ const fixture = mkdtempSync(path.join(os.tmpdir(),'portal-pi-bridge-'));
 const agentDir = path.join(fixture,'agent'); mkdirSync(agentDir);
 const extension = path.join(fixture,'bridge.mjs');
 const definitions = [{name:'portal_file_read',description:'Read via Portal',inputSchema:{type:'object',properties:{path:{type:'string'}},required:['path']} }];
-const batch={tools:definitions.map(tool=>tool.name),limit:2,bytes:512};
-writeFileSync(extension,readFileSync(path.join(portalSource, 'portal/src/subagent/tool_bridge.mjs'),'utf8')
-  .replace('/*PORTAL_TOOL_DEFINITIONS*/[]',JSON.stringify(definitions))
-  .replace('/*PORTAL_FILE_BATCH*/null',JSON.stringify(batch)));
-const received=[];
+writeFileSync(extension,readFileSync(path.join(portalSource, 'portal/src/subagent/tool_bridge.mjs'),'utf8').replace('/*PORTAL_TOOL_DEFINITIONS*/[]',JSON.stringify(definitions)));
+let received;
 const server = net.createServer(socket => {
-  let text='';
-  socket.setEncoding('utf8');
-  socket.on('data',data=>{
-    text+=data;
-    if(!text.includes('\n'))return;
-    const message=JSON.parse(text);
-    received.push(message);
-    const result=label=>({content:[{type:'text',text:label}]});
-    const response=message.fileCalls?.map(call=>result(call.callId))??result('broker-result');
-    socket.end(JSON.stringify(response)+'\n');
-  });
+  let text=''; socket.on('data',data=>{text+=data; if(text.includes('\n')) {received=JSON.parse(text);socket.end(JSON.stringify({content:[{type:'text',text:'broker-result'}]})+'\n');}});
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 process.env.PORTAL_TOOL_PORT=String(server.address().port); process.env.PORTAL_TOOL_TOKEN='test-capability';
@@ -55,22 +42,8 @@ try {
   const tool = session.agent.state.tools.find(t=>t.name==='portal_file_read');
   const value=await tool.execute('test-id',{path:'notes.txt'},new AbortController().signal);
   assert.equal(value.content[0].text,'broker-result');
-  assert.deepEqual(received.shift(),{token:'test-capability',callId:'test-id',tool:'portal_file_read',arguments:{path:'notes.txt'}});
-  const signal=new AbortController().signal;
-  const invoke=(id,owner=signal,file=id)=>tool.execute(id,{path:file},owner);
-  const pair=await Promise.all([invoke('first'),invoke('second')]);
-  assert.deepEqual(pair.map(item=>item.content[0].text),['first','second']);
-  assert.equal(received.length,1);
-  const group=received.shift();
-  assert.equal(group.token,process.env.PORTAL_TOOL_TOKEN);
-  assert.deepEqual(group.fileCalls.map(call=>call.callId),['first','second']);
-  // Distinct execution signals and excessive count or encoded size keep the single-call transport.
-  await Promise.all([invoke('other',new AbortController().signal),invoke('original')]);
-  await Promise.all([invoke('a'),invoke('b'),invoke('c')]);
-  await Promise.all([invoke('large',signal,'字'.repeat(batch.bytes/2)),invoke('small')]);
-  assert.equal(received.length,7);
-  assert(received.every(message=>message.tool===tool.name && !message.fileCalls));
+  assert.deepEqual(received,{token:'test-capability',tool:'portal_file_read',arguments:{path:'notes.txt'}});
   const abort=new AbortController(); abort.abort();
   await assert.rejects(()=>tool.execute('cancelled',{path:'notes.txt'},abort.signal),/cancel/i);
-  console.log(`Pi ${version} loaded the Portal extension and verified tool access, grouped calls, signal isolation, fallback and cancellation.`);
+  console.log(`Pi ${version} loaded the Portal extension and verified tool access, forwarding and cancellation.`);
 } finally {session?.dispose();server.close();delete process.env.PORTAL_TOOL_PORT;delete process.env.PORTAL_TOOL_TOKEN;rmSync(fixture,{recursive:true,force:true});}

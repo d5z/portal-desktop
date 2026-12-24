@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { writeFileAtomically } from '../platform/file-operations';
 import type { Settings } from '../../shared/types';
 import { windowsEnvironment } from '../platform/windows';
 import { macRuntimeActivation, portalBinaryName, sh } from './executable';
@@ -80,24 +79,12 @@ ${environmentEntries(environment)
     `exec ${sh(binary)} ${portalArguments(config, settings).map(sh).join(' ')} >${sh(path.join(root, 'portal.log'))} 2>${sh(path.join(root, 'portal.err.log'))}\n`
   );
 }
-// The Windows supervisor survives engine crashes. Re-read the command switch
-// for each launch, without accepting arbitrary arguments from a writable file.
-export const writeCommandSwitch = (root: string, enabled: boolean) =>
-  writeFileAtomically(path.join(root, commandSwitch), String(enabled));
-const commandSwitch = 'exec-enabled';
-
 export function windowsRunner(
   root: string,
   config: string,
   settings: Settings,
   environment: Record<string, string> = {},
 ): string {
-  const args = (allowExec: boolean) =>
-    ps(
-      portalArguments(config, { ...settings, allowExec })
-        .map(windowsArgument)
-        .join(' '),
-    );
   const inherited = windowsEnvironment(
     process.env,
     environment,
@@ -158,11 +145,7 @@ while ($true) {
     $stage = 'prepare-engine'
     $si = New-Object System.Diagnostics.ProcessStartInfo
     $si.FileName = Join-Path $root 'heart-portal.exe'
-    $si.Arguments = ${args(false)}
-    $switchFile = Join-Path $root ${ps(commandSwitch)}
-    if ([IO.File]::Exists($switchFile) -and [IO.File]::ReadAllText($switchFile) -ceq 'true') {
-      $si.Arguments = ${args(true)}
-    }
+    $si.Arguments = ${ps(portalArguments(config, settings).map(windowsArgument).join(' '))}
     $si.WorkingDirectory = ${ps(settings.workspace)}
     $si.UseShellExecute = $false
     $si.CreateNoWindow = $true

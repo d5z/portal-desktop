@@ -1,7 +1,6 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { AccessModeContext } from '../../shared/hooks/access-mode';
-import { useContext, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   runPolicyLabel,
   workAgentGuides,
@@ -19,8 +18,8 @@ function connectionStatus(agent: WorkAgentConnection) {
   if (agent.installing) return { label: t('installing'), tone: 'muted' };
   if (agent.diagnostic === 'error') return { label: t('connectionFailed'), tone: 'error' };
   if (agent.canInstall) return { label: t('notInstalled'), tone: 'muted' };
-  if (agent.enabled === false) return { label: t('executionDisabled'), tone: 'muted' };
   if (!agent.available) return { label: t('notReady'), tone: 'muted' };
+  if (agent.enabled === false) return { label: t('executionDisabled'), tone: 'muted' };
   if (agent.canExecute === false)
     return {
       label: agent.capabilities?.historyImport === false ? t('restrictedExecution') : t('syncOnly'),
@@ -29,18 +28,9 @@ function connectionStatus(agent: WorkAgentConnection) {
   return { label: t('readyToRun'), tone: 'ready' };
 }
 
-export function WorkAgentSettings({
-  app,
-  endpoint,
-  selected,
-  onSelect,
-}: {
-  app: AppModel;
-  endpoint: string;
-  selected: string;
-  onSelect: (id: string) => void;
-}) {
+export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: string }) {
   const [agents, setAgents] = useState<WorkAgentConnection[]>([]);
+  const [selected, setSelected] = useState('internal');
   const [revision, setRevision] = useState(0);
   const [checking, setChecking] = useState(true);
   const [updating, setUpdating] = useState<{
@@ -48,7 +38,7 @@ export function WorkAgentSettings({
     action: 'install' | 'connect' | 'enable' | 'permission';
   }>();
   const [notice, setNotice] = useState<{ id: string; text: string }>();
-  const beingMode = useContext(AccessModeContext)?.current?.full ? 'full-access' : 'supervised';
+  const beingMode = app.snapshot?.settings.permissionMode ?? 'supervised';
   useEffect(() => {
     const controller = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
@@ -174,7 +164,7 @@ export function WorkAgentSettings({
                   type="button"
                   key={row.id}
                   aria-pressed={row.id === agent.id}
-                  onClick={() => onSelect(row.id)}
+                  onClick={() => setSelected(row.id)}
                 >
                   <span aria-hidden="true">
                     <WorkExecutorMark executor={row.id} />
@@ -278,30 +268,27 @@ export function WorkAgentSettings({
               </SettingsItem>
             )}
             {agent.enabled !== undefined && (
-              <>
-                <SettingsItem
-                  label={t('allowExecution')}
-                  description={
-                    agent.id === 'internal' || agent.capabilities?.historyImport === false
-                      ? t('disabledExecutionHint')
-                      : t('disabledSyncHint')
-                  }
-                  htmlFor="work-agent-enabled"
-                  descriptionId="work-agent-effect"
-                >
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    id="work-agent-enabled"
-                    aria-label={t('allowExecution')}
-                    aria-describedby="work-agent-effect"
-                    checked={agent.enabled}
-                    disabled={busy || installing}
-                    onChange={(event) => void update(agent, 'enable', event.target.checked)}
-                  />
-                </SettingsItem>
-                <small>{t('executorPermissionScope')}</small>
-              </>
+              <SettingsItem
+                label={t('allowExecution')}
+                description={
+                  agent.capabilities?.historyImport === false
+                    ? t('disabledExecutionHint')
+                    : t('disabledSyncHint')
+                }
+                htmlFor="work-agent-enabled"
+                descriptionId="work-agent-effect"
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="work-agent-enabled"
+                  aria-label={t('allowExecution')}
+                  aria-describedby="work-agent-effect"
+                  checked={agent.enabled}
+                  disabled={busy || installing}
+                  onChange={(event) => void update(agent, 'enable', event.target.checked)}
+                />
+              </SettingsItem>
             )}
             {agent.runtime && (
               <details className={styles.disclosure}>

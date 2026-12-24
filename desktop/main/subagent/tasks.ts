@@ -5,20 +5,13 @@ import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { executorFailure } from '../agent-bridge/protocol';
 import { redactSubagentText } from './activity';
-import {
-  CALLBACK_STATES,
-  isFileStep,
-  PORTAL_TASK_STATUSES,
-  type SceneTask,
-} from '../../shared/subagent/tasks';
+import { CALLBACK_STATES, PORTAL_TASK_STATUSES, type SceneTask } from '../../shared/subagent/tasks';
 
 const statuses = new Set(PORTAL_TASK_STATUSES);
 export function publicSceneTasks(
   document: unknown,
   scenes: Set<string>,
   secrets: string[] = [],
-  subject?: string,
-  all = false,
 ): SceneTask[] {
   const tasks = (document as { tasks?: unknown })?.tasks;
   if (!Array.isArray(tasks)) return [];
@@ -27,15 +20,13 @@ export function publicSceneTasks(
       (task) =>
         task &&
         typeof task.task_id === 'string' &&
-        // An unowned legacy row is never evidence for a managed connection.
-        (task.permission_subject ?? undefined) === subject &&
         (task.scene_id == null ||
           task.scene_id === '' ||
           (typeof task.scene_id === 'string' && scenes.has(task.scene_id))) &&
-        (statuses.has(task.status) || task.status === 'waiting_approval') &&
+        statuses.has(task.status) &&
         Number.isFinite(task.created_ms),
     )
-    .slice(all ? 0 : -200)
+    .slice(-200)
     .map((task) => ({
       ...(task.scene_id && CALLBACK_STATES.includes(task.callback)
         ? {
@@ -43,24 +34,6 @@ export function publicSceneTasks(
             ...(task.status === 'done' && typeof task.result_head === 'string'
               ? { resultPreview: redactSubagentText(task.result_head, secrets).slice(0, 2048) }
               : {}),
-          }
-        : {}),
-      ...(subject &&
-        task.permission_subject === subject &&
-        task.native_session === true &&
-        (['running', 'waiting_approval'].includes(task.status) ||
-          (task.status === 'interrupted' && task.paused_for_move === true)) && {
-          canMoveWorkspace: true as const,
-        }),
-      ...(subject && task.permission_subject === subject && Array.isArray(task.checkpoint?.progress)
-        ? {
-            fileProgress: (task.checkpoint.progress as unknown[])
-              .filter(isFileStep)
-              .map(({ id, name, outcome }) => ({
-                id,
-                name: redactSubagentText(path.basename(name), secrets),
-                outcome,
-              })),
           }
         : {}),
       id: task.task_id.slice(0, 256),
@@ -80,9 +53,7 @@ export function publicSceneTasks(
         : {}),
       ...(typeof task.session === 'string' ? { session: task.session } : {}),
       sceneId: task.scene_id || '',
-      // A suspended step holds no executor slot and has no terminal result.
-      status: task.status === 'waiting_approval' ? 'queued' : task.status,
-      ...(task.status === 'waiting_approval' && { waitingApproval: true }),
+      status: task.status,
       createdAt: task.created_ms,
       endedAt: Number.isFinite(task.ended_ms) ? task.ended_ms : undefined,
       ...(typeof task.brief_head === 'string'
@@ -94,9 +65,7 @@ export function publicSceneTasks(
         : {
             error:
               task.status === 'interrupted'
-                ? task.paused_for_move === true
-                  ? t('pausedForMove')
-                  : t('interrupted')
+                ? t('interrupted')
                 : task.status === 'timeout'
                   ? t('taskTimeout')
                   : undefined,
@@ -172,7 +141,7 @@ export class SceneTaskObserver {
     private scenes: () => Set<string>,
     private secrets: () => string[] = () => [],
   ) {}
-  async configure(directory?: string, subject?: string) {
+  async configure(directory?: string) {
     if (!directory) {
       this.close();
       this.file = '';
@@ -184,7 +153,7 @@ export class SceneTaskObserver {
       this.file = file;
       this.arm();
     }
-    return this.read(subject);
+    return this.read();
   }
   private arm() {
     const generation = this.generation;
@@ -237,14 +206,12 @@ export class SceneTaskObserver {
       }
     }
   }
-  async read(subject?: string, all = false) {
+  async read() {
     try {
       return publicSceneTasks(
         JSON.parse(await readFile(this.file, 'utf8')),
         this.scenes(),
         this.secrets(),
-        subject,
-        all,
       );
     } catch {
       return [];

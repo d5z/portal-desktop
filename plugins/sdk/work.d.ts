@@ -103,7 +103,7 @@ export interface PluginWorkQuestion {
   options: string[];
   status: 'open' | 'deferred' | 'answered';
   answer?: string;
-  notification?: 'pending' | 'sent' | 'failed' | 'retrying' | 'unconfirmed';
+  notification?: 'pending' | 'sent' | 'failed' | 'retrying';
 }
 
 export interface PluginWorkTaskDetail extends PluginWorkTask {

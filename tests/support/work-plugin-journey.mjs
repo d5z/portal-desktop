@@ -4,11 +4,7 @@ import path from 'node:path';
 import { waitForPluginResult } from './plugin-fixture.mjs';
 
 export async function runWorkPluginJourney({ page, callWork, tasks, details, received, network, output, projectDirectory }) {
-  const registration = callWork('cli project add --input', { directory: projectDirectory });
-  const approval = page.locator('#tool-approval-dialog[open]');
-  await approval.getByText(projectDirectory, { exact: true }).waitFor();
-  await approval.locator('[data-approval-action="allow"]').click();
-  const { project } = await registration;
+  const { project } = await callWork('cli project add --input', { directory: projectDirectory });
   const goalTitle = '社区活动资料';
   const primaryTitle = '生成活动清单';
   const followerTitle = '生成交接说明';

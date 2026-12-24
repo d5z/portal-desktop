@@ -1,6 +1,4 @@
 import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
-import { TaskFileReview } from '../../shared/components/task-file-review';
-import { t as commonText } from '../../shared/locales/common';
 import { t } from '../../locales/work';
 import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -84,9 +82,8 @@ export function WorkTaskExecution({
       : '');
   const delivered =
     visibleResultId && primary?.result?.resultId === visibleResultId && status === 'done';
-  const state = primary?.task?.waitingApproval
-    ? commonText('waitingForPermission')
-    : status && workSessionStages[status] !== stage
+  const state =
+    status && workSessionStages[status] !== stage
       ? workStatus[status]
       : primary && !status
         ? t('sessionAwaitingSync')
@@ -114,7 +111,6 @@ export function WorkTaskExecution({
           </button>
         )}
       </header>
-      {primary?.task && <TaskFileReview key={primary.task.id} task={primary.task} />}
       {!delivered && summary && <p className={detail.executionPreview}>{summary}</p>}
       {notice && (
         <div className={detail.dispatchReceipt}>

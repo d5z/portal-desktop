@@ -37,26 +37,6 @@ it('renders saved plan questions, dependencies and string criteria in read-only 
   expect(html).toContain('id="' + details + '"');
 });
 
-it.each(['goal', 'task'])('treats omitted dependencies as independent in a %s plan', (kind) => {
-  const independent = { title: 'Check sources', instruction: 'Verify references', executor: '' };
-  const steps = [
-    independent,
-    legacyPlan.steps[1],
-    { ...independent, title: 'Check layout' },
-    { ...legacyPlan.steps[1], title: 'Publish', after: [2, 3] },
-  ];
-  const plan = readWorkPlan(JSON.stringify({ ...legacyPlan, kind, steps }));
-  expect(plan?.steps.map((step) => step.after)).toEqual([[], [1], [], [2, 3]]);
-});
-
-it.each([null, false, '', '1', -1, 1.5, 2, [0], [1, 2]])(
-  'rejects an explicitly invalid dependency %j',
-  (after) => {
-    const steps = [legacyPlan.steps[0], { ...legacyPlan.steps[1], after }];
-    expect(readWorkPlan(JSON.stringify({ ...legacyPlan, steps }))).toBeUndefined();
-  },
-);
-
 it('rejects a plan that depends on a later step before rendering the graph', () => {
   const steps = [{ ...legacyPlan.steps[0], after: [2] }, legacyPlan.steps[1]];
   expect(readWorkPlan(JSON.stringify({ ...legacyPlan, steps }))).toBeUndefined();

@@ -1,60 +1,6 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  searchTools: { en: 'Search tools', zh: '搜索工具' },
-  searchByToolNameOrDescription: {
-    en: 'Search by tool name or description',
-    zh: '按名称或描述搜索工具',
-  },
-  noMatchingTools: { en: 'No matching tools', zh: '没有匹配的工具' },
-  noTools: { en: 'No tools', zh: '暂无工具' },
-  tryOtherWordsFromTheTool: {
-    en: 'Try other words from the tool name or description.',
-    zh: '试试工具名称或描述里的其他关键词。',
-  },
-  availableToolsAppearHere: {
-    en: 'Available tools appear here.',
-    zh: '有可用工具时，会显示在这里。',
-  },
-  enabling: { en: 'Enabling…', zh: '正在开启…' },
-  enableAll: { en: 'Enable all', zh: '全部开启' },
-  refreshTools: { en: 'Refresh tools', zh: '刷新工具' },
-  enabledCount: { en: '{length}/{length2} enabled', zh: '已启用 {length}/{length2} 个' },
-  loadingTools: { en: 'Loading…', zh: '加载中…' },
-  loadFailed: { en: 'Load failed', zh: '加载失败' },
-  confirmEnableTools: { en: 'Enable', zh: '确认开启' },
-  selectedAccountName: { en: 'Selected account · {name}', zh: '当前账号 · {name}' },
-  cloudAccessScope: {
-    en: 'This applies to the selected account on all devices for this Being.',
-    zh: '此设置仅针对当前账号，在该 Being 的所有设备上生效。',
-  },
-  accountAccessPaused: {
-    en: 'Paused. Your connection and tool settings are saved.',
-    zh: '使用已暂停，保留账号连接和工具设置。',
-  },
-  accountAccessActive: {
-    en: 'Only enabled tools can be used. Turning this off keeps the account connected.',
-    zh: '仅可使用已启用的工具。关闭后仍保留账号连接。',
-  },
-  accountAccessUnavailable: {
-    en: 'Access is enabled but the account is unavailable. Check the connection.',
-    zh: '已允许使用，当前不可用。请检查账号连接。',
-  },
-  accountBindingUnclear: {
-    en: 'This account has no separate installation. You can provide the needed information in chat or complete the step in the original account.',
-    zh: '账号和安装项无法一一对应，无法单独切换权限。可在对话中提供所需资料，或在原账号自行完成这一步。',
-  },
-  accountOperations: { en: 'Enabled actions ({count})', zh: '已启用的操作（{count}）' },
-  accountOperationScope: {
-    en: 'Includes tools enabled by default. Disabling an action affects this account only. Resource permissions are separate.',
-    zh: '包含默认启用的工具。停用操作只影响此账号。具体资源的访问权限需单独确认。',
-  },
-  noAccountOperations: {
-    en: 'No actions are enabled for this account.',
-    zh: '此账号暂无已启用的操作。',
-  },
-  disableAccountAction: { en: 'Disable {action}', zh: '停用{action}' },
-  disableAccountTool: { en: 'Disable', zh: '停用' },
   couldntCompleteTheActionTryAgain: {
     en: "Couldn't complete the action. Try again.",
     zh: '无法完成操作，请重试。',
@@ -310,6 +256,21 @@ export const messages = {
     en: 'Enabled but currently unavailable.',
     zh: '已开启，当前尚不可调用。',
   },
+  searchTools: { en: 'Search tools', zh: '搜索工具' },
+  searchByToolNameOrDescription: {
+    en: 'Search by tool name or description',
+    zh: '按名称或描述搜索工具',
+  },
+  noMatchingTools: { en: 'No matching tools', zh: '没有匹配的工具' },
+  noTools: { en: 'No tools', zh: '暂无工具' },
+  tryOtherWordsFromTheTool: {
+    en: 'Try other words from the tool name or description.',
+    zh: '试试工具名称或描述里的其他关键词。',
+  },
+  availableToolsAppearHere: {
+    en: 'Available tools appear here.',
+    zh: '有可用工具时，会显示在这里。',
+  },
   runtime: { en: 'Runtime', zh: '运行环境' },
   uninstallLocalKit: { en: 'Uninstall local Kit', zh: '卸载本机 Kit' },
   preparing: { en: 'Preparing…', zh: '正在准备…' },
@@ -325,6 +286,7 @@ export const messages = {
     en: 'These published tools are available after local installation.',
     zh: '以下为发布的工具声明，安装到本机后可使用。',
   },
+  toolCount: { en: 'Tools: {count}', zh: '{count} 个工具' },
   localToolsUnavailable: { en: 'Local tools unavailable.', zh: '暂时无法显示本机工具。' },
   checkingLocalStatus: { en: 'Checking local status…', zh: '正在读取本机状态…' },
   thisKitDeclaresNoTools: { en: 'This Kit declares no tools.', zh: '此 Kit 未声明工具。' },
@@ -390,6 +352,9 @@ export const messages = {
   connectAndEnable: { en: 'Connect and enable', zh: '连接并启用' },
   cancelAuthorization: { en: 'Cancel authorization', zh: '取消授权' },
   continueAuthorization: { en: 'Continue authorization', zh: '继续授权' },
+  enabling: { en: 'Enabling…', zh: '正在开启…' },
+  enableAll: { en: 'Enable all', zh: '全部开启' },
+  refreshTools: { en: 'Refresh tools', zh: '刷新工具' },
   accountExpired: {
     en: 'Authorization expired. Reconnect your account. Tool preferences have been kept.',
     zh: '账号授权已失效，请重新连接。工具偏好已保留。',
@@ -398,6 +363,9 @@ export const messages = {
     en: 'Connection disabled. Choose Reconnect next to the account.',
     zh: '连接已停用，请在账号旁重新连接。',
   },
+  enabledCount: { en: '{length}/{length2} enabled', zh: '已启用 {length}/{length2} 个' },
+  loadingTools: { en: 'Loading…', zh: '加载中…' },
+  loadFailed: { en: 'Load failed', zh: '加载失败' },
   someEnabledToolsAreUnavailableCheck: {
     en: 'Some enabled tools are unavailable. Check the account connection and runtime.',
     zh: '部分已启用的工具暂不可用，请检查账号连接和运行状态。',
@@ -408,8 +376,8 @@ export const messages = {
   features: { en: 'Features', zh: '功能' },
   label1App: { en: '1 app', zh: '1 个应用' },
   couldntLoadToolsAfterThreeRetries: {
-    en: "Couldn't load tools after three retries. Refresh app permissions to try again.",
-    zh: '工具加载失败，重试三次后仍未获取到工具。请刷新应用权限重试。',
+    en: "Couldn't load tools after three retries. Refresh tools to try again.",
+    zh: '工具加载失败，重试三次后仍未获取到工具。请刷新工具重试。',
   },
   couldntLoadToolSettings: { en: "Couldn't load tool settings.", zh: '无法读取工具设置。' },
   appTypeChanged: {
@@ -494,6 +462,7 @@ export const messages = {
   },
   couldntEnableAllTools: { en: "Couldn't enable all tools.", zh: '无法全部开启工具。' },
   enableWriteTools: { en: 'Enable tools with write access', zh: '开启写操作工具' },
+  confirmEnableTools: { en: 'Enable', zh: '确认开启' },
   enableWriteToolConfirm: {
     en: 'The {name} tool can modify third-party data. Enable it?',
     zh: '工具 {name} 可以修改第三方数据。确认开启吗？',
@@ -580,6 +549,11 @@ export const messages = {
   automaticRepliesStopped: { en: 'Automatic replies stopped', zh: '自动收发已停止' },
   reconnectWechat: { en: 'Reconnect WeChat', zh: '需重新连接微信' },
   automaticReplyError: { en: 'Automatic reply error', zh: '自动收发异常' },
+  youCanEnableThisManually: { en: 'You can enable this manually.', zh: '可以手动开启。' },
+  couldntStartAutomaticRepliesValue: {
+    en: "Couldn't start automatic replies. {value}",
+    zh: '初始化自动收发失败。{value}',
+  },
   autoRepliesUnavailable: {
     en: "Automatic replies aren't available in this client or Home environment. Check the environment and restart the app.",
     zh: '当前客户端或 Home 环境未提供自动收发接口，请确认环境并重启客户端。',

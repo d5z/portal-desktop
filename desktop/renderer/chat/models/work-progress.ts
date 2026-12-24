@@ -1,6 +1,5 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
-import { t as commonText } from '../../shared/locales/common';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
 import {
   workOverviewSignal,
@@ -66,14 +65,6 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
       signal: 'finished',
       status: workStages[stage],
       action: stage === 'done' && result?.status === 'done' ? t('viewDelivery') : t('manageTask'),
-    };
-  if (live ? live.waitingApproval : execution?.waitingApproval)
-    return {
-      ...base,
-      signal: 'attention',
-      status: commonText('waitingForPermission'),
-      runStatus: live?.status ?? execution?.status,
-      action: t('viewTask'),
     };
   if (state?.kind === 'queued')
     return {

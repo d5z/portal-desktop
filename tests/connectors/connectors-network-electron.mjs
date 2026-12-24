@@ -71,13 +71,7 @@ try {
         if (pathname.startsWith('/v1/me/app-catalog/')) return Response.json({kind:'cloud_connector',app:{release_id:'gmail',name:'Gmail'},connector:{name:'Gmail',accounts:[],methods:[],skills:[]}});
         if (pathname.endsWith('/remove')) return new Response(null, {status:204});
         if (pathname.endsWith('/actions')) return new Response('{ "error": "kit_operation_changed", "revision": 3 }', {status:409,headers:{'Content-Type':'application/problem+json'}});
-        if (pathname.endsWith('/being-access')) {
-          const write = init.method === 'PUT';
-          const input = write ? JSON.parse(init.body) : undefined;
-          const result = { enabled: write ? input.enabled : true, revision: write ? input.expected_revision + 1 : 2, being_profile_id: 'profile' };
-          return new Response(JSON.stringify(result), {status: write ? 202 : 200,headers:{'Content-Type':'application/json; charset=utf-8'}});
-        }
-        if (pathname.endsWith('/connector-tools')) return Response.json(JSON.parse(init.body));
+        if (pathname.endsWith('/being-access')) return new Response('{ "enabled": true, "revision": 3 }', {status:202,headers:{'Content-Type':'application/json; charset=utf-8'}});
         if (pathname.includes('/offline/')) throw new Error('Fixture transport offline');
         if (pathname.includes('/app-catalog') && target.searchParams.get('q')?.startsWith('legacy-')) {
           const status = Number(target.searchParams.get('q').slice(7));
@@ -138,14 +132,7 @@ try {
     const conflict = await page.evaluate(() => window.beings.home.connectors.lifecycle('install', 'uninstall', 2, 'request-id'));
     assert.equal(conflict.accepted, false);
     assert.match(conflict.message, /应用状态已变化/);
-    const access = await page.evaluate(() => window.beings.home.connectors.beingAccess('install'));
-    assert.deepEqual(access, {enabled: true, revision: 2, being_profile_id: 'profile'});
-    const paused = await page.evaluate(revision => window.beings.home.connectors.setBeingAccess('install', false, revision), access.revision);
-    assert.deepEqual(paused, {...access, enabled: false, revision: 3});
-    const change = { connection_id: 'current-account', component_id: 'mail', export: 'send', contract_digest: 'digest',
-      expected_revision: 7, request_id: crypto.randomUUID(), being_profile_id: access.being_profile_id, enabled: false, confirm_write: false };
-    assert.deepEqual(await page.evaluate(input => window.beings.home.connectors.setTool('install', input), change), change);
-    assert.equal((await page.evaluate(revision => window.beings.home.connectors.setBeingAccess('install', true, revision), paused.revision)).revision, 4);
+    assert.equal((await page.evaluate(() => window.beings.home.connectors.setBeingAccess('install', true, 2))).revision, 3);
     await page.evaluate(() => window.beings.home.connectors.preview('gmail', { method: 'oauth2' }));
     await page.evaluate(() => window.beings.home.connectors.confirm('intent', { adopt: true, values: {} }));
     await assert.rejects(page.evaluate(() => window.beings.home.connectors.detail('offline')), /网络连接失败/);
@@ -192,18 +179,12 @@ try {
     upstream.filter(req => req.method !== 'GET').map(req => [req.method, req.pathname, req.body]));
   assert.deepEqual(requests.map(event => event.request).filter(req => req.method === 'GET' && req.url.includes('-catalog?')).map(req => new URL(req.url).search),
     upstream.filter(req => req.pathname.endsWith('-catalog')).map(req => req.search));
-  assert.equal(operationBodies.length, 8);
-  const changes = upstream.filter(req => req.pathname.endsWith('/being-access') && req.method === 'PUT').map(req => JSON.parse(req.body));
-  assert.deepEqual(changes, [false,true,false,true].map((enabled) => ({enabled, expected_revision: enabled ? 3 : 2})));
+  assert.equal(operationBodies.length, 4);
   for (const {url, status, headers, body} of operationBodies) {
     const conflict = url.endsWith('/actions');
-    assert.equal(status, conflict ? 409 : JSON.parse(body).revision === 2 ? 200 : 202);
+    assert.equal(status, conflict ? 409 : 202);
     assert.equal(new Headers(headers).get('Content-Type'), conflict ? 'application/problem+json' : 'application/json; charset=utf-8');
-    if (conflict) assert.equal(body, '{ "error": "kit_operation_changed", "revision": 3 }');
-    else {
-      const {revision} = JSON.parse(body);
-      assert.equal(body, JSON.stringify({enabled:revision !== 3, revision, being_profile_id:'profile'}));
-    }
+    assert.equal(body, conflict ? '{ "error": "kit_operation_changed", "revision": 3 }' : '{ "enabled": true, "revision": 3 }');
   }
   const historyRequests = requests.filter(event => event.request.method === 'POST' && event.request.url.endsWith('/local-kit-history'));
   const historyUpstream = upstream.filter(request => request.pathname.endsWith('/local-kit-history'));

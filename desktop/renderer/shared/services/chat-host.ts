@@ -2,7 +2,6 @@ import type { FeedbackDraft } from '../../../shared/chat/feedback';
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
-  hasScene?(id: string): boolean;
   ready(): void;
   openSkydive?(sceneId?: string): Promise<string | null>;
   feedback?(text: string): void;

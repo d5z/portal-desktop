@@ -6,8 +6,6 @@ import { expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 vi.mock('electron', async () => ({ app: new (await import('node:events')).EventEmitter() }));
 import { app } from 'electron';
-import { parseConnection } from '../../desktop/main/chat/connection';
-import { permissionSubject } from '../../desktop/main/portal/service-record';
 import { registerChatIpc } from '../../desktop/main/chat/ipc';
 import { readSubagentState } from '../../desktop/main/portal/status';
 
@@ -49,9 +47,8 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await writeFile(ledger, '{"tasks":[]}');
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
-    const store = {connection:parseConnection('https://example.test/being?token=first'),connectionRevision:0,settings:{}};
-    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable,onSubagentFinished,
-      store,
+    const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable, onSubagentFinished,
+      store:{connection:{endpoint:'https://example.test/being'},settings:{}},
       window:()=>({isDestroyed:()=>false,webContents:{send}}), publishPluginEvent:vi.fn(),
     } as any);
     expect((await ipc.taskSnapshot()).subagentReady).toBe(false);
@@ -60,7 +57,7 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await vi.waitFor(()=>expect(send).toHaveBeenCalledWith('beings:scene-tasks',expect.objectContaining({subagentReady:true,tasks:[]})));
     expect(onSubagentAvailable).toHaveBeenCalledTimes(1);
     const update = async (status: string, turns: number, ended_ms?: number) => {
-      await writeFile(ledger + '.tmp', JSON.stringify({ tasks: [{ task_id: 'sub_live', permission_subject: permissionSubject(store.connection), created_ms: 1, status, turns, ended_ms }] }));
+      await writeFile(ledger + '.tmp', JSON.stringify({ tasks: [{ task_id: 'sub_live', created_ms: 1, status, turns, ended_ms }] }));
       await rename(ledger + '.tmp', ledger);
       await vi.waitFor(() => expect(send).toHaveBeenCalledWith('beings:scene-tasks',
         expect.objectContaining({ tasks: [expect.objectContaining({ status, turns })] })), { timeout: 3000 });
@@ -74,26 +71,6 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await update('cancelled', 3, 10);
     expect(onSubagentFinished).toHaveBeenCalledOnce();
     expect(onSubagentAvailable).toHaveBeenCalledTimes(2);
-    const progress = [{ id:'step', name:'notes.md', outcome:'created' }];
-    await writeFile(ledger,JSON.stringify({tasks:[{
-      task_id:'sub_live',created_ms:1,status:'waiting_approval',
-      permission_subject:permissionSubject(store.connection),checkpoint:{progress},
-    }]}));
-    expect((await ipc.taskSnapshot()).tasks[0].fileProgress).toEqual(progress);
-    const owner = store.connection;
-    const details = () => ipc.taskDetails(owner.endpoint, ['sub_live']);
-    expect(await details()).toMatchObject([{taskId:'sub_live'}]);
-    const reading = details();
-    store.connection=parseConnection('https://example.test/being?token=second');
-    expect.soft(await reading).toEqual([]);
-    expect.soft(await details()).toEqual([]);
-    expect.soft((await ipc.taskSnapshot()).tasks).toEqual([]);
-    store.connection = owner;
-    const stale = details();
-    store.connectionRevision++;
-    expect(await stale).toEqual([]);
-    expect((await ipc.taskSnapshot()).tasks[0].fileProgress).toEqual(progress);
-    expect(await details()).toMatchObject([{taskId:'sub_live'}]);
     app.emit('will-quit');
     expect(portal.listenerCount('state')).toBe(0);
   } finally { app.emit('will-quit'); await rm(directory,{recursive:true,force:true}); }

@@ -1,28 +1,9 @@
 import type { ChatItem, Message } from './chat';
 
-// A delta can inherit its stream from metadata while the stop names another.
-// Neither a matching prefix nor identical normalized text resolves that conflict.
-export function hasReplyStreamConflict(message: Message) {
-  return (
-    !!message.replyStreamConflict ||
-    !!(
-      message.textStreamId &&
-      message.replyStreamId &&
-      message.textStreamId !== message.replyStreamId
-    )
-  );
-}
-
 // A server can publish history before the stream ends, even before the first
 // delta. Only the row directly after this confirmed question belongs to it.
 export function savedReplyFor(items: ChatItem[], message: Message) {
-  if (
-    !message.requestMessageId ||
-    message.proactive ||
-    message.historySeq ||
-    hasReplyStreamConflict(message)
-  )
-    return;
+  if (!message.requestMessageId || message.proactive || message.historySeq) return;
   const request = items.findLast((item) => item.id === message.requestMessageId);
   if (request?.kind !== 'message' || !request.historySeq || request.sceneId !== message.sceneId)
     return;
@@ -36,8 +17,7 @@ export function savedReplyFor(items: ChatItem[], message: Message) {
       !item.replyId &&
       !item.interim &&
       !item.proactive &&
-      (!item.persistedStreamId ||
-        item.persistedStreamId === (message.replyStreamId ?? message.textStreamId)),
+      !item.persistedStreamId,
   );
 }
 

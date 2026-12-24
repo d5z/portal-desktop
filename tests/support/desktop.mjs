@@ -1,22 +1,8 @@
 import path from 'node:path';
-import assert from 'node:assert/strict';
-import { access, readFile, mkdir, symlink } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 
 // A fixture's main.js is temporary; production Forge starts from the application root.
 export const desktopFixtureBanner = { js: `require('electron').app.setAppPath(${JSON.stringify(path.resolve('.'))});` };
-
-export async function linkTestRuntime(profile) {
-  // Exercise an already installed runtime when provided. Cold installs are
-  // covered by the default run. Each test still has a fresh permission DB.
-  if(process.env.PORTAL_SUBAGENT_RUNTIME){
-    const runtime=path.resolve(process.env.PORTAL_SUBAGENT_RUNTIME);
-    const {id}=JSON.parse(await readFile(path.join(runtime,'runtime.json'),'utf8'));
-    assert.match(id,/^[a-f0-9]{64}$/);
-    const cache=path.join(profile,'portal-runtimes');
-    await mkdir(cache,{recursive:true});
-    await symlink(runtime,path.join(cache,id),'junction');
-  }
-}
 
 export async function desktopExecutable() {
   const { productName } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));

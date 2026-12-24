@@ -1,6 +1,4 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { independentAccess, usableAccount } from '../../desktop/renderer/connectors/models/catalog';
-import type { HomeConnectorInstallation } from '../../desktop/shared/home/api';
 import { ConnectorSession } from '../../desktop/renderer/connectors/runtime/connector-session';
 import type { HomeConnectorAPI, HomeConnectorEnableState } from '../../desktop/shared/home/api';
 
@@ -24,34 +22,6 @@ const account = {
 const context = { session: 1, endpoint: 'https://home.test', account: 'a', canWriteFiles: false };
 
 afterEach(() => vi.unstubAllGlobals());
-
-test('a Being access write must isolate one account and its live installation', () => {
-  const install = { id: 'install', desired_state: 'enabled', status: 'ready' } as HomeConnectorInstallation;
-  const other = { ...account, id: 'other', installation_ids: ['second'] };
-  expect(independentAccess(account, [account, other], [install])).toBe(true);
-  expect(independentAccess(account, [account, { ...other, installation_ids: ['install'] }], [install])).toBe(false);
-  const multiple = { ...account, installation_ids: ['second', 'install'] };
-  expect(independentAccess(multiple, [multiple], [install])).toBe(false);
-  expect(independentAccess(multiple, [multiple], [install, { ...install, id: 'second' }])).toBe(false);
-  expect(independentAccess(account, [account], [{ ...install, desired_state: 'removed' }])).toBe(false);
-  expect(usableAccount(account, install)).toBe(true);
-  for (const change of [{ grant_revoked: true }, { requires_adoption: true }, { usable: false }, { status: 'reauth_required' }])
-    expect(usableAccount({ ...account, ...change }, install)).toBe(false);
-  expect(usableAccount(account, { ...install, desired_state: 'disabled' })).toBe(false);
-});
-
-test('reconnecting an installation preserves the Being permission', async () => {
-  const setBeingAccess = vi.fn();
-  const lifecycle = vi.fn().mockResolvedValue({ accepted: true });
-  const session = new ConnectorSession({
-    installation: async () => ({desired_state: 'disabled', revision: 7}),
-    beingAccess: async () => ({enabled: false, revision: 1}),
-    lifecycle, setBeingAccess,
-  } as unknown as HomeConnectorAPI, undefined, new Map());
-  await session.restoreConnection('install');
-  expect(lifecycle).toHaveBeenCalledWith('install', 'enable', 7, expect.any(String));
-  expect(setBeingAccess).not.toHaveBeenCalled();
-});
 
 test('a late restore cannot put a cancelled authorization back into polling or storage', async () => {
   const saved: Record<string, string> = { [key]: waiting.id };

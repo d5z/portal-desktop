@@ -6,8 +6,8 @@ import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
 import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsible-motion';
 import { ConfirmationDialog } from '../../shared/components/confirmation-dialog';
+import { PermissionPicker } from '../../shared/components/permission-picker';
 import { SettingsItem, SettingsField } from '../../shared/components/settings-surface';
-import styles from './workspace-access.module.scss';
 import type { AppModel } from '../models/app';
 
 export function PortalSettings({
@@ -54,11 +54,7 @@ export function PortalSettings({
   );
 }
 
-export const PortalConfiguration = memo(function PortalConfiguration({
-  model: app,
-}: {
-  model: AppModel;
-}) {
+const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { model: AppModel }) {
   useLocale();
 
   useSyncExternalStore(app.subscribe, () => app.getVersion());
@@ -122,61 +118,36 @@ export const PortalConfiguration = memo(function PortalConfiguration({
               }
             >
               <div className="picker">
-                <input id="workspace-input" required value={form?.workspace || ''} readOnly />
+                <input
+                  id="workspace-input"
+                  required
+                  value={form?.workspace || ''}
+                  onChange={(event) => app.editForm('workspace', event.target.value)}
+                  readOnly={imported}
+                />
                 <button
                   type="button"
                   data-pick="workspace"
-                  disabled={imported || !app.api.selectWorkspace || !app.hasToken}
+                  disabled={imported}
                   onClick={() =>
                     void app.run(async () => {
                       const revision = app.connectionFormRevision;
-                      const selection = await app.api.selectWorkspace!();
-                      if (
-                        !selection ||
-                        !app.settingsOpen ||
-                        revision !== app.connectionFormRevision
-                      )
-                        return;
-                      app.editForm('workspace', selection.path);
-                      app.editForm('workspaceSelection', selection);
+                      const value = await app.api.choose('workspace');
+                      if (value && revision === app.connectionFormRevision)
+                        requestWorkspace(value, false);
                     })
                   }
                 >
                   {t('chooseFolder')}
                 </button>
               </div>
-              {form?.workspaceSelection && (
-                <div className={styles.access}>
-                  <small>
-                    {t('workspaceChange', {
-                      before: app.snapshot!.settings.workspace,
-                      after: form.workspace,
-                      being: app.snapshot!.settings.being,
-                    })}
-                  </small>
-                  <small>{t('workspaceLocationOnly')}</small>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      app.editForm('workspace', app.snapshot!.settings.workspace);
-                      app.editForm('workspaceSelection', undefined);
-                    }}
-                  >
-                    {commonText('cancel')}
-                  </button>
-                </div>
-              )}
             </SettingsField>
           </div>
-          {imported && (
-            <details className="field-help" id="existing-config-note">
-              <summary>
-                {t('existingConfig', { portalConfigPath: form?.portalConfigPath ?? '' })}
-              </summary>
-              <div>{form?.portalConfigPath}</div>
-            </details>
-          )}
-          <div className="portal-config-options">
+          <p className="field-help" id="existing-config-note" hidden={!imported}>
+            {imported ? t('existingConfig', { portalConfigPath: form?.portalConfigPath }) : ''}
+          </p>
+          <section className="portal-config-options" aria-labelledby="portal-config-runtime">
+            <h3 id="portal-config-runtime">{t('runtimeAndTools')}</h3>
             <SettingsItem
               label={t('backgroundMode')}
               description={t('startPortalWhenTheAppOpens')}
@@ -191,7 +162,46 @@ export const PortalConfiguration = memo(function PortalConfiguration({
                 onChange={(event) => app.editForm('backgroundEnabled', event.target.checked)}
               />
             </SettingsItem>
-          </div>
+            <SettingsItem
+              label={t('allowCommandExecution')}
+              description={t('permissionScope')}
+              htmlFor="exec-input"
+            >
+              <input
+                id="exec-input"
+                type="checkbox"
+                role="switch"
+                checked={Boolean(form?.allowExec)}
+                onChange={(event) => app.editForm('allowExec', event.target.checked)}
+              />
+            </SettingsItem>
+            <SettingsItem
+              label={t('enableKitsAndCustomTools')}
+              description={t('allowInstalledExtensionsAndTools')}
+              htmlFor="kits-input"
+            >
+              <input
+                id="kits-input"
+                type="checkbox"
+                role="switch"
+                checked={Boolean(form?.kitsEnabled)}
+                onChange={(event) => app.editForm('kitsEnabled', event.target.checked)}
+              />
+            </SettingsItem>
+          </section>
+          <section
+            className="permission-settings-section"
+            aria-labelledby="portal-permissions-heading"
+          >
+            <h3 id="portal-permissions-heading" className="permission-section-heading">
+              {t('permissions')}
+            </h3>
+            <PermissionPicker
+              value={form?.permissionMode ?? 'supervised'}
+              onChange={(mode) => app.editForm('permissionMode', mode)}
+            />
+            <p className="permission-note">{t('theMainAssistantSubagentsAndRoutine')}</p>
+          </section>
           <p ref={error} tabIndex={-1} className="form-error" id="settings-error" role="alert">
             {app.formError}
           </p>
@@ -211,11 +221,7 @@ export const PortalConfiguration = memo(function PortalConfiguration({
             type="submit"
             disabled={saving || !app.snapshot?.settings.hasToken}
           >
-            {saving
-              ? commonText('saving')
-              : form?.workspaceSelection
-                ? commonText('save')
-                : t('saveAndStartPortal')}
+            {saving ? commonText('saving') : t('saveAndStartPortal')}
           </button>
         </div>
       </form>

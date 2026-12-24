@@ -1,6 +1,5 @@
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/town';
-import { t as townText } from '../../../shared/locales/town';
 import {
   dispatchShortcuts,
   shortcutAria,
@@ -34,7 +33,6 @@ export function TownComposer({ model }: { model: TownModel }) {
       },
     });
   });
-  const review = town.api.townSendReview;
   const kind = town.sendTarget?.kind;
   const count = [...town.content].length;
   const content = useRef<ComposerHandle>(null),
@@ -97,29 +95,6 @@ export function TownComposer({ model }: { model: TownModel }) {
                       : t('publicOnBonfire'),
               })}
             </p>
-            {town.pendingPosts.map(({ id, input, acceptedOnly }) => (
-              <details key={id}>
-                <summary>{townText('pendingPosts')}</summary>
-                <p>{acceptedOnly ? townText('sendAccepted') : townText('sendUnconfirmed')}</p>
-                <p>
-                  {input.kind === 'dm'
-                    ? townText('sendDirect', { id: input.recipient.trim() })
-                    : input.kind === 'fireside'
-                      ? townText('sendMembers', { id: String(Number(input.firesideId)) })
-                      : townText('sendPublic')}
-                  {input.replyTo !== undefined &&
-                    townText('sendReply', { id: String(input.replyTo) })}
-                </p>
-                <textarea readOnly aria-label={townText('pendingPosts')} value={input.content} />
-                <button
-                  type="button"
-                  disabled={town.sendBusy}
-                  onClick={() => void town.dismissPost(id)}
-                >
-                  {townText('dismissDraft')}
-                </button>
-              </details>
-            ))}
             <label id="town-recipient-label" htmlFor="town-recipient" hidden={kind !== 'dm'}>
               {t('recipient')}
             </label>
@@ -127,7 +102,7 @@ export function TownComposer({ model }: { model: TownModel }) {
               id="town-recipient"
               autoComplete="off"
               maxLength={160}
-              placeholder={review ? t('fullTownId') : t('townIdTOrExactDisplay')}
+              placeholder={t('townIdTOrExactDisplay')}
               ref={recipient}
               hidden={kind !== 'dm'}
               required={kind === 'dm'}
@@ -139,9 +114,6 @@ export function TownComposer({ model }: { model: TownModel }) {
                 town.changed();
               }}
             />
-            {review && town.sendTarget?.reply?.recipientIsName && (
-              <p className="field-help">{townText('verifyRecipient')}</p>
-            )}
             <div id="town-send-reply" hidden={!town.sendTarget?.reply}>
               <blockquote id="town-reply-preview">
                 {town.sendTarget?.reply ? (
@@ -199,7 +171,7 @@ export function TownComposer({ model }: { model: TownModel }) {
               aria-keyshortcuts={shortcutAria(sendKeys)}
             />
             <p className="field-help town-being-send-help">
-              {review ? t('draftHelp') : town.sendTarget?.reply ? t('replyHelp') : t('postHelp')}
+              {town.sendTarget?.reply ? t('replyHelp') : t('postHelp')}
             </p>
             <p id="town-send-error" className="form-error" role="alert">
               {town.sendError}
@@ -239,19 +211,13 @@ export function TownComposer({ model }: { model: TownModel }) {
                           !town.sendTarget.reply &&
                           !town.recipient.trim()
                         ? t('enterARecipientFirst')
-                        : review
-                          ? t('draftHelp')
-                          : town.sendTarget?.reply
-                            ? t('askForReply')
-                            : t('askForPost')
+                        : town.sendTarget?.reply
+                          ? t('askForReply')
+                          : t('askForPost')
                 }
                 onClick={() => town.askBeing()}
               >
-                {review
-                  ? t('prepareRequest')
-                  : town.sendTarget?.reply
-                    ? t('askBeingToReply')
-                    : t('askBeingToSend')}
+                {town.sendTarget?.reply ? t('askBeingToReply') : t('askBeingToSend')}
               </button>
               <button
                 id="town-send-submit"

@@ -27,7 +27,10 @@ export async function trashFile(
   const resolved = await realpath(target);
   const supervised = mode() === 'supervised';
   if (supervised || value.supervised) {
-    const answer = await approval.request(request, signal);
+    const answer = await approval.request(
+      { ...request, args: JSON.stringify({ ...value, livePermissionMode: true }) },
+      signal,
+    );
     if (answer !== 'allow-once')
       throw new Error(JSON.stringify({ error: 'approval_denied', retryable: false }));
   }
@@ -44,8 +47,6 @@ export async function trashFile(
     before.dev !== after.dev ||
     before.ino !== after.ino ||
     before.ctimeNs !== after.ctimeNs ||
-    before.mtimeNs !== after.mtimeNs ||
-    before.size !== after.size ||
     resolved !== (await realpath(target)) ||
     (!supervised && mode() === 'supervised')
   )

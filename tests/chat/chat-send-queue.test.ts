@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createSceneRuntime } from '../support/scene-runtime';
-import { SceneQueueStore,recoverSend } from '../../desktop/renderer/chat/runtime/queue';
+import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 import { AttachmentMessages } from '../../desktop/renderer/chat/attachments/services/messages';
 
 it.each([
@@ -8,21 +8,17 @@ it.each([
   ['replacement', 'save', 'final'],
   ['replacement', 'cancel', 'final'],
   ['', 'cancel', 'original'],
-  ['', 'recover', 'original'],
-  ['  ', 'recover', 'updated'],
 ])('keeps a restored edit (%j) paused after a failed %s until confirming %s', async (editText, failure, confirmed) => {
   vi.useFakeTimers();
-  const paused = {
+  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockResolvedValue([{
     id: 'paused', endpoint: 'fixture', scene: {sceneId: 'a'}, text: 'original',
-    editText, files: [], createdAt: 1, phase: 'queued' as const,
-  };
-  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockResolvedValue([failure==='recover'?recoverSend(paused,'new'):paused]);
+    editText, files: [], createdAt: 1, phase: 'queued',
+  }]);
   const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockResolvedValue();
   const sent = vi.fn(async () => {});
   const state:any = {items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
   const runtime = createSceneRuntime(state, {}, (local:any) => ({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
-    captureActivity:()=>({epoch:0,request:0,reply:null,seq:0,progress:0,streamId:null,busy:false}),reconcileActivity:async()=>{},reconcileHistory:async()=>0,settleHistoryReply:()=>{},
     request:async()=>new Response(null,{status:204}),send:sent,
     stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
       const message = {kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};
@@ -57,12 +53,6 @@ it.each([
     // The editor confirms the original text on Escape and the new text on save.
     expect(await item.editQueued(confirmed)).toBe(true);
     await vi.advanceTimersByTimeAsync(2100);
-    if(failure==='recover'){
-      expect(sent).not.toHaveBeenCalled();
-      expect(item.retry).toBeTypeOf('function');
-      await item.retry();
-      await vi.advanceTimersByTimeAsync(2100);
-    }
     expect(sent).toHaveBeenCalledExactlyOnceWith(confirmed, [], expect.any(Object));
   } finally {
     runtime.dispose();
@@ -82,8 +72,7 @@ it.each([false, true])('removes a restored uncertain send locally and resumes th
   const update=vi.spyOn(AttachmentMessages.prototype,'update');
   const sent=vi.fn(async()=>{});
   const state:any={items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
-  const activity=vi.fn();
-  const runtime=createSceneRuntime(state,{onSceneActivity:activity},(local:any)=>({
+  const runtime=createSceneRuntime(state,{},(local:any)=>({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
     waitForPendingFiles:async()=>{},request:async()=>new Response(null,{status:204}),send:sent,
     stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
@@ -94,13 +83,10 @@ it.each([false, true])('removes a restored uncertain send locally and resumes th
   try {
     await runtime.start();
     const uncertain=state.items[0];
-    expect(uncertain.queuePhase).toBe('sending');
-    expect(activity.mock.lastCall?.[0].a).not.toBe('queued');
     await runtime.send('下一条',[]);
     await vi.advanceTimersByTimeAsync(0);
     expect(sent).not.toHaveBeenCalled();
     expect(state.queued).toBe(2);
-    expect(activity.mock.lastCall?.[0].a).toBe('queued');
     await uncertain.cancelQueued();
     await vi.advanceTimersByTimeAsync(0);
     expect(write).toHaveBeenCalledWith('uncertain');
@@ -198,116 +184,4 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     expect(rows.size).toBe(0);
     expect(state.items.filter((item:any)=>item.queued)).toHaveLength(0);
   } finally {runtime.dispose(); read.mockRestore(); write.mockRestore(); vi.useRealTimers();}
-});
-
-it.each(['sending','queued','preparing','failed'])('keeps a removed conversation’s %s record out of active dispatch', async phase => {
-  vi.useFakeTimers();
-  const blob = new Blob(['original bytes']);
-  const row = {id:'detached',endpoint:'scope',scene:{sceneId:'old',sceneLabel:'旧对话'},text:'原文',createdAt:1,phase,
-    files:[{name:'note.txt',type:'text/plain',size:blob.size,blob}],attachment:{messageId:'msg_'+'a'.repeat(64)}};
-  const next = {id:'next',endpoint:'scope',scene:{sceneId:'main'},text:'新任务',createdAt:2,phase:'queued',files:[]};
-  const read = vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([row,next] as any);
-  const write = vi.spyOn(SceneQueueStore.prototype,'write').mockResolvedValue();
-  const get = vi.spyOn(AttachmentMessages.prototype,'get');
-  const update = vi.spyOn(AttachmentMessages.prototype,'update');
-  const send = vi.fn(async()=>{});
-  const state:any = {desktop:true,params:new URLSearchParams('delivery_scope=scope'),items:[],currentScene:{sceneId:'main'},draft:'',files:[],sceneTasks:[],changed:vi.fn(),
-    removedSceneDrafts:[],host:{actions:{hasScene:(id:string)=>id==='main'}}};
-  const runtime = createSceneRuntime(state,{},(local:any)=>({
-    isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
-    request:async()=>new Response(null,{status:204}),send,
-    stageQueuedSend(text:string,files:any[],sendOptions:any={}) {
-      const message={kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};
-      local.items.push(message);
-      return {text,files,message,sendOptions};
-    },
-  }));
-  try {
-    await runtime.start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(send).toHaveBeenCalledExactlyOnceWith('新任务',[],expect.any(Object));
-    expect(get).not.toHaveBeenCalled();
-    expect(state.sendWillQueue).toBe(false);
-    expect(state.removedSceneDrafts).toHaveLength(1);
-    const draft=state.removedSceneDrafts[0];
-    expect(draft.text).toBe('原文');
-    expect(draft.queueNotice).toContain('旧对话');
-    expect(draft.queueNotice).toContain(phase==='sending'?'送达未确认':'不会自动发送');
-    expect(await draft.attachmentUploads[0].blob.text()).toBe('original bytes');
-    expect(draft.retry).toBeUndefined();
-    expect(write).not.toHaveBeenCalledWith('detached');
-    write.mockRejectedValueOnce(new Error('disk'));
-    await draft.cancelQueued();
-    expect(state.removedSceneDrafts).toHaveLength(1);
-    await draft.cancelQueued();
-    expect(write).toHaveBeenLastCalledWith('detached');
-    expect(state.removedSceneDrafts).toHaveLength(0);
-    expect(update).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledTimes(1);
-  } finally {runtime.dispose();read.mockRestore();write.mockRestore();get.mockRestore();update.mockRestore();vi.useRealTimers();}
-});
-
-it.each([false, true])('holds only the uncertain scene, checking active work before independent dispatch (attachment=%s)', async attachment => {
-  vi.useFakeTimers();
-  const first:any = {id:'pending',endpoint:'fixture',scene:{sceneId:'a'},text:'旧稿',files:[],createdAt:1,phase:'sending',
-    ...(attachment ? {attachment:{messageId:'msg_'+'b'.repeat(64),delivery:'unknown'}} : {})};
-  const later={...first,id:'later',text:'原会话下一条',createdAt:2,phase:'queued',attachment:undefined};
-  const read=vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([first,later]);
-  const write=vi.spyOn(SceneQueueStore.prototype,'write').mockResolvedValue();
-  const get=vi.spyOn(AttachmentMessages.prototype,'get').mockRejectedValue(new Error('offline'));
-  let active=true;
-  const request=vi.fn(async()=>active
-    ? Response.json({stream_id:'active',origin:'human',finished:false,next_seq:0,events:[]})
-    : new Response(null,{status:204}));
-  const sent:string[]=[];
-  const state:any={desktop:true,items:[],currentScene:{sceneId:'b'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
-  const runtime=createSceneRuntime(state,{},(local:any)=>({
-    isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
-    waitForPendingFiles:async()=>{},request,send:async(text:string)=>{sent.push(local.currentScene.sceneId+':'+text);},
-    stageQueuedSend(text:string,files:any[]=[],sendOptions:any={}) {
-      const message:any={kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};
-      local.items.push(message);return {text,files,sendOptions,message};
-    },
-  }));
-  try {
-    await runtime.start();
-    expect(state.sendWillQueue).toBe(false);
-    await runtime.send('独立消息',[]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(request).toHaveBeenCalled();
-    expect(sent).toEqual([]);
-    active=false;
-    await vi.advanceTimersByTimeAsync(2100);
-    expect(sent).toEqual(['b:独立消息']);
-    expect(write).not.toHaveBeenCalledWith('pending');
-    expect(state.items[0].queuePhase).toBe('sending');
-    expect(state.items[1].canInterruptQueued).toBe(false);
-    await state.items[0].cancelQueued();
-    await vi.advanceTimersByTimeAsync(10);
-    expect(sent).toEqual(['b:独立消息','a:原会话下一条']);
-  } finally {runtime.dispose();read.mockRestore();write.mockRestore();get.mockRestore();vi.useRealTimers();}
-});
-
-it.each(['queued','sending'] as const)('restores legacy %s messages and files without dispatching after restart',async phase=>{
- vi.useFakeTimers();
- const scene={sceneId:'a',sceneLabel:'original'};
- const files=[{name:'draft.png',base64:'',size:1,type:'image/png',blob:new Blob(['x'])}];
- const row=recoverSend({id:'old',revision:3,endpoint:'old',scene,files,text:'message',phase,createdAt:2,sendOptions:{permissionPlan:'old'}},'new');
- expect(row).toMatchObject({endpoint:'new',scene,phase:'failed',revision:4,recovered:phase==='sending'?'uncertain':'draft',files});
- expect(row.sendOptions).toBeUndefined();
- const read=vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([row]);
- const sent=vi.fn();
- const state:any={items:[],currentScene:scene,draft:'',files:[],sceneTasks:[],changed:vi.fn()};
- const runtime=createSceneRuntime(state,{},(local:any)=>({
-   isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
-   request:async()=>new Response(null,{status:204}),send:sent,
-   stageQueuedSend(text:string,files:any[]){const message={kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};local.items.push(message);return {text,files,message}}
- }));
- try {
- await runtime.start();
- await vi.advanceTimersByTimeAsync(5000);
- expect(sent).not.toHaveBeenCalled();
- expect(state.items[0].retry).toBeTypeOf('function');
- expect(state.items[0].queueNotice).toBeTruthy();
- }finally{runtime.dispose();read.mockRestore();vi.useRealTimers()}
 });

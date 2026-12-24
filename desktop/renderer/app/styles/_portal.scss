@@ -91,6 +91,35 @@
   align-items: center;
 }
 
+.capabilities {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 25px;
+  padding: 26px 0 34px;
+}
+
+.capabilities > div {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 5px 8px;
+}
+
+.capabilities > div > span {
+  grid-row: span 2;
+  font-size: var(--font-lg);
+  color: var(--muted);
+}
+
+.capabilities strong {
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+.capabilities small {
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
 .log-heading {
   display: flex;
   align-items: center;

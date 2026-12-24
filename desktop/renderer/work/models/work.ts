@@ -2,7 +2,6 @@ import type { GoalPlan, PlanChange } from '../../../shared/work/plan';
 import { readStep } from '../plan/graph';
 import { TaskViews, type TaskViewOrigin } from './saved-views';
 import { t } from '../../locales/work';
-import { t as sharedText } from '../../../shared/locales/common';
 import { t as commonText } from '../../shared/locales/common';
 import { workAgentRequest } from '../../../shared/work/transport';
 import type { DesktopAPI } from '../../../shared/types';
@@ -388,10 +387,8 @@ export class WorkModel extends Store {
     this.changed();
     void this.loadDetails();
   }
-  private draftScope?: string;
-  configure(endpoint: string, scope = this.endpoint === endpoint ? this.draftScope : undefined) {
-    if (this.endpoint === endpoint && this.draftScope === scope) return;
-    this.draftScope = scope;
+  configure(endpoint: string) {
+    if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.connectionNotice = '';
     this.submissionIssue = undefined;
@@ -401,8 +398,8 @@ export class WorkModel extends Store {
     this.historyTurns.clear();
     this.goalTaskStages.clear();
     this.results.configure();
-    this.items.configure(scope ?? endpoint);
-    this.runs.configure(scope);
+    this.items.configure(endpoint);
+    this.runs.configure();
     this.goalList = { filter: 'active', sort: 'updated', group: false };
     this.goalEditor = undefined;
     this.views.configure();
@@ -847,7 +844,6 @@ export class WorkModel extends Store {
     kind: 'project' | 'goal' | 'item' | 'importedTask',
     id: string,
     removeRelated: boolean,
-    version?: string,
   ) {
     const endpoint = this.endpoint;
     if (kind === 'importedTask') {
@@ -864,12 +860,6 @@ export class WorkModel extends Store {
         this.selectProject('');
       return;
     }
-    if (!version) throw new Error(sharedText('workDeleteChanged'));
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(version));
-    const tag = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('');
-    if (endpoint !== this.endpoint) return;
     const resource = kind === 'project' ? 'projects' : kind === 'goal' ? 'goals' : 'items';
     const query = removeRelated
       ? kind === 'goal'
@@ -883,9 +873,6 @@ export class WorkModel extends Store {
       'DELETE',
       undefined,
       kind === 'project' ? 'subagent' : 'work',
-      undefined,
-      undefined,
-      tag,
     );
     if (endpoint !== this.endpoint) return;
     if (kind === 'goal' && this.goalId === id && this.panel === 'goals') this.openGoals();

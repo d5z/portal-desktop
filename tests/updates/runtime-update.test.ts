@@ -7,7 +7,7 @@ import { type Command } from '../../desktop/main/portal/command';
 import { RuntimeUpdater, digest, type RuntimeBundle } from '../../desktop/main/updates/runtime';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import type { Settings } from '../../desktop/shared/types';
-import { legacyTaskRuntimeHints, portalConfig, taskRuntimeHint } from '../../desktop/main/portal/config';
+import { portalConfig } from '../../desktop/main/portal/config';
 import { ClientInstall } from '../../desktop/main/updates/client-install';
 import { PortalTakeover } from '../../desktop/main/portal/takeover';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
@@ -219,22 +219,6 @@ for (const platform of ['darwin', 'win32'] as const) {
     await expect(readFile(path.join(f.profile, 'runtime-update.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  if (platform === 'win32') it('replaces a fixed command runner once even with the same Windows binary', async () => {
-    const f = await fixture(platform);
-    await writeFile(path.join(f.previous.root, 'heart-portal.exe'), await readFile(f.binary));
-    const legacy = { ...f.previous, bundleId: f.bundle.id };
-    delete legacy.liveCommands;
-    await f.background.setService(legacy);
-    const sync = () => f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
-    expect((await sync()).phase).toBe('updated');
-    const installed = f.background.installedService!;
-    expect(installed.liveCommands).toBe(true);
-    expect(installed.root).not.toBe(f.previous.root);
-    expect(await readFile(installed.configPath!, 'utf8')).toBe(f.original);
-    expect((await sync()).phase).toBe('current');
-    expect(f.background.installedService!.root).toBe(installed.root);
-  });
-
   it(`repairs a missing ${platform} engine even when its recorded bundle is current`, async () => {
     const f = await fixture(platform);
     await f.background.setService({ ...f.previous, bundleId: f.bundle.id });
@@ -269,7 +253,7 @@ for (const platform of ['darwin', 'win32'] as const) {
 
   it(`replaces a legacy service with the current client config when ownership metadata is missing (${platform})`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '');
+    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
     await writeFile(f.previous.configPath!, legacy);
     // This is the shape written by pre-generatedConfig clients.
     const old = { ...f.previous };
@@ -279,42 +263,27 @@ for (const platform of ['darwin', 'win32'] as const) {
     await f.updater().sync(f.binary, f.bundle, { ...f.settings, portalConfigPath: old.configPath }, f.connection);
     const service = f.background.installedService!;
     expect(service.generatedConfig).toBe(true);
-    expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = false');
-  });
-
-  it(`refreshes the previous generated runtime hint without ownership metadata (${platform})`, async () => {
-    const f = await fixture(platform);
-    const previous = portalConfig(f.settings).replace(JSON.stringify(taskRuntimeHint), JSON.stringify(legacyTaskRuntimeHints[1]));
-    await writeFile(f.previous.configPath!, previous);
-    const old = { ...f.previous };
-    delete old.generatedConfig;
-    delete old.generatedConfigHash;
-    await f.background.setService(old);
-    await f.updater().sync(f.binary, f.bundle, { ...f.settings, portalConfigPath: old.configPath }, f.connection);
-    const service = f.background.installedService!;
-    expect(service.generatedConfig).toBe(true);
-    expect(await readFile(service.configPath!, 'utf8')).toContain(JSON.stringify(taskRuntimeHint));
-    expect(await readFile(f.previous.configPath!, 'utf8')).toBe(previous);
+    expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = true');
   });
 
   it(`refreshes untouched ${platform} client defaults during upgrade while preserving the previous file`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '');
+    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
     await writeFile(f.previous.configPath!, legacy);
     await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(legacy)) });
     await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
     const service = f.background.installedService!;
     expect(service.generatedConfig).toBe(true);
     expect(service.configPath).toBe(path.join(service.root, 'portal.toml'));
-    expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = false');
+    expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = true');
     expect(await readFile(service.configPath!, 'utf8')).toContain('pnpm');
     expect(service.generatedConfigHash).toBe(digest(await readFile(service.configPath!)));
     expect(await readFile(f.previous.configPath!, 'utf8')).toBe(legacy);
   });
-  it(`preserves an edited ${platform} default even if it enables legacy screenshots`, async () => {
+  it(`preserves an edited ${platform} default even if it matches the old screenshot policy`, async () => {
     const f = await fixture(platform);
     const original = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '');
-    const edited = original.replace('screenshot = false', 'screenshot = true');
+    const edited = original.replace('screenshot = true', 'screenshot = false');
     await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(original)) });
     await writeFile(f.previous.configPath!, edited);
     await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
@@ -325,7 +294,7 @@ for (const platform of ['darwin', 'win32'] as const) {
   });
   it(`keeps an explicitly imported ${platform} screenshot opt-out intact during upgrade`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings);
+    const legacy = portalConfig(f.settings).replace('screenshot = true', 'screenshot = false');
     await writeFile(f.previous.configPath!, legacy);
     // An imported config is not client-generated metadata.
     await f.background.setService({ ...f.background.installedService!, generatedConfig: false });

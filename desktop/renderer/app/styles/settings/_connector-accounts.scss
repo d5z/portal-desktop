@@ -17,8 +17,8 @@
   text-align: left;
 }
 
-#client-settings-dialog .connector-account-entry > .connector-account-row[aria-pressed='true'] {
-  background: var(--settings-hover);
+#client-settings-dialog .connector-accounts > .connector-account-row[aria-pressed='true'] {
+  background: transparent;
 }
 
 #client-settings-dialog button.connector-account-row:hover:not(:disabled) {

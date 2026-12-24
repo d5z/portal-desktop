@@ -24,6 +24,7 @@ interface ChannelScope {
   context?: ConnectorContext;
   reading?: Promise<void>;
   writing: boolean;
+  initialized: boolean;
   unavailable: boolean;
 }
 
@@ -32,7 +33,7 @@ export function WeixinAutoChannelSettingsCard({
   connectionId,
   installationId,
   profileId,
-  canEnable,
+  canInitialize,
   busy,
   onToolsChanged,
   onReconnect,
@@ -41,7 +42,7 @@ export function WeixinAutoChannelSettingsCard({
   connectionId: string;
   installationId: string;
   profileId?: string;
-  canEnable: boolean;
+  canInitialize: boolean;
   busy: boolean;
   onToolsChanged: () => void;
   onReconnect: () => void;
@@ -67,7 +68,45 @@ export function WeixinAutoChannelSettingsCard({
       );
       if (signal.aborted) return;
       setReadError('');
-      setChannel(next);
+      if (
+        next.state === 'stopped' &&
+        !next.binding_id &&
+        !scope.initialized &&
+        !scope.writing &&
+        !busy &&
+        canInitialize &&
+        profileId
+      ) {
+        scope.initialized = true;
+        const body = {
+          enabled: true,
+          profile_id: profileId,
+          installation_id: installationId,
+          initialize_only: true,
+        } satisfies WeixinAutoChannelSettings;
+        try {
+          const initialized = await resources.request<WeixinAutoChannel>(
+            context,
+            path,
+            'PUT',
+            body,
+            signal,
+          );
+          if (!signal.aborted) {
+            setChannel(initialized);
+            onToolsChanged();
+          }
+        } catch (error) {
+          if (!signal.aborted) {
+            setChannel(next);
+            setActionError(
+              t('couldntStartAutomaticRepliesValue', {
+                value: publicErrorMessage(error, t('youCanEnableThisManually')),
+              }),
+            );
+          }
+        }
+      } else setChannel(next);
     } catch (error) {
       if (signal.aborted) return;
       const status = error instanceof Error && 'status' in error ? error.status : undefined;
@@ -89,6 +128,7 @@ export function WeixinAutoChannelSettingsCard({
     const controller = new AbortController();
     const scope: ChannelScope = {
       signal: controller.signal,
+      initialized: false,
       writing: false,
       unavailable: false,
     };
@@ -118,10 +158,10 @@ export function WeixinAutoChannelSettingsCard({
 
   const changeEnabled = async (enabled: boolean) => {
     const scope = scopeRef.current;
-    if (busy || (enabled && !canEnable)) return;
     if (!scope || scope.signal.aborted || scope.writing || !scope.context || !profileId || !channel)
       return;
     scope.writing = true;
+    scope.initialized = true;
     setSaving(true);
     setActionError('');
     const { context, signal } = scope;
@@ -197,7 +237,7 @@ export function WeixinAutoChannelSettingsCard({
                 saving ||
                 !profileId ||
                 !!readError ||
-                (!channel.enabled && (!canEnable || channel.state === 'reauth_required'))
+                (!channel.enabled && channel.state === 'reauth_required')
               }
               aria-busy={saving}
               onClick={() => void changeEnabled(!channel.enabled)}

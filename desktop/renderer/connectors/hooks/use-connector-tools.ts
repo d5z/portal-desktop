@@ -12,18 +12,15 @@ import type {
   HomeConnectorEnableAll,
   HomeConnectorInstallation,
   HomeConnectorTool,
-  HomeConnectorToolChange,
 } from '../../../shared/home/api';
 import { publicErrorMessage } from '../../../shared/errors';
-import { independentAccess, toolKey, usableAccount } from '../models/catalog';
+import { toolKey } from '../models/catalog';
 
 export function useConnectorTools({
   model,
   session,
   activeAccount,
   activeInstallation,
-  independent,
-  releaseId,
   navigation,
   currentAccount,
   setError,
@@ -32,14 +29,11 @@ export function useConnectorTools({
   session: ConnectorSession;
   activeAccount?: HomeConnectorAccount;
   activeInstallation?: HomeConnectorInstallation;
-  independent: boolean;
-  releaseId?: string;
   navigation: RefObject<number>;
   currentAccount: () => string | undefined;
   setError: (message: string) => void;
 }) {
   const accountId = activeAccount?.id;
-  const activeInstallationId = activeInstallation?.id;
   const { api, resources } = session;
   const [tools, setTools] = useState<HomeConnectorTool[]>();
   const [toolBusy, setToolBusy] = useState<Set<string>>(new Set());
@@ -50,7 +44,6 @@ export function useConnectorTools({
         context: ConnectorContext;
         installationId: string;
         accountId: string;
-        accessRevision: number;
         input: HomeConnectorEnableAll;
       }
     | undefined
@@ -59,9 +52,6 @@ export function useConnectorTools({
     installationId: string;
     access: HomeConnectorBeingAccess;
   }>();
-  const [savingAccess, setSavingAccess] = useState(false);
-  const accessWrite = useRef(false);
-  const profile = model.homeState?.beingProfileId;
   const [toolsLoading, setToolsLoading] = useState(false);
   const [toolsError, setToolsError] = useState('');
   const {
@@ -73,16 +63,31 @@ export function useConnectorTools({
     confirm({
       title: t('enableWriteTools'),
       message,
-      buttons: [commonText('cancel'), commonText('confirmEnableTools')],
+      buttons: [commonText('cancel'), t('confirmEnableTools')],
     });
   const toolRequest = useRef(0);
+  const toolsCache = useRef(
+    new Map<string, { tools: HomeConnectorTool[]; access: HomeConnectorBeingAccess }>(),
+  );
   const toolsInstallation = useRef<string | undefined>(undefined);
   const toolsLoadingInstallation = useRef<string | undefined>(undefined);
   const toolsAccount = useRef<string | undefined>(undefined);
 
   const loadTools = useMemoizedFn(async (installationId: string, force = false) => {
-    if (installationId !== activeInstallationId || !accountId) return;
     if (toolsLoadingInstallation.current === installationId && !force) return;
+    const cached = toolsCache.current.get(installationId);
+    if (!force && cached) {
+      if (toolsInstallation.current !== installationId) {
+        ++toolRequest.current;
+        toolsLoadingInstallation.current = undefined;
+      }
+      toolsInstallation.current = installationId;
+      setTools(cached.tools);
+      setBeingAccess({ installationId, access: cached.access });
+      setToolsError('');
+      setToolsLoading(false);
+      return;
+    }
     cancelToolConfirmation();
     const request = ++toolRequest.current;
     toolsLoadingInstallation.current = installationId;
@@ -93,28 +98,15 @@ export function useConnectorTools({
     setToolsLoading(true);
     setToolsError('');
     try {
-      const [initialTools, access] = await Promise.allSettled([
+      const [initialTools, access] = await Promise.all([
         api.tools(installationId),
         api.beingAccess(installationId),
       ]);
       if (request !== toolRequest.current) return;
-      if (access.status === 'rejected') {
-        setBeingAccess(undefined);
-        throw access.reason;
-      }
-      if (
-        typeof access.value.enabled !== 'boolean' ||
-        !Number.isSafeInteger(access.value.revision) ||
-        !access.value.being_profile_id ||
-        (profile && profile !== access.value.being_profile_id)
-      ) {
-        setBeingAccess(undefined);
-        throw new Error(t('accountMismatch'));
-      }
-      setBeingAccess({ installationId, access: access.value });
-      if (initialTools.status === 'rejected') throw initialTools.reason;
-      let result = initialTools.value;
+      setBeingAccess({ installationId, access });
+      let result = initialTools;
       if (!result.length) {
+        toolsCache.current.delete(installationId);
         setTools(undefined);
         for (let retry = 0; retry < 3 && !result.length; retry++) {
           await new Promise((resolve) => window.setTimeout(resolve, 3000));
@@ -127,13 +119,12 @@ export function useConnectorTools({
           return;
         }
       }
+      toolsCache.current.set(installationId, { tools: result, access });
       toolsInstallation.current = installationId;
       setTools(result);
     } catch (e) {
-      if (request === toolRequest.current) {
-        setTools(undefined);
+      if (request === toolRequest.current)
         setToolsError(publicErrorMessage(e, t('couldntLoadToolSettings')));
-      }
     } finally {
       if (request === toolRequest.current && toolsLoadingInstallation.current === installationId) {
         toolsLoadingInstallation.current = undefined;
@@ -142,89 +133,20 @@ export function useConnectorTools({
     }
   });
 
-  const beingAccess =
-    installationAccess?.installationId === activeInstallationId
-      ? installationAccess?.access
-      : undefined;
-  const canUse =
-    !!activeAccount && !!activeInstallation && usableAccount(activeAccount, activeInstallation);
+  const activeInstallationId = activeInstallation?.id;
   const canEnableAll =
     !!resources &&
-    canUse &&
-    beingAccess?.enabled &&
+    !!activeAccount?.usable &&
+    activeInstallation?.desired_state === 'enabled' &&
     toolsInstallation.current === activeInstallationId &&
     toolsAccount.current === accountId &&
     tools?.some(
       (tool) => tool.connection_id === accountId && !tool.enabled && tool.account_authorized,
     );
-  const toggleAccess = useMemoizedFn(async () => {
-    if (
-      !independent ||
-      !beingAccess ||
-      !activeInstallationId ||
-      !accountId ||
-      !releaseId ||
-      (!beingAccess.enabled && !canUse) ||
-      toolsLoading ||
-      toolBusy.size ||
-      enablingTools.current ||
-      toolConfirmation ||
-      accessWrite.current
-    )
-      return;
-    const request = toolRequest.current;
-    const view = navigation.current;
-    const sessionVersion = model.homeState?.sessionVersion;
-    const current = () =>
-      request === toolRequest.current &&
-      view === navigation.current &&
-      currentAccount() === accountId &&
-      sessionVersion === model.homeState?.sessionVersion &&
-      profile === model.homeState?.beingProfileId;
-    accessWrite.current = true;
-    setSavingAccess(true);
-    setError('');
-    pendingToolBatch.current = undefined;
-    try {
-      const [detail, installation, access] = await Promise.all([
-        api.detail(releaseId),
-        api.installation(activeInstallationId),
-        api.beingAccess(activeInstallationId),
-      ]);
-      if (!current()) return;
-      const account = detail.accounts.find((item) => item.id === accountId);
-      if (
-        !account ||
-        installation.id !== activeInstallationId ||
-        !independentAccess(account, detail.accounts, [installation]) ||
-        access.being_profile_id !== beingAccess.being_profile_id ||
-        access.revision !== beingAccess.revision ||
-        access.enabled !== beingAccess.enabled ||
-        (!access.enabled && !usableAccount(account, installation))
-      )
-        throw new Error(t('toolStatusChangedReviewTheLatest'));
-      const next = await api.setBeingAccess(
-        activeInstallationId,
-        !beingAccess.enabled,
-        beingAccess.revision,
-      );
-      if (!current()) return;
-      if (
-        next.being_profile_id !== beingAccess.being_profile_id ||
-        next.enabled !== !beingAccess.enabled
-      )
-        throw new Error(t('toolStatusChangedReviewTheLatest'));
-      setBeingAccess({ installationId: activeInstallationId, access: next });
-      await loadTools(activeInstallationId, true);
-    } catch (error) {
-      if (!current()) return;
-      setError(publicErrorMessage(error, t('couldntUpdateToolSettings')));
-      await loadTools(activeInstallationId, true);
-    } finally {
-      accessWrite.current = false;
-      setSavingAccess(false);
-    }
-  });
+  const beingAccess =
+    installationAccess?.installationId === activeInstallationId
+      ? installationAccess?.access
+      : undefined;
 
   const resetTools = useMemoizedFn(() => {
     cancelToolConfirmation();
@@ -236,6 +158,16 @@ export function useConnectorTools({
     setToolsError('');
     setToolsLoading(false);
   });
+
+  const clearTools = useMemoizedFn(() => {
+    toolsCache.current.clear();
+    resetTools();
+  });
+
+  const refreshAuthorizedTools = (installationId: string) => {
+    toolsCache.current.delete(installationId);
+    if (toolsInstallation.current === installationId) void loadTools(installationId, true);
+  };
 
   useEffect(() => {
     if (activeInstallationId) {
@@ -255,49 +187,10 @@ export function useConnectorTools({
     [],
   );
 
-  // A confirmation can outlive the account or the Being's access to it.
-  const verifyEnable = async (changes: HomeConnectorToolChange[]) => {
-    if (!beingAccess || !releaseId || !activeInstallationId || !accountId)
-      throw new Error(t('toolStatusChangedReviewTheLatest'));
-    const [detail, installation, access, latest] = await Promise.all([
-      api.detail(releaseId),
-      api.installation(activeInstallationId),
-      api.beingAccess(activeInstallationId),
-      api.tools(activeInstallationId),
-    ]);
-    const account = detail.accounts.find((item) => item.id === accountId);
-    if (
-      !account ||
-      installation.id !== activeInstallationId ||
-      !account.installation_ids.includes(activeInstallationId) ||
-      !usableAccount(account, installation) ||
-      !access.enabled ||
-      access.revision !== beingAccess.revision ||
-      access.being_profile_id !== beingAccess.being_profile_id ||
-      changes.some((change) => {
-        const matches = latest.filter((tool) => toolKey(tool) === toolKey(change));
-        const tool = matches[0];
-        return (
-          matches.length !== 1 ||
-          change.connection_id !== accountId ||
-          change.being_profile_id !== access.being_profile_id ||
-          tool.account_authorized !== true ||
-          tool.enabled !== false ||
-          tool.read_only !== !change.confirm_write ||
-          tool.contract_digest !== change.contract_digest ||
-          tool.revision !== change.expected_revision
-        );
-      })
-    )
-      throw new Error(t('toolStatusChangedReviewTheLatest'));
-  };
-
   const enableAllTools = async () => {
     if (
       !resources ||
       !canEnableAll ||
-      !beingAccess ||
-      accessWrite.current ||
       !activeInstallationId ||
       !accountId ||
       !tools ||
@@ -313,7 +206,6 @@ export function useConnectorTools({
     const sameAccount = () =>
       view === navigation.current &&
       model.homeState?.sessionVersion === session &&
-      model.homeState?.beingProfileId === profile &&
       currentAccount() === accountId;
     const current = () => request === toolRequest.current && sameAccount();
     enablingTools.current = true;
@@ -328,7 +220,6 @@ export function useConnectorTools({
         previous &&
         previous.installationId === activeInstallationId &&
         previous.accountId === accountId &&
-        previous.accessRevision === beingAccess.revision &&
         previous.context.session === context.session &&
         previous.context.account === context.account &&
         previous.context.endpoint === context.endpoint;
@@ -341,6 +232,8 @@ export function useConnectorTools({
       } else {
         snapshot = await resources.request<HomeConnectorTool[]>(context, path);
         if (!current()) return;
+        const cached = toolsCache.current.get(activeInstallationId);
+        if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: snapshot });
         setTools(snapshot);
         const candidates = snapshot.filter(
           (tool) => tool.connection_id === accountId && !tool.enabled && tool.account_authorized,
@@ -357,7 +250,6 @@ export function useConnectorTools({
           return;
         input = {
           tools: candidates.map((tool) => ({
-            being_profile_id: beingAccess.being_profile_id,
             component_id: tool.component_id,
             connection_id: tool.connection_id,
             export: tool.export,
@@ -369,10 +261,7 @@ export function useConnectorTools({
           })),
         };
       }
-      await verifyEnable(input.tools);
-      if (!current()) return;
       pendingToolBatch.current = {
-        accessRevision: beingAccess.revision,
         context,
         installationId: activeInstallationId,
         accountId,
@@ -386,13 +275,19 @@ export function useConnectorTools({
         input,
       );
       pendingToolBatch.current = undefined;
-      if (!current()) return;
+      if (!current()) {
+        toolsCache.current.delete(activeInstallationId);
+        return;
+      }
       const updates = new Map(updated.map((tool) => [toolKey(tool), tool]));
       const next = snapshot.map((tool) => updates.get(toolKey(tool)) ?? tool);
+      const cached = toolsCache.current.get(activeInstallationId);
+      if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: next });
       setTools(next);
     } catch (error) {
       const status = (error as { status?: number } | undefined)?.status;
       if (submitting && status && status < 500) pendingToolBatch.current = undefined;
+      if (submitting) toolsCache.current.delete(activeInstallationId);
       if (current()) {
         const message =
           status === 409
@@ -400,7 +295,7 @@ export function useConnectorTools({
             : status === 403
               ? t('toolPermissionDenied')
               : publicErrorMessage(error, t('couldntEnableAllTools'));
-        await loadTools(activeInstallationId, true);
+        if (submitting) await loadTools(activeInstallationId, true);
         if (sameAccount()) setToolsError(message);
       }
     } finally {
@@ -411,40 +306,30 @@ export function useConnectorTools({
 
   const toggleTool = useMemoizedFn(
     async (installationId: string, tool: HomeConnectorTool, enabled: boolean) => {
-      if (
-        enablingTools.current ||
-        toolConfirmation ||
-        accessWrite.current ||
-        toolsLoading ||
-        installationId !== activeInstallationId ||
-        tool.connection_id !== accountId ||
-        !tools?.includes(tool) ||
-        !beingAccess ||
-        toolBusy.has(toolKey(tool)) ||
-        (enabled && (!canUse || !beingAccess.enabled || !tool.account_authorized))
-      )
-        return;
+      if (enablingTools.current || toolConfirmation) return;
       const request = toolRequest.current;
       const currentPage = navigation.current;
-      const session = model.homeState?.sessionVersion;
-      const current = () =>
-        request === toolRequest.current &&
-        currentPage === navigation.current &&
-        session === model.homeState?.sessionVersion &&
-        profile === model.homeState?.beingProfileId &&
-        currentAccount() === accountId;
       if (enabled && !tool.read_only) {
+        const session = model.homeState?.sessionVersion;
         const confirmed = await confirmToolWrite(
           t('enableWriteToolConfirm', { name: tool.export }),
         );
-        if (!confirmed || !current()) return;
+        if (
+          !confirmed ||
+          request !== toolRequest.current ||
+          currentPage !== navigation.current ||
+          session !== model.homeState?.sessionVersion
+        )
+          return;
       }
       setError('');
       const key = toolKey(tool);
       setToolBusy((current) => new Set(current).add(key));
+      setTools((current) =>
+        current?.map((item) => (toolKey(item) === key ? { ...item, enabled } : item)),
+      );
       try {
-        const change = {
-          being_profile_id: beingAccess.being_profile_id,
+        const updated = await api.setTool(installationId, {
           component_id: tool.component_id,
           connection_id: tool.connection_id,
           export: tool.export,
@@ -453,28 +338,28 @@ export function useConnectorTools({
           expected_revision: tool.revision,
           enabled,
           confirm_write: enabled && !tool.read_only,
-        };
-        if (enabled) await verifyEnable([change]);
-        if (!current()) return;
-        const updated = await api.setTool(installationId, change);
-        if (current()) {
-          if (
-            toolKey(updated) !== key ||
-            updated.contract_digest !== tool.contract_digest ||
-            updated.enabled !== enabled
-          )
-            throw new Error(t('toolStatusChangedReviewTheLatest'));
+        });
+        if (request === toolRequest.current) {
+          // Only the acknowledged tool may enter the cache. Other rows can still be optimistic.
           const merge = (item: HomeConnectorTool) =>
             toolKey(item) === key ? { ...item, ...updated } : item;
+          const cached = toolsCache.current.get(installationId);
+          if (cached)
+            toolsCache.current.set(installationId, { ...cached, tools: cached.tools.map(merge) });
           setTools((current) => current?.map(merge));
         } else {
+          toolsCache.current.delete(installationId);
           if (currentPage === navigation.current && currentAccount() === tool.connection_id)
             await loadTools(installationId, true);
         }
       } catch (e) {
         if (request === toolRequest.current) {
           setError(publicErrorMessage(e, t('couldntUpdateToolSettings')));
-          await loadTools(installationId, true);
+          setTools((current) =>
+            current?.map((item) =>
+              toolKey(item) === key ? { ...item, enabled: tool.enabled } : item,
+            ),
+          );
         }
       } finally {
         setToolBusy((current) => {
@@ -487,20 +372,17 @@ export function useConnectorTools({
   );
 
   return {
-    tools:
-      beingAccess && toolsInstallation.current === activeInstallationId
-        ? tools?.filter((tool) => tool.connection_id === accountId)
-        : undefined,
+    tools,
     toolBusy,
     beingAccess,
-    savingAccess,
-    toggleAccess,
     toolsLoading,
     toolsError,
     enablingAll,
     toolConfirmation,
     cancelToolConfirmation,
     resetTools,
+    clearTools,
+    refreshAuthorizedTools,
     loadTools,
     toggleTool,
     enableAllTools: canEnableAll ? enableAllTools : undefined,

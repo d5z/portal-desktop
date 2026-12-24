@@ -25,28 +25,9 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   }
   const capture = name => page.screenshot({ path: path.join(folder, name + '.png'), animations: 'disabled' });
   await capture(baseline ? 'before-list' : 'after-list');
-  const deviceNotices = process.argv.includes('--device-notices');
-  if (deviceNotices) {
-    // The task may start before its transcript is opened.
-    await page.evaluate(({ id, sceneId }) => {
-      window.notifyDevice({ kind: 'task', id, scene: sceneId, disabled: ['inputControl'] });
-      window.notifyDevice({ kind: 'task', id, scene: 'other', disabled: ['camera'] });
-    }, extra);
-  }
   await view.getByRole('button', { name: /整理社区志愿者的联系清单/ }).click();
   const composer = view.locator('#work-message');
   await composer.waitFor();
-  if (deviceNotices) {
-    const notice = view.locator('[data-device-notice=task]');
-    await notice.getByText(/鼠标与键盘控制/).waitFor();
-    assert.equal(await notice.evaluate(el => el.previousElementSibling.textContent), extra.brief);
-    assert.equal(await page.locator('[data-device-notice]').count(), 1);
-    await notice.getByRole('button', { name: '前往权限设置' }).waitFor();
-    await notice.getByRole('button', { name: '关闭', exact: true }).click();
-    assert.equal(await notice.count(), 0);
-    console.log('PASS Subagent notice under the matching task only');
-    return;
-  }
   if (baseline) {
     await capture('before-session');
     assert(await view.getByRole('button', { name: '停止工作', exact: true }).isVisible());
@@ -241,44 +222,4 @@ export async function runSessionRuns({ app, page, callWork, tasks, details, rece
   assert.equal(tasks.find(row => row.id === 'sub_active').status, 'running');
   await capture('codex-resolved');
   console.log('PASS Codex 入口使用原生 Session 和目标 Turn，旁路的 Subagent 仍在运行');
-
-  await back.click();
-  await bRow.click();
-  const steer = view.getByRole('button', { name: '追加指令', exact: true });
-  const beforeLoss = writes().length;
-  const original = 'B 请保留原格式。';
-  assert.equal(await composer.innerText(), original);
-  sessionRunFixture.loseReceipt = true;
-  await steer.click();
-  const issue = page.getByRole('dialog').filter({hasText:'请先核对运行记录'});
-  await issue.getByRole('button', { name: '忽略', exact: true }).click();
-  assert.equal(writes().length, beforeLoss + 1);
-  assert.equal(await composer.innerText(), original);
-  await composer.press('ControlOrMeta+a');
-  await composer.press('Backspace');
-  await page.waitForFunction(() => {
-    const work = window.workApp.work;
-    return !work.drafts[work.selected.id];
-  });
-  const pending = view.locator('details').filter({hasText:'提交待核实'});
-  await pending.locator('summary').click();
-  assert.equal(await pending.locator('textarea').inputValue(), original);
-  await pending.getByRole('button', { name: '恢复草稿' }).click();
-  assert.equal(await composer.innerText(), original);
-  await steer.click();
-  const retry = page.getByRole('dialog').filter({ hasText:'重试可能重复执行' });
-  await retry.getByText(original, {exact:false}).waitFor();
-  await retry.getByRole('button', {name:'取消',exact:true}).click();
-  assert.equal(writes().length, beforeLoss + 1);
-  await steer.click();
-  await retry.getByRole('button', {name:'发送',exact:true}).click();
-  await page.waitForFunction(() => document.querySelector('#work-message')?.innerText.trim() === '');
-  assert.equal(writes().length, beforeLoss + 2);
-  assert.equal(writes().at(-1).body, writes().at(-2).body);
-  assert.equal(writes().at(-1).path, writes().at(-2).path);
-  await pending.locator('summary').click();
-  await pending.getByRole('button', { name: '仅移除此本机草稿' }).click();
-  await pending.waitFor({state:'detached'});
-  assert.equal(writes().length, beforeLoss + 2);
-  console.log('PASS Work 追加丢回执后保留草稿，重试前确认，取消和移除本机草稿不写入，重试只提交一次');
 }

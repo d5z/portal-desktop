@@ -99,7 +99,7 @@ form label:where(:not(.dsh-plugin-content *)),
   color: var(--secondary);
 }
 
-input:not([type='checkbox'], [type='radio']):where(:not(.dsh-plugin-content *)) {
+input:not([type='checkbox']):where(:not(.dsh-plugin-content *)) {
   width: 100%;
   border: 1px solid var(--line);
   color: var(--text);

@@ -367,14 +367,12 @@ describe("scene history refresh", () => {
         item.kind === "message" && item.retryLabel === "重试");
       expect(failure?.retry).toBeTypeOf("function");
       online = true;
-      await failure!.retry!();
-      expect(failure!.text).toContain("重复");
       const retrying = failure!.retry!();
       await vi.advanceTimersByTimeAsync(20);
       await retrying;
       const expected = "保留正文";
       expect(requests).toEqual([expected, expected, expected, expected, expected]);
-      expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文" && !item.queued)).toHaveLength(1);
+      expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文")).toHaveLength(1);
       expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text.includes("新消息来自 scene"))).toBe(false);
     } finally { runtime.dispose(); }
   });

@@ -7,10 +7,6 @@ export interface Connection {
   link: string;
   authMode?: 'loom_token' | 'relay_header';
   homeAccountId?: string;
-  /** Main-process consent, stored inside the encrypted direct credential only. */
-  previousWorkSubject?: string;
-  earlierWorkSubjects?: string[];
-  sharedWorkspace?: { path: string; identity: string; inode: string };
 }
 
 export function parseConnection(input: string): Connection {

@@ -4,8 +4,7 @@ import { workRunGroupLimit } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
 import type { WorkItem, WorkRunGroup, WorkRunGroupView } from '../../shared/work/domain';
 import type { WorkData } from './items';
-import { launchStatus } from './queries/tasks';
-import { workDispatchBytes, type WorkState } from './runtime';
+import { workDispatchBytes } from './runtime';
 import { workReadExcerpt } from './reads';
 
 export function workRunGroupRuns(input: unknown): WorkRunGroup['runs'] {
@@ -34,22 +33,6 @@ export function workRunGroupRuns(input: unknown): WorkRunGroup['runs'] {
   if (new Set(runs.map((row) => row.itemId)).size !== runs.length)
     throw new AgentError(t('duplicateSubtask'), 400);
   return runs;
-}
-
-export function pendingGroupRuns(
-  ctx: WorkState,
-  endpoint: string,
-  children: Map<string, WorkItem>,
-  group: WorkRunGroup,
-  resume: boolean,
-) {
-  return group.runs.filter((run) => {
-    const child = children.get(run.itemId);
-    const status = child && launchStatus(ctx, endpoint, child, group.launchId).status;
-    return resume
-      ? status === 'not_started' && !run.error
-      : status !== 'started' && status !== 'starting' && status !== 'queued';
-  });
 }
 
 export function workRunGroupSummary(

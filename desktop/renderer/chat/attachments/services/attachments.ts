@@ -157,8 +157,8 @@ export async function prepareAttachments(input: {
         ? { phase: 'complete', loaded: file.size, total: file.size }
         : { phase: 'local', loaded: 0, total: file.size };
       input.progress?.(file, file.uploadProgress);
-      // Uploading a part is not a receipt for the message. The outbox owns
-      // the original bytes until delivery is confirmed or the user removes it.
+      file.base64 = '';
+      delete file.blob;
       delete file.previewUrl;
       await save();
     }

@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import type { Connection } from '../chat/connection';
 import {
   contentHash,
-  permissionSubject,
   fingerprint,
   serviceLabel,
   type Service,
@@ -40,13 +39,7 @@ import {
   prunePortalRuntimes,
 } from './task-runtime';
 import { command, portableCommand, ps, windowsPowerShellScript, type Command } from './command';
-import {
-  launchAgent,
-  macConnectionExport,
-  unixRunner,
-  windowsRunner,
-  writeCommandSwitch,
-} from './runner';
+import { launchAgent, macConnectionExport, unixRunner, windowsRunner } from './runner';
 
 export class BackgroundPortal {
   onCandidateDiagnostics?: (root: string, logs: Record<string, string>) => void;
@@ -298,7 +291,6 @@ export class BackgroundPortal {
     throw new Error(t('startupCheckFailed'));
   }
   usesManagedLayout(service: Service) {
-    if (this.platform === 'win32') return service.liveCommands === true;
     return (
       this.platform !== 'darwin' ||
       (service.binary === this.macExecutable && service.rollback !== undefined)
@@ -449,11 +441,6 @@ export class BackgroundPortal {
       runtimeId,
       ...(await this.macRegistration(previous, sourceBytes)),
       environment: {
-        HEART_PORTAL_PERMISSION_SUBJECT: permissionSubject(connection),
-        HEART_PORTAL_WORKSPACE: settings.workspace,
-        HEART_PORTAL_SHARED_WORKSPACE: connection.sharedWorkspace
-          ? JSON.stringify(connection.sharedWorkspace)
-          : '',
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
       },
@@ -486,7 +473,10 @@ export class BackgroundPortal {
           return undefined;
         });
       } else {
-        await this.prepareWindowsRunner(service, config, settings);
+        await writeFileAtomically(
+          path.join(root, 'run.ps1'),
+          '\ufeff' + windowsRunner(root, config, settings, service.environment),
+        );
       }
       const binary = path.join(root, portalBinaryName(this.platform));
       await copyFile(settings.portalBinary, binary);
@@ -537,15 +527,6 @@ export class BackgroundPortal {
     await this.pruneServices(service, previous, settings, pendingInstall);
     return this.state;
   }
-  async prepareWindowsRunner(service: Service, config: string, settings: Settings) {
-    await writeCommandSwitch(service.root, settings.allowExec);
-    await writeFileAtomically(
-      path.join(service.root, 'run.ps1'),
-      '\ufeff' + windowsRunner(service.root, config, settings, service.environment),
-    );
-    service.liveCommands = true;
-  }
-
   async registerWindows(service: Service) {
     const launcher = path.join(service.root, 'portal-background-v1.exe');
     try {

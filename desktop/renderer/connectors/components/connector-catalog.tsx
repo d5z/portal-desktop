@@ -1,18 +1,10 @@
-import type { ReactNode } from 'react';
 import { t } from '../../locales/home';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
-import type { LocalKit } from '../../../shared/host/tools';
 import type { HomeConnectorCatalogItem } from '../../../shared/home/api';
 import type { useConnectorCatalog } from '../hooks/use-connector-catalog';
-import {
-  hasRemoteRuntime,
-  isLocalKit,
-  linkedLocalKit,
-  localKitFor,
-  localSourceId,
-} from '../models/catalog';
+import { hasRemoteRuntime, isLocalKit, localKitFor, localSourceId } from '../models/catalog';
 import { Icon } from '../../shared/icons/icon';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 
@@ -103,7 +95,6 @@ type CardActions = Pick<
   onInstallLocal?: Catalog['list']['onInstallLocal'];
   pendingConnection?: string;
   onOpen: (kit: HomeConnectorCatalogItem) => void;
-  onOpenLocal?: (kit: LocalKit) => void;
   onConnect: (kit: HomeConnectorCatalogItem) => void;
 };
 
@@ -116,11 +107,9 @@ export function ConnectorCatalog({
   runtimeFilter,
   onClear,
   showEmpty,
-  customTools,
   ...actions
-}: Omit<Catalog['list'], 'onInstallLocal'> & CardActions & { customTools?: ReactNode }) {
-  const installedKits: (HomeConnectorCatalogItem | LocalKit)[] = [];
-  const shown = new Set<string>();
+}: Omit<Catalog['list'], 'onInstallLocal'> & CardActions) {
+  const installedKits: HomeConnectorCatalogItem[] = [];
   const usedKits: HomeConnectorCatalogItem[] = [];
   const availableKits: HomeConnectorCatalogItem[] = [];
   const unavailableKits: HomeConnectorCatalogItem[] = [];
@@ -130,30 +119,14 @@ export function ConnectorCatalog({
   for (const kit of catalog) {
     if (runtimeFilter === 'local' && !localSourceId(kit)) continue;
     if (runtimeFilter === 'cloud' && !hasRemoteRuntime(kit)) continue;
-    const local = linkedLocalKit(kit, actions.localKits);
-    if (runtimeFilter !== 'cloud' && local) {
-      if (!shown.has(local.directory)) installedKits.push(kit);
-      shown.add(local.directory);
-    } else if (isLocalKit(kit) && localKitFor(kit, actions.localKits)) {
-      // A name or another release can match an installed Kit without owning its switch.
-      continue;
-    } else if (kit.installation_ids.some((id) => !installationsAvailable || installed.has(id)))
+    if (
+      kit.installation_ids.some((id) => !installationsAvailable || installed.has(id)) ||
+      localKitFor(kit, actions.localKits)
+    )
       installedKits.push(kit);
     else if (!catalogEnabled || kit.availability !== 'listed') unavailableKits.push(kit);
     else if (isLocalKit(kit) && kit.local_install?.used_before) usedKits.push(kit);
     else availableKits.push(kit);
-  }
-  if (runtimeFilter !== 'cloud') {
-    const search = catalogQuery.trim().toLocaleLowerCase();
-    for (const kit of actions.localKits) {
-      if (shown.has(kit.directory)) continue;
-      if (
-        [kit.name, kit.description, ...kit.tools.map((tool) => tool.name)].some((text) =>
-          text.toLocaleLowerCase().includes(search),
-        )
-      )
-        installedKits.push(kit);
-    }
   }
   const empty =
     !installedKits.length && !usedKits.length && !availableKits.length && !unavailableKits.length;
@@ -166,7 +139,6 @@ export function ConnectorCatalog({
         kits={installedKits}
         connected
       />
-      {customTools}
       <ConnectorGroup
         {...actions}
         title={t('previouslyUsedLength', { length: usedKits.length })}
@@ -204,14 +176,13 @@ function ConnectorGroup({
   prepareBusy,
   preparingSourceId,
   onOpen,
-  onOpenLocal,
   onConnect,
   onInstallLocal,
   disabled = false,
 }: CardActions & {
   title: string;
   recommended?: boolean;
-  kits: (HomeConnectorCatalogItem | LocalKit)[];
+  kits: HomeConnectorCatalogItem[];
   connected?: boolean;
   disabled?: boolean;
 }) {
@@ -221,28 +192,22 @@ function ConnectorGroup({
       <h3>{title}</h3>
       <div className="connector-grid">
         {kits.map((kit) => {
-          const standalone = 'directory' in kit;
-          const isConnecting = !standalone && pendingConnection === kit.release_id;
-          const local = standalone ? kit : localKitFor(kit, localKits);
-          const localOnly =
-            standalone || (isLocalKit(kit) && !(localUnavailable && hasRemoteRuntime(kit)));
-          const preparing =
-            !standalone &&
-            preparingSourceId !== undefined &&
-            preparingSourceId === localSourceId(kit);
+          const isConnecting = pendingConnection === kit.release_id;
+          const local = localKitFor(kit, localKits);
+          const localOnly = isLocalKit(kit) && !(localUnavailable && hasRemoteRuntime(kit));
           const blocked = localOnly && !local && !onInstallLocal;
-          const open =
-            disabled || blocked ? undefined : () => (standalone ? onOpenLocal?.(kit) : onOpen(kit));
+          const preparing =
+            preparingSourceId !== undefined && preparingSourceId === localSourceId(kit);
           const action =
-            !standalone && localOnly && !local
+            localOnly && !local
               ? {
                   label: localUnavailable || commonText('install'),
-                  onClick: () => onInstallLocal?.(kit),
+                  onClick: onInstallLocal,
                   icon: false,
                 }
-              : standalone || connected || local
-                ? { label: t('manageApps'), onClick: open, icon: true }
-                : { label: t('connect'), onClick: () => onConnect(kit), icon: false };
+              : connected || local
+                ? { label: t('manageApps'), onClick: onOpen, icon: true }
+                : { label: t('connect'), onClick: onConnect, icon: false };
           const actionLabel = isConnecting
             ? t('connectingApp')
             : preparing
@@ -250,11 +215,11 @@ function ConnectorGroup({
               : disabled
                 ? t('unavailable')
                 : action.label;
-
+          const open = disabled || blocked ? undefined : () => onOpen(kit);
           return (
             <article
               className={`connector-card${open ? ' is-clickable' : ''}`}
-              key={standalone ? kit.directory : kit.release_id}
+              key={kit.release_id}
               role={open ? 'button' : undefined}
               onClick={open}
               onKeyDown={(event) => {
@@ -270,10 +235,10 @@ function ConnectorGroup({
               aria-label={open ? t('viewDetailsForName', { name: kit.name }) : undefined}
               tabIndex={open ? 0 : undefined}
             >
-              <ConnectorIcon name={kit.name} iconURL={standalone ? undefined : kit.icon_url} />
+              <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
               <div className="connector-card-copy">
                 <strong>{kit.name}</strong>
-                {!standalone && !connected && (kit.description || disabled) && (
+                {!connected && (kit.description || disabled) && (
                   <small>
                     {disabled
                       ? kit.unavailable_reason || kit.description || t('currentlyUnavailable')
@@ -285,7 +250,7 @@ function ConnectorGroup({
                     {local.problem ? t('localFileError') : t('installedLocally')}
                   </small>
                 )}
-                {!localUnavailable && !standalone && !local && kit.local_install?.used_before && (
+                {!localUnavailable && !local && kit.local_install?.used_before && (
                   <small className="connector-local-status">
                     {t('previouslyUsedNotInstalledHere')}
                   </small>
@@ -308,7 +273,7 @@ function ConnectorGroup({
                 aria-busy={isConnecting || preparing}
                 onClick={(event) => {
                   event.stopPropagation();
-                  action.onClick?.();
+                  action.onClick?.(kit);
                 }}
               >
                 {isConnecting || preparing ? (

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
 import { type Run } from '../../desktop/renderer/shared/models/chat-activity';
 import { createChatRuntime } from '../support/scene-runtime';
@@ -16,7 +15,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function fixture(includeStreamId = true) {
+async function fixture() {
   let stream!: ReadableStreamDefaultController<Uint8Array>, signal!: AbortSignal;
   let active: any = null, sends = 0;
   const history: any[] = [];
@@ -34,7 +33,7 @@ async function fixture(includeStreamId = true) {
       return new Response(new ReadableStream({ start(controller) {
         stream = controller;
         signal.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')), { once: true });
-        if (includeStreamId) controller.enqueue(new TextEncoder().encode(`event: meta\ndata: {"stream_id":"${streamId}","scene_id":"room"}\n\n`));
+        controller.enqueue(new TextEncoder().encode(`event: meta\ndata: {"stream_id":"${streamId}","scene_id":"room"}\n\n`));
       } }));
     }
     return Response.json({ sbs_enabled: false });
@@ -79,72 +78,6 @@ it.each(['live', 'replay'])('pairs parallel calls and retains errors through %s 
     expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({
       status: 'working', label: '正在运行 search_web', arg: 'news',
     });
-  } finally { f.runtime.dispose(); }
-});
-
-it.each(['live', 'closed', 'marker'])('releases just the confirmed desktop send on stop (%s)', async order => {
-  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
-  const writes = vi.spyOn(SceneQueueStore.prototype, 'write');
-  const f = await fixture();
-  try {
-    await f.runtime.send('stop this attempt');
-    await vi.advanceTimersByTimeAsync(20);
-    const saved = writes.mock.calls[0][0];
-    if (typeof saved === 'string') throw new Error('Expected the initial send');
-    f.emit('reasoning', { text: 'progress only' });
-    await vi.advanceTimersByTimeAsync(20);
-    let resolve!: (response: Response) => void;
-    f.setStop(() => new Promise(done => { resolve = done; }));
-    const stopping = f.runtime.stopCurrentTurn();
-    await vi.advanceTimersByTimeAsync(10);
-    expect(writes).not.toHaveBeenCalledWith(saved.id);
-    if (order === 'closed') {
-      f.close();
-      await vi.advanceTimersByTimeAsync(100);
-      expect(f.state.items.some(i => i.kind === 'message' && i.queuePhase === 'sending')).toBe(true);
-    }
-    if (order === 'marker') {
-      f.history.push({ seq:1, role:'system', type:'marker', content:'[breath interrupted]', scene_id:'room', at:new Date().toISOString() });
-      await f.runtime.refreshHistory();
-      expect(writes).toHaveBeenCalledWith(saved.id);
-    }
-    resolve(Response.json({ stopped:true, stream_id:'stream-1' }));
-    await stopping;
-    await vi.advanceTimersByTimeAsync(50);
-    expect(writes.mock.calls.filter(([row]) => row === saved.id)).toHaveLength(1);
-    expect(f.state.items.some(i => i.kind === 'message' && (i.queued || i.text.includes('发送结果待确认')))).toBe(false);
-    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({outcome:'stopped'});
-    expect(f.state.items.some(i => i.kind === 'message' && i.text === saved.text)).toBe(true);
-    expect(f.state.sendWillQueue).toBe(false);
-    expect(f.fetcher.mock.calls.filter(([url])=>new URL(url).pathname==='/api/chat/stream')).toHaveLength(1);
-  } finally { f.runtime.dispose(); }
-});
-
-it.each(['accepted', 'wrong stream', 'no stream ID'])('keeps the original send without a matching desktop stop receipt (%s)', async reason => {
-  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
-  const writes = vi.spyOn(SceneQueueStore.prototype, 'write');
-  const f = await fixture(reason !== 'no stream ID');
-  try {
-    await f.runtime.send('retain this attempt');
-    await vi.advanceTimersByTimeAsync(20);
-    f.emit('reasoning', {text:'progress'});
-    await vi.advanceTimersByTimeAsync(20);
-    f.setStop(async () => reason === 'accepted' ? new Response(null,{status:202}) : Response.json({stopped:true,stream_id:'wrong'}));
-    await f.runtime.stopCurrentTurn();
-    await vi.advanceTimersByTimeAsync(20);
-    if (reason === 'no stream ID') {
-      expect(f.fetcher.mock.calls.some(([url])=>new URL(url).pathname==='/api/stop')).toBe(false);
-      expect(f.state.items.some(i=>i.kind==='message' && i.text.includes('已取消本次等待'))).toBe(true);
-    } else {
-      expect(f.signal().aborted).toBe(false);
-      f.close();
-      await vi.advanceTimersByTimeAsync(20);
-    }
-    expect(writes.mock.calls.some(([row])=>typeof row==='string')).toBe(false);
-    expect(f.state.items.filter(i=>i.kind==='message' && i.queued)).toMatchObject([
-      {text:'retain this attempt',queuePhase:'sending',cancelQueued:expect.any(Function)}
-    ]);
-    expect(f.state.items.filter(i=>i.kind==='message' && i.text.includes('原对话核对历史'))).toHaveLength(1);
   } finally { f.runtime.dispose(); }
 });
 
@@ -235,49 +168,6 @@ it('records a confirmed stop when the server closes SSE before sending its recei
     expect(f.state.streaming).toBe(false);
     expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({ outcome: 'stopped', status: 'stopped', label: '已停止' });
   } finally { f.runtime.dispose(); }
-});
-
-it('only accepts a durable stop marker for the requested stream in the same scene', async () => {
-  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&scene_strict=1'));
-  const writes = vi.spyOn(SceneQueueStore.prototype, 'write');
-  const f = await fixture();
-  try {
-    await f.runtime.send('stop just this request');
-    await vi.advanceTimersByTimeAsync(20);
-    const row = writes.mock.calls[0][0];
-    if (typeof row === 'string') throw new Error('Expected an outbox entry');
-    f.setStop(async () => Response.json({ accepted: true }, { status: 202 }));
-    await f.runtime.stopCurrentTurn();
-    const marker = async (stream_id: string) => {
-      f.history.push({
-        seq: f.history.length + 1,
-        role: 'system',
-        from: 'system',
-        type: 'marker',
-        content: '[breath interrupted]',
-        scene_id: 'room',
-        stream_id,
-        at: new Date().toISOString(),
-      });
-      await f.runtime.refreshHistory();
-      await vi.advanceTimersByTimeAsync(20);
-    };
-    await marker('unrelated');
-    expect.soft(f.signal().aborted).toBe(false);
-    expect.soft(writes).not.toHaveBeenCalledWith(row.id);
-    expect
-      .soft(f.state.items.some((item) => item.kind === 'message' && item.notice === 'stop'))
-      .toBe(true);
-    await marker('stream-1');
-    expect(f.signal().aborted).toBe(true);
-    expect(f.state.items.find((item) => item.kind === 'run')).toMatchObject({
-      status: 'stopped',
-      stopHistorySeq: 2,
-    });
-    expect(writes.mock.calls.filter(([value]) => value === row.id)).toHaveLength(1);
-  } finally {
-    f.runtime.dispose();
-  }
 });
 
 it.each(['same-scene', 'other-scene', 'old-marker'])('reconciles an unconfirmed stop from a %s durable marker', async kind => {

@@ -30,7 +30,7 @@ try{
  await build({stdin:{contents:['chat/approval-dialogs','chat/tool-approval','portal/client-server'].map(name=>"export * from './desktop/main/"+name+"'").join(';'),resolveDir:process.cwd()},bundle:true,platform:'node',outfile:entry});
  const {default:{ApprovalDialogs,ToolApproval,ClientCommandServer}}=await import(pathToFileURL(entry));
  const dialogs=new ApprovalDialogs(()=>{});
- const approval=new ToolApproval(input=>dialogs.request(input));
+ const approval=new ToolApproval(()=>'supervised',input=>dialogs.request(input));
  commands=new ClientCommandServer(profile,()=>endpoint,{'security-approve':(request,signal)=>approval.request(request,signal)});
  await commands.start();
  server.on('connection',peer=>peer.on('message',bytes=>{

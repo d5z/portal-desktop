@@ -573,8 +573,8 @@ async function submitAnswer(itemId, questionId, answer) {
 | 读取位置 | 如何解释 |
 | --- | --- |
 | `question.status` | `open` 待答复，`deferred` 已暂缓，`answered` 已记录答案 |
-| `question.notification` | 需要通知原执行会话时返回。可能为 `pending`、`sent`、`retrying`、`failed` 或 `unconfirmed`。服务受理记为 `sent`，无法核实记为 `unconfirmed`，不自动重发 |
-| `result.portalCallback` | 执行结果回执。除上述五种状态外，`waiting_review` 等待审核，`suppressed` 跳过通知 |
+| `question.notification` | 需要通知原执行会话时返回。可能为 `pending`、`sent`、`retrying` 或 `failed` |
+| `result.portalCallback` | 执行结果回执。除上述四种状态外，`waiting_review` 等待审核，`suppressed` 跳过通知，`unconfirmed` 尚未确认送达 |
 
 回执只反映通知是否送达。交付验收以任务详情中的 `stage`、`acceptedResultId` 和 `acceptedDeliveryVersion` 为准。要求变更后进入 `review` 的任务需重新核对。
 

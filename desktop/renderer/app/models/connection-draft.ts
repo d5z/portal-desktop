@@ -31,13 +31,13 @@ export class ConnectionDraft {
   get portalNameHelp() {
     if (this.detectedName === undefined) return t('youCanKeepTheExistingLocal');
     if (!this.detectedName) return t('noLocalPortalForThisBeing');
-    if (this.detectedName === this.app.form?.portalName) return t('usingTheExistingNameYouCan');
     return t('detectedPortalNamePortalnameValue', {
       portalName: this.detectedName,
       value: this.nameEdited ? t('keepingTheNameYouEntered') : t('usingTheExistingNameYouCan'),
     });
   }
   private nameEdited = false;
+  private permissionModeEdited = false;
   private defaultsRevision = 0;
   private formBaseline?: SaveSettings;
   private formIdentity = '';
@@ -59,7 +59,7 @@ export class ConnectionDraft {
     this.formBaseline = undefined;
     this.showSettings();
   };
-  syncPermissions({ allowExec }: Pick<SaveSettings, 'allowExec'>) {
+  syncPermissions(mode: SaveSettings['permissionMode']) {
     const app = this.app;
     if (!app.form || !this.formBaseline) return;
     if (this.formIdentity !== this.connectionIdentity()) {
@@ -68,11 +68,9 @@ export class ConnectionDraft {
       return;
     }
     // External permission changes must not be undone by an unrelated draft save.
-    app.form = {
-      ...app.form,
-      allowExec,
-    };
-    this.formBaseline = { ...this.formBaseline, allowExec };
+    const permissionMode = mode ?? 'supervised';
+    if (!this.permissionModeEdited) app.form = { ...app.form, permissionMode };
+    this.formBaseline = { ...this.formBaseline, permissionMode };
   }
   cancelDefaults() {
     ++this.defaultsRevision;
@@ -95,6 +93,7 @@ export class ConnectionDraft {
       autoStart: s.autoStart,
       backgroundEnabled: Boolean(s.backgroundEnabled),
       allowExec: s.allowExec,
+      permissionMode: s.permissionMode ?? 'supervised',
       kitsEnabled: s.kitsEnabled,
       portalConfigPath: s.portalConfigPath,
       portalEnvironmentPath: s.portalEnvironmentPath,
@@ -104,6 +103,7 @@ export class ConnectionDraft {
     this.formIdentity = this.connectionIdentity();
     this.formBaseline = { ...app.form };
     this.nameEdited = false;
+    this.permissionModeEdited = false;
     app.formError = '';
     this.detectedName = undefined;
     app.changed();
@@ -113,6 +113,7 @@ export class ConnectionDraft {
     const app = this.app;
     this.formBaseline = undefined;
     app.saving = false;
+    this.permissionModeEdited = false;
     this.cancelDefaults();
     if (app.form) app.form.subagentSetup = undefined;
   }
@@ -123,6 +124,7 @@ export class ConnectionDraft {
     if (key === 'workspace' && value !== app.form.workspace) delete next.workspaceChange;
     app.form = next;
     if (key === 'portalName') this.nameEdited = true;
+    if (key === 'permissionMode') this.permissionModeEdited = true;
     app.changed();
   };
   fillDefaults = async () => {

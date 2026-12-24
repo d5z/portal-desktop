@@ -19,7 +19,6 @@ export interface ActivityEntry {
   inputDetail?: string;
   resultDetail?: string;
   nextAction?: string;
-  failureCode?: string;
   exitCode?: number;
   durationMs?: number;
   outputTruncated?: boolean;

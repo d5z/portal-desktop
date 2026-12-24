@@ -1,12 +1,14 @@
-import { workQueuedLaunch, type WorkItem } from '../../../shared/work/domain';
 import { t } from '../../locales/work';
-import { deleteWorkRecord } from './deletion';
+import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
+import type { WorkProject } from '../../../shared/work/types';
 import {
   workDependencyIds,
   workGoalEvidence,
   workGoalProgress,
   workGoalTasks,
   workProjectProgress,
+  workQueuedLaunch,
+  type WorkItem,
   type WorkProjectRules,
 } from '../../../shared/work/domain';
 import { workProjectName } from '../projects';
@@ -15,6 +17,7 @@ import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkProject } from '../../../../plugins/sdk';
 import { hasWorkProject, workSnapshot } from '../queries/snapshot';
 import { workTaskSummary } from '../queries/tasks';
+import { activeRunRoots } from '../runs/lifecycle';
 import type { WorkEndpoint, WorkState } from '../runtime';
 import { workSourceResponse } from './results';
 
@@ -66,6 +69,53 @@ export function removeItems(data: WorkData, items: WorkItem[]) {
   const runs = items.flatMap((item) => item.runIds);
   if (runs.length)
     data.removedItemRunIds = [...new Set([...(data.removedItemRunIds || []), ...runs])];
+}
+
+function removeProjects(
+  ctx: WorkState,
+  endpoint: string,
+  data: WorkData,
+  projects: WorkProject[],
+  deleteTasks: boolean,
+  tasks: SceneTask[],
+) {
+  const ids = new Set(projects.map((project) => project.id));
+  const items = data.items.filter((item) => ids.has(item.projectId));
+  const activeRuns = activeRunRoots(tasks);
+  if (
+    tasks.some(
+      (task) => task.projectId && ids.has(task.projectId) && isActiveTaskStatus(task.status),
+    ) ||
+    items.some((item) => deletionBlocked(ctx, endpoint, item, data, activeRuns))
+  )
+    throw new AgentError(t('waitBeforeDeletingProject'), 409);
+  if (deleteTasks) removeItems(data, items);
+  else
+    for (const item of items) {
+      item.projectId = '';
+      item.updatedAt = Date.now();
+    }
+  (data.removedProjects ??= []).push(...projects.map(({ id, directory }) => ({ id, directory })));
+}
+
+async function deleteProject(
+  ctx: WorkState,
+  endpoint: string,
+  id: string,
+  deleteTasks: boolean,
+  request: Request,
+  headers: Record<string, string>,
+) {
+  const snapshot = await workSnapshot(ctx);
+  if (snapshot.endpoint !== endpoint) throw new AgentError(t('connectionChanged'), 409);
+  const project = snapshot.projects.find((row) => row.id === id);
+  if (!project) throw new AgentError(t('projectNotSynced'), 404);
+  await ctx.updateRequest(endpoint, request, (data) => {
+    if (data.removedProjects?.some((row) => row.id === id))
+      throw new AgentError(t('projectNotSynced'), 404);
+    removeProjects(ctx, endpoint, data, [project], deleteTasks, snapshot.tasks);
+  });
+  return Response.json({ id }, { headers });
 }
 
 export async function goalRequest(
@@ -121,13 +171,29 @@ export async function goalRequest(
     const deleteProjects = new URL(request.url).searchParams.get('deleteProjects');
     if (deleteProjects !== null && deleteProjects !== 'true' && deleteProjects !== 'false')
       throw new AgentError(t('deleteLinkedProjectsChoice'), 400);
-    return deleteWorkRecord(
-      ctx,
-      request,
-      endpoint,
-      { kind: 'goal', id, cascade: deleteProjects === 'true' },
-      headers,
-    );
+    const snapshot = deleteProjects === 'true' ? await workSnapshot(ctx) : undefined;
+    if (snapshot && snapshot.endpoint !== endpoint)
+      throw new AgentError(t('connectionChanged'), 409);
+    const removeGoal = (projects: WorkProject[]) =>
+      ctx.updateRequest(endpoint, request, (data) => {
+        const index = data.goals?.findIndex((row) => row.id === id) ?? -1;
+        if (index < 0) throw new AgentError(t('goalNotFound'), 404);
+        const linked = projects.filter(
+          (project) =>
+            project.goalId === id && !data.removedProjects?.some((row) => row.id === project.id),
+        );
+        if (linked.length) removeProjects(ctx, endpoint, data, linked, true, snapshot?.tasks || []);
+        data.goals!.splice(index, 1);
+        for (const item of data.items) {
+          if (item.goalIds?.includes(id))
+            item.goalIds = item.goalIds.filter((goalId) => goalId !== id);
+        }
+        (data.removedGoalIds ??= []).push(id);
+      });
+    // Keep goal association edits ordered with the ledger commit.
+    if (deleteProjects === 'true') await ctx.projects.withProjects(endpoint, removeGoal);
+    else await removeGoal([]);
+    return Response.json({ id }, { headers });
   }
   if (request.method !== (id ? 'PATCH' : 'POST'))
     return new Response(null, { status: 405, headers });
@@ -176,13 +242,7 @@ export async function projectRequest(
     const deleteTasks = url.searchParams.get('deleteTasks');
     if (deleteTasks !== null && deleteTasks !== 'true' && deleteTasks !== 'false')
       throw new AgentError(t('deleteProjectTasksChoice'), 400);
-    return deleteWorkRecord(
-      ctx,
-      request,
-      runtime.endpoint,
-      { kind: 'project', id, cascade: deleteTasks === 'true' },
-      headers,
-    );
+    return await deleteProject(ctx, runtime.endpoint, id, deleteTasks === 'true', request, headers);
   }
   if (request.method !== 'PATCH') return new Response(null, { status: 405, headers });
   const input = await request.json().catch(() => null);

@@ -13,7 +13,6 @@ import { WorkQuestionCard, type QuestionAction } from '../../shared/components/w
 import { Markdown } from '../../shared/components/markdown';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { Dialog } from '../../shared/components/dialog';
-import { TaskFileReview } from '../../shared/components/task-file-review';
 import { Icon } from '../../shared/icons/icon';
 import styles from '../../shared/components/work-plan.module.scss';
 
@@ -240,13 +239,6 @@ export function WorkTaskPreview({
             <summary>{isGoal ? t('goalDescription') : commonText('taskDescription')}</summary>
             <p>{task.description}</p>
           </details>
-        )}
-        {!unavailable && task.execution?.waitingApproval && task.execution.taskId && (
-          <TaskFileReview
-            key={task.execution.taskId}
-            task={{ id: task.execution.taskId, waitingApproval: true }}
-            placement="composer"
-          />
         )}
         <div className={styles.followUp}>
           <div className={styles.previewLinks}>

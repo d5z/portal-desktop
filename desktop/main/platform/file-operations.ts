@@ -4,7 +4,6 @@ import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { getSystemErrorMessage, promisify } from 'node:util';
-import { displayLocalPath } from '../../shared/files/local';
 import windowsInstaller from '../../windows-installer.json';
 
 const execute = promisify(execFile);
@@ -55,12 +54,15 @@ export const fileDiagnostics: {
   directory: path.resolve('resources'),
 };
 
+function displayPath(file: string) {
+  return file.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\(?=[a-z]:\\)/i, '');
+}
 function failed(error: unknown): never {
   const child = error as { code?: string | number; status?: number; stdout?: string };
   if ((child.code !== 1 && child.status !== 1) || !child.stdout?.trim()) throw error;
   const native: Win32Failure = JSON.parse(child.stdout);
-  native.path = displayLocalPath(native.path);
-  if (native.dest) native.dest = displayLocalPath(native.dest);
+  native.path = displayPath(native.path);
+  if (native.dest) native.dest = displayPath(native.dest);
   const failure = new Win32FileError(native);
   fileDiagnostics.report?.('windows-file-operation', failure);
   throw failure;

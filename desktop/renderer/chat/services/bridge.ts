@@ -1,11 +1,10 @@
-import type { WorkTaskOverview } from '../../../shared/work/split';
-import { SCENE_DRAFT_MAX_LENGTH } from '../../shared/models/scene';
 import { t } from '../../locales/chat-runtime';
 import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
-import { isFileStep, SCENE_TASK_STATUSES, type SceneTask } from '../../../shared/subagent/tasks';
+import { SCENE_TASK_STATUSES, type SceneTask } from '../../../shared/subagent/tasks';
+import type { WorkTaskOverview } from '../../../shared/work/split';
 import { validChatHistoryLimit } from '../../../shared/chat/history';
 import { connectorContextChanged } from '../../../shared/home/connectors';
 import { cachedHistoryEpoch, HistoryCache, type HistoryMessage } from '../history/history-cache';
@@ -425,10 +424,6 @@ export function createChatBridge(state: ChatState) {
                 typeof task.sceneId === 'string' &&
                 'createdAt' in task &&
                 Number.isFinite(task.createdAt) &&
-                (!('canMoveWorkspace' in task) || task.canMoveWorkspace === true) &&
-                (!('waitingApproval' in task) || typeof task.waitingApproval === 'boolean') &&
-                (!('fileProgress' in task) ||
-                  (Array.isArray(task.fileProgress) && task.fileProgress.every(isFileStep))) &&
                 (!('brief' in task) || typeof task.brief === 'string') &&
                 (!('turns' in task) || Number.isSafeInteger(task.turns)) &&
                 (!('session' in task) || typeof task.session === 'string') &&
@@ -444,7 +439,8 @@ export function createChatBridge(state: ChatState) {
           runtime.updateSceneTasks(data.tasks, data.subagentReady === true);
           return;
         case 'beings:permission-state':
-          if (typeof data.open !== 'boolean') return;
+          if (!['supervised', 'full-access'].includes(data.mode)) return;
+          state.permissionMode = data.mode;
           state.permissionMenuOpen = data.open === true;
           state.changed();
           return;
@@ -700,7 +696,7 @@ export function createChatBridge(state: ChatState) {
           if (
             typeof data.id !== 'string' ||
             typeof data.text !== 'string' ||
-            data.text.length > SCENE_DRAFT_MAX_LENGTH ||
+            data.text.length > 16000 ||
             typeof data.expiresAt !== 'number' ||
             Date.now() > data.expiresAt
           )
@@ -743,7 +739,6 @@ export function createChatBridge(state: ChatState) {
           if (data.titles && typeof data.titles === 'object') finishWorkTitles?.(data.titles);
           return;
         case 'beings:town-reply': {
-          if (state.desktop) return;
           if (
             typeof data.id !== 'string' ||
             typeof data.text !== 'string' ||

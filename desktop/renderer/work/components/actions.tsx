@@ -1,5 +1,3 @@
-import { deletionPlan, workDeletionLabel } from '../../../shared/work/deletion';
-import { t as sharedText } from '../../../shared/locales/common';
 import { localized } from '../../../shared/i18n';
 import type { useSidebarLayout } from './sidebar';
 import { t } from '../../locales/work';
@@ -42,10 +40,10 @@ export type WorkMenuAction = WorkTaskMenuAction & {
   group?: 'open' | 'edit' | 'organize' | 'copy' | 'delete';
 };
 const deleteCopy = localized(() => ({
-  project: { label: t('project') },
-  goal: { label: commonText('goal') },
-  item: { label: commonText('task') },
-  importedTask: { label: commonText('task') },
+  project: { label: t('project'), detail: t('retainFiles') },
+  goal: { label: commonText('goal'), detail: t('retainFiles') },
+  item: { label: commonText('task'), detail: t('deleteTaskDetails') },
+  importedTask: { label: commonText('task'), detail: t('removeImportedTaskDetails') },
 }));
 
 export function useWorkActions(
@@ -102,13 +100,18 @@ export function useWorkActions(
     title: string;
     endpoint: string;
     removeRelated: boolean;
-    plan?: ReturnType<typeof deletionPlan>;
-    cascade?: ReturnType<typeof deletionPlan>;
   }>();
   const deletion = deleting && deleteCopy()[deleting.kind];
-  const plan = deleting?.removeRelated ? deleting.cascade : deleting?.plan;
-  const linkedProjects = deleting?.kind === 'goal' ? plan?.projects || [] : [];
-  const relatedTaskCount = plan?.members.length || 0;
+  const linkedProjects =
+    deleting?.kind === 'goal'
+      ? work.projects.filter((project) => project.goalId === deleting.id)
+      : [];
+  const relatedProjectIds = new Set(
+    deleting?.kind === 'project' ? [deleting.id] : linkedProjects.map((project) => project.id),
+  );
+  const relatedTaskCount = relatedProjectIds.size
+    ? work.snapshot?.items?.filter((item) => relatedProjectIds.has(item.projectId)).length || 0
+    : 0;
   const deleteOption = linkedProjects.length
     ? t('alsoDeleteLinkedProjectsAndTasks')
     : relatedTaskCount
@@ -196,18 +199,7 @@ export function useWorkActions(
     });
   const confirmDelete = (kind: keyof ReturnType<typeof deleteCopy>, id: string, title: string) => {
     setDeleteError('');
-    const source = { ...work.snapshot, projects: work.projects };
-    const plan =
-      kind !== 'importedTask' ? deletionPlan({ kind, id, cascade: false }, source) : undefined;
-    const cascade =
-      kind === 'project' || kind === 'goal'
-        ? deletionPlan({ kind, id, cascade: true }, source)
-        : undefined;
-    if (kind !== 'importedTask' && !plan) {
-      app.toastError(new Error(sharedText('workDeleteChanged')));
-      return;
-    }
-    setDeleting({ kind, id, title, endpoint, removeRelated: false, plan, cascade });
+    setDeleting({ kind, id, title, endpoint, removeRelated: false });
   };
   const projectMenuProps = (
     project: WorkProject,
@@ -494,12 +486,7 @@ export function useWorkActions(
     setDeleteBusy(true);
     setDeleteError('');
     try {
-      await work.deleteEntry(
-        deleting.kind,
-        deleting.id,
-        !!deleteOption && deleting.removeRelated,
-        plan?.version,
-      );
+      await work.deleteEntry(deleting.kind, deleting.id, !!deleteOption && deleting.removeRelated);
       setDeleting(undefined);
       requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
     } catch (error) {
@@ -655,7 +642,7 @@ export function useWorkActions(
           {t('deleteDescription', {
             title: deleting?.title,
             value: deleteImpact || '',
-            detail: plan?.summary || t('removeImportedTaskDetails'),
+            detail: deletion?.detail,
           })}
         </p>
         {deleteOption && (
@@ -671,11 +658,10 @@ export function useWorkActions(
             {deleteOption}
           </label>
         )}
-        {plan && (
-          <div className={styles.deleteList} tabIndex={0}>
-            {plan.detail}
-          </div>
-        )}
+        {deleting?.kind === 'item' &&
+          work.snapshot?.items?.some((row) => row.parentId === deleting.id) && (
+            <p className="utility-subtitle">{t('subtasksWillMoveUpOneLevel')}</p>
+          )}
         {deleteError && (
           <p className={styles.itemError} role="alert">
             {deleteError}
@@ -696,7 +682,7 @@ export function useWorkActions(
             pending={deleteBusy}
             onClick={() => void deleteEntry()}
           >
-            {plan ? workDeletionLabel(plan.count) : t('removeImportedSession')}
+            {t('confirmDelete')}
           </WorkButton>
         </div>
       </Dialog>

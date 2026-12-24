@@ -14,7 +14,6 @@ import {
 import path from 'node:path';
 
 export interface SubagentState {
-  disabledAt?: number;
   enabled: boolean;
   configured: boolean;
   ready: boolean;
@@ -138,8 +137,7 @@ export async function readSubagentState(
     // The status file reports readiness, not permission to select another directory.
     // Match Portal's config-relative override or default per-Being identity hash.
     const document = parse(await readFile(configPath, 'utf8'));
-    const subagent = document.subagent as
-      { state_dir?: unknown; desktop_disabled_at?: number } | undefined;
+    const subagent = document.subagent as { state_dir?: unknown } | undefined;
     const configured = subagent?.state_dir;
     if (configured !== undefined && typeof configured !== 'string') return null;
     const url = new URL(endpoint);
@@ -167,9 +165,6 @@ export async function readSubagentState(
       throw error;
     });
     return {
-      ...(Number.isSafeInteger(subagent?.desktop_disabled_at) && {
-        disabledAt: subagent?.desktop_disabled_at,
-      }),
       enabled: status.enabled,
       configured: status.configured,
       ready: status.ready,

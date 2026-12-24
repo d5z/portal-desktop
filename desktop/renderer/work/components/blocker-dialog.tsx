@@ -1,7 +1,6 @@
 import { inputQuestion } from './input-question';
 import local from './blocker-dialog.module.scss';
 import { t } from '../../locales/work';
-import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -213,9 +212,6 @@ function Decision({
               {submission ? t('discardThisSubmission') : t('abandonThisTask')}
             </RadioGroup.Item>
           </RadioGroup.Root>
-        )}
-        {!request.checkOnly && !request.needsInput && choice === 'retry' && (
-          <p role="status">{workText('retryRisk')}</p>
         )}
         {(request.needsInput || addingNote) && (
           <label className={styles.blockNote}>

@@ -1,6 +1,5 @@
 import { expect, it, vi } from 'vitest';
 import { SceneStore } from '../../desktop/renderer/shared/models/scene';
-import { feedMessages, mailReply } from '../../desktop/renderer/town/models/feed';
 import { TownModel } from '../../desktop/renderer/town/models/town';
 import type { TownLiveState, TownResult, TownServices } from '../../desktop/shared/town/types';
 
@@ -124,24 +123,4 @@ it('keeps the second sender busy with their own draft when an earlier send settl
   await second;
   expect(town.sendBusy).toBe(false);
   expect(town.content).toBe('');
-});
-
-it('does not upgrade a display name formatted like a Town ID into a desktop reply address', async () => {
-  const sendTown = vi.fn();
-  const town = bonfire({ townSendReview: true, sendTown });
-  town.view = 'mail';
-  town.tab = 'inbox';
-  const [message] = feedMessages(
-    [{ id: 'legacy', sender_display_name: 't_Unrelated', content: 'hello' }],
-    { me: town.live!.beingId!, mail: 'inbox' },
-  );
-  const reply = mailReply(message);
-  expect(reply?.recipientIsName).toBe(true);
-  town.compose(reply);
-  town.content = 'private';
-  expect(town.recipient).toBe('');
-  expect(town.canSend).toBe(false);
-  await town.send();
-  expect(sendTown).not.toHaveBeenCalled();
-  expect(town.content).toBe('private');
 });

@@ -116,28 +116,6 @@ it('restores a saved task draft only for its original Being and goal', () => {
   expect(work.itemEditor?.fields.title).toBe('First goal');
 });
 
-it('keeps manual drafts private across same-address account changes and restarts', () => {
-  const data = new Map<string, string>();
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => data.set(key, value),
-  });
-  const work = new WorkModel();
-  for (const scope of ['first', 'second']) {
-    work.configure('same', scope);
-    work.items.createItem();
-    expect.soft(work.itemEditor?.fields.title).toBe('');
-    work.itemEditor!.fields.title = scope;
-    work.items.keepItemDraft();
-  }
-  for (const scope of ['first', 'second']) {
-    const fresh = new WorkModel();
-    fresh.configure('same', scope);
-    fresh.items.createItem();
-    expect(fresh.itemEditor?.fields.title).toBe(scope);
-  }
-});
-
 it('keeps results displaced from the first page during and after a history load', async () => {
   const work = new WorkModel();
   work.configure('first');

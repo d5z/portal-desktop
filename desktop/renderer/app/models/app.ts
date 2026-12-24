@@ -51,9 +51,6 @@ type SettingsRoute =
   | 'town'
   | 'model'
   | 'portal'
-  | 'permissions'
-  | 'local-apps'
-  | 'cloud-apps'
   | 'diagnostics'
   | 'plugins'
   | 'apps'
@@ -70,11 +67,6 @@ export type ChatReauthorizationIntent = Pick<ChatReauthorizationTarget, 'action'
 };
 
 export class AppModel extends Store {
-  showFirstAccess = false;
-  dismissFirstAccess = () => {
-    this.showFirstAccess = false;
-    this.changed();
-  };
   permissionSettingsOpen = false;
   permissionAnchor?: { left: number; top: number; bottom: number };
   openPermissionSettings = (anchor?: { left: number; top: number; bottom: number }) => {
@@ -547,7 +539,6 @@ export class AppModel extends Store {
       () => {
         if (this.settingsRoute !== 'town') this.beginSettingsRoute('town');
       },
-      (being) => (this.snapshot?.settings.being === being ? this.beingDisplayName : being),
     );
     this.town.plugins = this.plugins;
   }
@@ -711,8 +702,7 @@ export class AppModel extends Store {
         chatSessions: [],
       };
     const homeScope = this.homeChatScope;
-    const cacheScope = next.deliveryScope ?? chatCacheScope(next.settings.endpoint, this.homeState);
-    this.work.configure(next.settings.endpoint, next.settings.endpoint ? cacheScope : undefined);
+    this.work.configure(next.settings.endpoint);
     const sameBeing = Boolean(
       this.chatSource &&
       this.snapshot?.deliveryScope === next.deliveryScope &&
@@ -732,18 +722,8 @@ export class AppModel extends Store {
       this.chatSbsOrigin = undefined;
       this.chatSbsPhase = undefined;
     }
-    const previous = this.snapshot;
-    if (!hasToken || !sameBeing)
-      this.showFirstAccess = Boolean(hasToken && previous && !previous.settings.hasToken);
     this.snapshot = next;
-    if (
-      !sameBeing ||
-      previous?.portal.pid !== next.portal.pid ||
-      previous?.settings.workspace !== next.settings.workspace ||
-      previous?.settings.portalConfigPath !== next.settings.portalConfigPath
-    )
-      this.town.tools.resetAccess();
-    this.connectionDraft.syncPermissions(next.settings);
+    this.connectionDraft.syncPermissions(next.settings.permissionMode);
     this.workspace.snapshot(next);
     const hasChat = Boolean(hasToken || homeScope);
     const replaceConversation = !hasChat || !this.chatSource || reload;
@@ -777,6 +757,7 @@ export class AppModel extends Store {
       } else {
         if (next.deliveryScope)
           this.chatSource += '&delivery_scope=' + encodeURIComponent(next.deliveryScope);
+        const cacheScope = chatCacheScope(next.settings.endpoint, this.homeState);
         if (cacheScope !== next.settings.endpoint)
           this.chatSource += `&chat_cache_scope=${encodeURIComponent(cacheScope)}`;
         if (next.chatScene)
@@ -972,14 +953,6 @@ export class AppModel extends Store {
     this.chatConnectorTarget = kit && { kit, reauthorization };
     this.beginSettingsRoute('apps');
   }
-  openLocalPermissions() {
-    this.showFirstAccess = false;
-    this.beginSettingsRoute('permissions');
-  }
-  openPermissionApps(route: 'local-apps' | 'cloud-apps') {
-    this.chatConnectorTarget = undefined;
-    this.beginSettingsRoute(route);
-  }
   openWorkAgentSettings() {
     this.beginSettingsRoute('work-agents');
   }
@@ -1051,8 +1024,6 @@ export class AppModel extends Store {
     else if (route === 'town') this.openTownSettings();
     else if (route === 'model') this.openModelSettings();
     else if (route === 'portal') this.openPortalSettings();
-    else if (route === 'permissions') this.openLocalPermissions();
-    else if (route === 'local-apps' || route === 'cloud-apps') this.openPermissionApps(route);
     else if (route === 'diagnostics') this.openDiagnostics();
     else if (route === 'plugins') this.openPluginSettings();
     else if (route === 'apps') this.openAppSettings();

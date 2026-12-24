@@ -22,14 +22,10 @@ export interface WorkImportCatalog extends WorkImportSelection {
 }
 export interface WorkSnapshot extends SceneTaskSnapshot {
   workspace?: { directory: string; managedRoot: string };
-  connectionRevision?: string;
-  approvalRevision?: string;
   splits?: import('./split').WorkSplitView[];
   projects: WorkProject[];
   goals?: import('./domain').WorkGoal[];
   items?: import('./domain').WorkItem[];
-  /** Display-only changes to undo when comparing a deletion against the ledger. */
-  itemProjections?: Record<string, { inferredDirectory: boolean; interruptedLaunch: boolean }>;
   importedTaskIds?: string[];
   removedItemRunIds?: string[];
   hiddenProjectSessionIds?: string[];

@@ -1,3 +1,4 @@
+import type { ChatScene } from '../../shared/chat/scenes';
 import { BrowserWindow } from 'electron';
 import { t } from '../locales/chat';
 import type { ClientCommandRequest } from '../../shared/capabilities/types';
@@ -11,7 +12,8 @@ export class ClientContextReader {
     private cacheScope: (endpoint: string) => string,
   ) {}
 
-  private async frame() {
+  async execute(request: ClientCommandRequest & { scenes?: ChatScene[] }): Promise<string> {
+    const scope = this.cacheScope(request.endpoint);
     if (!this.window || this.window.isDestroyed()) {
       const window = new BrowserWindow({
         show: false,
@@ -36,22 +38,7 @@ export class ClientContextReader {
     }
     const window = this.window;
     await this.ready;
-    return window.webContents.mainFrame;
-  }
-
-  async hasSceneSends(scope: string, id: string): Promise<boolean> {
-    const frame = await this.frame();
-    const pending = await frame.executeJavaScript(
-      `window.hasSceneSends(${JSON.stringify(scope)},${JSON.stringify(id)})`,
-    );
-    return pending !== false;
-  }
-
-  async execute(
-    request: ClientCommandRequest & { scenes?: import('../../shared/chat/scenes').ChatScene[] },
-  ): Promise<string> {
-    const scope = this.cacheScope(request.endpoint);
-    const frame = await this.frame();
+    const frame = window.webContents.mainFrame;
     const result = await frame.executeJavaScript(
       `window.clientCommand(${[scope, request.verb, request.args, request.sceneId, request.scenes]
         .map((value) => JSON.stringify(value ?? null))

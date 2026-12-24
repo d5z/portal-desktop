@@ -19,7 +19,6 @@ import { ChatOverlayRoot } from '../../shared/components/chat-host';
 export function ComposerQueueContent({
   text,
   summary,
-  notice,
   names,
   image,
   position,
@@ -29,7 +28,6 @@ export function ComposerQueueContent({
 }: {
   text: string;
   summary: string;
-  notice?: string;
   names: string[];
   image?: { src?: string; blob?: Blob };
   position: number;
@@ -117,7 +115,6 @@ export function ComposerQueueContent({
                 tabIndex: 0,
               })}
             >
-              {notice && <div>{notice}</div>}
               {(text || !names.length) && <div>{text || summary}</div>}
               {!!names.length && (
                 <ul aria-label={t('queuedAttachments')}>

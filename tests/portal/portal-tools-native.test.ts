@@ -83,9 +83,6 @@ it.skipIf(process.platform !== 'win32').each([
     return result;
   };
   let launched = false;
-  let standalone = true;
-  const standaloneConfig=path.join(root,'standalone.toml');
-  await writeFile(standaloneConfig,'workspace = '+JSON.stringify(workspace)+'\n[tools]\nscreenshot = true\n');
   const portal = new PortalSupervisor(path.join(root, 'profile'), ((file: string, args: string[], options: any) => {
     expect(file).toBe(binary);
     expect(args).toContain('--config');
@@ -95,30 +92,16 @@ it.skipIf(process.platform !== 'win32').each([
     launched = true;
     // Also cover ordinary Windows launches. The restricted case separately
     // checks the engine's shell/screenshot discovery without a usable PATH.
-    // This fixture exercises standalone full-access commands without a desktop
-    // approval service. The managed Relay path runs in --permission-recovery.
-    expect(options.env.HEART_PORTAL_PERMISSION_SUBJECT).toBeTruthy();
-    const env = { ...options.env };
-    expect(args[args.indexOf('--permission-mode')+1]).toBe('supervised');
-    if(standalone){
-      delete env.HEART_PORTAL_PERMISSION_SUBJECT;
-      delete env.HEART_PORTAL_CLIENT_FILE;
-      // Retain Desktop ownership of the binary so this test never installs a user service.
-      args=[...args];
-      args[args.indexOf('--permission-mode')+1]='full-access';
-      args[args.indexOf('--config')+1]=standaloneConfig;
-    }
-    if (restricted) env.PATH = workspace;
-    return spawn(file, args, { ...options, env });
+    return spawn(file, args, restricted ? { ...options, env: { ...options.env, PATH: workspace } } : options);
   }) as typeof spawn);
   try {
-    if (!server.address()) await new Promise<void>(resolve => server.once('listening', resolve));
+    await new Promise<void>(resolve => server.once('listening', resolve));
     // This fixture checks host tool compatibility without an approval UI.
     // Restricted modes are covered by the approval and sandbox suites.
     const settings = { endpoint: '', being: '', hasToken: true, workspace, portalBinary: binary, portalName: 'native-tools-fixture',
       autoStart: false, allowExec: true, kitsEnabled: false, ...(restricted ? { portalEnvironmentPath: workspace } : {}) };
     const connection = parseConnection(`http://127.0.0.1:${server.address().port}/${path.basename(root)}/?token=local-fixture`);
-    await portal.start(settings, connection);
+    await portal.start({ ...settings, permissionMode: 'full-access' }, connection);
     await vi.waitFor(() => expect(portal.state.phase, portal.state.message).toBe('connected'), { timeout: 15_000 });
     expect(launched).toBe(true);
     const tools = (await rpc('tools/list')).tools.map((tool: any) => tool.name);
@@ -173,8 +156,7 @@ it.skipIf(process.platform !== 'win32').each([
 
     // Keep negative coverage in a mode that actually restricts these operations.
     await portal.stop();
-    standalone=false;
-    await portal.start(settings, connection);
+    await portal.start({ ...settings, permissionMode: 'supervised' }, connection);
     await vi.waitFor(() => expect(portal.state.phase, portal.state.message).toBe('connected'), { timeout: 15_000 });
     const deniedPath = path.join(root, 'denied.png');
     const deniedCapture = await rpc('tools/call', { name: 'portal_screenshot', arguments: { path: deniedPath, region: '0,0,24,24' } });

@@ -100,9 +100,7 @@ export interface WorkChatSource {
 }
 
 export interface WorkCallbackReceipt {
-  retryBeforeSend?: boolean;
   delivered: boolean;
-  unconfirmed?: boolean;
   error?: string;
   retryAt?: number;
 }
@@ -332,7 +330,6 @@ export interface WorkItem extends WorkItemFields {
   createdAt: number;
   updatedAt: number;
   runIds: string[];
-  archivedRunIds?: string[];
   artifacts: string[];
   notes: { text: string; at: number }[];
   questions?: WorkQuestion[];
@@ -927,8 +924,6 @@ export interface WorkBlocker {
 }
 
 export interface WorkResult {
-  /** Imported receipts cannot supply the scene or status of a live external session. */
-  archivedSession?: true;
   runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;
   /** Original base for absolute links embedded in an immutable delivery. */
@@ -946,7 +941,7 @@ export interface WorkResult {
   deferCallback?: boolean;
   executorFailure?: true;
   deliveryError?: string;
-  delivery?: Omit<WorkCallbackReceipt, 'delivered'> & { error: string };
+  delivery?: { error: string; retryAt?: number };
   /** Direct callback state reported by the built-in Subagent ledger. */
   internalCallback?: import('../subagent/tasks').TaskCallbackState;
   /** Callback status shown with the work result, independent of review and read state. */

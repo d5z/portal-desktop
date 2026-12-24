@@ -5,56 +5,6 @@ export const messages = {
     en: 'Choose Accessibility or Screen Recording.',
     zh: '请选择辅助功能或屏幕录制。',
   },
-  invalidDesktopAction: { en: 'Invalid desktop action.', zh: '无效的桌面操作。' },
-  deviceDenied: {
-    en: 'Device permission is off, denied or no longer current.',
-    zh: '本机权限已关闭、被拒绝或发生变化。',
-  },
-  regionHint: {
-    en: 'Drag to capture an area · Esc to cancel',
-    zh: '拖动框选，松开截屏 · Esc 取消',
-  },
-  deviceTitle: { en: 'Confirm a local action', zh: '确认本机操作' },
-  deviceContext: { en: 'Request · {summary}\n\n{detail}', zh: '原请求 · {summary}\n\n{detail}' },
-  draftUnavailable: {
-    en: 'Could not add to the original draft. Check the conversation and selection.',
-    zh: '未能加入原对话草稿，请检查当前对话和所选内容。',
-  },
-  copyUnavailable: {
-    en: 'Cannot read this copy. Check the format, size and local file permissions. Export a single item or attach a copy yourself.',
-    zh: '无法读取这份副本，请检查格式、大小和本机文件权限。可单独导出一项或手动添加附件。',
-  },
-  devicePick: { en: 'Add to draft', zh: '加入草稿' },
-  noDueReminders: {
-    en: 'No incomplete reminders due on {day} in the chosen list.',
-    zh: '所选列表中没有 {day} 到期的未完成提醒事项。',
-  },
-  noCalendarEvents: {
-    en: 'No events on {day} in the selected calendar.',
-    zh: '所选日历在 {day} 没有日程。',
-  },
-  pickCalendar: { en: 'Choose one exported calendar event', zh: '选择一条导出的日程' },
-  pickContacts: { en: 'Choose one exported contact', zh: '选择一位导出的联系人' },
-  pickMail: { en: 'Choose one exported email', zh: '选择一封导出的邮件' },
-  pickReminders: { en: 'Choose one exported reminder', zh: '选择一条导出的提醒事项' },
-  pickNotes: { en: 'Choose an exported note', zh: '选择一份导出的备忘录' },
-  pickScreenshot: {
-    en: 'Choose a screenshot yourself. The screen will not be captured.',
-    zh: '请手动选择一张截图，不会自动捕获屏幕。',
-  },
-  pickPhotos: { en: 'Choose one photo', zh: '选择一张照片' },
-  deviceFileHint: {
-    en: 'The system picker will open. The whole file you choose, including any metadata and embedded attachments, will be added to this local draft. Review it before sending. No account or library access.',
-    zh: '将打开系统文件选择器。你选中的整个文件（含元数据及内嵌附件）会加入当前对话的本地草稿，请核对后自行发送。不会访问账号或扫描资料库。',
-  },
-  workspaceBlocked: {
-    en: 'Access to this folder is blocked. Choose another folder.',
-    zh: '此目录已禁止访问，请选择其他目录。',
-  },
-  permissionsChanged: {
-    en: 'Could not verify the current permissions. Check the Portal connection and reopen the settings.',
-    zh: '无法核对当前权限，请检查 Portal 连接并重新打开设置。',
-  },
   oldPathInvalid: {
     en: 'Skipped cleanup. The previous service path is not a regular directory.',
     zh: '旧服务路径不是普通目录，已跳过清理。',

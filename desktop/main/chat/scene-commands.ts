@@ -3,7 +3,6 @@ import { t } from '../locales/chat';
 import type { ChatScene } from '../../shared/chat/scenes';
 import type { Exclusive } from '../app/mutations';
 import { defineCapability, type InvocationContext } from '../capabilities/runtime';
-import type { ApprovalPrompt } from './tool-approval';
 import type { ChatSessions } from './scene';
 
 const actions = localized(
@@ -46,15 +45,13 @@ export function createSceneCapability(
   currentEndpoint: () => string | undefined,
   changed: (endpoint: string, open: boolean, activeChanged: boolean) => void,
   readContext: (endpoint: string, sceneId: string, id: string) => string,
-  revision: () => string,
-  confirm: (input: ApprovalPrompt) => Promise<boolean>,
 ) {
-  const run = async (
+  const run = (
     operation: keyof ReturnType<typeof actions>,
     input: Record<string, unknown>,
     { endpoint, sceneId, signal }: InvocationContext,
-  ) => {
-    const result = await exclusive(async () => {
+  ) =>
+    exclusive(async () => {
       signal.throwIfAborted();
 
       if (!sessions || endpoint !== currentEndpoint())
@@ -85,43 +82,6 @@ export function createSceneCapability(
         if (!scene) throw new Error(t('conversationNotFoundOnThisDevice'));
         return JSON.stringify(describe(scene));
       }
-      if (operation === 'delete') {
-        if (targetId === main) throw new Error(t('cannotDeleteTheMainConversation'));
-        const scene = scenes.find((row) => row.scene_id === targetId);
-        const version = sessions.removalVersion(endpoint, targetId, revision());
-        if (!scene || !version) throw new Error(t('conversationNotFoundOnThisDevice'));
-        await sessions.checkPending(endpoint, targetId);
-        const active = sessions.current(endpoint).scene_id === targetId;
-        // Wait for the decision outside the mutation queue.
-        return async () => {
-          signal.throwIfAborted();
-          const allowed = await confirm({
-            title: t('removeConversationTitle'),
-            removal: { kind: 'scene' },
-            message: t('removeConversationImpact'),
-            detail: [
-              t('conversationSource', { id: JSON.stringify(main) }),
-              JSON.stringify(scene.scene_meta.scene_label),
-              JSON.stringify(targetId),
-              ...(active ? [t('returnToMain')] : []),
-            ].join('\n'),
-            signal,
-          });
-          if (!allowed) return JSON.stringify({ cancelled: true });
-          return exclusive(async () => {
-            signal.throwIfAborted();
-            if (
-              endpoint !== currentEndpoint() ||
-              sessions.list(endpoint)[0].scene_id !== main ||
-              sessions.removalVersion(endpoint, targetId, revision()) !== version
-            )
-              throw new Error(t('conversationChanged'));
-            await sessions.remove(endpoint, targetId, signal);
-            changed(endpoint, false, active);
-            return JSON.stringify({ scene_id: targetId, deleted: true });
-          });
-        };
-      }
       const previous = sessions.current(endpoint);
       const open = operation === 'select' || (operation === 'create' && input.activate === true);
       let result;
@@ -130,7 +90,10 @@ export function createSceneCapability(
       else if (operation === 'select') result = describe(sessions.select(endpoint, targetId));
       else if (operation === 'update')
         result = describe(await sessions.rename(endpoint, targetId, name, signal));
-      else throw new Error(t('unknownSceneAction'));
+      else if (operation === 'delete') {
+        await sessions.remove(endpoint, targetId, signal);
+        result = { scene_id: targetId, deleted: true };
+      } else throw new Error(t('unknownSceneAction'));
       signal.throwIfAborted();
       if (endpoint !== currentEndpoint()) throw new Error(t('connectToThisClientsBeingFirst'));
       const current = sessions.current(endpoint);
@@ -142,8 +105,6 @@ export function createSceneCapability(
       );
       return JSON.stringify(open ? { ...result, selected: true } : result);
     });
-    return typeof result === 'function' ? result() : result;
-  };
 
   return defineCapability({
     name: 'scene',
@@ -175,9 +136,6 @@ export function createSceneCapability(
           'scene.' + name,
           {
             effect: action.effect,
-            ...(name === 'delete'
-              ? { businessConfirmation: 'domain' as const, timeout: 'interactive' as const }
-              : {}),
             description: action.description,
             inputSchema: {
               type: 'object',

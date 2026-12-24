@@ -12,7 +12,7 @@ function hasDevelopmentResources(resources: string) {
     !existsSync(path.join(resources, 'app'));
 }
 
-export function developmentElectron(productName: string, windowsExecutable: string, bundleId: string, macUsage: Record<string, string>): IForgePlugin {
+export function developmentElectron(productName: string, windowsExecutable: string, bundleId: string): IForgePlugin {
   return {
     name: 'portal-development-electron',
     __isElectronForgePlugin: true,
@@ -29,7 +29,7 @@ export function developmentElectron(productName: string, windowsExecutable: stri
       const cache = path.join(dir, 'out', 'development-electron');
       const relativeExecutable = mac ? path.join(`${productName}.app`, 'Contents', 'MacOS', productName) : `${windowsExecutable}.exe`;
       const key = createHash('sha256')
-        .update(JSON.stringify([source, require('electron/package.json').version, process.arch, productName, windowsExecutable, bundleId, mac ? macUsage : undefined]))
+        .update(JSON.stringify([source, require('electron/package.json').version, process.arch, productName, windowsExecutable, bundleId]))
         .update(await readFile(icon))
         .update(await readFile(path.join(dir, 'scripts', 'development-electron.ts')))
         .digest('hex').slice(0, 16);
@@ -59,7 +59,6 @@ export function developmentElectron(productName: string, windowsExecutable: stri
         if (mac) {
           const plist = path.join(bundle, 'Contents', 'Info.plist');
           for (const [field, value] of Object.entries({
-            ...macUsage,
             CFBundleName: productName, CFBundleDisplayName: productName, CFBundleExecutable: productName,
             CFBundleIdentifier: `${bundleId}.development`, CFBundleIconFile: 'app.icns',
           })) execFileSync('/usr/bin/plutil', ['-replace', field, '-string', value, plist]);

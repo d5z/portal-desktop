@@ -1,18 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import { permissionSubject } from '../portal/service-record';
 import type { RegisterHandler } from '../app/ipc';
 import { t } from '../../shared/locales/town';
 import type { SecretStorage, SettingsStore } from '../app/settings';
 import type { TownCredentials } from './credentials';
-import { TOWN_ORIGIN, townPostRequest, townRoute, type TownClient } from '../../shared/town/client';
+import { TOWN_ORIGIN, townRoute, type TownClient } from '../../shared/town/client';
 import type { TownLive } from '../../shared/town/live';
 import type { TownPost, TownQuery } from '../../shared/town/types';
 import { requestTownPairCode } from '../../shared/town/pair-code';
-import { validTownIdentity } from '../../shared/town/identity';
-import type { ApprovalPrompt } from '../chat/tool-approval';
 
 export interface TownIpcOptions {
-  confirm: (prompt: ApprovalPrompt) => Promise<boolean>;
   handle: RegisterHandler;
   exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
   town: TownClient;
@@ -53,133 +48,20 @@ export function registerTownIpc(options: TownIpcOptions) {
     return result;
   });
   handle('beings:town-live', () => townLive.state);
-  let sending: AbortController | undefined;
-  const restart = () => {
-    sending?.abort();
-    townLive.restart();
-  };
-  handle('beings:town-reconnect', restart);
-  const postScope = (beingId: string) =>
-    JSON.stringify([store.connection ? permissionSubject(store.connection) : null, beingId]);
-  handle('beings:town-pending', (sender, dismissId) =>
-    exclusive(async () => {
-      const { beingId, generation } = townLive.state;
-      const revision = store.connectionRevision;
-      const current = () =>
-        store.connectionAllowed &&
-        revision === store.connectionRevision &&
-        townCredentials.token &&
-        townLive.state.phase === 'connected' &&
-        beingId === townLive.state.beingId &&
-        generation === townLive.state.generation;
-      if (!beingId || sender?.beingId !== beingId || sender.generation !== generation || !current())
-        return [];
-      const scope = postScope(beingId);
-      const drafts = await townCredentials.pending(scope);
-      if (!current()) return [];
-      if (!dismissId || sending) return drafts;
-      const remaining = drafts.filter(({ id }) => id !== dismissId);
-      if (remaining.length !== drafts.length) await townCredentials.savePending(scope, remaining);
-      return current() ? remaining : [];
-    }),
-  );
-  handle('beings:town-send', async (input: TownPost, sender) => {
-    const { beingId, generation, sync } = townLive.state;
-    const { token } = townCredentials;
-    const { connectionRevision: revision, approvalRevision } = store;
-    const current = () =>
-      !store.switchingAccess &&
-      approvalRevision === store.approvalRevision &&
-      store.connectionAllowed &&
-      revision === store.connectionRevision &&
-      token === townCredentials.token &&
-      generation === townLive.state.generation &&
-      sync === townLive.state.sync &&
-      beingId === townLive.state.beingId &&
-      townLive.state.phase === 'connected';
-    const changed = { ok: false, code: 'auth', message: t('sendIdentityChanged') } as const;
-    if (
-      !token ||
-      !beingId ||
-      sender?.beingId !== beingId ||
-      sender.generation !== generation ||
-      !current()
-    )
-      return changed;
-    if (sending) return { ok: false, code: 'forbidden', message: t('sendPending') } as const;
-    // IPC supplies a private copy. Review the same normalized values as the HTTP writer.
-    const { body } = townPostRequest(input, beingId);
-    if (
-      Object.keys(input).some(
-        (key) =>
-          !['kind', 'content', 'replyTo'].includes(key) &&
-          !(input.kind === 'dm' && key === 'recipient') &&
-          !(input.kind === 'fireside' && key === 'firesideId'),
+  handle('beings:town-reconnect', () => townLive.restart());
+  handle('beings:town-send', (input: TownPost) => {
+    const generation = townLive.state.generation;
+    return exclusive(async () => {
+      if (
+        generation !== townLive.state.generation ||
+        townLive.state.phase !== 'connected' ||
+        !townLive.state.beingId
       )
-    )
-      return { ok: false, code: 'format', message: t('manualSend') } as const;
-    if (
-      input.kind === 'dm' &&
-      (!validTownIdentity(body.recipient) || !body.recipient.startsWith('t_'))
-    )
-      return { ok: false, code: 'format', message: t('verifyRecipient') } as const;
-    const target =
-      input.kind === 'dm'
-        ? t('sendDirect', { id: String(body.recipient) })
-        : input.kind === 'fireside'
-          ? t('sendMembers', { id: String(body.fireside_id) })
-          : t('sendPublic');
-    const reply = body.reply_to === undefined ? '' : t('sendReply', { id: String(body.reply_to) });
-    const reviewed = JSON.stringify(input);
-    const controller = new AbortController();
-    sending = controller;
-    try {
-      const scope = postScope(beingId);
-      const previous = await exclusive(() => townCredentials.pending(scope));
-      if (controller.signal.aborted || !current()) return changed;
-      const pending = previous.some(({ input: prior }) => {
-        if (prior.kind !== input.kind) return false;
-        const { body: old } = townPostRequest(prior, beingId);
-        return old.recipient === body.recipient && old.fireside_id === body.fireside_id;
-      });
-      const allowed = await options.confirm({
-        scope: 'send',
-        title: t('sendFrom', { id: beingId }),
-        message: target + reply + (pending ? '\n' + t('sendAgainRisk') : ''),
-        detail: input.content,
-        signal: controller.signal,
-      });
-      if (!allowed) return { ok: false, code: 'forbidden', message: t('sendCancelled') } as const;
-      return await exclusive(async () => {
-        if (controller.signal.aborted || !current()) return changed;
-        if (reviewed !== JSON.stringify(input))
-          return { ok: false, code: 'forbidden', message: t('sendChanged') } as const;
-        const draft = { id: randomUUID(), input: structuredClone(input) };
-        try {
-          await townCredentials.savePending(scope, [...previous, draft]);
-        } catch {
-          return { ok: false, code: 'forbidden', message: t('draftWriteFailed') } as const;
-        }
-        if (controller.signal.aborted || !current() || reviewed !== JSON.stringify(input)) {
-          await townCredentials.savePending(scope, previous);
-          return changed;
-        }
-        const result = await town.send(draft.input);
-        if (result.ok || result.code !== 'network') {
-          // Never clear an earlier uncertain attempt based on a later receipt.
-          const remaining = result.acceptedOnly
-            ? [...previous, { ...draft, acceptedOnly: true }]
-            : previous;
-          await townCredentials.savePending(scope, remaining).catch(() => {
-            // The durable pre-send copy remains available for manual verification.
-          });
-        }
-        if (!result.ok && result.code === 'auth') townLive.rejectAuth();
-        return result;
-      });
-    } finally {
-      sending = undefined;
-    }
+        return { ok: false, code: 'auth', message: t('sendIdentityChanged') };
+      const result = await town.send(input);
+      if (!result.ok && result.code === 'auth') townLive.rejectAuth();
+      return result;
+    });
   });
   handle('beings:town-auth', () => ({
     configured: Boolean(townCredentials.token),
@@ -238,7 +120,7 @@ export function registerTownIpc(options: TownIpcOptions) {
         clearTimeout(timer);
         await townCredentials.save(paired.token, paired.beingId, paired.display);
         options.clearWarning();
-        restart();
+        townLive.restart();
       });
     } catch (error) {
       if (timedOut) throw new Error(t('pairTimeout'));
@@ -257,7 +139,7 @@ export function registerTownIpc(options: TownIpcOptions) {
       const paired = await town.pair(input);
       await townCredentials.save(paired.token, paired.beingId, paired.display);
       options.clearWarning();
-      restart();
+      townLive.restart();
     }),
   );
   handle('beings:town-token', (token: string) =>
@@ -265,7 +147,7 @@ export function registerTownIpc(options: TownIpcOptions) {
       cancelPairing();
       await townCredentials.save(token);
       options.clearWarning();
-      restart();
+      townLive.restart();
     }),
   );
   handle('beings:town-open', async (route: string) => {
@@ -279,7 +161,6 @@ export function registerTownIpc(options: TownIpcOptions) {
     options.open(TOWN_ORIGIN + route);
   });
   return () => {
-    sending?.abort();
     cancelPairing();
   };
 }

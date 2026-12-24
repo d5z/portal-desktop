@@ -97,9 +97,6 @@ async function queue(page, beginEdit = true, blocker) {
     await input.fill('unrelated draft');
     await edit(page).click();
     await editing(page).and(page.locator(':focus')).waitFor();
-    // Let the direct send commit its receipt before blocking draft edits.
-    // Otherwise reload interrupts both writes, leaving an unrelated unconfirmed send.
-    if (blocker) await finishFirst(page);
     // Hold another tab's transaction through navigation. This deterministically
     // prevents the editing tab's get callback from writing its final keystroke.
     if (blocker)
@@ -153,6 +150,7 @@ try {
   await blocker.goto(new URL('/health', url).href);
   const initial = await open(persistent, true);
   await queue(initial, true, blocker);
+  await finishFirst(initial);
   for (let i = 0; i < 2; i++) {
     await initial.reload();
     if (i === 0) await blocker.close();

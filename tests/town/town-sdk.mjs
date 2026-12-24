@@ -14,15 +14,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.getByRole('button', { name: '连接我的 Being' }).waitFor();
-  await app.evaluate(({ protocol, net }) => {
-    // Route Node sends to the same in-process fixtures as Electron requests.
-    // No SDK submission may leave this test process.
-    globalThis.sdkSendAttempts = 0;
-    globalThis.fetch = (input, init) => {
-      if (new URL(input).origin === 'https://beings.town' && init?.method === 'POST' && new Headers(init.headers).has('Authorization'))
-        globalThis.sdkSendAttempts++;
-      return net.fetch(input, init);
-    };
+  await app.evaluate(({ protocol }) => {
     const token = 'sdk-fixture-client-token';
     globalThis.sdkWrites = [];
     globalThis.sdkPairConfirms = [];
@@ -53,10 +45,6 @@ try {
       if (url.pathname !== '/api/bonfire/hear' && request.headers.get('authorization') !== `Bearer ${token}`) return Response.json({ error: 'unauthorized' }, { status: 401 });
       if (request.method === 'POST') {
         globalThis.sdkWrites.push({ path: url.pathname, body: await request.json() });
-        if (globalThis.loseNextReceipt) {
-          globalThis.loseNextReceipt = false;
-          return new Response(null, { status: 504 });
-        }
         return Response.json({ ok: true, via: 'client:desktop', seq: 5, message_id: 'sent-1' });
       }
       if (url.pathname === '/api/bonfire/hear') return Response.json({ ok: true, town_id: 't_WillowFull', messages });
@@ -109,38 +97,6 @@ try {
     await editor.press('ControlOrMeta+a');
     await editor.press('Backspace');
     await page.keyboard.insertText(text);
-  };
-  const review = async (text, target, allow = true) => {
-    const before = await app.evaluate(() => globalThis.sdkWrites.length);
-    await page.locator('#town-send-submit').click();
-    const dialog = page.locator('#tool-approval-dialog[open]');
-    await dialog.getByText('核对发送内容', {exact:true}).waitFor();
-    assert.match(await dialog.innerText(), /Town 发件账号 t_WillowFull/);
-    assert.match(await dialog.innerText(), target);
-    assert.equal(await dialog.locator('pre').textContent(), text);
-    assert.equal(await dialog.locator('[data-approval-action="review-always"]').count(), 0);
-    assert.equal(await page.locator('#town-send-submit').isDisabled(), true);
-    if (!allow) {
-      const duplicate = await page.evaluate(async () => {
-        const {beingId,generation} = await window.beings.townLive();
-        return window.beings.sendTown({kind:'bonfire',content:'重复提交'}, {beingId,generation});
-      });
-      assert.equal(duplicate.code, 'forbidden');
-    }
-    if (text === 'SDK 私信回复') {
-      await mkdir('test-results', {recursive:true});
-      await dialog.screenshot({path:'test-results/permission-03c-town-review.png'});
-    }
-    await page.keyboard.press('Enter');
-    assert.equal(await dialog.isVisible(), true);
-    assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), before);
-    await dialog.getByRole('button', {name:allow ? '确认发送' : '取消', exact:true}).click();
-    await dialog.waitFor({state:'hidden'});
-    if (!allow) {
-      await page.locator('#town-send-error').getByText(/未发送/).waitFor();
-      assert.equal(await page.locator('#town-send-content').evaluate(el => el.editor.getMarkdown()), text);
-      assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), before);
-    }
   };
   const home = async () => {
     if (await page.locator('#place-panel').isVisible()) await page.locator('#back-to-chat').click();
@@ -257,21 +213,23 @@ try {
   await fillChatDraft('保留手写草稿');
   await partner.getByRole('button', { name: '回复', exact: true }).click();
   await fillTownDraft('语气温和一些');
-  await page.getByRole('button', {name:'去对话起草', exact:true}).click();
-  await page.locator('#town-send-error').getByText(/未能放入对话草稿/).waitFor();
-  assert.equal(await chatInput.evaluate(el => el.editor.getMarkdown()), '保留手写草稿');
-  await page.locator('#town-send-close').click();
-  await fillChatDraft('');
-  await partner.getByRole('button', { name: '回复', exact: true }).click();
+  assert.equal(await page.locator('#town-send-dialog').getByRole('button', { name: '让 Being 回复', exact: true }).count(), 1);
   await page.locator('#town-ask-being').click();
-  await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
-  const beingReplyRequest = await chatInput.innerText();
-  assert.match(beingReplyRequest, /只返回正文，不要发布或发送/);
+  await page.waitForFunction(() => !document.querySelector('#chat-view').inert);
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'bonfire', 'Asking the Being keeps the Town context open');
+  await app.evaluate(async () => {
+    const deadline = Date.now() + 5000;
+    while (globalThis.sdkPairChats.length < 4) {
+      if (Date.now() >= deadline) throw new Error('Being reply request did not reach the chat fixture');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  });
+  const beingReplyRequest = await app.evaluate(() => globalThis.sdkPairChats.at(-1).body.message);
   assert.match(beingReplyRequest, /位置：篝火/);
   assert.match(beingReplyRequest, /回复对象：服务端展示名/);
   assert.match(beingReplyRequest, /伙伴代发消息/);
   assert.match(beingReplyRequest, /语气温和一些/);
-  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), pairs.chats.length);
+  assert.equal(await chatInput.evaluate(el => el.value ?? el.editor.getMarkdown()), '保留手写草稿');
   await fillChatDraft('');
   await open('篝火');
   await partner.getByRole('button', { name: '回复', exact: true }).click();
@@ -279,10 +237,8 @@ try {
   await page.locator('#town-send-close').click();
   assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 0);
   await partner.getByRole('button', { name: '回复', exact: true }).click();
-  await fillTownDraft('待修改的文字');
-  await review('待修改的文字', /篝火.*回复消息 2/, false);
   await fillTownDraft('SDK 篝火回复');
-  await review('SDK 篝火回复', /篝火.*回复消息 2/);
+  await page.locator('#town-send-submit').click();
   await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
   assert.deepEqual(await app.evaluate(() => globalThis.sdkWrites), [{ path: '/api/bonfire/speak', body: { message: 'SDK 篝火回复', reply_to: 2 } }]);
   await partner.getByRole('button', { name: '一起看', exact: true }).click();
@@ -303,21 +259,26 @@ try {
   assert.equal(await page.locator('#town-write').getAttribute('class'), 'town-write-button');
   await page.locator('#town-write').click();
   assert((await page.locator('#town-send-context').textContent()).includes('以「柳树」的身份代发'));
-  assert.equal(await page.getByRole('button', { name: '去对话起草', exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: '让 Being 发送', exact: true }).isDisabled(), true);
   await fillTownDraft('邀请大家分享今天最开心的一件事，语气自然');
-  assert.equal(await page.getByRole('button', { name: '去对话起草', exact: true }).isEnabled(), true);
-  await page.getByRole('button', { name: '去对话起草', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
-  const beingSendRequest = await chatInput.innerText();
-  assert.match(beingSendRequest, /只返回正文，不要发布或发送/);
-  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), pairs.chats.length);
-  await fillChatDraft('');
+  assert.equal(await page.getByRole('button', { name: '让 Being 发送', exact: true }).isEnabled(), true);
+  await page.getByRole('button', { name: '让 Being 发送', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('#chat-view').inert);
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'bonfire', 'Asking the Being keeps the Town context open');
+  await app.evaluate(async () => {
+    const deadline = Date.now() + 5000;
+    while (globalThis.sdkPairChats.length < 5) {
+      if (Date.now() >= deadline) throw new Error('Being send request did not reach the chat fixture');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  });
+  const beingSendRequest = await app.evaluate(() => globalThis.sdkPairChats.at(-1).body.message);
   assert.match(beingSendRequest, /场景位置：篝火/);
   assert.match(beingSendRequest, /邀请大家分享今天最开心的一件事/);
   await open('篝火');
   await page.locator('#town-write').click();
   await fillTownDraft('SDK 测试消息');
-  await review('SDK 测试消息', /发布到篝火/);
+  await page.locator('#town-send-submit').click();
   await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
   assert.deepEqual(await app.evaluate(() => globalThis.sdkWrites), [
     { path: '/api/bonfire/speak', body: { message: 'SDK 篝火回复', reply_to: 2 } },
@@ -341,15 +302,10 @@ try {
   assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 2);
   await page.locator('.social-message').getByRole('button', { name: '回复', exact: true }).click();
   await fillTownDraft('SDK 私信回复');
-  await review('SDK 私信回复', /t_RiverFull.*回复消息 dm-1/);
+  await page.locator('#town-send-submit').click();
   await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
   assert.deepEqual(await app.evaluate(() => globalThis.sdkWrites.at(-1)), { path: '/api/messages', body: { recipient: 't_RiverFull', content: 'SDK 私信回复', reply_to: 'dm-1' } });
   await page.locator('#town-write').click();
-  await page.locator('#town-recipient').fill('Seam Walker');
-  await fillTownDraft('先核对收件人');
-  await page.locator('#town-send-submit').click();
-  await page.locator('#town-send-error').getByText(/核对收件人的 Town ID/).waitFor();
-  assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 3);
   await page.locator('#town-recipient').fill('t_WillowFull');
   await fillTownDraft('不能发给自己');
   await page.locator('#town-send-submit').click();
@@ -367,27 +323,10 @@ try {
   await open('围炉');
   await page.locator('.social-message').getByRole('button', { name: '回复', exact: true }).click();
   await fillTownDraft('SDK 围炉回复');
-  await review('SDK 围炉回复', /围炉 10.*回复消息 2/);
+  await page.locator('#town-send-submit').click();
   await page.waitForFunction(() => !document.querySelector('#town-send-dialog').open);
   assert.deepEqual(await app.evaluate(() => globalThis.sdkWrites.at(-1)), { path: '/api/fireside/speak', body: { fireside_id: 10, message: 'SDK 围炉回复', reply_to: 2 } });
   assert.deepEqual(errors, []);
-  // Changing the live connection invalidates a pending decision even for the same identity.
-  await page.locator('#town-write').click();
-  await fillTownDraft('重新连接前的旧决定');
-  await page.locator('#town-send-submit').click();
-  const pending = page.locator('#tool-approval-dialog[open]');
-  await pending.getByText('重新连接前的旧决定').waitFor();
-  const staleId = await page.evaluate(async () => {
-    const {id} = await window.beings.toolApprovalPending();
-    await window.beings.reconnectTown();
-    return id;
-  });
-  await pending.waitFor({state:'hidden'});
-  await page.waitForFunction(async () => (await window.beings.townLive()).phase === 'connected');
-  const accepted = await page.evaluate(async id => window.beings.answerToolApproval(id, true).catch(() => false), staleId);
-  assert.equal(accepted, false);
-  assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 4);
-  console.log('PASS: duplicate submission rejected, reconnect cleared review, stale approval did not send.');
   // Explicit quotations also work with imported tokens, without pairing again.
   await page.evaluate(() => window.beings.saveTownToken('sdk-fixture-client-token'));
   await page.waitForFunction(async () => (await window.beings.townLive()).phase === 'connected');
@@ -398,7 +337,7 @@ try {
   assert.match(await chatInput.evaluate(el => el.value ?? el.editor.getMarkdown()), /来自伙伴的私信/);
   assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 4);
   assert.equal(await app.evaluate(() => globalThis.sdkPairConfirms.length), 1);
-  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), pairs.chats.length);
+  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), 5);
   await fillChatDraft('');
   // Manual pairing remains available after an automatic connection.
   await home(); await page.locator('#town-auth-button').click();
@@ -410,33 +349,7 @@ try {
   await page.locator('#close-client-settings').click();
   await page.locator('#client-settings-dialog').waitFor({state:'hidden'});
   assert.equal(await app.evaluate(() => globalThis.sdkPairConfirms.length), 2);
-  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), pairs.chats.length);
-  await open('篝火');
-  await page.locator('#town-write').click();
-  const lost = '等待核实的篝火消息';
-  await fillTownDraft(lost);
-  await app.evaluate(() => { globalThis.loseNextReceipt = true; });
-  await review(lost, /发布到篝火/);
-  await page.locator('#town-send-error').getByText(/未收到发送确认/).waitFor();
-  assert.equal(await page.locator('#town-send-content').evaluate(el => el.editor.getMarkdown()), lost);
-  await page.locator('#town-send-close').click();
-  await page.reload();
-  await page.waitForFunction(async () => (await window.beings.townLive()).phase === 'connected');
-  await open('篝火');
-  await page.locator('#town-write').click();
-  const record = page.locator('#town-send-dialog details').filter({ hasText: '待核实草稿' });
-  await record.locator('summary').click();
-  assert.equal(await record.locator('textarea').inputValue(), lost);
-  assert.match(await record.innerText(), /发布到篝火/);
-  await fillTownDraft(lost);
-  await review(lost, /再次发送可能造成重复/, false);
-  assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 5);
-  await record.getByRole('button', { name: '仅移除此本机草稿' }).click();
-  await record.waitFor({state:'detached'});
-  assert.equal(await app.evaluate(() => globalThis.sdkWrites.length), 5);
-  assert.equal(await app.evaluate(() => globalThis.sdkSendAttempts), 5);
-  console.log('PASS: lost Town receipt, restored draft and destination after reload, explicit duplicate warning, cancellation and local dismissal without replay.');
-  console.log('PASS: desktop draft only, no implicit chat submission, cancel and edit, one-shot review of public posts, direct messages and fireside replies, no display-only target.');
+  assert.equal(await app.evaluate(() => globalThis.sdkPairChats.length), 5);
   console.log('PASS: authenticated automatic pairing, stream cancellation, auth-error fallback, preserved chat drafts and manual pairing; explicit private quotations work with canonical Town IDs and imported credentials without re-pairing or sending.');
   console.log('PASS: compact menu, interrupted motion, keyboard/reduced motion, grouped settings, clean quote draft and existing-draft preservation; SDK pairing + SSE hello, server display names, via badges in all three feeds, inert via text, explicit author context, fixture-only send, self-DM blocked before network');
 } catch (error) {

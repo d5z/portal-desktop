@@ -24,19 +24,13 @@ Try `/work Group this week's feedback by topic and write a short summary. Show m
 
 In **Settings → Models → subagent**, add and verify self-hosted models or custom APIs. In a chat plan or Work task, choose the built-in Subagent and a model for each task. Parallel tasks can use different models. A change during a run applies to the next follow-up or retry.
 
-See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Standard access runs commands in a sandbox. The two approval durations on a folder card apply only to the displayed scope. A sandbox that includes a file or folder with an explicit access or edit prohibition cannot run commands. Use a smaller workspace that excludes the restricted items.
-
-### Local access mode
-
-The approval card and Local permissions share one setting. Enabling Full access after reviewing the warning lets this Being, its Work tasks and built-in subagents use your system account for routine file operations and commands without further prompts. Programs can access or delete files outside the project and use the network. Portal cannot intercept each effect. With a verified source, Full access also covers creating directories, moving files without overwriting, moving files to the system trash, updating Work and starting permitted external executors. File management still checks explicit prohibitions. The command switch, system permissions, pending approvals and confirmations for protected overwrites, Work deletions and sending data still apply.
-
-The setting persists across tasks and clean restarts. After an unclean shutdown with uncertain revocation, Portal restores Standard access. If a Work request lacks a submission ID, Desktop requires exactly one active message in the conversation and asks you to confirm its source before reading or changing Work data, even with Full access. Confirmation applies only to that message in the current mode. Desktop still checks the task, executor and applicable permissions. Return to Standard access from chat, Work or Local permissions to restore your existing rules. Previous changes remain. Check unconfirmed process exits and submission outcomes before retrying.
+See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Commands run with your operating system account's privileges.
 
 ## Local apps and browsers
 
 Start Portal and type `/computer use` in desktop chat for instructions. Try `/computer use Tell me the title of the current Chrome tab.` Use `/subagent /computer use` followed by a task to delegate to the built-in Pi executor.
 
-Keep the originating conversation open. Portal’s Ask every time setting prompts for window access and actions. Full access skips routine approvals for new requests. Pending approvals still need individual decisions. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
+Keep the originating conversation open. Portal’s Ask every time setting prompts for window access and actions. Full access skips Portal approvals. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
 
 With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
 

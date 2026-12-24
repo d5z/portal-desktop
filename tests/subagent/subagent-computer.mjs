@@ -200,7 +200,6 @@ export async function runComputerCases({
   authorizeCapability,
   ToolApproval,
   registration,
-  active,
   endpoint,
   start,
   run,
@@ -221,7 +220,7 @@ export async function runComputerCases({
   let discarded = false;
   let grantNextTask = false;
   const approval = new ToolApproval(
-
+    () => desktopSettings.permissionMode,
     async ({
       tool: approvalTool,
       taskId,
@@ -307,7 +306,7 @@ export async function runComputerCases({
   const desktop = new ClientCommandServer(
     registration,
     () => endpoint,
-    { 'chat-active':active, 'home-web': async () => JSON.stringify({ scope: '', tools: [] }) },
+    { 'home-web': async () => JSON.stringify({ scope: '', tools: [] }) },
     runtime,
   );
 
@@ -413,8 +412,6 @@ export async function runComputerCases({
     await until(() => discarded);
     assert.equal(observed.length, afterGrant, 'A cancelled approval must never reach the driver');
 
-    await assert.rejects(spawnCase('autonomousComputer', {}, { scene_id: null }, null), /No source conversation/);
-    await start('supervised','SIGTERM',false);
     const autonomous = await spawnCase('autonomousComputer', {}, { scene_id: null }, null);
     assert.equal((await waitTasks([autonomous.task_id], 8000, null)).completed[0].status, 'done');
     const priorCalls = scoped.length;
