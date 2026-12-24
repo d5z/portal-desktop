@@ -44,6 +44,7 @@ export const primaryTab = (view: string) =>
         ? view
         : 'chat';
 export function WebRail({
+  townEnabled,
   active,
   canReturnToMainChat,
   name,
@@ -54,6 +55,7 @@ export function WebRail({
   signOut,
   about,
 }: {
+  townEnabled: boolean;
   active: string;
   canReturnToMainChat: boolean;
   name: string;
@@ -73,7 +75,7 @@ export function WebRail({
     }
   });
   const [help, setHelp] = useState(false);
-  const entries = destinations();
+  const entries = townEnabled ? destinations() : [];
   const pinned = pins.flatMap((key) => entries.filter(([view]) => view === key));
   const moreActive = !pins.includes(active) && ['town', 'discover'].includes(primaryTab(active));
   return (
@@ -118,7 +120,7 @@ export function WebRail({
             <NavigationIcon name={glyph} />
           </button>
         ))}
-        {showMoreFeatures && (
+        {townEnabled && showMoreFeatures && (
           <>
             <button
               aria-label={appText('moreFeatures')}
@@ -179,7 +181,7 @@ export function WebRail({
                 aria-current={active === 'discover' ? 'page' : undefined}
                 onClick={() => navigate('discover')}
               >
-                <Icon name="discover" size={18} />
+                <Icon name="discover" size={16} />
                 {t('discover')}
               </button>
             </div>
@@ -233,14 +235,16 @@ export function WebRail({
                 </button>
               </>
             )}
-            <button
-              popoverTarget="web-settings-menu"
-              popoverTargetAction="hide"
-              onClick={() => navigate('town')}
-            >
-              <Icon name="town" size={18} />
-              {t('town')}
-            </button>
+            {townEnabled && (
+              <button
+                popoverTarget="web-settings-menu"
+                popoverTargetAction="hide"
+                onClick={() => navigate('town')}
+              >
+                <Icon name="town" size={18} />
+                {t('town')}
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -284,6 +288,7 @@ const publicPages = new Map([
   ['kits', '/grove'],
 ]);
 export function MobileNavigation({
+  townOrigin = TOWN_ORIGIN,
   logo,
   active,
   navigate,
@@ -300,6 +305,7 @@ export function MobileNavigation({
   online,
   busy,
 }: {
+  townOrigin?: string | null;
   active: string;
   logo: string;
   navigate(view: string): void;
@@ -367,26 +373,28 @@ export function MobileNavigation({
             {commonText('newConversation')}
           </button>
         )}
-        <section className="drawer-discover">
-          <h3>{t('discover')}</h3>
-          {discover().map(({ view, title, icon }) => {
-            const path = publicPages.get(view);
-            return (
-              path && (
-                <a
-                  key={view}
-                  href={new URL(path, TOWN_ORIGIN).href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Icon name={icon} size={21} />
-                  <span>{title}</span>
-                  <Glyph name="arrow-up-right-16" aria-hidden="true" />
-                </a>
-              )
-            );
-          })}
-        </section>
+        {townOrigin && (
+          <section className="drawer-discover">
+            <h3>{t('discover')}</h3>
+            {discover().map(({ view, title, icon }) => {
+              const path = publicPages.get(view);
+              return (
+                path && (
+                  <a
+                    key={view}
+                    href={new URL(path, townOrigin).href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Icon name={icon} size={18} />
+                    <span>{title}</span>
+                    <Glyph name="arrow-up-right-16" aria-hidden="true" />
+                  </a>
+                )
+              );
+            })}
+          </section>
+        )}
         {others.length > 0 && (
           <section className="drawer-history">
             <h3>{t('conversations')}</h3>

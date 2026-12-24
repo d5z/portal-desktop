@@ -1,4 +1,4 @@
-import "./build-web-static.mjs";
+import { output } from "./build-web-static.mjs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { zipSync } from "fflate";
@@ -12,7 +12,7 @@ async function collect(directory, prefix = "") {
     else if (entry.isFile()) files[name] = await readFile(file);
   }
 }
-await collect("out/web-static");
+await collect(output);
 await writeFile("out/town-web-oss.zip", zipSync(files, { level: 6 }));
 console.log(
   "OSS upload archive: out/town-web-oss.zip (index.html at archive root).",

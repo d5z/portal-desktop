@@ -4,11 +4,14 @@ import { copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { writeWebLicenses } from "./third-party-licenses.mjs";
 
-// A preview must never overwrite a package or a running browser's assets.
+const environment = process.env.WEB_DEPLOY_ENV;
+if (environment !== undefined && !["dev", "pre", "cn"].includes(environment))
+  throw Error("Invalid WEB_DEPLOY_ENV");
+// Keep each deployment separate from previews and generic static packages.
 const preview = process.argv.includes("--local-preview");
 export const output = preview
   ? await mkdtemp(path.join(tmpdir(), "being-web-cn-"))
-  : path.resolve("out/web-static");
+  : path.resolve(environment ? "out/web-static-" + environment : "out/web-static");
 
 let apiBase = process.env.WEB_STATIC_API_BASE || "";
 if (apiBase) {
@@ -39,6 +42,7 @@ await writeFile(
   path.join(output, "web-config.json"),
   JSON.stringify({
     mode: "static",
+    environment,
     apiBase,
     // Explicitly empty in a Portal profile means no Town for this environment.
     townOrigin: process.env.PORTAL_WEB_PUBLIC_URL && process.env.WEB_TOWN_ORIGIN === ""
@@ -55,7 +59,7 @@ await copyFile("web/being-home-login.md", path.join(output, "being-home-login.md
 await copyFile("web/README.md", path.join(output, "DEPLOY.md"));
 await writeWebLicenses(output, result);
 console.log("Static files ready in", output);
-if (!apiBase)
+if (!apiBase && process.env.WEB_TOWN_ORIGIN !== "")
   console.log(
     "Town pairing connects directly by default, without a connection precheck.",
   );

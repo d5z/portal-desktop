@@ -2,6 +2,7 @@ import { siteBase } from '../desktop/shared/home/environment';
 import { t } from './locales';
 export interface WebDeployment {
   mode: 'server' | 'static';
+  environment?: 'dev' | 'pre' | 'cn';
   apiBase: string;
   townOrigin?: string | null;
   portal?: {
@@ -15,6 +16,14 @@ export interface WebDeployment {
 export function parseDeployment(value: unknown, origin: string): WebDeployment {
   const data = value as Record<string, unknown> | null;
   if (!data || !['server', 'static'].includes(String(data.mode)))
+    throw new Error(t('invalidSiteConnectionSettings'));
+  const environment = data.environment;
+  if (
+    environment !== undefined &&
+    environment !== 'dev' &&
+    environment !== 'pre' &&
+    environment !== 'cn'
+  )
     throw new Error(t('invalidSiteConnectionSettings'));
   if (typeof data.apiBase !== 'string') throw new Error(t('invalidSiteApiUrl'));
   let apiBase = '';
@@ -32,7 +41,7 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
     apiBase = url.href.replace(/\/+$/, '');
   }
   let townOrigin: string | null | undefined;
-  if (data.townOrigin === null) townOrigin = null;
+  if (environment === 'cn' || data.townOrigin === null) townOrigin = null;
   else if (data.townOrigin !== undefined) {
     if (typeof data.townOrigin !== 'string') throw new Error(t('invalidTownUrl'));
     const url = new URL(data.townOrigin);
@@ -73,6 +82,7 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
     };
   }
   return {
+    ...(environment && { environment }),
     ...(portal && { portal }),
     mode: data.mode as WebDeployment['mode'],
     apiBase,
@@ -87,7 +97,10 @@ export function loadDeployment(): Promise<WebDeployment> {
   })
     .then(async (response) => {
       if (!response.ok) throw new Error(t('deploymentLoadFailed'));
-      return parseDeployment(await response.json(), location.origin);
+      const deployment = parseDeployment(await response.json(), location.origin);
+      if (deployment.environment)
+        document.documentElement.dataset.environment = deployment.environment;
+      return deployment;
     })
     .catch((error) => {
       pending = undefined;

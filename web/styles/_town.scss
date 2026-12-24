@@ -2,6 +2,18 @@
   container-type: inline-size;
   container-name: stage;
   min-width: 0;
+
+  .empty-state h2 {
+    font-size: var(--font-md);
+  }
+  .empty-symbol {
+    width: 36px;
+    height: 36px;
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
 }
 
 .ios-detail-description {
@@ -191,8 +203,8 @@ dialog button.primary,
       background: var(--hover);
     }
     svg {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       fill: none;
       stroke: currentcolor;
       stroke-width: 1.7;

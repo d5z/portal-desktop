@@ -1,7 +1,7 @@
 .being-web:
   stage: deploy
   image: node:24-bookworm
-  resource_group: meetbeing-web
+  resource_group: $CI_JOB_NAME
   when: manual
   allow_failure: false
   variables:
@@ -11,29 +11,37 @@
     - pnpm install --frozen-lockfile
     - install -d -m 700 ~/.ssh
     - install -m 600 "$WEB_SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
-    - install -m 600 "$WEB_SSH_PRIVATE_KEY" ~/.ssh/id_ed25519
+    - |
+      if [ -n "${WEB_DEPLOY_ENV_FILE:-}" ]; then
+        chmod 600 "$WEB_DEPLOY_ENV_FILE"
+      fi
+      if [ -n "${WEB_SSH_PRIVATE_KEY:-}" ]; then
+        install -m 600 "$WEB_SSH_PRIVATE_KEY" ~/.ssh/id_ed25519
+      elif [ -z "${WEB_DEPLOY_ENV_FILE:-}" ]; then
+        echo "Set WEB_DEPLOY_ENV_FILE or WEB_SSH_PRIVATE_KEY for $CI_ENVIRONMENT_NAME" >&2
+        exit 1
+      fi
+  script:
+    - pnpm run deploy:web "${CI_ENVIRONMENT_NAME#being-web-}"
+    - pnpm run deploy:web "${CI_ENVIRONMENT_NAME#being-web-}" --check
 
 deploy-being-web-dev:
   extends: .being-web
   manual_confirmation: "确认发布到 DEV 登记的 Portal Web 站点？"
   environment:
     name: being-web-dev
-    url: $WEB_DEV_PUBLIC_URL
+    url: https://dev.beings.town/being-web/
   rules:
     - if: '$CI_COMMIT_TAG =~ /^web-dev-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
-  script:
-    - pnpm run deploy:web:dev
 
 deploy-being-web-pre:
   extends: .being-web
   manual_confirmation: "确认发布到 PRE 登记的 Portal Web 站点？"
   environment:
     name: being-web-pre
-    url: $WEB_PRE_PUBLIC_URL
+    url: https://home.beings.town/being-web/
   rules:
     - if: '$CI_COMMIT_TAG =~ /^web-pre-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
-  script:
-    - pnpm run deploy:web:pre
 
 deploy-being-web-cn:
   extends: .being-web
@@ -43,5 +51,3 @@ deploy-being-web-cn:
     url: https://www.meetbeing.com/being-web/
   rules:
     - if: '$CI_COMMIT_TAG =~ /^web-cn-[A-Za-z0-9][A-Za-z0-9._-]*$/ && $CI_COMMIT_REF_PROTECTED == "true"'
-  script:
-    - pnpm run deploy:web:cn

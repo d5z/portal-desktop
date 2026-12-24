@@ -40,7 +40,9 @@ Web 按浏览器窗口宽度切换布局，平板分屏也遵循相同规则。
 | 761–1023px | 左侧导航和对话并排 | 右侧抽屉覆盖对话，点击外部或关闭按钮返回 |
 | ≥ 1024px | 桌面三栏，右栏可收起 | 默认停靠在右侧 |
 
-手机侧栏的发现区在新标签页打开种子花园、书架和 Grove 市集公开页面。暂不开放需要 Town 认证的卷轴、小镇社交、插件目录和配对设置。原有小镇链接在手机上显示对话页。宽度不足 1024px、高度不超过 480px 的触屏横窗也使用手机导航。
+DEV 和 PRE 的手机侧栏在新标签页打开所属环境的种子花园、书架和 Grove 市集公开页面。手机暂不开放需要 Town 认证的卷轴、小镇社交、插件目录和配对设置。宽度不足 1024px、高度不超过 480px 的触屏横窗也使用手机导航。
+
+CN 和显式关闭 Town 的站点不初始化 Town，隐藏侧栏「更多功能」、已固定的 Town 入口、配对设置和手机「发现」区，保留原有固定记录。打开旧的小镇链接时显示对话页。普通设置、搜索和账号操作继续可用。
 
 宽度达到 1024px 时，种子、卷轴、书架和 Grove 市集等页面与对话并排显示。点击标题旁的分栏按钮可收起或展开对话。旋转屏幕或调整窗口时沿用同一个聊天框架。主动打开详情或切换标签后，跨布局保留所选标签。手机设置页可点选分类，也可在内容区左滑进入下一项、右滑返回上一项。分类栏可横向滚动，输入框、滑块和横向滚动内容保留原有手势。
 
@@ -144,14 +146,35 @@ Web 按外层窗口宽度选择布局。宽度不超过 760px 时使用手机布
 
 ## 静态发布
 
-发布命令读取对应的 `deploy/web-<环境>.env`，按环境设置 Home、用户中心、OIDC issuer 和 Town。旧的 prod 命令和标签已停用。每台机器单独配置 `/srv/being-web/current` 和 [Caddy 静态路由](../deploy/being-web.caddy)，证书由 Caddy 管理。
+用 `pnpm run deploy:web <dev|pre|cn>` 选择环境。旧命令 `pnpm run deploy:web:pre` 等仍可用。只检查当前站点时加 `--check`，例如 `pnpm run deploy:web pre --check`。只读检查访问首页、对话页和运行配置，无需 SSH 或登录。
 
-| 命令 | GitLab 受保护标签 | 站点与客户端 | SSH 目标变量 |
-|---|---|---|---|
-| `pnpm run deploy:web:dev` | `web-dev-*` | `WEB_DEV_PUBLIC_URL`、`WEB_DEV_CLIENT_ID` | `WEB_DEV_DEPLOY_TARGET` |
-| `pnpm run deploy:web:pre` | `web-pre-*` | `WEB_PRE_PUBLIC_URL`、`WEB_PRE_CLIENT_ID` | `WEB_PRE_DEPLOY_TARGET` |
-| `pnpm run deploy:web:cn` | `web-cn-*` | `https://www.meetbeing.com/being-web/`、`being-web-cn` | `WEB_CN_DEPLOY_TARGET` |
+| 环境 | 公开配置 | 站点 | 客户端 ID | GitLab 受保护标签 |
+|---|---|---|---|---|
+| dev | [web-dev.env](../deploy/web-dev.env) | https://dev.beings.town/being-web/ | being-web-dev | `web-dev-*` |
+| pre | [web-pre.env](../deploy/web-pre.env) | https://home.beings.town/being-web/ | being-web-pre | `web-pre-*` |
+| cn | [web-cn.env](../deploy/web-cn.env) | https://www.meetbeing.com/being-web/ | being-web-cn | `web-cn-*` |
 
-站点必须是 Home 已登记的同站 HTTPS 地址，路径为 `/being-web/`。为每个环境设置独立的 SSH 目标（`user@host`）。GitLab 按 `being-web-dev`、`being-web-pre`、`being-web-cn` 分别配置受保护的变量和文件变量 `WEB_SSH_PRIVATE_KEY`、`WEB_SSH_KNOWN_HOSTS`。不要将机器凭据提交到仓库。CN 的 Portal 配置显式留空 `WEB_TOWN_ORIGIN`，关闭 Town 连接，避免访问 PRE。
+### 三环境连续发布
 
-本地核对主机、站点和 API 后输入 DEV、PRE 或 CN 确认。GitLab 只允许手动发布对应环境的受保护标签。脚本检查匿名会话、跨域预检和授权地址，再构建静态文件。远端切换前校验站点 TLS，切换后核对页面和配置，失败时回滚。
+本机执行 `pnpm run deploy:web:all` 或 `pnpm run deploy:web all`。先核对三个站点及其独立 SSH 目标，输入 `DEV PRE CN` 确认一次。脚本先完成全部登录预检与分环境构建，随后按 DEV → PRE → CN 的顺序发布，每站通过公网检查才继续。任一步失败立即停止，已成功发布的站点保留新版本。远端文件比对失败时当前站点会自动回滚，公网检查异常需要核对该站点状态。可用单环境命令重试。批量发布不复用单站 SSH socket，GitLab 仍按环境单独审批。
+
+只读检查三个站点可执行 `pnpm run deploy:web:all --check`。
+
+每份公开配置包含 `WEB_DEPLOY_ENV`、站点、客户端 ID、Home API、账号中心、OIDC issuer 和 Town。CN 留空 `WEB_TOWN_ORIGIN`，关闭 Town。构建产物分放在 `out/web-static-<环境>/`。主页面与对话页通过 `(await loadDeployment()).environment` 读取 `web-config.json` 的 `environment`，取值为 `dev`、`pre` 或 `cn`，也可查看 HTML 根节点的 `data-environment`。未标记的旧站点返回 `undefined`。请求地址仍取自配置里的各服务 URL。
+
+### 私有部署凭据
+
+本机按环境读取仓库外的 `~/.config/portal-desktop/web-<环境>.env`。目录权限设为 `700`，文件权限设为 `600`，归当前用户所有。每个文件只放对应环境的变量。PRE 文件格式如下，DEV 或 CN 分别使用 `WEB_DEV_` 或 `WEB_CN_` 前缀。
+
+```dotenv
+WEB_PRE_DEPLOY_TARGET=deploy-user@pre.example.test
+WEB_PRE_SSH_PASSWORD='replace-with-private-password'
+```
+
+使用 SSH 密钥时可省略密码行，也可以只设置对应的 `WEB_PRE_DEPLOY_TARGET` 等目标变量。密码由 SSH askpass 从私有文件读取，无需执行 `source`。旧文件里的站点和客户端 ID 必须与公开配置一致。禁止把 SSH 凭据写入 `deploy/`。
+
+### GitLab 与发布流程
+
+按 `being-web-dev`、`being-web-pre`、`being-web-cn` 分别设置受保护的环境级文件变量 `WEB_SSH_KNOWN_HOSTS` 和 `WEB_DEPLOY_ENV_FILE`，后者使用上述私有文件格式。也支持 `WEB_SSH_PRIVATE_KEY` 文件和环境对应的目标变量。CI 不读取开发机的私有文件。只有对应环境的受保护标签可以手动发布。同一环境的任务串行执行，发布后再次核对公网配置。
+
+每台机器需先核对 SSH 主机指纹，并配置 [Caddy 静态路由](../deploy/being-web.caddy)，部署账号需可写 `/srv/being-web`。本机发布时核对站点、客户端和 SSH 目标，输入大写环境名确认。脚本检查匿名会话、跨域预检和授权地址，核对构建配置后上传。服务器持锁检查 TLS，切换 `current` 后比对首页、对话页、运行配置、安装清单和 favicon。远端比对失败会切回上一版。

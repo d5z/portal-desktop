@@ -26,6 +26,8 @@
     "build:web": "node scripts/build-web.mjs",
     "start:web": "node scripts/start-web.mjs",
     "package:web": "node scripts/package-web.mjs",
+    "deploy:web": "node scripts/deploy-web.mjs",
+    "deploy:web:all": "node scripts/deploy-web.mjs all",
     "deploy:web:dev": "node scripts/deploy-web.mjs dev",
     "deploy:web:pre": "node scripts/deploy-web.mjs pre",
     "deploy:web:cn": "node scripts/deploy-web.mjs cn",

@@ -37,9 +37,11 @@ import type { InstallController } from './install';
 type Session = Awaited<ReturnType<typeof inspectPortal>>;
 export function PortalEntry({
   portal,
+  townOrigin,
   installation,
 }: {
   portal: Portal;
+  townOrigin?: string | null;
   installation: InstallController;
 }) {
   useLocale();
@@ -231,6 +233,7 @@ export function PortalEntry({
           <WebApp
             key={connection.endpoint}
             installation={installation}
+            townOrigin={townOrigin}
             account={connection}
             letterEntry={entry}
             logout={() => void action()}

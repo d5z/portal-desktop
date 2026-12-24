@@ -73,9 +73,10 @@ const places = localized(() => [
   ['kits', t('groveMarketplace')],
 ]);
 const inactiveTown = new Store();
-const readRoute = () => {
+const readRoute = (townEnabled: boolean) => {
   const [view, id] = location.hash.slice(1).split('/');
-  if (workspaceSize() === 'phone' && view !== 'settings') return { view: 'chat', id: undefined };
+  if ((!townEnabled || workspaceSize() === 'phone') && view !== 'settings')
+    return { view: 'chat', id: undefined };
   return {
     view: places().some(([key]) => key === view) ? view : 'chat',
     id: id && /^[\w-]{1,160}$/.test(id) ? id : undefined,
@@ -87,12 +88,14 @@ const workspaceSize = () =>
 
 export function WebApp({
   installation,
+  townOrigin,
   account,
   letterEntry,
   logout,
   reread,
 }: {
   installation: InstallController;
+  townOrigin?: string | null;
   account: WebConnection;
   letterEntry?: LetterEntry | null;
   logout: () => void;
@@ -107,6 +110,7 @@ export function WebApp({
   return (
     <Workspace
       installation={installation}
+      townOrigin={townOrigin}
       connection={connection}
       profileName={account.name}
       logout={logout}
@@ -132,6 +136,7 @@ function dismissNavigationPopovers() {
 function Workspace({
   letterEntry,
   installation,
+  townOrigin,
   connection,
   profileName,
   logout,
@@ -141,6 +146,7 @@ function Workspace({
   setToast,
 }: {
   installation: InstallController;
+  townOrigin?: string | null;
   connection: WebConnection;
   profileName?: string;
   letterEntry?: LetterEntry | null;
@@ -150,9 +156,10 @@ function Workspace({
   toast: string;
   setToast(value: string): void;
 }) {
+  const townEnabled = townOrigin !== null;
   const [settingsTab, setSettingsTab] = useState('general');
   const [{ route, settingsOpen }, setLocation] = useState(() => {
-    const page = readRoute();
+    const page = readRoute(townEnabled);
     const settingsOpen = page.view === 'settings';
     return { route: settingsOpen ? { view: 'chat', id: undefined } : page, settingsOpen };
   });
@@ -187,7 +194,7 @@ function Workspace({
   const [pairPrompt, setPairPrompt] = useState<string>();
   const [mobileTownName, setMobileTownName] = useState('');
   useEffect(() => {
-    if (phone && connection.portalFetch) return;
+    if (!townEnabled || (phone && connection.portalFetch)) return;
     let active = true;
     void loadTownConnection()
       .then((value) => {
@@ -199,7 +206,7 @@ function Workspace({
     return () => {
       active = false;
     };
-  }, [phone, connection]);
+  }, [phone, connection, townEnabled]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshId, setRefreshId] = useState('');
   const refreshRef = useRef('');
@@ -249,6 +256,7 @@ function Workspace({
     [setToast],
   );
   const navigate = (view: string, id?: string) => {
+    if (!townEnabled && view !== 'chat' && view !== 'settings') return;
     if (!places().some(([key]) => key === view)) return;
     location.hash = view + (id ? '/' + encodeURIComponent(id) : '');
   };
@@ -363,7 +371,7 @@ function Workspace({
   }, [connection]);
   const [resources, setResources] = useState<{ town: TownModel; scenes: SceneStore }>();
   useEffect(() => {
-    if (phone) return;
+    if (phone || !townEnabled) return;
     const transport = createTownAPI(connection.portalFetch ? connection : undefined);
     const scenes = new SceneStore();
     const town = new TownModel(
@@ -398,7 +406,7 @@ function Workspace({
       transport.dispose();
       setResources(undefined);
     };
-  }, [phone, connection, notify]);
+  }, [phone, connection, notify, townEnabled]);
   const town = phone ? undefined : resources?.town;
   useModel(town ?? inactiveTown);
   const beingId = connection.beingId ?? connection.name;
@@ -412,7 +420,7 @@ function Workspace({
   const monogram = beingMonogram(beingName, beingId);
   useEffect(() => {
     const change = () => {
-      const page = readRoute();
+      const page = readRoute(townEnabled);
       setLocation((previous) =>
         page.view === 'settings'
           ? { route: previous.route, settingsOpen: true }
@@ -427,7 +435,7 @@ function Workspace({
     return () => {
       window.removeEventListener('hashchange', change);
     };
-  }, [phone]);
+  }, [phone, townEnabled]);
   useEffect(() => {
     resources?.scenes.configure(connection.name, connection.endpoint);
   }, [resources, connection]);
@@ -719,6 +727,7 @@ function Workspace({
     >
       {!phone && (
         <WebRail
+          townEnabled={townEnabled}
           active={route.view}
           canReturnToMainChat={
             !sceneSwitching && (route.view !== 'chat' || currentScene !== sceneGroup?.scenes[0])
@@ -734,6 +743,7 @@ function Workspace({
       )}
       {menuOpen && canOpenMenu && (
         <MobileNavigation
+          townOrigin={townOrigin}
           active={route.view}
           logo={theme === 'dark' ? logoWhite : logo}
           navigate={navigateTab}
@@ -789,7 +799,7 @@ function Workspace({
                     : t('backToValue', { value: activeTab === 'town' ? t('town') : t('discover') })
                 }
               >
-                <Icon name="back" size={23} />
+                <Icon name="back" size={16} />
               </button>
             )}
             {route.view !== 'chat' ? (

@@ -16,7 +16,13 @@ const root = createRoot(document.getElementById('root')!);
 const deployment = await loadDeployment().catch(() => null);
 if (deployment?.portal) {
   enablePortalMode();
-  root.render(<PortalEntry portal={deployment.portal} installation={installation} />);
+  root.render(
+    <PortalEntry
+      portal={deployment.portal}
+      townOrigin={deployment.townOrigin}
+      installation={installation}
+    />,
+  );
 } else {
   root.render(
     <main className="web-login web-config-error">
