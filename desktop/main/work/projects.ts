@@ -490,6 +490,22 @@ export class WorkProjects {
   ) {
     return this.transaction(endpoint, operation);
   }
+  importHistory(endpoint: string, history: WorkProject[], current: () => void) {
+    return this.transaction(endpoint, async (projects, data, grants) => {
+      const known = new Set([
+        ...projects.map((p) => p.id),
+        ...(data?.removedProjects ?? []).map((p) => p.id),
+      ]);
+      for (const { id, name, createdAt, goalId } of history) {
+        if (known.has(id)) continue;
+        known.add(id);
+        // A registered directory is itself an execution boundary. Import
+        // organization only until this account chooses a folder.
+        projects.push({ id, name, directory: '', createdAt, goalId });
+      }
+      await this.save(endpoint, projects, grants, current);
+    });
+  }
   private transaction<T>(
     endpoint: string,
     operation: (

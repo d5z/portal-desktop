@@ -262,6 +262,12 @@ export async function subagentRequest(
     const task = tasks.find((task) => task.id === id);
     if (!task) return Response.json({ error: t('taskNotFound') }, { status: 404, headers });
     if (request.signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
+    if (
+      action === 'messages' &&
+      internalLaunches.has(request) &&
+      (task.executor || task.sceneId !== request.headers.get('X-Work-Scene'))
+    )
+      throw new AgentError(t('beingChanged'), 409);
     if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
       throw new AgentError(t('waitForRunStatus'), 409);
     if (

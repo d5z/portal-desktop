@@ -26,6 +26,19 @@ export class WorkImports {
   read(endpoint: string) {
     return this.accessFile(() => this.load(endpoint));
   }
+  importHistory(endpoint: string, history: WorkImportSelection, current: () => void) {
+    return this.accessFile(async () => {
+      const selected = await this.load(endpoint);
+      await writeWorkJson(
+        this.file(endpoint),
+        {
+          projectIds: [...new Set([...selected.projectIds, ...history.projectIds])],
+          taskIds: [...new Set([...selected.taskIds, ...history.taskIds])],
+        },
+        current,
+      );
+    });
+  }
   private async load(endpoint: string): Promise<WorkImportSelection> {
     const text = await readFile(this.file(endpoint), 'utf8').catch((error) => {
       if (error.code === 'ENOENT') return null;

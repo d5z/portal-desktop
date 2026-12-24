@@ -91,7 +91,10 @@ export function ChatHeader({
         </div>
       )}
       {!state.historyLoading && !state.historyLoadFailed && (
-        <LegacyHistoryImport key={state.historyEpoch} runtime={runtime} />
+        <>
+          <LegacyDraftImport runtime={runtime} />
+          <LegacyHistoryImport key={state.historyEpoch} runtime={runtime} />
+        </>
       )}
     </>
   );
@@ -157,6 +160,54 @@ function LegacyHistoryImport({ runtime }: { runtime: ChatRuntime }) {
         <span>{t('legacyHistoryAvailable')}</span>
         <button type="button" disabled={importing} onClick={() => void importHistory()}>
           {importing ? t('importingHistory') : t('importLegacyHistory')}
+        </button>
+        {failed && <span role="status">{t('historyImportFailed')}</span>}
+      </div>
+      {dialog}
+    </>
+  );
+}
+
+function LegacyDraftImport({ runtime }: { runtime: ChatRuntime }) {
+  const [available, setAvailable] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { confirm, cancel, dialog } = useConfirmation();
+  useEffect(() => {
+    let active = true;
+    setAvailable(false);
+    void runtime
+      .legacyDrafts?.(false)
+      .then((found) => {
+        if (active) setAvailable(found);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      cancel();
+    };
+  }, [runtime, cancel]);
+  if (!available) return null;
+  const recover = async () => {
+    if (
+      !(await confirm({
+        title: t('recoverLegacyDrafts'),
+        message: t('confirmLegacyDrafts'),
+        buttons: [commonText('cancel'), t('recoverLegacyDrafts')],
+      }))
+    )
+      return;
+    try {
+      await runtime.legacyDrafts?.(true);
+      setAvailable(false);
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <>
+      <div className="chat-legacy-import">
+        <button type="button" onClick={() => void recover()}>
+          {t('recoverLegacyDrafts')}
         </button>
         {failed && <span role="status">{t('historyImportFailed')}</span>}
       </div>

@@ -14,6 +14,7 @@ export interface SavedSceneSend {
   createdAt: number;
   /** Stable ordering within the local outbox. Older rows fall back to createdAt. */
   order?: number;
+  recovered?: 'draft' | 'uncertain';
   phase: 'queued' | 'preparing' | 'sending' | 'failed';
   previewEpoch?: string | null;
   error?: string;
@@ -100,6 +101,37 @@ export class SceneQueueStore {
       };
       request.onerror = () => reject(request.error);
     }));
+  }
+  // Reassign only on explicit confirmation. The owner, hold and revision change
+  // together, so even another open window cannot dispatch the old record.
+  async legacy(source: string, claim: boolean, active: () => boolean) {
+    if (!globalThis.indexedDB || !source || source === this.endpoint) return [];
+    const db = await this.open();
+    return new Promise<SavedSceneSend[]>((resolve, reject) => {
+      const tx = db.transaction('sends', claim ? 'readwrite' : 'readonly');
+      const cursor = tx.objectStore('sends').openCursor();
+      const drafts: SavedSceneSend[] = [];
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c || !active()) {
+          if (c) tx.abort();
+          return;
+        }
+        const row: SavedSceneSend = c.value;
+        if (row.endpoint === source && row.attachment?.delivery !== 'accepted') {
+          const draft = recoverSend(row, this.endpoint);
+          drafts.push(draft);
+          if (!claim) return;
+          c.update(draft);
+        }
+        c.continue();
+      };
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        if (claim) for (const row of drafts) this.revisions.set(row.id, row.revision!);
+        resolve(drafts);
+      };
+    });
   }
   async read(): Promise<SavedSceneSend[]> {
     if (!(globalThis as typeof globalThis & { indexedDB?: IDBFactory }).indexedDB)
@@ -212,4 +244,27 @@ export class SceneQueueStore {
     });
     this.memory.clear();
   }
+}
+
+export function recoverSend(row: SavedSceneSend, endpoint: string): SavedSceneSend {
+  const status = row.attachment?.delivery;
+  return {
+    id: row.id,
+    endpoint,
+    scene: row.scene,
+    files: row.files,
+    createdAt: row.createdAt,
+    order: row.order,
+    commandVersion: row.commandVersion,
+    revision: (row.revision ?? 0) + 1,
+    text: row.editText ?? row.text,
+    // A recovered draft is never part of automatic dispatch. Drop old
+    // permission plans, Work dispatches and in-flight delivery state.
+    phase: 'failed',
+    recovered:
+      row.phase === 'sending' || status === 'sending' || status === 'unknown'
+        ? 'uncertain'
+        : 'draft',
+    attachment: row.attachment ? { delivery: 'pending' } : undefined,
+  };
 }

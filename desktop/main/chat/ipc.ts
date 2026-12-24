@@ -160,5 +160,11 @@ export function registerChatIpc(options: {
     ]);
     return subagentHealth(config, snapshot, portal.state.phase);
   });
-  return { taskSnapshot, taskDetails };
+  async function legacyTasks() {
+    const { current, subagent, connection } = await readTaskScope();
+    if (!connection || !current() || !subagent?.state_dir) return;
+    const tasks = await sceneTasks.read(undefined, true);
+    if (current()) return { directory: subagent.state_dir, tasks };
+  }
+  return { taskSnapshot, taskDetails, legacyTasks };
 }

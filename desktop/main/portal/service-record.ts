@@ -67,6 +67,7 @@ export function fingerprint(settings: Settings, connection: Connection) {
       settings.portalConfigPath,
       settings.portalName,
       settings.workspace,
+      ...(connection.sharedWorkspace ? [connection.sharedWorkspace.identity] : []),
       settings.portalEnvironmentPath,
       settings.allowExec,
       settings.kitsEnabled,

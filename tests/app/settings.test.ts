@@ -147,3 +147,40 @@ it('preserves client name and credentials when reusing a legacy TOML and reports
     expect(store.connection?.token).toBe('current');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+it('pins a shared workspace only on confirmed direct credential rotation and leaves the original binding intact',async()=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'direct-reuse-'));
+ const storage={isEncryptionAvailable:()=>true,encryptString:(v:string)=>Buffer.from(v),decryptString:(v:Buffer)=>v.toString()};
+ try{
+ const store=new SettingsStore(dir,storage,process.execPath);
+ const save=(value:string)=>store.save({...store.settings,portalName:'one',connectionLink:'https://example.org/test/?token='+value});
+ await save('first');
+ const original=store.settings.workspace;
+ await writeFile(path.join(original,'kept'),'original');
+ store.rememberAccess(store.connection!,1,true);
+ const confirmed:string[]=[];
+ store.confirmWorkspaceReuse=async folder=>{confirmed.push(folder);return true};
+ await save('second');
+ expect(confirmed).toEqual([await realpath(original)]);
+ expect(store.currentAccess).toBe('supervised');
+ expect(store.settings.workspace).toBe(original);
+ const loaded=new SettingsStore(dir,storage,process.execPath);
+ await loaded.load();
+ await loaded.save(loaded.settings);
+ expect(loaded.settings.workspace).toBe(original);
+ expect(loaded.connection?.sharedWorkspace?.path).toBe(await realpath(original));
+ const pinned=loaded.connection!;
+ const saved={...loaded.settings};
+ const moved=path.join(dir,'other-folder');
+ await loaded.save({...saved,workspace:moved},false);
+ await loaded.save(saved,true,pinned);
+ expect(loaded.connection?.sharedWorkspace?.path).toBe(await realpath(original));
+ store.confirmWorkspaceReuse=async()=>false;
+ await save('third');
+ expect(store.settings.workspace).not.toBe(original);
+ expect(store.connection?.sharedWorkspace).toBeUndefined();
+ await save('first');
+ expect(store.settings.workspace).toBe(original);
+ expect(await readFile(path.join(original,'kept'),'utf8')).toBe('original');
+ }finally{await rm(dir,{recursive:true,force:true})}
+});

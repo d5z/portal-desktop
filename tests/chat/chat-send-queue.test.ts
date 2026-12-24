@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createSceneRuntime } from '../support/scene-runtime';
-import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
+import { SceneQueueStore,recoverSend } from '../../desktop/renderer/chat/runtime/queue';
 import { AttachmentMessages } from '../../desktop/renderer/chat/attachments/services/messages';
 
 it.each([
@@ -276,4 +276,28 @@ it.each([false, true])('holds only the uncertain scene, checking active work bef
     await vi.advanceTimersByTimeAsync(10);
     expect(sent).toEqual(['b:独立消息','a:原会话下一条']);
   } finally {runtime.dispose();read.mockRestore();write.mockRestore();get.mockRestore();vi.useRealTimers();}
+});
+
+it.each(['queued','sending'] as const)('restores legacy %s messages and files without dispatching after restart',async phase=>{
+ vi.useFakeTimers();
+ const scene={sceneId:'a',sceneLabel:'original'};
+ const files=[{name:'draft.png',base64:'',size:1,type:'image/png',blob:new Blob(['x'])}];
+ const row=recoverSend({id:'old',revision:3,endpoint:'old',scene,files,text:'message',phase,createdAt:2,sendOptions:{permissionPlan:'old'}},'new');
+ expect(row).toMatchObject({endpoint:'new',scene,phase:'failed',revision:4,recovered:phase==='sending'?'uncertain':'draft',files});
+ expect(row.sendOptions).toBeUndefined();
+ const read=vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([row]);
+ const sent=vi.fn();
+ const state:any={items:[],currentScene:scene,draft:'',files:[],sceneTasks:[],changed:vi.fn()};
+ const runtime=createSceneRuntime(state,{},(local:any)=>({
+   isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
+   request:async()=>new Response(null,{status:204}),send:sent,
+   stageQueuedSend(text:string,files:any[]){const message={kind:'message',id:text,role:'user',text,queued:true,...local.currentScene};local.items.push(message);return {text,files,message}}
+ }));
+ try {
+ await runtime.start();
+ await vi.advanceTimersByTimeAsync(5000);
+ expect(sent).not.toHaveBeenCalled();
+ expect(state.items[0].retry).toBeTypeOf('function');
+ expect(state.items[0].queueNotice).toBeTruthy();
+ }finally{runtime.dispose();read.mockRestore();vi.useRealTimers()}
 });

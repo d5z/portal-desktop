@@ -836,6 +836,11 @@ export const messages = {
     zh: '仅当你确认此设备上的这批旧记录全部属于当前账号和 Being 时导入。原记录会保留。',
   },
   confirmAndImportHistory: { en: 'Confirm ownership and import', zh: '确认归属并导入' },
+  recoverLegacyDrafts: { en: 'Recover old outbox as drafts', zh: '将旧版待发送记录恢复为草稿' },
+  confirmLegacyDrafts: {
+    en: 'Only continue if these messages and attachments belong to the current account. They will be assigned to this account and will not send automatically.',
+    zh: '请确认旧版待发送消息和附件属于当前账号。恢复后仅此账号可见，不会自动发送。',
+  },
   legacyHistoryAvailable: {
     en: 'This device has older chats with this Being.',
     zh: '此设备有该 Being 的旧聊天记录。',

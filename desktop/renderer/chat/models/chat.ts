@@ -359,6 +359,7 @@ export interface ChatRuntime {
   hydrateTranscript?(ids: string[], signal?: AbortSignal): Promise<void>;
   loadOlderHistory(before?: number, signal?: AbortSignal): Promise<number | null>;
   loadHistoryTarget(seq: number, sceneId: string, refresh?: boolean): Promise<boolean>;
+  legacyDrafts?(claim: boolean): Promise<boolean>;
   legacyHistoryAvailable(): Promise<boolean>;
   importLegacyHistory(): Promise<{ importedCount: number; skippedCount: number }>;
   historySearchCache(): import('../history/history-cache').HistoryCache;

@@ -64,7 +64,19 @@ function homeOwner(connection: Connection) {
     .digest('hex');
 }
 
+async function workspaceIdentity(folder: string) {
+  const root = await realpath(folder);
+  const info = await stat(root, { bigint: true });
+  if (!info.isDirectory() || !info.ino) throw new Error(t('workspaceChanged'));
+  return {
+    path: root,
+    identity: [info.dev, info.ino, info.birthtimeNs].join(':'),
+    inode: String(info.ino),
+  };
+}
+
 export class SettingsStore {
+  confirmWorkspaceReuse?: (folder: string) => Promise<boolean>;
   private workspaceChange?: { id: string; subject: string; path: string; previous: Settings };
   stagePermissionWorkspace(path: string) {
     if (!this.connection || this.workspaceChange) throw new Error(t('invalidSettings'));
@@ -272,7 +284,10 @@ export class SettingsStore {
       ? homeConnection(secrets, secrets.homeAccountId)
       : parseConnection(secrets.link);
     if (!connection) throw new Error(t('couldntReadTheSavedBeingConnection'));
-    if (!connection.homeAccountId) connection.relaySecret = secrets.relaySecret || connection.token;
+    if (!connection.homeAccountId) {
+      connection.relaySecret = secrets.relaySecret || connection.token;
+      if (secrets.sharedWorkspace) connection.sharedWorkspace = secrets.sharedWorkspace;
+    }
     const settings: Settings = {
       ...this.settings,
       ...saved.settings,
@@ -418,9 +433,41 @@ export class SettingsStore {
       throw new Error(t('theSystemKeychainIsUnavailableEnable'));
     const previous = this.savedConnection;
     const newSubject = previous && permissionSubject(previous) !== permissionSubject(connection);
+    let reuse = false;
+    if (
+      !candidate &&
+      newSubject &&
+      !previous.homeAccountId &&
+      !connection.homeAccountId &&
+      input.connectionLink?.trim() &&
+      previous.endpoint === connection.endpoint &&
+      input.workspace &&
+      input.workspace === this.settings.workspace &&
+      this.managedPortalConfig &&
+      input.portalConfigPath === this.settings.portalConfigPath &&
+      this.confirmWorkspaceReuse
+    ) {
+      const before = await workspaceIdentity(input.workspace);
+      reuse = await this.confirmWorkspaceReuse(before.path);
+      if (previous !== this.savedConnection || input.workspace !== this.settings.workspace)
+        throw new Error(t('workspaceChanged'));
+      if (reuse) {
+        const after = await workspaceIdentity(input.workspace);
+        if (before.path !== after.path || before.identity !== after.identity)
+          throw new Error(t('workspaceChanged'));
+        if (after.path.startsWith(path.join(this.directory, 'workspaces') + path.sep))
+          connection.sharedWorkspace = after;
+      }
+    }
+    if (!newSubject && previous?.sharedWorkspace && input.workspace === this.settings.workspace)
+      connection.sharedWorkspace = previous.sharedWorkspace;
     const initial =
       (!this.settings.workspace && input.workspace === '' && !this.settings.portalConfigPath) ||
-      (newSubject && input.workspace === this.settings.workspace && !input.workspaceSelection);
+      (newSubject &&
+        !reuse &&
+        (!candidate || !!connection.homeAccountId) &&
+        input.workspace === this.settings.workspace &&
+        !input.workspaceSelection);
     if (!initial && (typeof input.workspace !== 'string' || !path.isAbsolute(input.workspace)))
       throw new Error(t('absolutePathRequired'));
     if (typeof input.portalName !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(input.portalName))
@@ -445,7 +492,21 @@ export class SettingsStore {
       throw new Error(t('invalidPortalPath'));
     let workspace = input.workspace;
     const roots = path.join(this.directory, 'workspaces');
-    if (initial || workspace.startsWith(roots + path.sep)) {
+    if (
+      connection.sharedWorkspace &&
+      !initial &&
+      (candidate || workspace === this.settings.workspace)
+    ) {
+      const pin = await workspaceIdentity(workspace);
+      if (
+        pin.path !== connection.sharedWorkspace.path ||
+        pin.identity !== connection.sharedWorkspace.identity
+      )
+        throw new Error(t('workspaceChanged'));
+    } else {
+      delete connection.sharedWorkspace;
+    }
+    if (initial || (!connection.sharedWorkspace && workspace.startsWith(roots + path.sep))) {
       const root = await dedicatedWorkspace(
         this.directory,
         permissionSubject(connection),
@@ -511,6 +572,7 @@ export class SettingsStore {
                 link: connection.link,
                 relaySecret: connection.relaySecret,
                 directLoom: this.directLoom,
+                sharedWorkspace: connection.sharedWorkspace,
               },
         ),
       )

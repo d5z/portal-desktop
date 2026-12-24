@@ -216,12 +216,13 @@ describe('scene Portal identity', () => {
     expect(await result.json()).toEqual({...a,content});
     expect(submit).toHaveBeenCalledWith(connection,a.scene_id,'看图',expect.any(AbortSignal),undefined,undefined);
     expect(await (await send({content:[image]})).json()).toEqual({...a,content:[image]});
-    expect(headers).toEqual(['image-caption',null]);
+    expect(headers).toEqual(['image-caption','image-caption']);
+    expect(submit).toHaveBeenLastCalledWith(connection,a.scene_id,expect.stringMatching(/^(Image|图片)$/),expect.any(AbortSignal),undefined,undefined);
     for (const body of [
       {content:[]}, {content,message:'duplicate'}, {content:[{...image,data:'data:image/png;base64,YWJj'}]},
       {content:[{...image,media_type:'text/plain'}]}, {content:[{type:'image',url:'https://fixture.test'}]},
     ]) expect((await send(body)).status).toBe(400);
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(2);
   });
 
   it('uses the launched identity and status, drops stale bindings for another Being', () => {

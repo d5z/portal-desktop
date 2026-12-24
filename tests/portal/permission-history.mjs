@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {waitForChatReady} from '../support/desktop.mjs';
+
+export async function verifyHistory({page,chat,call,callbacks,directory,sendCount,change,restart}){
+  const read = r=>{assert(!r.error && !r.result.isError,JSON.stringify(r));return JSON.parse(r.result.content[0].text)};
+  const initial=await page.evaluate(()=>window.beings.snapshot());
+  const {endpoint,workspace}=initial.settings;
+  const scene=initial.chatScene.scene_id;
+  const item=await chat.step(page,'Create review task',async meta=>read(await call('', 'portal_work',{operation:'task.create',input:{title:'Check current delivery'}},meta)));
+  const before=sendCount();
+  const name='Old draft '+randomUUID();
+  await page.evaluate(async ({endpoint,scene,name})=>{
+    const db=await new Promise((resolve,reject)=>{
+      const request=indexedDB.open('portal-scene-outbox',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('sends',{keyPath:'id'});
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    });
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction('sends','readwrite');
+      tx.objectStore('sends').put({id:crypto.randomUUID(),endpoint,scene:{sceneId:scene},text:name,
+        files:[{name:'legacy.png',size:1,type:'image/png',base64:'eA==',blob:new Blob(['x'])}],createdAt:Date.now(),phase:'sending'});
+      tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    });
+    db.close();
+  },{endpoint,scene,name});
+  const folder=path.join(directory,'profile','work-projects','items');
+  const file=key=>path.join(folder,createHash('sha256').update(key).digest('hex')+'.json');
+  const active=file(JSON.stringify([initial.deliveryScope.slice('direct:'.length),endpoint]));
+  const legacy=file(endpoint);
+  const taskId='sub_'+randomUUID().replaceAll('-','');
+  const oldId='work_'+randomUUID();
+  page=await restart(async()=>{
+    const data=JSON.parse(await readFile(active,'utf8'));
+    const work=data.items.find(row=>row.id===item.id);
+    await writeFile(legacy,JSON.stringify({items:[{...work,id:oldId,title:'Historical item'}],results:[],pending:[],since:1}));
+    const run={resultId:taskId,taskId,executor:'internal',status:'done',at:Date.now(),planVersion:1,deliveryVersion:1,files:[]};
+    Object.assign(work,{stage:'review',runIds:[taskId],executions:[run],handoff:{id:randomUUID(),status:'armed',sceneId:scene,executor:'being',instruction:'verify'}});
+    data.results.push({...run,id:taskId,workItemId:work.id,sceneId:scene,title:'Check current delivery',summary:'ready for review'});
+    await writeFile(active,JSON.stringify(data));
+  });
+  await page.getByRole('button',{name:'确认归属并导入',exact:true}).click();
+  await waitForChatReady(page);
+  await page.getByRole('button',{name:'将旧版待发送记录恢复为草稿'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'将旧版待发送记录恢复为草稿'}).click();
+  await page.locator('.composer-queue-item').filter({hasText:name}).waitFor();
+  assert.equal(sendCount(),before);
+  for(let n=0;n<100 && !callbacks.length;n++)await delay(100);
+  assert.equal(callbacks.length,1);
+  const {submission,body}=callbacks[0];
+  assert(submission && !JSON.stringify(body).includes(submission));
+  const meta={scene_id:scene,portal_submission:submission,portal_step:'review'};
+  const get=id=>call('','portal_work',{operation:'task.get',id},meta);
+  assert(JSON.stringify(read(await get(item.id))).includes(item.id));
+  assert((await get(oldId)).result.isError);
+  assert((await call('','portal_work',{operation:'task.list'},meta)).result.isError);
+  assert((await call('','portal_file_list',{path:workspace},meta)).result.isError);
+  const input={item_id:item.id,resultId:taskId,expectedVersion:1};
+  read(await call('','portal_work',{operation:'delivery.review-start',input},meta));
+  read(await call('','portal_work',{operation:'delivery.accept',input},meta));
+  const data=JSON.parse(await readFile(active,'utf8'));
+  assert.equal(data.items.find(row=>row.id===item.id).stage,'done');
+  assert.equal(data.items.filter(row=>row.id===oldId).length,1);
+  assert.equal(JSON.parse(await readFile(legacy,'utf8')).items.length,1);
+  console.log('PASS explicit history claim, held attachment draft and task-bound v2 callback review');
+  const rotated=await change('another-token');
+  assert.notEqual(rotated.deliveryScope,initial.deliveryScope);
+  assert.equal(rotated.settings.workspace,workspace);
+  page=await restart();
+  await waitForChatReady(page);
+  assert.equal((await page.evaluate(()=>window.beings.snapshot())).settings.workspace,workspace);
+  assert.equal(await page.locator('.composer-queue-item').count(),0);
+  assert.equal(sendCount(),before);
+  assert.equal(callbacks.length,1);
+  console.log('PASS explicit shared dedicated workspace, independent new owner and no replay');
+}

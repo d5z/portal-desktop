@@ -218,6 +218,9 @@ export class PortalSupervisor extends EventEmitter {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
         HEART_PORTAL_PERMISSION_SUBJECT: permissionSubject(connection),
         HEART_PORTAL_WORKSPACE: settings.workspace,
+        HEART_PORTAL_SHARED_WORKSPACE: connection.sharedWorkspace
+          ? JSON.stringify(connection.sharedWorkspace)
+          : '',
         HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
         PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',

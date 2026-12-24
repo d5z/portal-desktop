@@ -18,6 +18,7 @@ export function publicSceneTasks(
   scenes: Set<string>,
   secrets: string[] = [],
   subject?: string,
+  all = false,
 ): SceneTask[] {
   const tasks = (document as { tasks?: unknown })?.tasks;
   if (!Array.isArray(tasks)) return [];
@@ -34,7 +35,7 @@ export function publicSceneTasks(
         (statuses.has(task.status) || task.status === 'waiting_approval') &&
         Number.isFinite(task.created_ms),
     )
-    .slice(-200)
+    .slice(all ? 0 : -200)
     .map((task) => ({
       ...(task.scene_id && CALLBACK_STATES.includes(task.callback)
         ? {
@@ -236,13 +237,14 @@ export class SceneTaskObserver {
       }
     }
   }
-  async read(subject?: string) {
+  async read(subject?: string, all = false) {
     try {
       return publicSceneTasks(
         JSON.parse(await readFile(this.file, 'utf8')),
         this.scenes(),
         this.secrets(),
         subject,
+        all,
       );
     } catch {
       return [];

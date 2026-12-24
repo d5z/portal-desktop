@@ -1,3 +1,5 @@
+import { WorkCallbacks } from './callback-scope';
+import { claimHistory } from './legacy';
 import { realpath } from 'node:fs/promises';
 import { WorkPermissions, type WorkReview, type SandboxRequest } from './permissions';
 import { t } from '../locales/work';
@@ -82,6 +84,10 @@ const workResources = [
 
 /** Work reads the existing ledger; writes go to the selected Portal's bounded HTTP API. */
 export class WorkNetwork {
+  readonly callbacks = new WorkCallbacks();
+  callbackSubmission(id: string, scene: string) {
+    return this.callbacks.resolve(id, scene, (owner) => this.isCurrentRuntime(owner));
+  }
   bridge?: AgentBridge;
   internalExecutionEnabled?: () => Promise<boolean>;
   setInternalExecution?: (endpoint: string, enabled: boolean) => Promise<void>;
@@ -413,6 +419,42 @@ export class WorkNetwork {
 
   saveSplit(...args: Parameters<WorkItems['saveSplit']>) {
     return this.state.items.saveSplit(...args);
+  }
+
+  private historyChecks = new Set<string>();
+  async recoverHistory(
+    confirm: (ledger: boolean) => Promise<boolean>,
+    legacyTasks: () => Promise<{ directory: string; tasks: SceneTask[] } | undefined>,
+  ) {
+    const ctx = this.state;
+    const owner = ctx.current();
+    const { endpoint, subject } = owner;
+    if (!endpoint || !subject || !owner.pid || this.workspacePaused) return;
+    const check = () => {
+      if (this.workspacePaused || !this.isCurrentRuntime(owner))
+        throw new AgentError(t('connectionChanged'), 409);
+    };
+    const key = JSON.stringify([subject, endpoint, owner.connectionRevision]);
+    if (this.historyChecks.has(key)) return;
+    this.historyChecks.add(key);
+    try {
+      await claimHistory(ctx, endpoint, endpoint, () => confirm(false), check);
+      check();
+      const source = await legacyTasks();
+      check();
+      if (source?.tasks.length)
+        await claimHistory(
+          ctx,
+          endpoint,
+          JSON.stringify(['ledger', source.directory]),
+          () => confirm(true),
+          check,
+          source.tasks,
+        );
+    } catch (error) {
+      if (!this.isCurrentRuntime(owner)) this.historyChecks.delete(key);
+      throw error;
+    }
   }
 
   async collectResults() {

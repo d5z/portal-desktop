@@ -388,3 +388,16 @@ it('never downgrades inconsistent replacement requests to live-mode access', asy
   }
   expect(prompt).not.toHaveBeenCalled();
 });
+
+it('keeps the guarded diff and digest alongside a literal replacement preview', async () => {
+  const prompt=vi.fn(async()=>true);
+  const approval=new ToolApproval(prompt);
+  const digest='a'.repeat(64);
+  for(const args of [{content:'revised'},{old_text:'draft',new_text:'revised'}]) {
+    const input={...request,args:JSON.stringify({tool:'content' in args?'portal_file_write':'portal_file_edit',
+      workspace:'/work',isolation:'file-scope',target:'/work/document',confirmReplacement:true,
+      arguments:{...args,path:'document',expected_sha256:digest,diff:{line:1,before:'draft',after:'revised'}}})};
+    expect(await approval.request(input,new AbortController().signal)).toBe('allow-once');
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({detail:expect.stringMatching(/\n"revised"\n\n[\s\S]*"before": "draft"[\s\S]*"expected_sha256": "a{64}"/)}));
+  }
+});

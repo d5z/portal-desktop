@@ -1,3 +1,4 @@
+import { directScopePrefix } from '../../../shared/chat/history';
 import { imageMessageId, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { directImage, imagePreviews } from '../attachments/services/image-previews';
 import { HistoryCache } from '../history/history-cache';
@@ -128,9 +129,9 @@ export function createSceneOutbox(
       ? commonText('retry')
       : t('retryAttachmentProcessing');
     entry.message.retry = async () => {
-      saved.phase = 'queued';
-      saved.error = undefined;
-      await queueStore.write(saved);
+      const next = { ...saved, phase: 'queued' as const, recovered: undefined, error: undefined };
+      await queueStore.write(next);
+      Object.assign(saved, next);
       entry.message.retry = undefined;
       entry.message.queueNotice = undefined;
       scheduleDrain();
@@ -812,7 +813,7 @@ export function createSceneOutbox(
       label: 'you',
       queuePhase: 'removed',
       queueNotice:
-        row.phase === 'sending'
+        row.phase === 'sending' || row.recovered === 'uncertain'
           ? t('removedSceneUnknown', { source })
           : t('removedSceneDraft', { source }),
       attachmentUploads: row.files.map(({ name, type, size, blob }) => ({
@@ -840,8 +841,11 @@ export function createSceneOutbox(
     state.removedSceneDrafts.push(message);
   }
 
-  async function restore(sessionFor: (scene: MessageScene) => SceneSession) {
-    const saved = await queueStore.read();
+  async function restore(
+    sessionFor: (scene: MessageScene) => SceneSession,
+    rows?: SavedSceneSend[],
+  ) {
+    const saved = rows ?? (await queueStore.read());
     if (disposed) return;
     for (const row of saved) {
       // Never put an acknowledged upload back in the dispatch queue.
@@ -887,6 +891,11 @@ export function createSceneOutbox(
             : row.error || t('queueAttachmentFailed');
 
         offerAttachmentRetry(queued);
+        if (row.recovered) {
+          entry.message.queueNotice =
+            row.recovered === 'uncertain' ? t('legacySendUnknown') : t('legacySendDraft');
+          entry.message.retryLabel = t('sendRecoveredDraft');
+        }
       }
     }
   }
@@ -1080,6 +1089,15 @@ export function createSceneOutbox(
 
   return {
     restore,
+    async legacyDrafts(sessionFor: (scene: MessageScene) => SceneSession, claim: boolean) {
+      if (!state.desktop || !cacheScope.startsWith(directScopePrefix) || disposed) return false;
+      const rows = await queueStore.legacy(attachmentEndpoint, claim, () => !disposed);
+      if (claim && !disposed) {
+        await restore(sessionFor, rows);
+        publish();
+      }
+      return rows.length > 0;
+    },
     reconcile,
     send,
     preparingMessage,

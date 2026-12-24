@@ -489,23 +489,35 @@ export class ToolApproval {
     };
     const replacementDetails = () => {
       const args = value.arguments;
-      // Only present literal text as the result. Encodings and transforms stay visible.
+      // A digest and diff describe the guarded replacement, not a transform.
+      // Keep both alongside the literal preview. Encoded and truncated requests
+      // still show the full parameter block.
+      const { diff, expected_sha256, ...literal } = args;
+      const evidence =
+        diff !== undefined || expected_sha256 !== undefined
+          ? '\n\n' +
+            t('replacementParameters', { args: JSON.stringify({ diff, expected_sha256 }, null, 2) })
+          : '';
       if (
         value.tool === 'portal_file_write' &&
         typeof args.content === 'string' &&
-        Object.keys(args).every((key) => key === 'path' || key === 'content')
+        Object.keys(literal).every((key) => key === 'path' || key === 'content')
       )
-        return t('replacementContent', { content: JSON.stringify(args.content) });
+        return t('replacementContent', { content: JSON.stringify(args.content) }) + evidence;
       if (
         value.tool === 'portal_file_edit' &&
         typeof args.old_text === 'string' &&
         typeof args.new_text === 'string' &&
-        Object.keys(args).every((key) => key === 'path' || key === 'old_text' || key === 'new_text')
+        Object.keys(literal).every(
+          (key) => key === 'path' || key === 'old_text' || key === 'new_text',
+        )
       )
-        return t('replacementEdit', {
-          before: JSON.stringify(args.old_text),
-          after: JSON.stringify(args.new_text),
-        });
+        return (
+          t('replacementEdit', {
+            before: JSON.stringify(args.old_text),
+            after: JSON.stringify(args.new_text),
+          }) + evidence
+        );
       return t('replacementParameters', { args: JSON.stringify(args, null, 2) });
     };
     const detail = replacement

@@ -1,6 +1,16 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  legacySendUnknown: {
+    en: 'Delivery unknown. Check history before sending again to avoid duplicate actions.',
+    zh: '送达状态未知。请先核对历史记录，再决定是否重发，以免重复执行。',
+  },
+  legacySendDraft: {
+    en: 'Recovered draft. Send manually when ready.',
+    zh: '已恢复为草稿，需手动发送。',
+  },
+  sendRecoveredDraft: { en: 'Send draft', zh: '发送草稿' },
+
   conversationChanged: { en: 'The conversation has changed.', zh: '当前对话已切换。' },
   legacyHistoryUnavailable: {
     en: 'Previous chat history is unavailable.',

@@ -85,12 +85,23 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           ? { delivered: false, error: t('theTaskOrOriginalRunChanged') }
           : !ctx.host.sceneIds().includes(resume.sceneId)
             ? { delivered: false, error: t('missingSourceChat') }
-            : await sendPortalCallback(ctx, runtime, '/api/work/questions/answered', {
-                item_id: item.id,
-                question_id: question.id,
-                scene_id: resume.sceneId,
-                task_id: resume.taskId,
-              });
+            : await sendPortalCallback(
+                ctx,
+                runtime,
+                '/api/work/questions/answered',
+                {
+                  item_id: item.id,
+                  question_id: question.id,
+                  scene_id: resume.sceneId,
+                  task_id: resume.taskId,
+                },
+                ctx.host.callbacks.register(runtime, {
+                  itemId: item.id,
+                  questionId: question.id,
+                  taskId: resume.taskId,
+                  scene: resume.sceneId,
+                }),
+              );
       return {
         itemId: item.id,
         questionId: question.id,
@@ -265,6 +276,15 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           runtime,
           '/api/subagent/results',
           payload,
+          itemId && (workerResultId || resultIds?.[0])
+            ? ctx.host.callbacks.register(runtime, {
+                itemId,
+                scene: result.sceneId,
+                taskId: result.taskId,
+                ruleId: reviewRuleId,
+                resultId: workerResultId || resultIds![0],
+              })
+            : undefined,
         );
         return {
           itemId,
@@ -357,6 +377,7 @@ async function sendPortalCallback(
   runtime: WorkEndpoint,
   pathname: string,
   payload: object,
+  submissionId?: string,
 ) {
   let submitted = false;
   const response = await portalRequest(
@@ -367,6 +388,7 @@ async function sendPortalCallback(
     AbortSignal.timeout(30_000),
     {},
     {
+      submissionId,
       onSubmit: () => {
         submitted = true;
       },

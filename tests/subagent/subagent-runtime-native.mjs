@@ -2397,14 +2397,15 @@ try{
  // The receiving service may have applied the request before losing its reply.
  for(const name of ['callbackBusy','lostResponse']){
   const task=await run(name);
-  await until(async()=>(await call('portal_subagent_status',{task_id:task.task_id})).callback==='unconfirmed');
+  await until(async()=>(await call('portal_subagent_status',{task_id:task.task_id})).callback==='sent');
   const attempts=callbacks.filter(item=>item.task_id===task.task_id);
-  assert.equal(attempts.length,1);
+  assert.equal(attempts.length,2);
+  assert.deepEqual(attempts[0],attempts[1]);
   assert.equal(attempts[0].scene_id,'subagent-test-scene');
   assert(attempts[0].summary.includes('CASE_DONE:'+name));
-  assert.equal(await readFinal(task.task_id,1024,'unconfirmed'),'CASE_DONE:'+name);
+  assert.equal(await readFinal(task.task_id,1024,'sent'),'CASE_DONE:'+name);
  }
- report.cases.push({name:'callback-no-replay-after-503-and-lost-response',status:'done'});
+ report.cases.push({name:'callback-retry-after-503-and-lost-response',status:'done'});
  const unacknowledged=await run('holdAcknowledgement');
  await until(()=>callbacks.some(callback=>callback.task_id===unacknowledged.task_id));
  const load={brief:'CASE:orchestrationInterrupted Wait for a model response',request_id:'interrupted-fixture-launch'};
@@ -2448,12 +2449,13 @@ try{
  const lastEvent=JSON.parse(interruptedEvents.output.trim().split('\n').at(-1));
  assert.equal(lastEvent.kind,'finished');
  assert.equal(lastEvent.status,'interrupted');
- await until(async()=>(await call('portal_subagent_status',{task_id:unacknowledged.task_id})).callback==='unconfirmed');
- assert.equal(await readFinal(unacknowledged.task_id,1024,'unconfirmed'),'CASE_DONE:holdAcknowledgement');
+ await until(async()=>(await call('portal_subagent_status',{task_id:unacknowledged.task_id})).callback==='sent');
+ assert.equal(await readFinal(unacknowledged.task_id,1024,'sent'),'CASE_DONE:holdAcknowledgement');
  const replayed=callbacks.filter(callback=>callback.task_id===unacknowledged.task_id);
- assert.equal(replayed.length,1);
+ assert.equal(replayed.length,2);
+ assert.deepEqual(replayed[0],replayed[1]);
  for(const name of ['callbackBusy','lostResponse']){
-  assert.equal(callbacks.filter(c=>c.result?.brief?.startsWith('CASE:'+name)).length,1);
+  assert.equal(callbacks.filter(c=>c.result?.brief?.startsWith('CASE:'+name)).length,2);
  }
  const recoveredReceipt=await call('portal_subagent_spawn',load);
  assert.equal(recoveredReceipt.task_id,launchA.task_id);

@@ -48,6 +48,7 @@ function validBoundary(
 
 export async function createDesktopCommands(options: {
   deviceAction?(request: ClientCommandRequest, signal: AbortSignal): Promise<string>;
+  callbackSubmission?(id: string, scene: string): object | undefined;
   activeSubmission?(id: string, scene?: string, manual?: boolean): object | undefined;
   reviewWork?: import('../work/network').WorkNetwork['reviewWork'];
   sandboxActive?: import('../work/network').WorkNetwork['sandboxActive'];
@@ -204,7 +205,10 @@ export async function createDesktopCommands(options: {
       return options.deviceAction(request, signal);
     if (request.verb === 'chat-active')
       return Promise.resolve(
-        options.activeSubmission?.(request.args, request.sceneId) ? 'active' : 'expired',
+        options.activeSubmission?.(request.args, request.sceneId) ||
+          (request.sceneId && options.callbackSubmission?.(request.args, request.sceneId))
+          ? 'active'
+          : 'expired',
       );
     if (request.verb === 'sandbox-project') {
       const { subject, target, submission, manual } = JSON.parse(request.args);
@@ -336,7 +340,12 @@ export async function createDesktopCommands(options: {
         typeof command !== 'string'
       )
         throw new Error(t('invalidToolApprovalRequest'));
-      const submission = options.activeSubmission?.(id, request.sceneId, manual);
+      const resolveSubmission = () =>
+        options.activeSubmission?.(id, request.sceneId, manual) ??
+        (!manual && !shell && !workflowOnly
+          ? options.callbackSubmission?.(id, request.sceneId!)
+          : undefined);
+      const submission = resolveSubmission();
       if (!submission) throw new Error(t('approvalCancelled'));
       const confirmRequest = shell && manual && body.chatSource.confirmRequest === true;
       const title = t(manual ? 'selectChatSource' : 'submittedChatSource', { summary });
@@ -387,7 +396,7 @@ export async function createDesktopCommands(options: {
           },
           current: () =>
             (!fullAccess || store.currentAccess === 'full-access') &&
-            options.activeSubmission?.(id, request.sceneId, manual) === submission,
+            resolveSubmission() === submission,
         },
       );
     }

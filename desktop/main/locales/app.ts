@@ -19,6 +19,30 @@ export const messages = {
     en: "Couldn't check the background Portal. Try again later.",
     zh: '后台 Portal 状态读取失败，请稍后重试。',
   },
+  claimLegacyWork: {
+    en: 'Import older Work projects, tasks and results?',
+    zh: '是否导入旧版事项中的项目、任务和成果？',
+  },
+  claimLegacyTasks: {
+    en: 'Import older executor records as task history?',
+    zh: '是否将旧版执行器记录导入为历史任务？',
+  },
+  claimHistoryDetail: {
+    en: 'Confirm these local records belong to the current account at {endpoint}. Originals will be kept. No permissions or automatic actions will be restored.',
+    zh: '请确认这些本机记录属于 {endpoint} 当前登录的账号。原始记录会保留，不会恢复旧授权或自动执行任务。',
+  },
+  claimHistory: { en: 'Confirm ownership and import', zh: '确认归属并导入' },
+  workspaceChoice: { en: 'Workspace', zh: '工作目录' },
+  changedCredential: {
+    en: 'The direct credentials changed. Which workspace should this identity use?',
+    zh: '直连凭据已更换。请选择这个身份要使用的工作目录。',
+  },
+  useIdentityFolder: { en: 'Use this identity’s own workspace', zh: '使用该身份的独立目录' },
+  reuseFolder: { en: 'Continue with this folder', zh: '沿用原目录' },
+  confirmReuseFolder: {
+    en: 'Allow the new identity to use this folder? The previous identity keeps its own access. No files will move. Review permissions separately for the new identity.',
+    zh: '确认允许新身份使用此目录？旧身份保留原有访问权，文件不会移动。新身份的文件权限须单独授权。',
+  },
   cancel: { en: 'Cancel', zh: '取消' },
   clearCache: { en: 'Clear cache', zh: '清理缓存' },
   webCacheSize: {

@@ -23,11 +23,25 @@ const sceneStops = process.argv.includes('--scene-endings') ? [] : undefined;
 const deviceNotices = process.argv.includes('--device-notices');
 const sceneOutbox = !!sceneStops || process.argv.includes('--scene-outbox') || deviceNotices;
 const queuedChat = process.argv.includes('--queued-chat');
+const historyTest = process.argv.includes('--permission-history');
+const callbacks=[];
+let sentMessages=0;
 const lostChat = process.argv.includes('--lost-chat');
 let expectedToken = 'permission-test';
 const receivedChat = [], sceneReplies = [];
 const server = createServer((req,res) => {
   const url = new URL(req.url,'http://localhost');
+  if(historyTest && req.method==='POST' && url.pathname.endsWith('/api/callback')) {
+    let data='';
+    req.setEncoding('utf8');
+    req.on('data',chunk=>{data+=chunk});
+    req.on('end',()=>{
+      callbacks.push({submission:req.headers['x-portal-submission'],body:JSON.parse(data)});
+      res.writeHead(202);res.end('{}');
+    });
+    return;
+  }
+  if(historyTest && req.method==='POST' && url.pathname.endsWith('/api/chat/stream')) sentMessages++;
   if(sceneStops && req.method==='POST' && url.pathname.endsWith('/api/stop')){
     let data='';
     req.setEncoding('utf8');
@@ -124,7 +138,7 @@ validation: try {
   await page.evaluate(settings => window.beings.save(settings), {
     connectionLink: `http://127.0.0.1:${server.address().port}/fixture/?token=permission-test`,
     portalConfigPath:localTools?await toolProfile(directory,workspace):undefined,
-    portalName: 'permission-test', workspace, backgroundEnabled: background,
+    portalName: 'permission-test', workspace:historyTest?'':workspace, backgroundEnabled: background,
     autoStart: true, allowExec: true, kitsEnabled: false, permissionMode: 'supervised',
   });
   await waitForChatReady(page);
@@ -294,13 +308,41 @@ validation: try {
     }
     break validation;
   }
+  if(historyTest){
+    const {verifyHistory}=await import('./permission-history.mjs');
+    await verifyHistory({page,chat,call,callbacks,directory,sendCount:()=>sentMessages,
+      change:async token=>{
+        expectedToken=token;
+        const before=relayGeneration;
+        const result=page.evaluate(async link=>window.beings.save({... (await window.beings.snapshot()).settings,connectionLink:link}),
+          'http://127.0.0.1:'+server.address().port+'/fixture/?token='+token);
+        for (let i=0;i<2;i++) {
+          await page.getByRole('button',{name:'沿用原目录',exact:true}).click();
+          if(!i)await page.getByText(/确认允许新身份使用此目录/).waitFor();
+        }
+        const next=await result;
+        await reconnectedAfter(before);
+        return next;
+      },
+      restart:async(seed)=>{
+        await application.close();
+        if(seed)await seed();
+        const before=relayGeneration;
+        await launch();
+        await reconnectedAfter(before);
+        return page;
+      }});
+    break validation;
+  }
   const switchDirect = async token => {
     const before=relayGeneration;
     expectedToken=token;
-    const result=await page.evaluate(async link=>{
+    const pendingSave=page.evaluate(async link=>{
       const {settings}=await window.beings.snapshot();
       return window.beings.save({...settings,connectionLink:link});
     },'http://127.0.0.1:'+server.address().port+'/fixture/?token='+token);
+    await page.getByRole('button',{name:'使用该身份的独立目录',exact:true}).click();
+    const result=await pendingSave;
     await reconnectedAfter(before);
     return result.deliveryScope;
   };
@@ -753,8 +795,11 @@ validation: try {
   await assert.rejects(access(path.join(workspace,'refused.txt')));
   assert.equal(prompts,supervisedPrompts+4);
 
-  const existing = 'after-restart.txt';
+  // Ordinary writes above use the directory review. A protected file still
+  // requires a fresh replacement decision bound to its exact contents.
+  const existing = '.env.test';
   const original = path.join(workspace, existing);
+  await writeFile(original,'second');
   const overwrite = (content, allow, expectError, inspect) =>
     review('portal_file_write', {path: existing, content}, allow, expectError, async dialog => {
       const text = await dialog.innerText();

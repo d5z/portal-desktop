@@ -1,3 +1,4 @@
+import { WorkCallback } from './callback-scope';
 import { submittedWorkSplits } from '../../shared/work/split';
 import { marked } from 'marked';
 import { workDraftReference } from '../../shared/work/draft';
@@ -352,7 +353,9 @@ async function checkResource(
       ? await ctx.host.readTasks()
       : await workSnapshot(ctx, true);
     if (snapshot.endpoint !== owner.endpoint) throw changed();
-    if (!snapshot.tasks.some((row) => row.id === id)) throw new AgentError(t('taskNotFound'), 404);
+    const task = snapshot.tasks.find((row) => row.id === id);
+    if (!task) throw new AgentError(t('taskNotFound'), 404);
+    return task;
   }
 }
 
@@ -581,6 +584,14 @@ export class WorkPermissions {
       if (!review.current()) throw changed();
     };
     check();
+    let callback: ReturnType<WorkCallback['authorize']>;
+    if (review.submission instanceof WorkCallback) {
+      if (typeof command !== 'string' || !owner.subject || review.submission.event.scene !== scene)
+        throw changed();
+      callback = review.submission.authorize(await ctx.items.read(owner.endpoint), command);
+      check();
+      if (!callback) throw changed();
+    }
     const binding = workRuns.get(review.submission);
     let decisions = this.decisions.get(review.submission);
     if (!decisions) {
@@ -614,17 +625,23 @@ export class WorkPermissions {
         receipt = key(command);
       const previous = receipt ? decisions.receipts.get(receipt) : undefined;
       if (!review.workflowOnly && previous !== undefined) return previous;
+      let internalAnswer = false;
       if (
         previous === undefined &&
         'resource' in policy &&
         policy.resource &&
         policy.access !== 'dispatch'
       ) {
-        await checkResource(ctx, owner, policy.resource);
+        const task = await checkResource(ctx, owner, policy.resource);
+        // Only the original built-in run may resume without an extra operation
+        // prompt. withContinuation validates the saved answer again at dispatch.
+        if (callback === 'continue' && task?.sceneId !== scene) throw changed();
+        internalAnswer =
+          callback === 'continue' && !!task && !task.executor && task.id.startsWith('sub_');
         check();
       }
       // Paging inherits the originating resource, never a caller-supplied type.
-      let internal = policy.internal;
+      let internal = policy.internal || internalAnswer;
       if (policy.kind === 'read' && policy.operation === 'run.page') {
         const saved = ctx.contexts.get(policy.snapshot);
         if (!saved || saved.endpoint !== owner.endpoint || saved.expires < Date.now())
@@ -669,7 +686,9 @@ export class WorkPermissions {
       };
       if (policy.kind === 'directory' || policy.kind === 'impact') return perform(scoped ?? review);
       if (scoped) return perform(scoped);
-      if (trusted && internal) return perform(review);
+      if (trusted && internalAnswer) return perform({ ...review, internalOnly: true });
+      if (trusted && (internal || callback === 'review' || callback === 'read'))
+        return perform(review);
       operation = policy.access;
       canSave = canSave && policy.named;
       if (policy.kind === 'read') boundary = [policy.operation, policy.args];

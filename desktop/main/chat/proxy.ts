@@ -3,6 +3,7 @@ import { deviceMessageHeader } from '../../shared/devices';
 import { permissionPlanHeader } from '../../shared/security';
 import { deliveryScopeHeader } from '../../shared/chat/history';
 import { t } from '../locales/chat';
+import { t as commonText } from '../../shared/locales/common';
 import { llmMethods, llmPaths } from '../../shared/llm';
 import { createHash, randomUUID } from 'node:crypto';
 import { attachmentRequestSignal } from '../../shared/files/attachments';
@@ -480,11 +481,11 @@ export class ChatProxy {
         }
         // Only the host creates a submission. Neither caller headers nor JSON
         // fields are used to associate a later Relay request with this send.
-        if (text.trim() && this.onSubmission) {
+        if ((text.trim() || message.content !== undefined) && this.onSubmission) {
           submission = await this.onSubmission(
             connection,
             scene.scene_id,
-            text,
+            text.trim() ? text : commonText('image'),
             controller.signal,
             request.headers.get(permissionPlanHeader) ?? undefined,
             request.headers.get(deviceMessageHeader) ?? undefined,

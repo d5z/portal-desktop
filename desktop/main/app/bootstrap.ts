@@ -4,7 +4,7 @@ import { localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from './events';
 import { clearClientCache } from './cache';
 import { rememberClientProfile } from './profile';
-import { registerConfirmationIpc } from './confirmation';
+import { registerConfirmationIpc, showConfirmation } from './confirmation';
 import { parseConnection } from '../chat/connection';
 import { HomeClient } from '../home/client';
 import type { HomeChat } from '../home/chat';
@@ -502,6 +502,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         if (!deviceAction) throw new Error(portalText('deviceDenied'));
         return deviceAction(request, signal);
       },
+      callbackSubmission: workNetwork.callbackSubmission.bind(workNetwork),
       activeSubmission: (id, scene, manual) => {
         const active = proxy.submissions.get(id);
         if (!active || active.scene !== scene || active.connection !== store.connection) return;
@@ -841,6 +842,28 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     workNetwork.internalExecutionEnabled = () =>
       readSubagentExecutionEnabled(directory, store.settings);
+    store.confirmWorkspaceReuse = async (folder) => {
+      const owner = lifecycle.window;
+      if (!owner || owner.isDestroyed()) throw new Error(t('workspaceChanged'));
+      const choice = await showConfirmation(owner, {
+        title: t('workspaceChoice'),
+        message: t('changedCredential'),
+        detail: folder,
+        buttons: [t('cancel'), t('useIdentityFolder'), t('reuseFolder')],
+      });
+      if (choice.response === 1) return false;
+      if (choice.response === 2 && owner === lifecycle.window && !owner.isDestroyed()) {
+        const consent = await showConfirmation(owner, {
+          title: t('workspaceChoice'),
+          message: t('confirmReuseFolder'),
+          detail: folder,
+          buttons: [t('cancel'), t('reuseFolder')],
+        });
+        if (consent.response === 1 && owner === lifecycle.window && !owner.isDestroyed())
+          return true;
+      }
+      throw new Error(t('cancel'));
+    };
     workNetwork.setInternalExecution = registerPortalIpc({
       handle,
       exclusive,
@@ -1003,8 +1026,27 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     desktopPlugins.registerIpc(handle, exclusive);
     registerDshIpc(handle, dshPlugins!, () => lifecycle.window);
-    const collectWork = () =>
+    const collectWork = () => {
       void workNetwork.collectResults().catch((error) => errorLog.report('work-results', error));
+      const owner = lifecycle.window;
+      if (
+        owner?.isVisible() &&
+        owner.webContents.getURL() === shellURL() &&
+        portal.state.phase === 'connected'
+      )
+        void workNetwork
+          .recoverHistory(async (ledger) => {
+            if (owner !== lifecycle.window || owner.isDestroyed()) return false;
+            const answer = await showConfirmation(owner, {
+              title: t('claimHistory'),
+              message: ledger ? t('claimLegacyTasks') : t('claimLegacyWork'),
+              detail: t('claimHistoryDetail', { endpoint: store.settings.endpoint }),
+              buttons: [t('cancel'), t('claimHistory')],
+            });
+            return owner === lifecycle.window && !owner.isDestroyed() && answer.response === 1;
+          }, chatIpc.legacyTasks)
+          .catch((error) => errorLog.report('work-history', error));
+    };
     const chatIpc = registerChatIpc({
       handle,
       directory,

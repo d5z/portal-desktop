@@ -740,6 +740,7 @@ export function createSceneRuntime(
     toggleSbs: () => owner.runtime.toggleSbs(),
     loadSbsState: () => owner.runtime.loadSbsState(),
     request: (path, init) => owner.runtime.request(path, init),
+    legacyDrafts: (claim) => outbox.legacyDrafts(sessionFor, claim),
     legacyHistoryAvailable: () => owner.runtime.legacyHistoryAvailable(),
     importLegacyHistory: () => owner.runtime.importLegacyHistory(),
     historySearchCache: () => owner.runtime.historySearchCache(),
