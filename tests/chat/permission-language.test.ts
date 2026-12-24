@@ -115,6 +115,22 @@ it.each([
   },
 );
 
+it.each(['zh', 'en'] as const)('avoids conflicting retry advice after revocation in %s', lang => {
+  initializeLocale(lang);
+  const detail = 'Tool error: Command revoked. Process exit unconfirmed.';
+  const finish = (content: string, next_action?: string) => {
+    const entry = newToolActivity([], { name: 'portal_exec', input: { command: 'example' } }, 'one', 1)!;
+    completeToolActivity([entry], { is_error: true, content, next_action });
+    return entry;
+  };
+  const revoked = finish(detail);
+  expect(permissionFeedback(revoked)).toContain(lang === 'zh' ? '勿重复操作' : 'Check the process');
+  expect(revoked.resultDetail).toBe(detail);
+  expect(revoked.nextAction).toBeUndefined();
+  expect(finish(detail, 'Inspect the existing process').nextAction).toBe('Inspect the existing process');
+  expect(finish('Command timed out').nextAction).toContain(lang === 'zh' ? '再试' : 'retrying');
+});
+
 it('distinguishes saved permission, skipped capture and unsent drafts from third-party output', () => {
   const entry = {
     type: 'tool',

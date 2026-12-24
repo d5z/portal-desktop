@@ -7,6 +7,7 @@ import {
   chatConnectorAction,
   connectorToolResults,
 } from '../../../shared/chat/connectors';
+import { permissionFeedback } from '../../shared/lib/permission-feedback';
 import type { ActivityEntry } from '../../shared/models/chat-activity';
 import { localFileReference } from '../../../shared/files/local';
 
@@ -261,11 +262,13 @@ export function completeToolActivity(
         : entry.exitCode !== undefined && entry.exitCode !== 0;
   entry.resultDetail = bounded(detail);
   if (typeof metadata.failure_code === 'string') entry.failureCode = metadata.failure_code;
-  entry.nextAction = entry.error
-    ? typeof metadata.next_action === 'string'
+  // Keep explicit guidance. A permission receipt may warn against repeating the command.
+  entry.nextAction =
+    entry.error && typeof metadata.next_action === 'string'
       ? bounded(metadata.next_action)
-      : t('retryCommandHint')
-    : undefined;
+      : undefined;
+  if (entry.error && entry.nextAction === undefined && permissionFeedback(entry) === undefined)
+    entry.nextAction = t('retryCommandHint');
   const errorCode =
     metadata.error_code ||
     object(metadata.error).code ||

@@ -2727,23 +2727,42 @@ it.each(['retired', 'superseded'])('keeps an unconfirmed desktop prefix when rep
   } finally { f.runtime.dispose(); }
 });
 
-it('keeps a desktop prefix separate when the stop names a different stream than the initial meta', async () => {
+it.each(
+  ['part elsewhere', 'part', '  part  '].flatMap(content =>
+    [false, true].flatMap(historyFirst =>
+      ['human-1', 'other'].map(stream_id => ({content, historyFirst, stream_id})),
+    ),
+  ),
+)('matches desktop echoes against the text and stop streams ($content, historyFirst=$historyFirst, stop=$stream_id)', async ({content, historyFirst, stream_id}) => {
   const f = await desktopAttempt();
   try {
-    const scene_id = 'room', stream_id = 'other';
+    const scene_id = 'room';
+    const sync = async () => {
+      f.history.push(
+        {seq: 1, role: 'user', scene_id, content: f.attempt.text},
+        {seq: 2, role: 'assistant', scene_id, from: 'final', stream_id, content},
+      );
+      await f.runtime.refreshHistory();
+    };
     f.emit('content_block_delta', {scene_id, delta: {text: 'part'}});
     await vi.advanceTimersByTimeAsync(20);
+    if (historyFirst) await sync();
     f.emit('message_stop', {scene_id, stream_id});
     f.setActive(null);
     f.closeStream();
     await vi.advanceTimersByTimeAsync(50);
-    f.history.push(
-      {seq: 1, role: 'user', scene_id, content: f.attempt.text},
-      {seq: 2, role: 'assistant', scene_id, from: 'final', stream_id, content: 'part elsewhere'},
-    );
-    await f.runtime.refreshHistory();
-    expect(replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being'))
-      .toMatchObject([{text: 'part'}, {text: 'part elsewhere', historySeq: 2}]);
+    if (!historyFirst) await sync();
+    const replies = replyBubbles(f.state.items).filter(i => i.kind === 'message' && i.role === 'being');
+    if (stream_id === 'human-1') {
+      expect(replies).toMatchObject([{historySeq: 2, persistedStreamId: stream_id}]);
+      expect(f.writes).toHaveBeenCalledWith(f.attempt.id);
+      return;
+    }
+    expect(replies).toMatchObject([
+      {text: 'part', textStreamId: 'human-1'},
+      {historySeq: 2, persistedStreamId: stream_id},
+    ]);
+    expect(replies[0]).not.toHaveProperty('historySeq', 2);
     expect(f.writes).not.toHaveBeenCalledWith(f.attempt.id);
   } finally { f.runtime.dispose(); }
 });

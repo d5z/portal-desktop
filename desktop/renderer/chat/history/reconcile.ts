@@ -3,7 +3,12 @@ import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
 import { messageScene, sameDeliveryScene, stripSceneTransition } from '../models/scenes';
-import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
+import {
+  beingReplyBody,
+  hasReplyStreamConflict,
+  savedReplyFor,
+  streamCompletion,
+} from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
 import { messageReferences } from '../attachments/services/messages';
@@ -457,7 +462,7 @@ export function createHistoryReconciler(
         imageMessageId.test(history.attachmentRef ?? ''))
     )
       return message.attachmentRef === history.attachmentRef && message.sceneId === history.sceneId;
-    return texts.includes(text);
+    return !hasReplyStreamConflict(message) && texts.includes(text);
   }
 
   // Both the question and the final history row must be available. They can
