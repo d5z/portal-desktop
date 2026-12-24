@@ -49,7 +49,7 @@ export const messages = {
   reset: { zh: '清除浏览器数据', en: 'Clear browser data' },
   resetMessage: {
     zh: '清除云端 Chrome 的登录状态、网站数据和浏览记录？这会结束接管并重启浏览器，保留普通文件和连接器授权。',
-    en: 'Clear cloud Chrome sessions, site data and history? This ends manual control and restarts Chrome. Files and connector authorizations are kept.',
+    en: 'Clear cloud Chrome sign-in state, site data, and browsing history? This ends manual control and restarts Chrome. Regular files and connector authorizations are kept.',
   },
   resetPending: {
     zh: '已预约清理，开机或唤醒后生效。',

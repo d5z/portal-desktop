@@ -186,8 +186,8 @@ export const messages = {
   remove: { en: 'Delete', zh: '删除' },
   removeModelConfirm: { en: 'Delete “{name}” from this computer?', zh: '从本机删除「{name}」？' },
   noVerifiedModels: {
-    en: 'Add a custom model to use it alongside self-hosted models.',
-    zh: '自部署模型可直接使用。添加自定义模型后，可在默认模型和任务中选用。',
+    en: 'No custom models yet. Add one to use it as the default or select it for a task.',
+    zh: '还没有自定义模型。添加后，可在默认模型和任务中选用。',
   },
   profileSaved: { en: 'Model verified and saved.', zh: '模型验证成功，已保存。' },
   defaultSaved: { en: 'Default model verified and updated.', zh: '验证成功，已更换默认模型。' },
