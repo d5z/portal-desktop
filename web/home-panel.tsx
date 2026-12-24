@@ -1,3 +1,5 @@
+import { CloudDataPanel } from '../desktop/renderer/home/components/cloud-data';
+import { webCloudData } from './cloud-data';
 import { t as privacy } from '../desktop/renderer/locales/privacy';
 import styles from './computer-actions.module.scss';
 import {
@@ -16,7 +18,18 @@ import { isFeishuEntry } from '../desktop/renderer/connectors/models/catalog';
 import { createFeishuClient } from './feishu';
 import { phoneQuery } from './viewport';
 import { t as common } from '../desktop/renderer/shared/locales/common';
-import { lazy, Suspense, useEffect, useState, useRef, type ReactNode, type Ref } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useRef,
+  type ReactNode,
+  type Ref,
+  type KeyboardEvent,
+} from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
 import { PortalError } from './portal';
@@ -50,7 +63,8 @@ export function HomePanel({
   closeButtonRef,
   profile,
   details,
-  actions,
+  openModels,
+  openPrivacy,
   openApps,
   overlay = false,
   onSectionChange,
@@ -59,7 +73,8 @@ export function HomePanel({
 }: {
   signOut?: () => void;
   profile?: ReactNode;
-  actions?: ReactNode;
+  openModels?(): void;
+  openPrivacy?(): void;
   openApps?(): void;
   town?: TownModel;
   embedded?: boolean;
@@ -71,16 +86,29 @@ export function HomePanel({
   close: () => void;
   closeButtonRef?: Ref<HTMLButtonElement>;
 }) {
-  const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer'>(
+  const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer' | 'cloud'>(
     details ? 'profile' : 'apps',
   );
+  const cloudOpen = section === 'cloud';
+  const cloudEntry = useRef<HTMLButtonElement>(null);
+  const cloudBack = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (cloudOpen) {
+      cloudBack.current?.focus();
+      returnFocus.current = true;
+    } else if (returnFocus.current) {
+      cloudEntry.current?.focus();
+      returnFocus.current = false;
+    }
+  }, [cloudOpen]);
   const needsHome = section === 'computer';
   const [refresh, setRefresh] = useState(0);
   const [me, setMe] = useState<HomeIdentity>();
   const [error, setError] = useState('');
   const [backward, setBackward] = useState(false);
   const selectSection = (next: typeof section) => {
-    const order = ['profile', 'apps', 'library', 'computer'];
+    const order = ['profile', 'apps', 'cloud', 'library', 'computer'];
     setBackward(order.indexOf(next) < order.indexOf(section));
     if (next === 'profile' || next === 'library') {
       setMe(undefined);
@@ -114,20 +142,48 @@ export function HomePanel({
       <Icon name="refresh" size={17} />
     </button>
   );
-  const content = (
-    <>
-      {!embedded && (
-        <div className="dialog-heading">
-          <h2 id="web-home-title">Being Home</h2>
-          {details && needsHome && refreshButton}
-          <button
-            ref={closeButtonRef}
-            className="close"
-            aria-label={t('closeHome')}
-            onClick={close}
-          />
-        </div>
+  const backOnEscape = (event: KeyboardEvent) => {
+    if (cloudOpen && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      selectSection('profile');
+    }
+  };
+  const heading = !embedded && (
+    <div className="dialog-heading">
+      {cloudOpen && (
+        <button
+          type="button"
+          className="home-refresh"
+          ref={cloudBack}
+          aria-label={appText('backToProfile')}
+          onClick={() => selectSection('profile')}
+        >
+          <Glyph name="back" width="16" height="16" />
+        </button>
       )}
+      <h2 id="web-home-title">{cloudOpen ? privacy('manage') : 'Being Home'}</h2>
+      {details && needsHome && refreshButton}
+      <button ref={closeButtonRef} className="close" aria-label={t('closeHome')} onClick={close} />
+    </div>
+  );
+  const content = cloudOpen ? (
+    <>
+      {heading}
+      <div className="dialog-body web-cloud-data" data-no-swipe key="cloud">
+        <WebCloudData
+          key={JSON.stringify([
+            connection.endpoint,
+            connection.portalAccount?.user,
+            connection.beingId,
+          ])}
+          connection={connection}
+        />
+      </div>
+    </>
+  ) : (
+    <>
+      {heading}
       <div className="dialog-body">
         {details && (
           <>
@@ -167,7 +223,21 @@ export function HomePanel({
                   {appText('appSettings')}
                   <Glyph name="chat-chevron-right" />
                 </button>
-                {actions}
+                <button onClick={openModels}>
+                  <Glyph name="lucide-layers" />
+                  {common('modelSettings')}
+                  <Glyph name="chat-chevron-right" />
+                </button>
+                <button ref={cloudEntry} onClick={() => selectSection('cloud')}>
+                  <Glyph name="lucide-folder" />
+                  {privacy('manage')}
+                  <Glyph name="chat-chevron-right" />
+                </button>
+                <button onClick={openPrivacy}>
+                  <Glyph name="lucide-shield-check" />
+                  {appText('privacy')}
+                  <Glyph name="chat-chevron-right" />
+                </button>
               </div>
             </div>
           ) : section === 'library' ? (
@@ -217,13 +287,18 @@ export function HomePanel({
   );
   if (embedded) return <div className="web-home-inline">{content}</div>;
   return !overlay ? (
-    <aside className="web-home web-home-docked" aria-labelledby="web-home-title">
+    <aside
+      onKeyDown={backOnEscape}
+      className="web-home web-home-docked"
+      aria-labelledby="web-home-title"
+    >
       {content}
     </aside>
   ) : (
     <Dialog
       open
       id="web-home-dialog"
+      onKeyDown={backOnEscape}
       onClose={close}
       aria-labelledby="web-home-title"
       className="web-home web-home-docked"
@@ -231,6 +306,11 @@ export function HomePanel({
       {content}
     </Dialog>
   );
+}
+
+function WebCloudData({ connection }: { connection: WebConnection }) {
+  const source = useMemo(() => webCloudData(connection), [connection]);
+  return <CloudDataPanel source={source} />;
 }
 
 function Apps({ connection, town }: { connection: WebConnection; town?: TownModel }) {

@@ -33,6 +33,7 @@ export const installURL = (connection: WebConnection, release: string) =>
 
 export type HomeIdentity = {
   user: { id: string };
+  username?: string;
   being: { id: string; display_name: string } | null;
   computer_enabled: boolean;
   storage?: { status: string } | null;
@@ -49,13 +50,13 @@ export function currentConnection(expected: WebConnection) {
 }
 
 // Use the browser's Home session only. Never forward Loom credentials or follow a login redirect.
-export async function homeRequest<T>(
+export async function homeResponse(
   path: string,
   signal: AbortSignal,
   method = 'GET',
   body?: unknown,
   key?: string,
-): Promise<T> {
+) {
   if ((await loadDeployment()).portal) throw Error(t('homeUnavailable'));
   const base = HOME_BASE_URL + '/v1/me';
   const target = new URL(HOME_BASE_URL + path);
@@ -82,6 +83,11 @@ export async function homeRequest<T>(
       code: path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error,
     });
   }
+  return response;
+}
+
+export async function homeRequest<T>(...args: Parameters<typeof homeResponse>): Promise<T> {
+  const response = await homeResponse(...args);
   // Match portalRequest for successful actions that return no JSON body.
   const value: unknown = response.status === 204 ? {} : await response.json();
   return value as T;
@@ -116,6 +122,7 @@ export async function appIdentity(connection: WebConnection, signal: AbortSignal
   const profile = me.being.id;
   return {
     user: { id: account.user },
+    username: me.username,
     lifecycle: me.lifecycle as HomeIdentity['lifecycle'],
     storage: me.storage as HomeIdentity['storage'],
     being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },

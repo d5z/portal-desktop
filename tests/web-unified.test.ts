@@ -1,4 +1,5 @@
 import { afterEach, it, expect, vi } from 'vitest';
+import { webCloudData } from '../web/cloud-data';
 import { parseDeployment } from '../web/deployment';
 import { login, portalConnection, portalRequest } from '../web/portal';
 
@@ -14,6 +15,64 @@ const settings = {
 const parse = (data: unknown) => parseDeployment(data, 'https://www.example.test').portal!;
 const portal = parse(settings);
 afterEach(() => vi.unstubAllGlobals());
+it('checks the cloud preview again before writing and stores only the accepted receipt', async () => {
+  const connection = portalConnection(
+    portal,
+    'user',
+    { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
+    vi.fn(),
+  );
+  const source = webCloudData(connection);
+  const signal = AbortSignal.timeout(3000);
+  const action = 'close_filesystem';
+  const lifecycle = {
+    revision: crypto.randomUUID(),
+    computer: 'enabled',
+    filesystem: 'enabled',
+    allowed_actions: [action],
+    impacts: [
+      { action, will_close: ['computer'], will_erase: ['work'], will_keep: [], irreversible: true },
+    ],
+  };
+  const me = { user: { id: 'user' }, being: { id: 'profile', being_id: 'b' }, lifecycle };
+  const receipt = {
+    action,
+    id: crypto.randomUUID(),
+    phase: 'drain',
+    status: 'pending',
+    error_code: null,
+  };
+  const setItem = vi.fn();
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem });
+  const writes: RequestInit[] = [];
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    if (init.method === 'GET') return Response.json(me);
+    writes.push(init);
+    expect(url.href).toBe(settings.homeApi + 'v1/me/filesystem/close');
+    return Response.json({ ...receipt, extra: 'ignored' }, { status: 202 });
+  });
+  const { contextVersion } = await source.refresh(signal);
+  const submit = (revision: string) =>
+    source.submit(
+      contextVersion!,
+      action,
+      { revision, confirmed: true, current_password: 'test' },
+      signal,
+    );
+  await expect(submit(crypto.randomUUID())).rejects.toMatchObject({ code: 'stale_revision' });
+  me.being.id = 'another-profile';
+  await expect(submit(lifecycle.revision)).rejects.toMatchObject({ code: 'home_session_changed' });
+  expect(writes).toHaveLength(0);
+  me.being.id = 'profile';
+  await submit(lifecycle.revision);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].method).toBe('POST');
+  const headers = new Headers(writes[0].headers);
+  expect(headers.get('X-Being-Expected-User')).toBe('user');
+  expect(headers.has('Idempotency-Key')).toBe(true);
+  expect(JSON.parse(setItem.mock.calls[0][1])).toEqual(receipt);
+});
+
 it('requires complete configuration and the registered site origin', () => {
   expect(portal.home).toBe(settings.accountBase);
   for (const key of ['homeApi', 'issuer', 'clientId', 'accountBase', 'portalBase']) {

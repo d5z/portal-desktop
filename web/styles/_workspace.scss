@@ -462,6 +462,15 @@ dialog#web-home-dialog[open] {
   .dialog-body {
     overscroll-behavior: contain;
   }
+  .web-cloud-data {
+    button,
+    input {
+      min-height: 44px;
+    }
+    input {
+      font-size: 16px;
+    }
+  }
   .being-tabs {
     margin-top: 14px;
     button {

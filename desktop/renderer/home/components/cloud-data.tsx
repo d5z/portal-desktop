@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeAPI, HomeState } from '../../../shared/home/api';
 import { impactFor, type ResourceAction } from '../../../shared/home/privacy';
 import { t } from '../../locales/privacy';
@@ -41,11 +41,52 @@ const resourceLabels = () => {
   return (name: string) => names.get(name) ?? name;
 };
 
+type CloudState = Pick<
+  HomeState,
+  | 'revision'
+  | 'binding'
+  | 'contextVersion'
+  | 'username'
+  | 'lifecycle'
+  | 'resourceProgress'
+  | 'resourceUnsaved'
+  | 'pending'
+  | 'error'
+>;
+
+type CloudConfirmation = { confirmed: true; revision: string; current_password?: string };
+
+export interface CloudDataSource {
+  subscribe?: (receive: (state: CloudState) => void) => () => void;
+  refresh(signal: AbortSignal): Promise<CloudState>;
+  submit(
+    context: string,
+    action: ResourceAction,
+    body: CloudConfirmation,
+    signal: AbortSignal,
+  ): Promise<unknown>;
+}
+
 export function CloudData({ api }: { api: HomeAPI }) {
+  const source = useMemo<CloudDataSource>(
+    () => ({
+      subscribe: (receive) => api.subscribe(receive),
+      refresh: () => api.refreshComputer(),
+      submit: (context, action, body) => privacyRequest(api, context, action, body),
+    }),
+    [api],
+  );
+  return <CloudDataPanel source={source} />;
+}
+
+export function CloudDataPanel({ source }: { source: CloudDataSource }) {
   const label = resourceLabels();
-  const [state, setState] = useState<HomeState>();
+  const [state, setState] = useState<CloudState>();
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lifetime = useRef<AbortController | null>(null);
+  const reading = useRef(false);
   const progress = state?.resourceProgress;
   const lifecycle = state?.lifecycle;
   const waiting =
@@ -53,33 +94,47 @@ export function CloudData({ api }: { api: HomeAPI }) {
     [lifecycle?.computer, lifecycle?.filesystem].some(
       (value) => value === 'closing' || value === 'opening',
     );
+  const receive = useCallback((next: CloudState) => {
+    setState((previous) =>
+      previous && (previous.revision ?? 0) > (next.revision ?? 0) ? previous : next,
+    );
+  }, []);
+  const refresh = useCallback(async () => {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || reading.current) return;
+    reading.current = true;
+    setRefreshing(true);
+    try {
+      const next = await source.refresh(signal);
+      if (signal.aborted) return;
+      receive(next);
+      setError('');
+    } catch (e) {
+      if (!signal.aborted) setError(e instanceof PrivacyError ? e.message : t('unknown'));
+    } finally {
+      if (!signal.aborted) {
+        reading.current = false;
+        setRefreshing(false);
+      }
+    }
+  }, [source, receive]);
   useEffect(() => {
-    let disposed = false;
-    const receive = (next: HomeState) => {
-      if (!disposed)
-        setState((previous) =>
-          previous && (previous.revision ?? 0) > (next.revision ?? 0) ? previous : next,
-        );
-    };
-    const unsubscribe = api.subscribe(receive);
-    void api.refreshComputer().then(receive, () => {
-      if (!disposed) setError(t('unknown'));
-    });
+    const controller = new AbortController();
+    lifetime.current = controller;
+    reading.current = false;
+    const unsubscribe = source.subscribe?.(receive);
+    void refresh();
     return () => {
-      disposed = true;
-      unsubscribe();
+      controller.abort();
+      unsubscribe?.();
     };
-  }, [api]);
+  }, [source, receive, refresh]);
   useEffect(() => {
     if (!waiting || lifecycle?.filesystem === 'blocked') return;
     let delay = 3500,
       disposed = false;
     const poll = async () => {
-      try {
-        await api.refreshComputer();
-      } catch {
-        if (!disposed) setError(t('unknown'));
-      }
+      await refresh();
       delay = Math.min(30000, delay * 1.4);
       if (!disposed) timer = setTimeout(poll, delay);
     };
@@ -88,29 +143,30 @@ export function CloudData({ api }: { api: HomeAPI }) {
       disposed = true;
       clearTimeout(timer);
     };
-  }, [api, waiting, progress?.id, lifecycle?.filesystem]);
-  const refresh = async () => {
-    setRefreshing(true);
-    setError('');
+  }, [refresh, waiting, progress?.id, lifecycle?.filesystem]);
+  const submit = async (context: string, action: ResourceAction, body: CloudConfirmation) => {
+    const { signal } = lifetime.current!;
+    setBusy(true);
     try {
-      await api.refreshComputer();
-    } catch {
-      setError(t('unknown'));
+      await source.submit(context, action, body, signal);
     } finally {
-      setRefreshing(false);
+      if (!signal.aborted) {
+        await refresh();
+        if (!signal.aborted) setBusy(false);
+      }
     }
   };
   return (
     <div className={styles.panel}>
       <header>
         <span>{state?.username}</span>
-        <button type="button" disabled={refreshing} onClick={() => void refresh()}>
+        <button type="button" disabled={refreshing || busy} onClick={() => void refresh()}>
           {t('check')}
         </button>
       </header>
       {(error || state?.error) && <p role="alert">{error || state?.error}</p>}
       {!state ? (
-        <p>{common('connecting')}</p>
+        !error && <p>{common('connecting')}</p>
       ) : state.binding !== 'matched' || !state.contextVersion ? (
         <p>{t('needHome')}</p>
       ) : !lifecycle ? (
@@ -139,9 +195,10 @@ export function CloudData({ api }: { api: HomeAPI }) {
           )}
           <ResourceChoices
             key={state.contextVersion}
-            api={api}
+            submit={submit}
+            busy={busy}
             state={state}
-            disabled={!!state.error || !!state.pending || waiting || refreshing}
+            disabled={!!error || !!state.error || !!state.pending || waiting || refreshing}
           />
         </>
       )}
@@ -150,19 +207,20 @@ export function CloudData({ api }: { api: HomeAPI }) {
 }
 
 function ResourceChoices({
-  api,
+  submit: change,
+  busy,
   state,
   disabled,
 }: {
-  api: HomeAPI;
-  state: HomeState;
+  submit: (context: string, action: ResourceAction, body: CloudConfirmation) => Promise<void>;
+  busy: boolean;
+  state: CloudState;
   disabled: boolean;
 }) {
   const label = resourceLabels();
   const lifecycle = state.lifecycle!;
   const [selection, select] = useState<{ action: ResourceAction; revision: string }>();
   const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const choices = actions().filter(([action]) => impactFor(lifecycle, action));
   const selected =
@@ -182,23 +240,19 @@ function ResourceChoices({
     if (!selected || !impact || busy || disabled || !state.contextVersion) return;
     const [action] = selected;
     const body = {
-      confirmed: true,
+      confirmed: true as const,
       revision: lifecycle.revision,
       ...(needsPassword ? { current_password: password } : {}),
     };
     setPassword('');
     setMessage('');
-    setBusy(true);
     try {
-      await privacyRequest(api, state.contextVersion, action, body);
+      await change(state.contextVersion, action, body);
       select(undefined);
     } catch (error) {
       if (!(error instanceof PrivacyError && error.code === 'verification_failed'))
         select(undefined);
       setMessage(error instanceof PrivacyError ? error.message : t('unknown'));
-    } finally {
-      await api.refreshComputer().catch(() => setMessage(t('unknown')));
-      setBusy(false);
     }
   };
   return (
