@@ -1989,7 +1989,7 @@ it('keeps Work callbacks and unowned files separate across subjects sharing an a
   }
 });
 
-it('quarantines legacy retry dates and preserves unknown Work receipts after reload', async () => {
+it('resumes scheduled Work notifications after reload without resending accepted events', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-old-retry-'));
   const endpoint = 'shared';
   const launch = { pid: 7, nonce: 'local' };
@@ -2077,18 +2077,14 @@ it('quarantines legacy retry dates and preserves unknown Work receipts after rel
     await desktop().collectResults();
     await desktop().collectResults();
     // Independent callbacks read capabilities concurrently. Require exact counts in either order.
-    expect.soft([...sent].sort()).toEqual(['fresh', 'preflight']);
+    expect([...sent].sort()).toEqual(['agent_codex_unknown:workflow', 'fresh', 'preflight', 'unknown']);
     const saved = await new WorkItems(ledgerPath).read(endpoint);
     const [workflow, handoff, question] = saved.items;
-    for (const receipt of [
-      saved.results[0].delivery,
-      workflow.workflow?.callback,
-      handoff.handoff?.callback,
-      question.questions?.[0].resume?.callback,
-    ]) {
-      expect(receipt).toMatchObject({ unconfirmed: true });
-      expect(receipt?.retryAt).toBeUndefined();
-    }
+    expect(saved.results.every(result => result.delivered)).toBe(true);
+    expect(workflow.workflow?.callback?.delivered).toBe(true);
+    // A retry date cannot revive an obsolete handoff or resume an unrelated run.
+    expect(handoff.handoff?.callback?.delivered).toBe(false);
+    expect(question.questions?.[0].resume?.callback?.delivered).toBe(false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

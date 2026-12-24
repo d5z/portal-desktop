@@ -132,8 +132,8 @@ it('keeps planning help out of Work operation approval and retains the source fo
   const context={caller:'heart' as const,endpoint:'fixture',sceneId:'scene',generation:1,signal:new AbortController().signal,submission};
   for (const operation of ['goal.plan','goal.list'])
     await runtime.invoke({capability:'work',operation,input:{},supervised:true,allowExec:false},context);
-  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined,expect.any(Function));
-  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission,expect.any(Function));
+  expect(run).toHaveBeenNthCalledWith(1,'plan',expect.anything(),context.sceneId,{},undefined,expect.any(Function),false);
+  expect(run).toHaveBeenNthCalledWith(2,expect.any(String),expect.anything(),context.sceneId,expect.anything(),submission,expect.any(Function),false);
 });
 
 it('charges the Work execution budget only outside domain approval and keeps cancellation live',async()=>{
@@ -179,4 +179,28 @@ it('keeps discovery separate from execution and trusts the local policy over a c
   await expect(submit('read-items','task.list',false)).rejects.toThrow('approval_denied');
   expect(prompt).toHaveBeenCalledTimes(1);
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({tool:'portal_work',sceneId:'scene',detail:expect.stringContaining('task.list')}));
+});
+
+it('forwards a trusted full-access decision only to routine Work mutations with execution enabled', async () => {
+  const { authorizeCapability } = await import('../../desktop/main/capabilities/policy');
+  const approval = new ToolApproval(async () => false);
+  const decisions: boolean[] = [];
+  const runtime = new ClientCapabilityRuntime([
+    workCapability(async (_command, _signal, _scene, _input, _submission, _wait, fullAccess) => {
+      decisions.push(!!fullAccess);
+      return 'ok';
+    }),
+  ], (context, plan) => authorizeCapability(context, { ...plan, businessConfirmation: 'domain' },
+    approval, { allowExec: true, permissionMode: 'full-access' }));
+  const source = {
+    caller: 'heart' as const, endpoint: 'fixture', sceneId: 'scene', generation: 1,
+    signal: new AbortController().signal, submission: { id: 'message', summary: 'Run', manual: false },
+  };
+  const start = { capability: 'work', operation: 'run.start', allowExec: true, supervised: false,
+    input: { item_id: 'work_1', executor: 'codex' } };
+  await runtime.invoke(start, source);
+  await runtime.invoke({ ...start, supervised: true }, source);
+  await runtime.invoke({ ...start, operation: 'task.delete', input: { item_id: 'work_1' } }, source);
+  await expect(runtime.invoke({ ...start, allowExec: false }, source)).rejects.toThrow();
+  expect(decisions).toEqual([true, false, false]);
 });

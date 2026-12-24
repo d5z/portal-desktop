@@ -9,6 +9,7 @@ type WorkHandler = (
   input?: Record<string, unknown>,
   submission?: ExecutionContext['submission'],
   waitForApproval?: ExecutionContext['waitForApproval'],
+  fullAccess?: boolean,
 ) => Promise<string>;
 
 // Commands outside the Work HTTP method table are local domain operations.
@@ -84,7 +85,7 @@ export function workCapability(run: WorkHandler): Capability {
         input: workInput ?? command,
         timeout: method?.confirm || action?.interactive ? 'interactive' : undefined,
         timeoutMessage: key === 'create' ? t('createTaskTimeout') : undefined,
-        execute: ({ signal, sceneId, submission, waitForApproval }) =>
+        execute: ({ signal, sceneId, submission, waitForApproval, fullAccess }) =>
           run(
             command,
             signal,
@@ -92,6 +93,7 @@ export function workCapability(run: WorkHandler): Capability {
             workInput,
             effect === 'discover' ? undefined : submission,
             waitForApproval,
+            fullAccess && (effect === 'write' || effect === 'execute') && !businessConfirmation,
           ),
       };
     },

@@ -1424,8 +1424,8 @@ export const messages = {
   },
   couldNotSendReviewRequest: { en: 'Could not send review request', zh: '审核请求发送失败' },
   receiptUnconfirmed: {
-    en: 'The notification may have been accepted. Check the original conversation and the result in Work. It will not be resent automatically.',
-    zh: '通知可能已受理，请核对原对话和 Work 中的任务结果。不会自动重发。',
+    en: 'Delivery is unconfirmed. Work will retry the notification. Check the original conversation for duplicates.',
+    zh: '通知尚未确认，Work 将自动重试。原对话中可能出现重复通知。',
   },
   receiptDeliveryFailed: {
     en: 'Receipt delivery failed (HTTP {status})',

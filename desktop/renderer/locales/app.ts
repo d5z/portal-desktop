@@ -268,8 +268,8 @@ export const messages = {
   reloadAccess: { en: 'Refresh', zh: '刷新' },
   addLocation: { en: 'Add location', zh: '添加位置' },
   dataScope: {
-    en: 'Local data is not uploaded automatically. Deletion and sending data still require confirmation.',
-    zh: '本机资料不会自动上传。删除和对外发送仍需逐次确认。',
+    en: 'Full access lets Portal move files to the system trash without asking. Deleting Work records and sending data still require confirmation.',
+    zh: '完全访问下，Portal 可直接将文件移入回收站。删除事项记录和对外发送仍需逐次确认。',
   },
   screenHeading: { en: 'Screen viewing and control', zh: '屏幕查看与控制' },
   audioVideoHeading: { en: 'Audio and video', zh: '音视频' },

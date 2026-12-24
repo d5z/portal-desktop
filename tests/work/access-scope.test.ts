@@ -723,6 +723,35 @@ it('authorizes the actual projects of parallel tasks and checks them again after
   }
 });
 
+it('uses full access for Work writes and external dispatch without carrying grants into supervised calls', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-access-'));
+  const owner = { endpoint: 'being', subject: 'owner', directory };
+  const item = { id: 'work_1', title: 'Build', executor: 'codex', sourceSceneId: 'scene' };
+  const ctx = {
+    items: { read: async () => ({ items: [item] }) },
+    projects: { list: async () => [] },
+  } as unknown as WorkState;
+  const permissions = new WorkPermissions(directory);
+  const confirm = vi.fn(async () => false);
+  const execute = vi.fn(async () => 'done');
+  const run = (command: string, fullAccess: boolean, submission = {}) =>
+    permissions.run(owner, 'scene', command, { current: () => true, submission, confirm, fullAccess }, ctx, execute);
+  const launch = 'run {"item_id":"work_1","executor":"codex"}';
+  try {
+    await expect(run(launch, true)).resolves.toBe('done');
+    await expect(run('note {"item_id":"work_1","value":"Ready"}', true)).resolves.toBe('done');
+    await expect(run('update {"item_id":"work_1","title":"New"}', true)).resolves.toBe('done');
+    expect(confirm).not.toHaveBeenCalled();
+    const original = {};
+    expect(JSON.parse(await run(launch, false, original))).toEqual({ cancelled: true });
+    expect(JSON.parse(await run(launch, true, original))).toEqual({ cancelled: true });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledTimes(3);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('checks every advertised action through its public parser and review, without allowing effects', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-scope-'));
   const runtime = { directory, endpoint: 'being', subject: 'owner' };

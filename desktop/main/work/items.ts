@@ -12,7 +12,6 @@ import {
   workRunQuestions,
   workStages,
   type WorkBlocker,
-  type WorkCallbackReceipt,
   type WorkGoal,
   type WorkGoalFields,
   type WorkGoalRevision,
@@ -446,15 +445,6 @@ export function linkWorkGoal(data: WorkData, id: string, goalId: unknown, add: b
   item.goalIds = [...goals];
   return { id, goalIds: item.goalIds };
 }
-// Earlier clients also scheduled retries after losing a response. A date alone
-// cannot prove the callback never left the client.
-function restoreReceipt(receipt?: Partial<WorkCallbackReceipt>) {
-  if (!receipt || receipt.delivered || receipt.retryAt === undefined || receipt.retryBeforeSend)
-    return;
-  delete receipt.retryAt;
-  receipt.unconfirmed = true;
-  receipt.error = t('receiptUnconfirmed');
-}
 
 export class WorkItems {
   private loads = new Map<string, Promise<WorkData>>();
@@ -475,14 +465,9 @@ export class WorkItems {
         (text) => {
           const saved = JSON.parse(text) as WorkData;
           saved.results.forEach(migrateRunPolicy);
-          for (const result of saved.results)
-            if (!result.delivered) restoreReceipt(result.delivery);
           saved.pending.forEach(migrateRunPolicy);
           for (const item of saved.items) {
             item.executions?.forEach(migrateRunPolicy);
-            restoreReceipt(item.workflow?.callback);
-            restoreReceipt(item.handoff?.callback);
-            for (const question of item.questions ?? []) restoreReceipt(question.resume?.callback);
             // Earlier clients kept an accepted task closed when its requirements changed.
             const plan = item.planHistory?.at(-1);
             if (

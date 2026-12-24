@@ -123,6 +123,39 @@ export async function verifyAccessMode({
       assert((await list).result.isError);
     });
     console.log('PASS missing Work source still prompts before a read under full access');
+    await chat.step(page, 'Manage these files and update Work', async meta => {
+      const silent = async (name, args) => {
+        const result = await Promise.race([
+          call('', name, args, meta),
+          card().waitFor().then(() => assert.fail('Unexpected approval for ' + name)),
+        ]);
+        assert.ok(result.result && !result.result.isError, JSON.stringify(result));
+        return result.result;
+      };
+      const folder = path.join(workspace, 'managed');
+      const destination = path.join(folder, 'moved.txt');
+      const original = path.join(workspace, 'original.txt');
+      await writeFile(original, 'contents');
+      await silent('portal_file_manage', { action: 'mkdir', path: folder });
+      await silent('portal_file_manage', { action: 'move', path: original, destination });
+      assert.equal(await readFile(destination, 'utf8'), 'contents');
+      const calls = [];
+      await app().evaluate(({ shell }) => {
+        globalThis.trashPaths = [];
+        shell.trashItem = async target => { globalThis.trashPaths.push(target); };
+      });
+      await silent('portal_file_manage', { action: 'trash', path: destination });
+      calls.push(...await app().evaluate(() => globalThis.trashPaths));
+      assert.equal(calls.length, 1);
+      assert.equal(await readFile(calls[0], 'utf8'), 'contents');
+      const work = async (operation, input) =>
+        JSON.parse((await silent('portal_work', { operation, input })).content[0].text);
+      const created = await work('task.create', { title: 'First task' });
+      await work('task.update', { item_id: created.id, title: 'Renamed' });
+      await work('task.note', { item_id: created.id, value: 'Ready' });
+      assert.match(JSON.stringify(await work('task.get', { item_id: created.id })), /Renamed/);
+    });
+    console.log('PASS verified full access mkdir, move, trash handler and Work writes without approval');
     return;
   }
   const setRule = async (selected, rule) => {

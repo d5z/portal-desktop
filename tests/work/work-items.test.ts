@@ -170,6 +170,8 @@ it.each([
   'during-read',
   'during-save',
   'snapshot',
+  'remote-408',
+  'remote-429',
   'remote-503',
   'remote-409',
 ])('isolates queued Work and callbacks throughout a same-address %s takeover', async (mode) => {
@@ -243,7 +245,7 @@ it.each([
     const { brief, event_id } = JSON.parse(String(init?.body));
     if (event_id) {
       callbackOwners.push(permissionSubject(engine));
-      if (mode.startsWith('remote-')) return new Response(null, { status: Number(mode.slice(7)) });
+      if (mode.startsWith('remote-') && callbackOwners.length === 1) return new Response(null, { status: Number(mode.slice(7)) });
       return Response.json({ delivered: true });
     }
     if (tasks.length >= 6) return Response.json(busy, { status: 409 });
@@ -415,11 +417,12 @@ it.each([
       const review = (await network.snapshot()).results?.entries.find(
         (item) => item.id === 'agent_codex_work:turn',
       );
-      expect.soft(review?.delivery?.unconfirmed).toBe(true);
+      expect.soft(review?.portalCallback).toBe('sent');
       expect.soft(review?.delivery?.retryAt).toBeUndefined();
     }
     expect.soft(prompts).toHaveLength(1);
-    expect(callbackOwners).toEqual([permissionSubject(owner)]);
+    const subject = permissionSubject(owner);
+    expect(callbackOwners).toEqual(mode.startsWith('remote-') ? [subject, subject] : [subject]);
     expect((await network.snapshot()).results?.entries).toHaveLength(2);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -1725,7 +1728,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(posted).toEqual(expect.arrayContaining([expect.objectContaining({ event_id: 'agent_codex_bad:bad' }), expect.objectContaining({ task_id: receipt.task_id, scene_id: 'scene', summary: '完成验收' })]));
     const result = JSON.parse(await network.context('results'));
     expect(result).toHaveLength(4);
-    expect(result.find((row: { id: string }) => row.id === 'agent_codex_lost:lost')).toMatchObject({ delivered: false, delivery: { unconfirmed: true } });
+    expect(result.find((row: { id: string }) => row.id === 'agent_codex_lost:lost')).toMatchObject({ delivered: false, delivery: { retryAt: expect.any(Number) } });
     expect(result.find((row: { id: string }) => row.id === 'agent_codex_bad:bad')).toMatchObject({ delivered: false, delivery: { error: '回执送达失败（HTTP 400）' } });
     expect(result.find((row: { taskId: string }) => row.taskId === receipt.task_id)).toMatchObject({ delivered: true, status: 'done', planVersion: 1, deliveryVersion: 1 });
     expect(JSON.parse(await network.context('results', undefined, 'scene'))).toEqual(result.filter((row: { sceneId: string }) => row.sceneId === 'scene'));
@@ -1829,7 +1832,7 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(persisted.items?.find(row => row.id === plan.id)).toMatchObject({ notifyBeing: true, latestCallback: 'suppressed' });
     expect(posted).not.toContainEqual(expect.objectContaining({ event_id: receipt.task_id + ':followup' }));
     expect(persisted.results?.entries.find(row => row.id === receipt.task_id + ':turn')).toMatchObject({ read: true, portalCallback: 'sent' });
-    expect(persisted.results?.entries.find(row => row.id === 'agent_codex_lost:lost')?.portalCallback).toBe('unconfirmed');
+    expect(persisted.results?.entries.find(row => row.id === 'agent_codex_lost:lost')?.portalCallback).toBe('retrying');
     expect(posted.filter(event => event.event_id === 'agent_codex_lost:lost')).toHaveLength(1);
     expect(persisted.results?.entries.find(row => row.id === 'agent_codex_bad:bad')?.portalCallback).toBe('failed');
     expect(JSON.parse(await restarted.context('run ' + JSON.stringify(run), undefined, 'scene'))).toMatchObject({ task_id: receipt.task_id, status: 'started' });

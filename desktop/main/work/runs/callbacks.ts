@@ -260,8 +260,12 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
             : {}),
         };
-        const { delivered, error, retryAt, unconfirmed, retryBeforeSend } =
-          await sendPortalCallback(ctx, runtime, '/api/subagent/results', payload);
+        const { delivered, error, retryAt, retryBeforeSend } = await sendPortalCallback(
+          ctx,
+          runtime,
+          '/api/subagent/results',
+          payload,
+        );
         return {
           itemId,
           reviewRuleId,
@@ -269,7 +273,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           id: result.id,
           resultIds: resultIds || [workerResultId || result.id],
           delivered,
-          delivery: error ? { error, retryAt, unconfirmed, retryBeforeSend } : undefined,
+          delivery: error ? { error, retryAt, retryBeforeSend } : undefined,
         };
       },
     ),
@@ -325,7 +329,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             ...delivery.delivery,
           };
           if (delivery.delivered) rule.status = 'started';
-          else if (!delivery.delivery?.retryAt && !delivery.delivery?.unconfirmed) {
+          else if (!delivery.delivery?.retryAt) {
             rule.status = 'failed';
             rule.error = delivery.delivery?.error;
             queueBlocker(current, {
@@ -345,6 +349,8 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       }
     });
 }
+
+const callbackRetryMs = 30_000;
 
 async function sendPortalCallback(
   ctx: WorkState,
@@ -371,17 +377,28 @@ async function sendPortalCallback(
     const receipt = await response.json().catch(() => undefined);
     if (receipt?.delivered === true) return { delivered: true };
   }
-  // An owner change can throw or return a local conflict. Once fetch starts,
-  // neither a lost response nor a remote conflict proves non-submission.
+  // Preflight failures have not submitted the event. A retry after a lost
+  // response keeps its event ID and rechecks the owner before delivery.
   if (!submitted)
     return {
       delivered: false,
       error: status === 503 ? t('receiptEndpointUnavailable') : t('portalChangedTryAgain'),
       retryBeforeSend: true,
-      retryAt: status === 503 ? Date.now() + 30_000 : Date.now(),
+      retryAt: status === 503 ? Date.now() + callbackRetryMs : Date.now(),
     };
-  if (!status || response?.ok || status === 408 || status === 409 || status >= 500)
-    return { delivered: false, unconfirmed: true, error: t('receiptUnconfirmed') };
+  if (
+    !status ||
+    response?.ok ||
+    status === 408 ||
+    status === 409 ||
+    status === 429 ||
+    status >= 500
+  )
+    return {
+      delivered: false,
+      retryAt: Date.now() + callbackRetryMs,
+      error: t('receiptUnconfirmed'),
+    };
   return {
     delivered: false,
     error: t('receiptDeliveryFailed', { status }),

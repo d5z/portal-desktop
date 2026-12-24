@@ -198,6 +198,7 @@ export async function createDesktopCommands(options: {
     request: ClientCommandRequest,
     signal: AbortSignal,
     waitForApproval?: ExecutionContext['waitForApproval'],
+    fullAccess = false,
   ): Promise<string> {
     if (request.verb === 'device-action' && options.deviceAction)
       return options.deviceAction(request, signal);
@@ -354,6 +355,7 @@ export async function createDesktopCommands(options: {
         {
           submissionId: id,
           submission,
+          fullAccess,
           workflowOnly,
           combineReview: workflowOnly && body.combineReview === true,
           confirm: (message, detail, workGrant, count, scope) => {
@@ -383,7 +385,9 @@ export async function createDesktopCommands(options: {
             });
             return waitForApproval ? waitForApproval(answer) : answer;
           },
-          current: () => options.activeSubmission?.(id, request.sceneId, manual) === submission,
+          current: () =>
+            (!fullAccess || store.currentAccess === 'full-access') &&
+            options.activeSubmission?.(id, request.sceneId, manual) === submission,
         },
       );
     }
@@ -409,27 +413,30 @@ export async function createDesktopCommands(options: {
       [
         ...(options.workContext
           ? [
-              workCapability(async (command, signal, sceneId, input, source, waitForApproval) => {
-                if (!source) return options.workContext!(command, signal, sceneId, input);
-                const endpoint = store.connection?.endpoint;
-                if (!endpoint || !sceneId) throw new Error(t('approvalCancelled'));
-                const text = await localCommand(
-                  {
-                    endpoint,
-                    sceneId,
-                    verb: 'work-review',
-                    args: JSON.stringify({
-                      ...source,
-                      command: reviewedWorkCommand(command, input),
-                    }),
-                  },
-                  signal,
-                  waitForApproval,
-                );
-                if (text === JSON.stringify({ cancelled: true }))
-                  throw new Error(JSON.stringify({ error: 'approval_denied' }));
-                return text;
-              }),
+              workCapability(
+                async (command, signal, sceneId, input, source, waitForApproval, fullAccess) => {
+                  if (!source) return options.workContext!(command, signal, sceneId, input);
+                  const endpoint = store.connection?.endpoint;
+                  if (!endpoint || !sceneId) throw new Error(t('approvalCancelled'));
+                  const text = await localCommand(
+                    {
+                      endpoint,
+                      sceneId,
+                      verb: 'work-review',
+                      args: JSON.stringify({
+                        ...source,
+                        command: reviewedWorkCommand(command, input),
+                      }),
+                    },
+                    signal,
+                    waitForApproval,
+                    fullAccess,
+                  );
+                  if (text === JSON.stringify({ cancelled: true }))
+                    throw new Error(JSON.stringify({ error: 'approval_denied' }));
+                  return text;
+                },
+              ),
             ]
           : []),
         ...(chatSessions ? [scene] : []),

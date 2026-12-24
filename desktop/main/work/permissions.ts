@@ -34,6 +34,7 @@ export interface SandboxRequest {
 export interface WorkReview {
   submission: object;
   submissionId?: string;
+  fullAccess?: boolean;
   // Resolve only local orchestration while the message source is unconfirmed.
   workflowOnly?: boolean;
   // The current engine can consume a combined source and operation decision.
@@ -593,6 +594,7 @@ export class WorkPermissions {
     let boundary: unknown;
     let canSave = !!owner.subject;
     let validateTargets: (() => Promise<void>) | undefined;
+    let fullAccess = false;
     let mutation = false;
     let receipt: string | undefined;
     if (typeof command !== 'string') {
@@ -605,6 +607,8 @@ export class WorkPermissions {
     } else {
       const policy = workOperation(command);
       const trusted = !!owner.subject && !!scene;
+      fullAccess =
+        trusted && policy.kind === 'action' && !!review.fullAccess && !review.workflowOnly;
       mutation = policy.kind !== 'read' && policy.kind !== 'directory';
       if (policy.kind === 'impact' || (policy.kind === 'action' && policy.replayable))
         receipt = key(command);
@@ -766,7 +770,7 @@ export class WorkPermissions {
       );
       check();
       if (!accepted) return denied;
-    } else if (!saved && previous === undefined) {
+    } else if (!fullAccess && !saved && previous === undefined) {
       const message = chatText(
         (
           {
