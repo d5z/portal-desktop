@@ -11,7 +11,7 @@ export function Toast({
 }: {
   message: string;
   copied?: boolean;
-  tone?: 'error';
+  tone?: 'error' | 'sync' | 'warning';
   quiet?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);

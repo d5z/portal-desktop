@@ -11,6 +11,10 @@ resources/HEART-PORTAL-NOTICE
 *.log
 test-results/
 .env*
+web-*.env
+!/deploy/web-dev.env
+!/deploy/web-pre.env
+!/deploy/web-cn.env
 /.portal-home.local.json
 /.archify/
 /.playwright-cli/

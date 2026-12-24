@@ -1,6 +1,5 @@
 .ios-header h1 {
-  font-size: var(--font-xl);
-  letter-spacing: -0.5px;
+  font-size: var(--font-body);
   line-height: var(--lh-heading);
   font-weight: 600;
   margin: 0;
@@ -35,6 +34,8 @@
 
 .ios-back {
   margin-left: -10px;
+  flex: none;
+  padding: 0;
 }
 
 .ios-header-actions {
@@ -106,7 +107,7 @@
 
 .ios-row-copy strong {
   display: block;
-  font-size: var(--font-body);
+  font-size: var(--font-ui);
   font-weight: 500;
   margin-bottom: 5px;
 }
@@ -131,12 +132,16 @@
 .ios-icon-tile {
   display: inline-grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-lg);
   background: var(--ios-bg);
   flex-shrink: 0;
   color: var(--ios-blue);
+  svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 .ios-pair-card {

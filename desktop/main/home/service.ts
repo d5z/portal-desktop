@@ -1,6 +1,8 @@
 import { feedbackLogArchive, feedbackMethod } from '../../shared/home/feedback';
 import { HomeFeedback, type FeedbackLogCollector } from './feedback';
 import { accountAccess, accountMethod, invitation } from '../../shared/home/onboarding';
+import { recordSyncFailure } from '../../shared/home/sync';
+import { t as commonText } from '../../shared/locales/common';
 import { t } from '../locales/home';
 import {
   browserBlocked,
@@ -152,6 +154,7 @@ export class HomeService {
     const current = this.state.accountId === accountId ? this.state : { viewer: 'closed' as const };
     this.state = {
       ...current,
+      ...('accessError' in patch ? { syncFailure: undefined } : {}),
       ...patch,
       accountId,
       contextVersion,
@@ -298,11 +301,15 @@ export class HomeService {
       if (!retry || (this.state.access && this.verifiedSession !== session)) this.clearAccess();
       let message = t('accessCheckFailed');
       if (!this.client.authenticated) message = t('signInExpired');
-      else if (retry) message = checkingHeart ? t('heartRetry') : t('accessRetry');
+      else if (retry) message = checkingHeart ? t('heartRetry') : commonText('syncRetry');
       else if (error instanceof HomeError) message = error.message;
       return this.update({
         accessError: message,
         retryAccess: retry,
+        syncFailure:
+          retry && !checkingHeart
+            ? recordSyncFailure(this.state.syncFailure, Date.now())
+            : undefined,
       });
     });
     this.refreshFlight = flight;

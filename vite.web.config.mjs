@@ -10,7 +10,11 @@ import { createProxy } from './web/proxy.mjs';
 import { defaultThemes, dialoguePresets } from './desktop/shared/theme.ts';
 
 export default defineConfig(async ({ command }) => {
-  const dev = command === 'serve' ? useDevHome(true) : process.env.BEING_HOME_BASE_URL === 'https://dev.beings.town/being-home/';
+  const dev = process.env.WEB_DEPLOY_ENV
+    ? process.env.WEB_DEPLOY_ENV === 'dev'
+    : command === 'serve'
+      ? useDevHome(true)
+      : process.env.BEING_HOME_BASE_URL === 'https://dev.beings.town/being-home/';
   const settings = command === 'serve' ? webSettings(dev, process.env, true) : undefined;
   const publicDir = path.resolve('node_modules/.cache/portal-web', command);
   await mkdir(publicDir, { recursive: true });

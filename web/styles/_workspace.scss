@@ -46,7 +46,7 @@
     color: var(--dialogue-ink);
     outline-color: var(--dialogue-panel-edge);
   }
-  .web-rail-links button {
+  .web-rail-links > button {
     border-radius: 12px;
     &:not([aria-current='page'], [aria-expanded='true'], [data-current], :hover, :focus-visible) {
       color: var(--icon-tertiary);

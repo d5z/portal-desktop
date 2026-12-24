@@ -1,5 +1,5 @@
-// Deployment check. Starts at most one anonymous login, never follows the
-// redirect, and does not retain cookies or print authorization parameters.
+// Inspect the anonymous authorization redirect without opening the login form,
+// retaining cookies or printing authorization parameters.
 import assert from 'node:assert/strict';
 
 const site = new URL(process.env.PORTAL_WEB_PUBLIC_URL);
@@ -58,6 +58,14 @@ for (const [path, method] of [
       );
       assert.equal(auth.searchParams.get('client_id'), clientId);
       assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+      const redirect = await fetch(auth, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+      const location = redirect.headers.get('location');
+      assert.ok([302, 303].includes(redirect.status) && location, 'Missing login redirect');
+      const page = new URL(location, auth);
+      const expected = new URL('auth/login', process.env.BEING_HOME_BASE_URL);
+      assert.ok(page.origin + page.pathname === expected.href, 'Unexpected login page');
+      assert.ok(page.searchParams.get('login_challenge'), 'Missing login challenge');
+      console.log('Login page', expected.href);
     }
   } catch (error) {
     console.error(path, error instanceof assert.AssertionError ? error.message : error.name);

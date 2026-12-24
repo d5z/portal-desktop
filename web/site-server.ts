@@ -33,7 +33,8 @@ export function webSettings(dev: boolean, env = process.env, vite = false) {
     if (keys.has(key)) throw Error('Ambiguous Portal host and path: ' + key);
     keys.add(key);
   }
-  return { host, port, portalBase, sites, accountBase, homeApi, issuer, clientId };
+  const environment = env.WEB_DEPLOY_ENV;
+  return { host, port, portalBase, sites, accountBase, homeApi, issuer, clientId, environment };
 }
 
 export function siteMiddleware({
@@ -42,6 +43,7 @@ export function siteMiddleware({
   homeApi,
   issuer,
   clientId,
+  environment,
 }: ReturnType<typeof webSettings>) {
   if (!sites.length) return;
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -72,6 +74,7 @@ export function siteMiddleware({
       res.end(
         JSON.stringify({
           mode: 'server',
+          environment,
           apiBase: '',
           portalBase: portal.href,
           accountBase,

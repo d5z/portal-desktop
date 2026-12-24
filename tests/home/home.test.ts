@@ -309,7 +309,7 @@ describe('Home operation and account lifecycle', () => {
     expect(f.request).not.toHaveBeenCalledWith('/v1/me/eligibility');
     expect(f.client.pending).toBeUndefined();
   });
-  it.each(['/v1/me', '/v1/me/eligibility', '/v1/me/heart'])(
+  it.each(['/v1/me', '/v1/me/eligibility', '/v1/me/onboarding', '/v1/me/first-use', '/v1/me/heart'])(
     'retains only a verified session during a temporary failure of %s and recovers',
     async (path) => {
       const f = serviceFixture();
@@ -328,12 +328,23 @@ describe('Home operation and account lifecycle', () => {
       const stale = await f.service.refresh();
       expect(stale.access).toEqual(ready.access);
       expect(stale.accessError).toBeTruthy();
+      if (path === '/v1/me/heart') {
+        expect(stale.syncFailure).toBeUndefined();
+      } else {
+        expect(stale.syncFailure?.repeated).toBe(false);
+        expect((await f.service.refresh()).syncFailure).toEqual({
+          since: stale.syncFailure?.since,
+          repeated: true,
+        });
+      }
       expect(stale.chatBeingId).toBe(ready.chatBeingId);
       expect(f.publish.mock.calls.every(([state]) => state.desktopAccess === 'linked')).toBe(true);
       await f.service.action('wake');
       expect(f.request.mock.calls.some(([url]) => url.endsWith('/ensure'))).toBe(false);
       offline = false;
-      expect((await f.service.refresh()).accessError).toBeUndefined();
+      const recovered = await f.service.refresh();
+      expect(recovered.accessError).toBeUndefined();
+      expect(recovered.syncFailure).toBeUndefined();
     },
   );
   it.each(['/v1/me/computer', '/v1/me/computer/browser', '/v1/me/computer/operations/operation'])(

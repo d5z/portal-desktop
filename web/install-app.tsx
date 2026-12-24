@@ -85,7 +85,11 @@ export function InstallApp({
         </div>
         <div className="dialog-body">
           <div className="web-install-preview">
-            <img src="./icons/app-192.png" alt={t('beingsTownAppIcon')} />
+            <img
+              src="./icons/app-192.png"
+              srcSet="./icons/app-64.png 1x, ./icons/app-96.png 1.5x, ./icons/app-128.png 2x, ./icons/app-192.png 3x, ./icons/app-256.png 4x"
+              alt={t('beingsTownAppIcon')}
+            />
             <div>
               <strong>{commonText('beingBrand')}</strong>
               <p>{t(townAvailable ? 'keepYourChatsAndTownNearby' : 'quickChatHint')}</p>

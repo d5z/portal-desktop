@@ -1,6 +1,11 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  syncRetry: { en: 'Resuming sync…', zh: '正在恢复同步…' },
+  syncWarning: {
+    en: 'Sync failed. Check your network and try again.',
+    zh: '同步遇到问题，请检查网络后重试。',
+  },
   invalidComputerPermission: {
     en: 'Invalid computer access permission.',
     zh: '无效的电脑操作权限。',

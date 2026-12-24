@@ -258,6 +258,9 @@ importers:
       '@electron/packager':
         specifier: 18.4.4
         version: 18.4.4(supports-color@10.2.2)
+      '@napi-rs/canvas':
+        specifier: 1.0.11
+        version: 1.0.11
       '@types/js-yaml':
         specifier: 4.0.9
         version: 4.0.9
@@ -7041,7 +7044,6 @@ snapshots:
       '@napi-rs/canvas-linux-x64-musl': 1.0.11
       '@napi-rs/canvas-win32-arm64-msvc': 1.0.11
       '@napi-rs/canvas-win32-x64-msvc': 1.0.11
-    optional: true
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true

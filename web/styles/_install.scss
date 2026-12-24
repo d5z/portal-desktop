@@ -71,9 +71,11 @@
 }
 
 .web-install-preview img {
+  flex: none;
   width: 64px;
   height: 64px;
-  border: 1px solid var(--ios-separator);
+  outline: 1px solid var(--ios-separator);
+  outline-offset: -1px;
   border-radius: var(--radius-xl);
 }
 

@@ -207,10 +207,6 @@ export const messages = {
     en: 'Could not verify your Home account. Check the connection and retry.',
     zh: '无法核对 Home 账号状态，请检查连接后重试。',
   },
-  accessRetry: {
-    en: 'Home is temporarily unreachable. Retrying automatically.',
-    zh: '暂时无法连接 Home，稍后将自动重试。',
-  },
   heartRetry: {
     en: 'Unable to update your Being connection. Retrying automatically.',
     zh: '暂时无法更新 Being 连接状态，稍后将自动重试。',

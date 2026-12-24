@@ -20,6 +20,8 @@ Use the Node.js and pnpm versions specified in [package.json](package.json). Sta
 
 Run `pnpm run format` to apply the [shared format](.prettierrc.json) to desktop and Web sources. Use type-only imports for types. The [lint rules](eslint.config.mjs) disallow explicit `any` in Chat, shared protocols and preload. Handle promises in the chat runtime and history modules, shared protocols and preload. Use `void` only for intentional background work that handles its own failures.
 
+In [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44), use **File → Export** and select the 34 platform PNGs at 1× (10 Windows, 7 macOS, 11 iOS, 6 Android). Extract the ZIP with the platform directories intact. Run `pnpm run build:icons "<extracted directory>"` on macOS to package the original sizes for Desktop and Web. Only the monochrome and maskable variants use [app.svg](resources/branding/app.svg). When updating that SVG, preserve the `Background` path and `mark` group. Commit the resulting assets together.
+
 ### Localizing the client
 
 Add all bundled languages (currently English and Simplified Chinese) to one entry in the [dictionary for the owning layer](docs/architecture.md#localization). Declare new namespaces in that dictionary’s `LocaleNamespaceMap` augmentation. Import its typed `t` function and translate the whole message, including accessible names. Use named values such as `t('downloadFileName', { name })` so each language can order them naturally. Pass translated labels to shared controls. Keep identifiers, protocol values, user content and stored history independent of translations.
@@ -43,6 +45,8 @@ Run `pnpm test tests/i18n.test.ts` to check for missing bundled translations, un
 - 引入外部代码或素材时保留来源和许可声明。请参阅[检查清单](#checks)和[品牌使用指南](BRAND_GUIDELINES.md#简体中文)。除非另有明确声明或单独协议，提交给项目合入的贡献适用 [Apache-2.0 第 5 条](LICENSE)。
 
 运行 `pnpm run format` 按[统一配置](.prettierrc.json)格式化桌面和 Web 源码，类型使用 `import type` 或行内 `type`。[静态检查](eslint.config.mjs)禁止在聊天模块、共享协议和 preload 使用显式 `any`。聊天运行时与历史模块、共享协议和 preload 还会检查未处理的 Promise。只有自行处理失败的后台任务才用 `void` 标识。
+
+在 [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44) 中通过 **File → Export** 选择 34 张 1× PNG（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张）。解压时保留平台目录，在 macOS 上运行 `pnpm run build:icons "<解压目录>"`，按原尺寸封装 Desktop 和 Web 图标。仅单色和自适应遮罩图标使用 [app.svg](resources/branding/app.svg)，更新时请保留 `Background` 路径和 `mark` 分组。请一并提交生成的资源。
 
 ### 客户端国际化
 

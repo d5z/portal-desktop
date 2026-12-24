@@ -161,8 +161,8 @@ export class AppModel extends Store {
     const previous = this.homeState;
     this.homeState = state;
     // The same state is delivered by subscription and by the IPC result. Notify once per failure.
-    const notice = state.accessError || state.error;
-    const previousNotice = previous?.accessError || previous?.error;
+    const notice = (!state.syncFailure && state.accessError) || state.error;
+    const previousNotice = (!previous?.syncFailure && previous?.accessError) || previous?.error;
     if (notice && (notice !== previousNotice || state.contextVersion !== previous?.contextVersion))
       this.toastError(notice);
     else if (!notice && previousNotice && this.toastMessage === previousNotice) this.toast('');
