@@ -11,6 +11,7 @@ import { ClientBrowser } from '../browser/browser';
 
 export interface MainWindowOptions {
   backgroundColor?: string;
+  symbolColor?: string;
   shellURL: () => string;
   recoverPlugins?: () => void;
   pluginRoute?: (url: URL) => boolean;
@@ -26,6 +27,17 @@ export interface MainWindowOptions {
 export function createMainWindow(options: MainWindowOptions) {
   const window = new BrowserWindow({
     ...clientWindowOptions(),
+    // Keep the system caption controls and maximize hit target for Windows Snap.
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: {
+            height: 32,
+            color: '#00000000',
+            symbolColor: options.symbolColor,
+          },
+        }
+      : {}),
     ...(options.backgroundColor && { backgroundColor: options.backgroundColor }),
     ...(process.platform === 'darwin'
       ? { backgroundColor: '#00000000', vibrancy: 'hud' as const }

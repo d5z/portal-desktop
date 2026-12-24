@@ -6,6 +6,7 @@ import { App } from './app/page';
 import { AppModel } from './app/models/app';
 import { PluginWindow } from './plugins/window';
 import './app/styles.scss';
+import caption from './app/windows-caption.module.scss';
 import { dshRuntime } from './plugins/dsh/runtime';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -40,6 +41,11 @@ const root = createRoot(document.getElementById('root')!);
 function render() {
   root.render(
     <StrictMode>
+      {model && window.beings.platform === 'win32' && (
+        <header className={caption.bar} aria-hidden="true">
+          {document.title}
+        </header>
+      )}
       <ErrorBoundary>
         {window.beingsPluginWindow ? (
           <PluginWindow api={window.beingsPluginWindow} />
