@@ -49,7 +49,10 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
     const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable, onSubagentFinished,
       store:{connection:{endpoint:'https://example.test/being'},settings:{}},
-      window:()=>({isDestroyed:()=>false,webContents:{send}}), publishPluginEvent:vi.fn(),
+      window:()=>({
+        isDestroyed:()=>false,
+        webContents:{ send, isDestroyed:()=>false, mainFrame:{isDestroyed:()=>false, detached:false} },
+      }), publishPluginEvent:vi.fn(),
     } as any);
     expect((await ipc.taskSnapshot()).subagentReady).toBe(false);
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify({...status,ready:true}));

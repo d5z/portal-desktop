@@ -72,6 +72,7 @@ app.whenReady().then(async () => {
     const window = Object.assign(new EventEmitter(), { isDestroyed: () => false, isVisible: () => true });
     window.webContents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
+      mainFrame: { isDestroyed: () => false, detached: false },
       send() {
         queueMicrotask(() => {
           const prompt = confirmations.get('beings:confirmation-pending')();

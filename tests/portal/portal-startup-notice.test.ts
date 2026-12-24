@@ -50,7 +50,10 @@ async function createClient(startupNotice?: string) {
   const controller = await createPortalController({
     directory, binary: '/unused/portal', store, portal, background, errorLog, startupNotice,
     mutations: new MutationQueue(), proxy: { portalStateChanged: vi.fn() } as unknown as ChatProxy,
-    window: () => ({ isDestroyed: () => false, webContents: { send } }) as unknown as BrowserWindow,
+    window: () => ({
+      isDestroyed: () => false,
+      webContents: { send, isDestroyed: () => false, mainFrame: { isDestroyed: () => false, detached: false } },
+    }) as unknown as BrowserWindow,
     isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: () => {},
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });

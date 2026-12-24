@@ -24,6 +24,8 @@ vi.mock('electron', async () => {
 });
 vi.mock('../../desktop/main/app/tray', () => ({ installApplicationMenu: vi.fn(), createApplicationTray: () => ({ destroy: vi.fn() }) }));
 vi.mock('../../desktop/main/app/window', () => ({ createMainWindow: vi.fn() }));
+// Each simulated launch shares this test worker's actual output streams.
+vi.mock('../../desktop/main/app/console-output', () => ({ watchConsoleOutput: vi.fn() }));
 // Native taskbar workers are covered separately; this fixture has no real HWND.
 vi.mock('../../desktop/main/app/taskbar-icons', () => ({ installWindowsTaskbarIcons: vi.fn() }));
 
@@ -97,7 +99,10 @@ it.each(['normal', 'manual installer', 'test build update', 'quit after download
     const window = Object.assign(new EventEmitter(), {
       isDestroyed: () => false, isMinimized: vi.fn(() => false), isResizable: () => true, isFullScreen: () => false, isFullScreenable: () => true, setFullScreenable: vi.fn(),
       show: vi.fn(), focus: vi.fn(), restore: vi.fn(), setProgressBar: vi.fn(),
-      webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
+      webContents: Object.assign(new EventEmitter(), {
+        isDestroyed: () => false, send: vi.fn(),
+        mainFrame: { url: 'beings://desktop/', isDestroyed: () => false, detached: false },
+      }),
     });
     const browser = { close: vi.fn() };
     fixture.windows = [window];
@@ -146,7 +151,6 @@ it.each(['normal', 'manual installer', 'test build update', 'quit after download
     expect(window.focus).toHaveBeenCalledOnce();
     expect(window.show).toHaveBeenCalledTimes(4);
     expect(createMainWindow).toHaveBeenCalledOnce();
-    window.webContents.mainFrame = { url: 'beings://desktop/' };
     const request = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
     const handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
     if (process.platform === 'win32') expect(app.setAppUserModelId).toHaveBeenCalledWith('town.beings.portal-desktop.development');

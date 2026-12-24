@@ -4,6 +4,7 @@ import { t } from './locales/app';
 import { app, dialog, protocol } from 'electron';
 import path from 'node:path';
 import { createDesktopApplication } from './app/bootstrap';
+import { watchConsoleOutput } from './app/console-output';
 import { handleInstallerEvent, installerEvent, installerTarget } from './updates/installer-events';
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -43,6 +44,11 @@ const desktop = createDesktopApplication({
   },
 });
 const { errorLog } = desktop;
+for (const name of ['stdout', 'stderr'] as const) {
+  watchConsoleOutput(process[name], (code) =>
+    errorLog.info('console-disconnected', `${name} ${code}`),
+  );
+}
 const squirrelEvent = process.platform === 'win32' ? installerEvent(process.argv) : undefined;
 if (profileError) {
   const message = errorLog.report(
