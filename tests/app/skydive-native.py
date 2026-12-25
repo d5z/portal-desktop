@@ -151,12 +151,22 @@ class NativeSession(unittest.TestCase):
             self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
             self.assertEqual(bridge.settings["fast_url"], self.settings["fast_url"])
 
+    def launch_bar(self, bridge):
+        output = self.enterContext(tempfile.TemporaryFile())
+        channel = Channel(self.app, bridge, None, output.fileno())
+        channel.listen = Mock()
+        channel.ready()
+        self.app.processEvents()
+        output.seek(0)
+        self.assertEqual(output.read(), b"ready\n")
+        return channel
+
     def test_permission_and_login(self):
         with self.session(self.control) as bridge:
+            channel = self.launch_bar(bridge)
             self.assertFalse(bridge.engine.auto_voice)
             self.listen.assert_not_called()
             panel = bridge.panel
-            panel.gear.click()
             dialog = panel.settings_window
             self.assertTrue(dialog.isVisible())
             self.assertFalse(dialog.findChildren(QLineEdit))
@@ -164,6 +174,13 @@ class NativeSession(unittest.TestCase):
             QTest.mouseClick(panel.allow, Qt.LeftButton)
             self.assertTrue(panel.allow.isChecked())
             dialog.reject()
+            self.app.processEvents()
+            self.assertTrue(panel.entry.hasFocus())
+            channel.focus()
+            self.assertFalse(dialog.isVisible())
+            self.assertFalse(self.control.path.exists())
+            if self.host:
+                self.host.call.assert_not_called()
             panel.gear.click()
             self.assertFalse(panel.allow.isChecked())
             panel.allow.click()
@@ -175,6 +192,8 @@ class NativeSession(unittest.TestCase):
             self.assertFalse(bridge.settings["control_enabled"])
             save.click()
             self.assertFalse(dialog.isVisible())
+            self.app.processEvents()
+            self.assertTrue(panel.entry.hasFocus())
             self.assertTrue(bridge.settings["control_enabled"])
             self.assertEqual(self.control.path.read_bytes(), b"")
             self.assertEqual(bridge.trace_dir, self.control.path.parent / "diagnostics")
@@ -185,14 +204,58 @@ class NativeSession(unittest.TestCase):
                 self.assertEqual(bridge.settings[service + "_url"], self.settings[service + "_url"])
 
         with self.session(DesktopControl(self.control.path.parent, "b" * 64)) as bridge:
+            self.launch_bar(bridge)
+            self.assertTrue(bridge.panel.settings_window.isVisible())
             self.assertFalse(bridge.settings["control_enabled"])
         with self.session(self.control) as bridge:
+            self.launch_bar(bridge)
+            self.assertFalse(bridge.panel.settings_window.isVisible())
             bridge.panel.gear.click()
             self.assertTrue(bridge.panel.allow.isChecked())
             bridge.panel.allow.click()
             bridge.panel.settings_window.findChild(QPushButton, "save").click()
             self.assertFalse(bridge.settings["control_enabled"])
             self.assertFalse(self.control.path.exists())
+
+    @unittest.skipUnless(sys.platform == "darwin", "Being owns macOS device permissions")
+    def test_missing_mac_permissions_open_settings_and_retry_on_save(self):
+        self.control.path.touch()
+        missing = "请在「系统设置 → 隐私与安全性」中为 Being 开启屏幕录制、输入监控，然后重新打开 Being。"
+        self.host.call.side_effect = UserError(missing)
+        with self.session(self.control) as bridge:
+            self.launch_bar(bridge)
+            panel = bridge.panel
+            self.host.call.assert_called_once_with("check")
+            self.assertTrue(panel.settings_window.isVisible())
+            self.assertTrue(panel.allow.isChecked())
+            self.assertEqual(panel.error.text(), missing)
+            self.assertFalse(panel.notice.isVisible())
+            save = panel.settings_window.findChild(QPushButton, "save")
+            panel.settings_window.reject()
+            panel.gear.click()
+            self.assertEqual(panel.error.text(), missing)
+            model = "deepseek-v4.1-flash"
+            panel.models["model"].setCurrentText(model)
+            save.click()
+            self.host.call.assert_called_once_with("check")
+            self.assertFalse(panel.settings_window.isVisible())
+            self.assertEqual(self.control.load()["model"], model)
+            self.assertEqual(bridge.settings["model"], model)
+            panel.gear.click()
+            self.assertTrue(panel.allow.isChecked())
+            self.assertEqual(panel.error.text(), missing)
+            save.click()
+            self.host.call.assert_called_with("authorize")
+            self.assertTrue(panel.settings_window.isVisible())
+            self.assertTrue(self.control.path.is_file())
+            self.host.call.side_effect = None
+            save.click()
+            self.assertFalse(panel.settings_window.isVisible())
+            self.host.reset_mock()
+            panel.gear.click()
+            self.assertFalse(panel.error.text())
+            save.click()
+            self.host.call.assert_not_called()
 
     @unittest.skipUnless(sys.platform == "darwin", "Being owns macOS device permissions")
     def test_being_permission_requested_only_when_saving(self):

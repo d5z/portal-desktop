@@ -99,7 +99,7 @@ if sys.platform == "darwin":
     replace("desktop", '{"cmd", "delete"},', '{"cmd", "delete"},\n            {"cmd", "backspace"},')
     replace("engine", "from .capture_filter import mac_capture\n", "")
     replace("engine", '        if sys.platform == "darwin":\n            self.runtime.device.desktop.filtered_capture = mac_capture\n', "")
-    replace("engine", "validate_desktop_access()", 'self.runtime.device.desktop.host.call("check")')
+    replace("engine", "validate_desktop_access()", "self.preferences.check_access()")
     replace("runtime", "from .desktop import Desktop, ",
             "from mac_desktop import MacDesktop as Desktop\nfrom .desktop import ")
     replace("runtime", "    async def arm(self):", '''    async def arm(self):

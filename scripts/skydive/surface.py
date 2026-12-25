@@ -297,9 +297,10 @@ class TownOverlay(Overlay):
     # Match the desktop floating composer, plus transparent space for the shadow.
     WIDTH, HEIGHT = 352 + 16, 44 + 8
 
-    def __init__(self, being, options, theme, model_choices):
+    def __init__(self, being, options, theme, model_choices, get_permission_error):
         self.theme = theme
         self.model_choices = model_choices
+        self.get_permission_error = get_permission_error
         super().__init__(options)
         area = self.screen().availableGeometry()
         self.setFixedWidth(min(self.WIDTH, area.width() - 16))
@@ -550,7 +551,7 @@ class TownOverlay(Overlay):
             return
         self._configuring = True
         self.entry.clearFocus()
-        self.error.clear()
+        self.error.setText(self.get_permission_error())
         self.allow.setChecked(self._settings["control_enabled"])
         for key, combo in self.models.items():
             combo.setCurrentText(self._settings[key])

@@ -65,6 +65,15 @@ class DesktopControl:
         self.path = Path(directory) / f"control-{scope}.enabled"
         self.models = Path(directory) / f"models-{scope}.json"
         self.host = host
+        self.permission_error = ""
+
+    def check_access(self):
+        # Engine.start runs before the bar is visible. Show any missing grants in the dialog.
+        self.permission_error = ""
+        try:
+            self.host.call("check")
+        except UserError as exc:
+            self.permission_error = str(exc)
 
     def load(self):
         try:
@@ -89,7 +98,9 @@ class DesktopControl:
             raise UserError("请选择可用的模型。")
         prior = {key: previous[key] for key in MODELS}
         toggle = enabled != previous["control_enabled"]
-        if toggle and self.host:
+        # Saving unchanged settings retries a missing grant. A model-only edit must not prompt.
+        retry = enabled and models == prior and bool(self.permission_error)
+        if self.host and (toggle or retry):
             if enabled:
                 self.host.call("authorize")
             else:
@@ -108,6 +119,8 @@ class DesktopControl:
                 if models != prior:
                     self._write_models(prior)
                 raise
+        if toggle or retry:
+            self.permission_error = ""
         return dict(previous, control_enabled=enabled, **models)
 
 
@@ -119,7 +132,7 @@ class TownBridge(BarBridge):
             engine.runtime.device.desktop.connect(control.host)
             app = QApplication.instance()
             control.host.start(engine.stop, lambda: QMetaObject.invokeMethod(app, "quit", Qt.QueuedConnection))
-        panel = TownOverlay(being, options, theme, MODELS)
+        panel = TownOverlay(being, options, theme, MODELS, lambda: control.permission_error if control else "")
         super().__init__(panel, control, engine.settings, engine=engine)
 
     @Slot(dict)
@@ -160,6 +173,7 @@ class Channel(QObject):
         self.reader = reader
         self.sink = sink
         self.focus_requested.connect(self.focus)
+        panel.settings_window.finished.connect(self.focus)
         self.theme_changed.connect(panel.apply_theme)
         self.disconnected.connect(app.quit)
         bridge.engine_event.connect(self.record)
@@ -190,6 +204,8 @@ class Channel(QObject):
         self.send(json.dumps(event, ensure_ascii=False))
 
     def ready(self):
+        if not self.engine.settings["control_enabled"] or self.engine.preferences.permission_error:
+            self.panel.show_settings()
         self.focus()
         self.send("ready")
         threading.Thread(target=self.listen, daemon=True).start()

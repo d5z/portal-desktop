@@ -249,7 +249,9 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 桌面控制默认关闭。主进程对客户端配置目录、Home 账号 ID（普通链接为空）和包含 Being ID 的服务端点计算 SHA-256，生成 `controlScope`。开启后，悬浮栏在本机创建空文件 `control-<controlScope>.enabled` 作为授权标记，重启或刷新令牌时沿用同一选择。用户可在权限页查看当前 Being ID、修改开关或打开本地任务日志。保存成功后界面和执行器才应用新状态。关闭开关并保存会删除当前范围的标记，保留 Being 的系统权限。
 
-macOS 由 Being 主进程复用[辅助功能和屏幕录制权限](../desktop/main/computer/mac-access.ts)，另检查「输入监控」以读取 Esc 键的按下状态。只有用户手动开启并保存时，`authorize` 才会按缺失项请求系统授权。权限未齐时提示用户为 Being 补齐权限并重新打开客户端。已开启时，启动检查 `check` 和每轮执行前的 `arm` 只检查权限。麦克风和语音转写仍由 Skydive 处理。Windows 沿用上游的桌面设备实现。
+打开悬浮栏时，若当前 Being 未开启桌面控制，或 macOS 启动检查发现缺少权限，`Channel.ready()` 会直接打开「连接与权限」，在页面内显示缺失项。保存或取消后焦点回到输入框。再次聚焦同一悬浮栏不会重复弹出设置。
+
+macOS 由 Being 主进程复用[辅助功能和屏幕录制权限](../desktop/main/computer/mac-access.ts)，另检查「输入监控」以读取 Esc 键的按下状态。桌面控制已开启时，启动检查 `check` 和每轮执行前的 `arm` 只检查权限。开启桌面控制并保存时，`authorize` 会按缺失项请求系统授权。启动时若发现系统权限失效，重新打开设置仍会显示缺失项。只修改模型并保存不会触发授权。要重试授权，保持桌面控制开启且不改模型，再次点击保存。麦克风和语音转写仍由 Skydive 处理。Windows 沿用上游的桌面设备实现。
 
 macOS 启动器为每个子进程创建私有双向管道（`fd 3`）。[子进程适配器](../scripts/skydive/mac_desktop.py)和[主进程](../desktop/main/computer/skydive.ts)按行交换 JSON，用 `id` 匹配请求与响应。主进程将管道绑定到子进程 PID 和当前 `controlScope`，核对授权标记后由 `arm` 分配轮次编号 `turn`。设备请求必须属于当前轮次。意图识别可先请求[主屏截图](../desktop/main/computer/skydive-capture.m)，主进程过滤自身和 Skydive 子进程的窗口，丢弃过期轮次的截图。收到 `takeover` 后才允许[键鼠输入和剪贴板粘贴](../desktop/main/computer/skydive-input.m)。原剪贴板内容留在原生模块内，仅在粘贴期间未被其他操作修改时恢复。
 

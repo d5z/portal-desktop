@@ -54,7 +54,7 @@ Click **×** at the far right of the input bar to exit being-skydive and return 
 
 This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/1173d8537fa48aaa94254ef982b923e33b217182/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
-Desktop control starts off. Click the gear, turn on desktop control and save. This device remembers the setting for the current client profile, Home account and Being across restarts. To revoke access for this Being, turn the switch off and save.
+Desktop control starts off. Skydive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, Skydive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 
 On macOS, Skydive uses the Accessibility and Screen Recording permissions already granted to **Being**. Being uses Input Monitoring only to detect Esc. When you enable desktop control and save, Being lists any missing permissions. Grant them to **Being** in **System Settings → Privacy & Security**, reopen Being and enable desktop control again if needed.
 
