@@ -27,7 +27,7 @@ import type { ChatItem, ChatRuntime, ChatState, RuntimeOptions, Message } from '
 import { workLaunchSession } from '../../../shared/work/view';
 
 import type { createStreamRuntime } from './stream';
-import type { ChatSceneActivity } from '../../../shared/chat/activity';
+import type { ChatSceneActivity, SceneOutbox } from '../../../shared/chat/activity';
 
 /** One Being coordinator; scene-local state is not a separate agent or breath. */
 export function createSceneRuntime(
@@ -318,9 +318,8 @@ export function createSceneRuntime(
     gatewayAttachments,
     historyCache: () => owner.runtime.historySearchCache(),
   });
-  const sceneStatus = (session: SceneSession): ChatSceneActivity | null => {
+  const sceneStatus = (session: SceneSession, counts?: SceneOutbox): ChatSceneActivity | null => {
     const status = session.runtime.sceneActivity();
-    const { queued, failed } = outbox.status(session);
     if (
       status &&
       ['queued', 'thinking', 'replying', 'working', 'waiting', 'reconnecting'].includes(status)
@@ -334,8 +333,8 @@ export function createSceneRuntime(
         !workLaunchSession.test(task.session ?? ''),
     );
     if (tasks.some((task) => isActiveTaskStatus(task.status))) return 'working';
-    if (status === 'error' || status === 'timeout' || status === 'stopped')
-      return queued ? 'queued' : status;
+    const queuedStatus = counts?.queued ? 'queued' : counts?.failed ? 'send-failed' : status;
+    if (status === 'error' || status === 'timeout' || status === 'stopped') return queuedStatus;
     // Creation order is not completion order: an earlier slow task can finish
     // after a stage reply for a later fast task. Inspect every pending result.
     // Refresh loses the live submission/confirmation timestamps. Recover the
@@ -376,7 +375,7 @@ export function createSceneRuntime(
       return 'callback-failed';
     if (completed.some((task) => !task.callback || task.callback === 'pending')) return 'waiting';
     if (completed.some((task) => task.callback === 'sent')) return 'result-ready';
-    return queued ? 'queued' : failed ? 'send-failed' : status;
+    return queuedStatus;
   };
   function publish() {
     if (disposed || !selected) return;
@@ -409,16 +408,19 @@ export function createSceneRuntime(
     );
     state.sbsStreamingOrigin = autonomous?.runtime.activeAutonomousOrigin();
     state.sbsActivityPhase = autonomous?.runtime.autonomousPhase();
+    const counts = outbox.counts();
     const activity = Object.fromEntries(
       [...sessions.entries()].flatMap(([id, session]) => {
-        const status = sceneStatus(session);
-        return id && status ? [[id, status]] : [];
+        if (!id) return [];
+        const status = sceneStatus(session, counts[id]);
+        return status ? [[id, status]] : [];
       }),
     );
-    const signature = JSON.stringify(activity);
+    const signature = JSON.stringify([activity, counts]);
     if (signature !== lastActivity) {
       lastActivity = signature;
-      options.onSceneActivity?.(activity);
+      if (Object.keys(counts).length) options.onSceneActivity?.(activity, counts);
+      else options.onSceneActivity?.(activity);
     }
     state.changed();
 

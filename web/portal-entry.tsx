@@ -27,12 +27,17 @@ import { Icon as WebIcon } from '../desktop/renderer/shared/icons/web';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { useWebAppearance } from './appearance';
 import { t } from './locales';
+import { t as appText } from '../desktop/renderer/locales/app';
 import { t as portalText } from '../desktop/renderer/locales/portal';
 import { Icon } from '../desktop/renderer/shared/icons/icon';
 import logo from '../resources/branding/logo.png';
 import logoWhite from '../resources/branding/logo-white.png';
 import welcome from './portal-welcome.module.scss';
 import type { InstallController } from './install';
+
+export function PortalStartup() {
+  return <StartupScreen label={appText('startingApp')} message={appText('startupLoading')} />;
+}
 
 type Session = Awaited<ReturnType<typeof inspectPortal>>;
 export function PortalEntry({
@@ -148,9 +153,10 @@ export function PortalEntry({
       window.removeEventListener('pageshow', pageShow);
     };
   }, [portal]);
+  const waiting = session?.access.stage === 'waiting';
   useHomeRefresh({
     enabled: !busy,
-    waiting: session?.access.stage === 'waiting',
+    waiting,
     retry: !!session && errorKey === 'unavailable',
     refresh,
   });
@@ -215,13 +221,14 @@ export function PortalEntry({
   const connection = useMemo(
     () =>
       user && access?.stage === 'ready'
-        ? portalConnection(portal, user, access, session?.heartId, () => void current.current())
+        ? portalConnection(portal, user, access, () => void current.current())
         : null,
-    [portal, user, access, session?.heartId],
+    [portal, user, access],
   );
   if (session && access)
     return (
       <>
+        {waiting && <PortalStartup />}
         <VerifyPassword key={session.user} portal={portal} user={session.user} />
         {syncNotice && <Toast {...syncNotice} />}
         {!syncNotice && notice && (
@@ -240,7 +247,7 @@ export function PortalEntry({
             reread={() => setReading(true)}
           />
         )}
-        {(!connection || prompt || reading) && (
+        {!waiting && (!connection || prompt || reading) && (
           <HomeAccess
             key={JSON.stringify([
               session.user,
@@ -278,11 +285,10 @@ export function PortalEntry({
         )}
       </>
     );
+  if (busy || (session === undefined && checking && !error)) return <PortalStartup />;
   return (
     <PortalWelcome
-      initialCheck={session === undefined}
       checking={checking}
-      busy={busy}
       error={error}
       connect={() => void action()}
       refresh={() => void refresh()}
@@ -291,37 +297,23 @@ export function PortalEntry({
 }
 
 function PortalWelcome({
-  initialCheck,
   checking,
-  busy,
   error,
   connect,
   refresh,
 }: {
-  initialCheck: boolean;
   checking: boolean;
-  busy: boolean;
   error: string;
   connect(): void;
   refresh(): void;
 }) {
   const [notice, setNotice] = useState('');
   const appearance = useWebAppearance(setNotice);
-  const status = busy
-    ? t('connecting')
-    : checking
-      ? portalText('syncingStatus')
-      : t('notConnected');
-  if (initialCheck && checking && !error) return <StartupScreen message={status} />;
+  const status = checking ? portalText('syncingStatus') : t('notConnected');
   return (
     <div className={`web-login ${welcome.shell}`}>
       <nav className={`ios-sidebar ${welcome.rail}`} aria-label={t('mainNavigation')}>
-        <button
-          className="web-monogram"
-          aria-label={t('myBeing')}
-          onClick={connect}
-          disabled={busy}
-        >
+        <button className="web-monogram" aria-label={t('myBeing')} onClick={connect}>
           B
         </button>
         <button
@@ -332,12 +324,7 @@ function PortalWelcome({
           <RailIcon name="settings" />
         </button>
         <div id="web-settings-menu" className="web-rail-popover options-menu" popover="auto">
-          <button
-            popoverTarget="web-settings-menu"
-            popoverTargetAction="hide"
-            onClick={connect}
-            disabled={busy}
-          >
+          <button popoverTarget="web-settings-menu" popoverTargetAction="hide" onClick={connect}>
             <WebIcon name="link" size={16} />
             {t('myBeing')}
           </button>
@@ -366,14 +353,13 @@ function PortalWelcome({
             aria-label={t('refreshHome')}
             title={t('refreshHome')}
             onClick={refresh}
-            disabled={checking || busy}
+            disabled={checking}
           >
             <Icon name="refresh" />
           </button>
         </header>
         <ChatWelcome
           connect={connect}
-          disabled={busy}
           logo={appearance.colorScheme === 'dark' ? logoWhite : logo}
           notice={error || notice}
         />

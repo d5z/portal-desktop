@@ -321,8 +321,7 @@ export function createConnectionMonitor(
     healthInFlight = true;
     clearTimeout(healthTimer);
     try {
-      const useActiveStream = homeChat && state.desktop;
-      const r = await fetch(apiUrl(useActiveStream ? '/api/stream/active' : '/health'), {
+      const r = await fetch(apiUrl(homeChat ? '/api/stream/active' : '/health'), {
         method: 'GET',
         cache: 'no-store',
         signal: AbortSignal.timeout(6000),
@@ -331,7 +330,7 @@ export function createConnectionMonitor(
 
       let commit = '';
       try {
-        if (useActiveStream) await r.body?.cancel();
+        if (homeChat) await r.body?.cancel();
         else commit = (await r.text()).trim().split(/\s+/)[1] || '';
       } catch {}
       if (lifetime.aborted) return;
@@ -424,18 +423,24 @@ export function createConnectionMonitor(
       if (homeChat) statusAvailable = res.ok;
       if (!res.ok) return;
       const data = await res.json();
-      const name = [data.being_name, data.name]
-        .find((value) => typeof value === 'string' && value.trim())
-        ?.trim();
-      if (!name || lifetime.aborted || revision !== statusRevision) return;
-      if (name.length <= 128) options.onBeingName?.(name);
-      // A rename must not change the active scene or its legacy history key.
-      if (homeChat || reason === 'reply') return;
-      // The legacy scene ID still depends on the original status name.
-      state.name = name;
+      if (!data || lifetime.aborted || revision !== statusRevision) return;
+      const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+      const registeredName = text(data.being_name) || text(data.name);
+      const displayName = [text(data.my_name), registeredName].find(
+        (name) => name && name.length <= 128,
+      );
+      if (displayName) options.onBeingName?.(displayName);
+      const renamed = displayName && displayName !== state.displayName;
+      if (renamed) state.displayName = displayName;
+      // Only the registered name can identify a legacy Loom scene or storage key.
+      if (homeChat || reason === 'reply' || !registeredName) {
+        if (renamed) changed();
+        return;
+      }
+      state.name = registeredName;
       state.soul = {
         ...data,
-        name,
+        name: registeredName,
         role: data.role || 'BEING',
         quote: data.description || data.tagline || data.quote || '',
         born: data.created || data.born || '—',
@@ -444,7 +449,7 @@ export function createConnectionMonitor(
       if (!state.desktop && !state.streaming) {
         options.resolveDefaultScene({
           ...messageScene(browserScenePayload()),
-          legacySceneId: `loom-${name}`,
+          legacySceneId: `loom-${registeredName}`,
         });
       }
       changed();

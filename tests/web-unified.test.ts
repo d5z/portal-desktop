@@ -22,7 +22,6 @@ it('checks the cloud preview again before writing and stores only the accepted r
     portal,
     'user',
     { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
-    'heart-b',
     vi.fn(),
   );
   const source = webCloudData(connection);
@@ -158,8 +157,6 @@ it('uses one client for session, API, models and streaming without replaying a s
   vi.stubGlobal('window', { dispatchEvent: events });
   vi.stubGlobal('fetch', async (input: URL | string, init: RequestInit) => {
     requests.push({ url: String(input), init });
-    if (String(input) === settings.homeApi + 'v1/me/heart')
-      return Response.json({ configured: true, heart_being_id: 'heart-b' });
     return init.method === 'PATCH'
       ? Response.json({ error: 'reauthentication_required' }, { status: 403 })
       : Response.json({ user: { id: 'user' }, being: { being_id: 'b' } });
@@ -170,19 +167,18 @@ it('uses one client for session, API, models and streaming without replaying a s
     portal,
     'user',
     { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
-    'heart-b',
     vi.fn(),
   );
-  expect(connection.api).toBe('https://echo.beings.town/heart-b');
-  const api = connection.api + '/api/';
-  await connection.portalFetch!(connection.api + '/health', {});
+  const api = settings.homeApi + 'v1/me/heart/chat/api/';
+  expect(connection.api).toBe(settings.homeApi + 'v1/me/heart/chat');
   await connection.portalFetch!(api + 'history?limit=20', {});
   await connection.portalFetch!(api + 'stream/active?after=3', {});
   await connection.portalFetch!(api + 'stop', { method: 'POST' });
   await connection.portalFetch!(api + 'llm/routes', {});
   await connection.portalFetch!(api + 'llm/models?route=demo', {});
+  await connection.portalFetch!(api + 'llm/config', {});
   await connection.portalFetch!(api + 'llm/keys', { method: 'POST', body: '{}' });
-  for (const url of [api + 'chat', 'https://echo.beings.town/other/api/chat/stream']) {
+  for (const url of [api + 'chat', 'https://echo.beings.town/b/api/chat/stream']) {
     expect((await connection.portalFetch!(url, { method: 'POST' })).status).toBe(404);
   }
   await connection.portalFetch!(api + 'status', { method: 'GET' });
@@ -191,19 +187,17 @@ it('uses one client for session, API, models and streaming without replaying a s
   await connection.portalFetch!(api + 'llm/config', { method: 'PATCH', body: '{}' });
   expect(requests.map((r) => r.url)).toEqual([
     settings.homeApi + 'auth/session',
-    connection.api + '/health',
     api + 'history?limit=20',
     api + 'stream/active?after=3',
     api + 'stop',
     api + 'llm/routes',
     api + 'llm/models?route=demo',
+    api + 'llm/config',
     settings.homeApi + 'v1/me',
-    settings.homeApi + 'v1/me/heart',
     api + 'llm/keys',
     api + 'status',
     api + 'chat/stream',
     settings.homeApi + 'v1/me',
-    settings.homeApi + 'v1/me/heart',
     api + 'llm/config',
   ]);
   expect(events).toHaveBeenCalledTimes(1);

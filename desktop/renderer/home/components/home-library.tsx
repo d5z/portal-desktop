@@ -275,6 +275,42 @@ function Library({
     : recent.entries;
   const parts = model.path ? model.path.split('/') : [];
   const workspaceReady = model.loaded && !model.loading;
+  const countFolders = active && tab === 'workspace' && !list && workspaceReady;
+  useEffect(() => {
+    if (!countFolders || !library.current) return;
+    // Home lists immediate children only. Wait for scrolling to settle and limit background reads.
+    const visible = new Set<Element>();
+    let timer: number;
+    let running = 0;
+    const drain = () => {
+      for (const folder of visible) {
+        if (running === 2) break;
+        visible.delete(folder);
+        observer.unobserve(folder);
+        running++;
+        void store.countFolder(folder.getAttribute('data-folder-path')!).finally(() => {
+          running--;
+          drain();
+        });
+      }
+    };
+    const observer = new IntersectionObserver((changes) => {
+      for (const change of changes) {
+        if (change.isIntersecting) visible.add(change.target);
+        else visible.delete(change.target);
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(drain, 200);
+    });
+    for (const folder of library.current.querySelectorAll<HTMLElement>('[data-folder-path]')) {
+      if (!store.folderCounts.has(folder.dataset.folderPath!)) observer.observe(folder);
+    }
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      visible.clear();
+    };
+  }, [countFolders, store, model.entries, workspaceSearch]);
   const fileFeedback = model.loading
     ? t('loadingWorkspace')
     : model.busy
@@ -283,7 +319,7 @@ function Library({
   const viewControls = (
     <SegmentedTabs
       choice
-      className={fileStyles.viewModes}
+      className="being-view-modes"
       label={t('fileLayout')}
       value={view}
       options={viewModes().map(([value, label, icon]) => ({
@@ -606,7 +642,8 @@ function Library({
                       type="button"
                       aria-haspopup="menu"
                       aria-keyshortcuts={shortcutAria(shortcuts().context.keys)}
-                      data-warm-tooltip={entry.name}
+                      aria-label={entry.name}
+                      data-folder-path={entry.path}
                       disabled={model.busy}
                       onClick={() => navigate(entry.path)}
                     >
@@ -615,7 +652,19 @@ function Library({
                           <span />
                         </span>
                       )}
-                      <span className={styles.fileName}>{entry.name}</span>
+                      <span
+                        className={styles.fileName}
+                        data-warm-tooltip={entry.name}
+                        data-warm-tooltip-overflow=""
+                      >
+                        {entry.name}
+                      </span>
+                      {!list && (
+                        <small className={styles.fileSize}>
+                          {model.folderCounts.has(entry.path) &&
+                            t('items', { count: model.folderCounts.get(entry.path)! })}
+                        </small>
+                      )}
                     </button>
                   </>
                 ) : (
@@ -635,11 +684,16 @@ function Library({
                       type="button"
                       aria-haspopup="menu"
                       aria-keyshortcuts={shortcutAria(shortcuts().context.keys)}
-                      data-warm-tooltip={entry.name}
                       disabled={model.busy}
                       onClick={() => void model.open(entry)}
                     >
-                      <span className={styles.fileName}>{entry.name}</span>
+                      <span
+                        className={styles.fileName}
+                        data-warm-tooltip={entry.name}
+                        data-warm-tooltip-overflow=""
+                      >
+                        {entry.name}
+                      </span>
                       <small className={styles.fileSize}>{formatBytes(entry.size)}</small>
                     </button>
                     <IconButton

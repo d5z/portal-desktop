@@ -1,0 +1,40 @@
+.clip {
+  flex: 1 1 0;
+  min-height: 160px;
+  margin-inline: -16px -14px;
+  overflow: clip;
+}
+
+.track {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform var(--being-tab-motion);
+  }
+}
+
+.page {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 14px 16px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+  overflow-wrap: anywhere;
+
+  &[inert] {
+    visibility: hidden;
+    @media (prefers-reduced-motion: no-preference) {
+      transition: visibility 0s var(--being-tab-duration);
+    }
+  }
+
+  > section:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+}

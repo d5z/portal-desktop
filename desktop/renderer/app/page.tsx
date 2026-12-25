@@ -86,6 +86,7 @@ export function App({ model }: { model: AppModel }) {
       pending.sceneId === sceneId,
     sceneId ? app.chatSceneStatuses.live[sceneId] : undefined,
     sceneId ? app.chatSceneStatuses.liveSince.get(sceneId) : undefined,
+    sceneId ? app.chatSceneStatuses.outbox.get(sceneId) : undefined,
   );
   const host = useMemo(() => (source ? createChatHost(app, source) : undefined), [app, source]);
   const providerActive = !!useModel(app.plugins).workProvider;

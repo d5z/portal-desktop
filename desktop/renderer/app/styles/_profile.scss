@@ -56,11 +56,6 @@
   padding: 8px 0 24px;
 }
 
-.being-info-content > [role='tabpanel']:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 .being-library-empty {
   margin: 0;
   padding: 36px 8px;
@@ -68,16 +63,6 @@
   font-size: var(--font-sm);
   line-height: var(--lh-relaxed);
   text-align: center;
-}
-
-.being-info-content {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  padding: 0 2px 24px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--muted) transparent;
 }
 
 .being-privacy-content .privacy-body {
@@ -164,13 +149,6 @@
 
 .being-overview[hidden] {
   display: none;
-}
-
-.being-info-content {
-  padding: 0 20px 24px 12px;
-  margin-left: -8px;
-  margin-right: -10px;
-  scrollbar-gutter: stable;
 }
 
 .being-profile {

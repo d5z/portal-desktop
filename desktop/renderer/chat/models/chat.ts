@@ -289,7 +289,7 @@ export class ChatState extends ChatEnvironment {
     this.changed();
   }
   name = this.params.get('name') || 'being';
-  // The Web shell can rename the profile without changing legacy scene or storage keys.
+  // Heart and the Web shell can update this label without changing legacy scene or storage keys.
   displayName?: string;
   soul: Soul = {};
   files: PendingAttachment[] = [];
@@ -371,6 +371,7 @@ export interface RuntimeOptions {
   };
   onSceneActivity?(
     activity: Record<string, import('../../../shared/chat/activity').ChatSceneActivity>,
+    outbox?: Record<string, import('../../../shared/chat/activity').SceneOutbox>,
   ): void;
   onHistoryEpochChanged?(): void;
   onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;

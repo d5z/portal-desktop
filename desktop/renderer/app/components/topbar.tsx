@@ -133,29 +133,32 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
         <div aria-hidden="true" />
       )}
       <div className="pair-name" hidden={app.subagentSettingsOpen}>
-        {app.beingConnected && !hasToken ? (
-          <span id="conversation-name">{beingName}</span>
-        ) : (
-          <SbsControl
-            key={JSON.stringify([app.snapshot?.settings.endpoint, scene?.scene_id])}
-            conversation={beingStatus}
-            name={beingName}
-            known={hasToken && app.sbsKnown && !app.chatLoading}
-            enabled={app.sbsEnabled}
-            origin={app.chatSbsOrigin}
-            phase={app.chatSbsPhase}
-            showContent={app.chatShowSbsMessages}
-            allScenes={app.chatHistoryScope === 'all'}
-            visibilityReady={
-              hasToken &&
-              !app.chatLoading &&
-              !!app.chatSbsSceneId &&
-              app.chatSbsSceneId === app.snapshot?.chatScene?.scene_id
-            }
-            onVisibility={(show) => app.changeChatSbsVisibility(show)}
-            onToggle={() => app.toggleSbs()}
-          />
-        )}
+        <SbsControl
+          key={JSON.stringify([
+            app.snapshot?.settings.endpoint,
+            app.snapshot?.chatScene?.scene_id,
+            hasToken,
+          ])}
+          readOnly={app.beingConnected && !hasToken}
+          conversation={beingStatus}
+          showStatus={!app.beingInfoOpen}
+          connection={app.beingConnectionLabel}
+          name={beingName}
+          known={hasToken && app.sbsKnown && !app.chatLoading}
+          enabled={app.sbsEnabled}
+          origin={app.chatSbsOrigin}
+          phase={app.chatSbsPhase}
+          showContent={app.chatShowSbsMessages}
+          allScenes={app.chatHistoryScope === 'all'}
+          visibilityReady={
+            hasToken &&
+            !app.chatLoading &&
+            !!app.chatSbsSceneId &&
+            app.chatSbsSceneId === app.snapshot?.chatScene?.scene_id
+          }
+          onVisibility={(show) => app.changeChatSbsVisibility(show)}
+          onToggle={() => app.toggleSbs()}
+        />
       </div>
       <div className="topbar-actions">
         <IconButton

@@ -38,7 +38,7 @@ async function chatConnection() {
     notify();
     return null;
   }
-  const connection = portalConnection(portal, session.user, session.access, session.heartId, notify);
+  const connection = portalConnection(portal, session.user, session.access, notify);
   const url = new URL(location.href);
   if (url.searchParams.get('history_scope') !== connection.endpoint) {
     notify();

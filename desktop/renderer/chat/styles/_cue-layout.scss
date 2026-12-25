@@ -1,10 +1,12 @@
 /* Cue-inspired conversation rail: messages and composer share one measured edge. */
 #app {
   --chat-composer-bottom: 18px;
+  // End the fixed top blur where the first message starts, including any floating toolbar.
+  --chat-transcript-top: calc(24px + var(--chat-top-inset, 0px));
 }
 
 #messages {
-  padding: calc(24px + var(--chat-top-inset, 0px)) var(--chat-inset-right)
+  padding: var(--chat-transcript-top) var(--chat-inset-right)
     max(120px, calc(var(--chat-composer-height, 99px) + 18px)) var(--chat-inset-left);
   scroll-padding-top: calc(20px + var(--chat-top-inset, 0px));
   /* Keep programmatic focus jumps above the floating composer and its Muse-like gap. */

@@ -1,5 +1,6 @@
 import { localizedLabels } from '../i18n';
 import { t } from '../locales/common';
+export type SceneOutbox = { queued: number; failed: number };
 export type ChatSceneActivity =
   | 'queued'
   | 'thinking'

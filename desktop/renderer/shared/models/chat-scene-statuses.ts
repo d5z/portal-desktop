@@ -1,8 +1,9 @@
 import type { ChatScene } from '../../../shared/chat/scenes';
-import type { ChatSceneActivity } from '../../../shared/chat/activity';
+import type { ChatSceneActivity, SceneOutbox } from '../../../shared/chat/activity';
 
 export class ChatSceneStatuses {
   live: Record<string, ChatSceneActivity> = {};
+  outbox = new Map<string, SceneOutbox>();
   liveSince = new Map<string, number>();
   private recovered: Record<string, ChatSceneActivity> = {};
   private observed = new Set<string>();
@@ -22,7 +23,22 @@ export class ChatSceneStatuses {
     );
   }
 
-  observe(activity: Record<string, ChatSceneActivity>) {
+  observe(activity: Record<string, ChatSceneActivity>, outbox?: unknown) {
+    // A frame from an older build can report activity without queue counts.
+    this.outbox = new Map();
+    if (outbox && typeof outbox === 'object' && !Array.isArray(outbox)) {
+      for (const id of Object.keys(activity)) {
+        const count = (outbox as Record<string, SceneOutbox>)[id];
+        if (
+          count &&
+          Number.isSafeInteger(count.queued) &&
+          count.queued >= 0 &&
+          Number.isSafeInteger(count.failed) &&
+          count.failed >= 0
+        )
+          this.outbox.set(id, count);
+      }
+    }
     // Publishing a different room must not restart this room's status animation.
     const now = Date.now();
     this.liveSince = new Map(

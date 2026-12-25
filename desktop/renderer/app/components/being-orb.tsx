@@ -1,5 +1,5 @@
 import { createElement, useLayoutEffect, useState } from 'react';
-import type { ChatSceneActivity } from '../../../shared/chat/activity';
+import type { ChatSceneActivity, SceneOutbox } from '../../../shared/chat/activity';
 import { t } from '../../locales/app';
 import still from '../assets/orb/being-emerge-still.svg';
 import './being-avatar.js';
@@ -46,6 +46,7 @@ export function useBeingStatus(
   pending: boolean,
   activity?: ChatSceneActivity,
   since?: number,
+  outbox?: SceneOutbox,
 ) {
   const status = orbState(online, pending, activity);
   // The status label outlives the avatar's return to rest.
@@ -63,6 +64,15 @@ export function useBeingStatus(
     return () => window.clearTimeout(timer);
   }, [until]);
   const phase = duration && (!until || expired === until) ? 'idle' : status;
+  if (outbox && (!online || activity === 'queued' || activity === 'send-failed')) {
+    if (outbox.failed)
+      return { phase: 'waiting', label: t('orbRetry', { count: outbox.failed }) } as const;
+    if (outbox.queued)
+      return {
+        phase: online ? 'waiting' : 'offline',
+        label: t('orbQueued', { count: outbox.queued }),
+      } as const;
+  }
   return { phase, label: phase === 'offline' ? undefined : t(labels[phase]) } as const;
 }
 

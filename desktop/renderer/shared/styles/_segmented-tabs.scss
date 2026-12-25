@@ -1,4 +1,6 @@
 :root {
+  --being-tab-duration: 420ms;
+  --being-tab-motion: var(--being-tab-duration) cubic-bezier(0.3, 0, 0.1, 1);
   --segment-dark-fill: color-mix(in srgb, var(--neutral-main), var(--neutral-text) 22%);
 }
 
@@ -78,43 +80,77 @@
   outline-offset: -2px;
 }
 
-.ui-segments.being-tabs {
-  --segment-light-fill: var(--dialogue-card);
-  --segment-track: var(--dialogue-control);
+.ui-segments.being-view-modes {
+  --segment-count: 2;
+  --segment-shadow: none;
+
+  border-radius: 10px;
 
   > button {
-    flex-basis: 0;
+    width: 28px;
+    padding: 0;
+    border-radius: 8px;
   }
 
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    position: relative;
-    isolation: isolate;
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+}
 
+.ui-segments.being-tabs {
+  --segment-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+
+  width: 100%;
+  border-radius: 12px;
+
+  > button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    border-radius: 8px;
+    &[aria-selected='true'] {
+      font-weight: 500;
+    }
+  }
+}
+
+.ui-segments:is(.being-tabs, .being-view-modes) {
+  --segments-gap: 0px;
+  --segments-border: 0;
+  --segment-track: var(--dialogue-control);
+  --segment-selected: var(--dialogue-card);
+
+  position: relative;
+  flex: none;
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     &::before {
       content: '';
       position: absolute;
       pointer-events: none;
       inset: 3px auto 3px 3px;
-      width: calc((100% - 10px) / 3);
-      border-radius: var(--radius-compact);
+      width: calc((100% - 6px) / var(--segment-count, 3));
+      border-radius: 8px;
       background: var(--segment-selected);
       box-shadow: var(--segment-shadow);
-      transition: translate 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: translate var(--being-tab-motion);
     }
 
-    &:has(> button:nth-child(2)[aria-selected='true'])::before {
-      translate: calc(100% + 2px);
+    &:has(> button:nth-child(2):is([aria-selected='true'], [aria-checked='true']))::before {
+      translate: 100%;
     }
 
     &:has(> button:nth-child(3)[aria-selected='true'])::before {
-      translate: calc(200% + 4px);
+      translate: 200%;
     }
 
     > button {
       position: relative;
       transition: color 160ms ease-out;
-
-      &[aria-selected='true'] {
+      &:is([aria-selected='true'], [aria-checked='true']) {
         background: transparent;
         box-shadow: none;
       }

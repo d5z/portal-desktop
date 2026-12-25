@@ -20,6 +20,8 @@ it.each([
   [{ being_id: "bob", being_name: "Being" }, "", "loom-bob", "Loom"],
   [{ id: "legacy-id", being_name: "Being" }, "", "loom-legacy-id", "Loom"],
   [{ being_name: "Willow" }, "", "loom-Willow", "Loom"],
+  [{ being_name: "xu", my_name: "老徐" }, "", "loom-xu", "Loom"],
+  [{ being_id: "river", being_name: "River", my_name: null }, "", "loom-river", "Loom"],
   [{ being_name: "Being", name: "Willow" }, "", "loom-Being", "Loom"],
   [{ being_id: "alice", being_name: "Being" }, "?scene_id=shared-room&scene_label=Shared", "shared-room", "Shared"],
 ] as const)("preserves browser scene identity for ordinary, retry and splice sends: %j", async (status, query, sceneId, label) => {
@@ -29,7 +31,10 @@ it.each([
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const route = new URL(input).pathname;
-    if (route === "/api/status") return Response.json(renamed ? { ...status, being_name: "Rowan" } : status);
+    if (route === "/api/status") {
+      const update = "my_name" in status ? { my_name: "Rowan" } : { being_name: "Rowan" };
+      return Response.json(renamed ? { ...status, ...update } : status);
+    }
     if (route === "/api/history") return Response.json({ messages: [] });
     if (route === "/api/stream/active") return new Response(null, { status: 204 });
     if (route === "/health") return new Response("OK fixture");
@@ -46,7 +51,10 @@ it.each([
     await runtime.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(state.currentScene.sceneId).toBe(sceneId);
-    expect(onBeingName).toHaveBeenCalledWith(status.being_name);
+    const displayName = "my_name" in status ? status.my_name ?? status.being_name : status.being_name;
+    expect(onBeingName).toHaveBeenCalledWith(displayName);
+    expect(state.displayName).toBe(displayName);
+    const storageKey = state.intelligentUIStorageKey("scope", sceneId);
     if (!query) {
       expect(inCurrentScene({ sceneId: `loom-${status.being_name}` }, state.currentScene)).toBe(true);
       expect(inCurrentScene({ sceneId: "loom-unrelated" }, state.currentScene)).toBe(false);
@@ -74,6 +82,9 @@ it.each([
     stream!.enqueue(new TextEncoder().encode(`event: message_stop\ndata: ${JSON.stringify({ scene_id: replyScene })}\n\n`));
     await vi.advanceTimersByTimeAsync(20);
     expect(onBeingName).toHaveBeenLastCalledWith("Rowan");
+    expect(state.displayName).toBe("Rowan");
+    expect(state.name).toBe(status.being_name);
+    expect(state.intelligentUIStorageKey("scope", sceneId)).toBe(storageKey);
     expect(state.currentScene.sceneId).toBe(sceneId);
   } finally {
     stream?.close();

@@ -1,10 +1,10 @@
 import { RailIcon } from '../../shared/icons/rail';
 import { beingMonogram } from '../../shared/lib/being-name';
 import { BeingOrb, type BeingStatus } from './being-orb';
-import { beingTabs, destinations, showMoreFeatures } from './workspace-options';
+import { destinations, showMoreFeatures } from './workspace-options';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
-import { SegmentedTabs } from '../../shared/components/segmented-tabs';
+import { BeingPager, BEING_PANEL_WIDTH, type BeingTab } from './being-pager';
 import {
   shortcutAria,
   shortcutKeys,
@@ -385,25 +385,16 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
     </nav>
   );
 }
-// Load on first visit, then keep state when the tab or the whole panel is hidden.
-function RetainedBeingTab({ active, children }: { active: boolean; children: ReactNode }) {
-  const [visited, setVisited] = useState(false);
-  useEffect(() => {
-    if (active) setVisited(true);
-  }, [active]);
-  return active || visited ? children : null;
-}
-
 export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: BeingStatus }) {
   const currentScene = app.snapshot?.chatScene?.scene_id;
   useModel(app.town);
   const panel = useRef<HTMLElement>(null);
-  const [width, setWidth] = usePanelWidth('being', 320);
+  const [width, setWidth] = usePanelWidth('being', BEING_PANEL_WIDTH);
   const [browserHost, setBrowserHost] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     setBrowserHost(panel.current?.parentElement || null);
   }, []);
-  const [tab, setTab] = useState<ReturnType<typeof beingTabs>[number][0]>('profile');
+  const [tab, setTab] = useState<BeingTab>('profile');
   const [detail, setDetail] = useState<'privacy' | 'cloud'>();
   const privacyOpen = !!detail;
   const heading = detail === 'cloud' ? privacyText('manage') : t('privacy');
@@ -431,15 +422,6 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
   }, [privacyOpen]);
   const beingId = (app.snapshot?.settings.being || '').trim();
   const name = app.beingDisplayName;
-  const status = !app.beingConnected
-    ? commonText('disconnected')
-    : {
-        online: commonText('connected'),
-        connecting: t('connecting'),
-        reconnecting: t('reconnecting'),
-        offline: t('offline'),
-        degraded: t('unstableConnection'),
-      }[app.connection] || t('checkingConnection');
   const hidden =
     !app.beingInfoOpen || app.view !== 'chat' || (app.subagentSettingsOpen && !app.settingsRoute);
   const endpoint = app.snapshot?.settings.endpoint;
@@ -448,29 +430,6 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
     app.snapshot?.settings.being,
     app.snapshot?.settings.hasToken,
   ]);
-  const content = useRef<HTMLDivElement>(null);
-  const scrollPositions = useRef<Record<string, number>>({});
-  useLayoutEffect(() => {
-    scrollPositions.current = {};
-  }, [modelKey]);
-  const previousTab = useRef(tab);
-  useLayoutEffect(() => {
-    const from = previousTab.current;
-    previousTab.current = tab;
-    if (hidden || privacyOpen || !content.current) return;
-    content.current.scrollTop = scrollPositions.current[tab] || 0;
-    if (from === tab || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const order = beingTabs().map(([value]) => value);
-    const offset = order.indexOf(tab) > order.indexOf(from) ? 32 : -32;
-    const slide = content.current.querySelector(':scope > section:not([hidden])')?.animate(
-      [
-        { transform: `translateX(${offset}px)`, opacity: 0.3 },
-        { transform: 'none', opacity: 1 },
-      ],
-      { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
-    return () => slide?.cancel();
-  }, [tab, hidden, privacyOpen, modelKey]);
   const libraryActive = !hidden && !privacyOpen && tab === 'library';
   const model = useModel(app.beingModel);
   const connected = app.hasToken;
@@ -505,7 +464,7 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
         label={t('resizeBeingInfo')}
         width={width}
         onResize={setWidth}
-        initial={320}
+        initial={BEING_PANEL_WIDTH}
         max={900}
         reserve={396}
         disabled={hidden}
@@ -530,148 +489,123 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
           <BeingOrb
             key={JSON.stringify([endpoint, beingId, currentScene])}
             name={name}
-            connection={status}
+            connection={app.beingConnectionLabel}
             status={beingStatus}
             visible={!hidden && !privacyOpen}
           />
-          <SegmentedTabs
-            className="being-tabs"
-            label={t('beingInfoSections')}
+          <BeingPager
+            key={modelKey}
             value={tab}
+            active={!hidden && !privacyOpen}
             onChange={setTab}
-            options={beingTabs().map(([value, label]) => ({
-              value,
-              label,
-              id: `being-${value}-tab`,
-              controls: `being-${value}-panel`,
-            }))}
-          />
-          <div
-            ref={content}
-            className="being-info-content"
-            onScroll={(event) => {
-              if (!hidden && !privacyOpen)
-                scrollPositions.current[tab] = event.currentTarget.scrollTop;
-            }}
-          >
-            <section
-              id="being-profile-panel"
-              role="tabpanel"
-              tabIndex={0}
-              aria-labelledby="being-profile-tab"
-              hidden={tab !== 'profile'}
-            >
-              <h3>{t('currentStatus')}</h3>
-              <dl className="being-details">
-                <div>
-                  <dt>
-                    <Icon name="lucide-message-circle" />
-                    {t('currentChat')}
-                  </dt>
-                  <dd>{app.chatSceneTitle(app.snapshot?.chatScene?.scene_id) ?? '—'}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icon name="lucide-sun" />
-                    {t('autonomousWake')}
-                  </dt>
-                  <dd>
-                    <button
-                      className="being-wake-switch"
-                      type="button"
-                      role="switch"
-                      aria-label={t('autonomousWake')}
-                      aria-checked={app.sbsKnown && app.sbsEnabled}
-                      disabled={!app.hasToken || !app.sbsKnown || app.chatLoading}
-                      onClick={() => app.toggleSbs()}
-                    >
-                      <span>
-                        {app.sbsKnown ? (app.sbsEnabled ? t('on') : t('off')) : t('pendingSync')}
-                      </span>
-                      <span className="being-wake-track" aria-hidden="true" />
+            pages={{
+              profile: (
+                <>
+                  <h3>{t('currentStatus')}</h3>
+                  <dl className="being-details">
+                    <div>
+                      <dt>
+                        <Icon name="lucide-message-circle" />
+                        {t('currentChat')}
+                      </dt>
+                      <dd>{app.chatSceneTitle(app.snapshot?.chatScene?.scene_id) ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <Icon name="lucide-sun" />
+                        {t('autonomousWake')}
+                      </dt>
+                      <dd>
+                        <button
+                          className="being-wake-switch"
+                          type="button"
+                          role="switch"
+                          aria-label={t('autonomousWake')}
+                          aria-checked={app.sbsKnown && app.sbsEnabled}
+                          disabled={!app.hasToken || !app.sbsKnown || app.chatLoading}
+                          onClick={() => app.toggleSbs()}
+                        >
+                          <span>
+                            {app.sbsKnown
+                              ? app.sbsEnabled
+                                ? t('on')
+                                : t('off')
+                              : t('pendingSync')}
+                          </span>
+                          <span className="being-wake-track" aria-hidden="true" />
+                        </button>
+                      </dd>
+                    </div>
+                  </dl>
+                  <h3>{t('configure')}</h3>
+                  <div className="being-config-actions" {...menuGlide}>
+                    <span className="glide-select__pill" aria-hidden="true" />
+                    <button className="being-action-row" onClick={() => app.openAppSettings()}>
+                      <Icon name="lucide-layout-grid" />
+                      <span className="being-action-copy">{t('appSettings')}</span>
+                      <Icon className="being-action-chevron" name="chat-chevron-right" />
                     </button>
-                  </dd>
-                </div>
-              </dl>
-              <h3>{t('configure')}</h3>
-              <div className="being-config-actions" {...menuGlide}>
-                <span className="glide-select__pill" aria-hidden="true" />
-                <button className="being-action-row" onClick={() => app.openAppSettings()}>
-                  <Icon name="lucide-layout-grid" />
-                  <span className="being-action-copy">{t('appSettings')}</span>
-                  <Icon className="being-action-chevron" name="chat-chevron-right" />
-                </button>
-                <button
-                  className="being-action-row being-model-entry"
-                  disabled={!app.beingConnected}
-                  onClick={() => app.openModelSettings()}
-                >
-                  <Icon name="lucide-layers" />
-                  <span className="being-action-copy">{commonText('modelSettings')}</span>
-                  <small title={model.current?.model}>
-                    {connected
-                      ? model.label ||
-                        (model.current === undefined ? t('loadingModels') : t('viewAndConfigure'))
-                      : app.beingConnected
-                        ? t('modelSettingsUnavailable')
-                        : t('connectToConfigureModels')}
-                  </small>
-                  <Icon className="being-action-chevron" name="chat-chevron-right" />
-                </button>
-                {app.api.home?.connectorResources && (
-                  <button
-                    ref={cloudEntry}
-                    className="being-action-row"
-                    onClick={() => setDetail('cloud')}
-                  >
-                    <Icon name="lucide-folder" />
-                    <span className="being-action-copy">{privacyText('manage')}</span>
-                    <Icon className="being-action-chevron" name="chat-chevron-right" />
-                  </button>
-                )}
-                <button
-                  ref={privacyEntry}
-                  className="being-action-row"
-                  onClick={() => setDetail('privacy')}
-                >
-                  <Icon name="lucide-shield-check" />
-                  <span className="being-action-copy">{t('privacy')}</span>
-                  <Icon className="being-action-chevron" name="chat-chevron-right" />
-                </button>
-              </div>
-            </section>
-            <section
-              id="being-library-panel"
-              role="tabpanel"
-              tabIndex={0}
-              aria-labelledby="being-library-tab"
-              hidden={tab !== 'library'}
-            >
-              <RetainedBeingTab key={modelKey} active={libraryActive}>
+                    <button
+                      className="being-action-row being-model-entry"
+                      disabled={!app.beingConnected}
+                      onClick={() => app.openModelSettings()}
+                    >
+                      <Icon name="lucide-layers" />
+                      <span className="being-action-copy">{commonText('modelSettings')}</span>
+                      <small title={model.current?.model}>
+                        {connected
+                          ? model.label ||
+                            (model.current === undefined
+                              ? t('loadingModels')
+                              : t('viewAndConfigure'))
+                          : app.beingConnected
+                            ? t('modelSettingsUnavailable')
+                            : t('connectToConfigureModels')}
+                      </small>
+                      <Icon className="being-action-chevron" name="chat-chevron-right" />
+                    </button>
+                    {app.api.home?.connectorResources && (
+                      <button
+                        ref={cloudEntry}
+                        className="being-action-row"
+                        onClick={() => setDetail('cloud')}
+                      >
+                        <Icon name="lucide-folder" />
+                        <span className="being-action-copy">{privacyText('manage')}</span>
+                        <Icon className="being-action-chevron" name="chat-chevron-right" />
+                      </button>
+                    )}
+                    <button
+                      ref={privacyEntry}
+                      className="being-action-row"
+                      onClick={() => setDetail('privacy')}
+                    >
+                      <Icon name="lucide-shield-check" />
+                      <span className="being-action-copy">{t('privacy')}</span>
+                      <Icon className="being-action-chevron" name="chat-chevron-right" />
+                    </button>
+                  </div>
+                </>
+              ),
+              library: (
                 <BeingLibrary
                   api={app.api.home}
                   active={libraryActive}
                   onConnect={() => setTab('computer')}
                 />
-              </RetainedBeingTab>
-            </section>
-            <section
-              id="being-computer-panel"
-              role="tabpanel"
-              tabIndex={0}
-              aria-labelledby="being-computer-tab"
-              hidden={tab !== 'computer'}
-            >
-              <BeingComputer
-                name={name}
-                api={app.api.home}
-                active={!hidden && !privacyOpen && tab === 'computer'}
-                context={app.snapshot?.settings.endpoint || ''}
-                browserHost={browserHost}
-                available={!hidden && tab === 'computer'}
-              />
-            </section>
-          </div>
+              ),
+              computer: (
+                <BeingComputer
+                  name={name}
+                  api={app.api.home}
+                  active={!hidden && !privacyOpen && tab === 'computer'}
+                  context={app.snapshot?.settings.endpoint || ''}
+                  browserHost={browserHost}
+                  available={!hidden && tab === 'computer'}
+                />
+              ),
+            }}
+          />
         </div>
         {privacyOpen && (
           <section

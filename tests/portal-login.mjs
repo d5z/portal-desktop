@@ -212,11 +212,6 @@ try {
       globalThis.fetch = (url, init = {}) => {
         const headers = new Headers(init.headers);
         if (init.method === 'POST') headers.set('Origin', new URL(base).origin);
-        const target = new URL(url);
-        if (target.origin === 'https://echo.beings.town') {
-          assert.match(target.pathname, /^\/other-id\/api\/(chat\/stream|history)$/);
-          url = accountBase + target.pathname.slice(1);
-        }
         return original(url, { ...init, headers });
       };
       for (const bad of [
@@ -254,15 +249,14 @@ try {
         { status: 409, code: 'home_session_changed' },
       );
       let changed = false;
-      const c = portalConnection(portal, session.user, session.access, session.heartId, () => (changed = true));
-      assert.equal(c.api, 'https://echo.beings.town/other-id');
+      const c = portalConnection(portal, session.user, session.access, () => (changed = true));
       const res = await c.portalFetch(c.api + '/api/chat/stream', {
         method: 'POST',
         body: '{"message":"test"}',
         signal,
       });
       assert.match(await res.text(), /hello[\s\S]*end/);
-      const stale = portalConnection(portal, 'old', session.access, session.heartId, () => (changed = true));
+      const stale = portalConnection(portal, 'old', session.access, () => (changed = true));
       assert.equal((await stale.portalFetch(stale.api + '/api/history', { signal })).status, 409);
       assert(changed);
     } finally {

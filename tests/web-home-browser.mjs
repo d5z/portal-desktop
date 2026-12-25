@@ -105,7 +105,9 @@ async function run(browser) {
                 ],
         },
       });
-    return route.fulfill({ json: { being_name: 'test name', model: 'test', presets: [] } });
+    return route.fulfill({
+      json: { my_name: 'test name', being_name: 'registered name', model: 'test', presets: [] },
+    });
   });
   const kit = {
     name: 'Microsoft Teams',
@@ -158,6 +160,12 @@ async function run(browser) {
     const dock = p.locator('.web-home-docked');
     const openHome = p.locator('.web-home-trigger');
     await dock.waitFor();
+    const resize = dock.getByRole('separator');
+    assert.equal((await dock.boundingBox()).width, 324);
+    await resize.press('ArrowLeft');
+    assert.equal((await dock.boundingBox()).width, 348);
+    await resize.dblclick();
+    assert.equal((await dock.boundingBox()).width, 324);
     const before = await p.locator('.web-main').boundingBox();
     assert.equal(await openHome.count(), 0);
     await dock.locator('.dialog-heading .close').click();
@@ -263,9 +271,19 @@ async function run(browser) {
     const drawer = p.locator('#web-home-dialog[open]');
     await drawer.waitFor();
     assert.equal(await openHome.count(), 0);
+    const header = p.locator('.web-chat-header');
+    const compactHeight = (await header.boundingBox()).height;
     await p.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     assert.ok(await openHome.evaluate((node) => node === document.activeElement));
+    await header.locator('[role="status"][data-visible="true"]').evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished));
+    });
+    assert.equal(
+      (await header.boundingBox()).height,
+      compactHeight,
+      'Being status fits the mobile header',
+    );
     await openHome.click();
     await drawer.waitFor();
     assert.equal((await drawer.boundingBox()).width, 320);
@@ -297,7 +315,9 @@ async function run(browser) {
       .waitFor();
     assert.equal(await p.locator('.connector-card').count(), 0);
     bad = false;
-    await p.route('**/api/status*', (route) => route.fulfill({ json: { being_name: 'Being' } }));
+    await p.route('**/api/status*', (route) =>
+      route.fulfill({ json: { my_name: null, being_name: 'Being' } }),
+    );
     await p.reload();
     await p.locator('#conversation-name').filter({ hasText: /^Being$/ }).waitFor();
     await p.route('**/api/status*', (route) => route.fulfill({ json: {} }));

@@ -1,11 +1,15 @@
 import { feishuBotPath } from '../desktop/shared/home/feishu';
-import { chatRoutes } from '../desktop/shared/chat/routes';
 import { llmMethods } from '../desktop/shared/llm';
 import { connectorGuide } from '../desktop/shared/chat/connectors';
 import { fitsInlineGuide, withConnectorGuidance } from '../desktop/shared/chat/guide';
 import type { WebDeployment } from './deployment';
 import type { WebConnection } from './connection';
-import { accountAccess, accountMethods, type Access } from '../desktop/shared/home/onboarding';
+import {
+  accountAccess,
+  accountMethods,
+  homeChatMethods,
+  type Access,
+} from '../desktop/shared/home/onboarding';
 export type Portal = NonNullable<WebDeployment['portal']>;
 function apiURL(portal: Portal, path: string) {
   if (!path.startsWith('/') || path.includes('\\')) throw Error('Invalid Home route');
@@ -153,19 +157,6 @@ export async function login(portal: Portal, signal: AbortSignal) {
   signal.throwIfAborted();
   location.assign(url.href);
 }
-async function readHeartId(portal: Portal, user: string, signal: AbortSignal) {
-  const heart = await portalRequest(portal, '/v1/me/heart', signal, user);
-  const id = heart?.heart_being_id;
-  if (
-    heart?.configured !== true ||
-    heart.conflicted ||
-    typeof id !== 'string' ||
-    !/^[a-zA-Z0-9_-]+$/.test(id)
-  )
-    throw new PortalError(409, 'heart_binding_unavailable');
-  return id;
-}
-
 export async function inspectPortal(
   portal: Portal,
   signal: AbortSignal,
@@ -190,30 +181,23 @@ export async function inspectPortal(
   if (previous?.access.stage === 'ready' && me?.being?.being_id !== previous.access.being)
     throw new PortalError(409, 'home_session_changed');
   const access = await accountAccess(user, me, request);
-  return {
-    user,
-    access,
-    request,
-    heartId: access.stage === 'ready' ? await readHeartId(portal, user, signal) : undefined,
-  };
+  return { user, access, request };
 }
 export function portalConnection(
   portal: Portal,
   user: string,
   access: Access,
-  heartId: string | undefined,
   changed: () => void,
 ): WebConnection {
-  if (access.stage !== 'ready' || !heartId) throw Error('Chat locked');
+  if (access.stage !== 'ready') throw Error('Chat locked');
   const endpoint =
     new URL(
       'account/' + encodeURIComponent(user) + '/' + encodeURIComponent(access.being),
       portal.base,
     ).href +
     '#' +
-    encodeURIComponent(portal.home) +
-    (heartId === access.being ? '' : '/' + heartId);
-  const api = 'https://echo.beings.town/' + heartId;
+    encodeURIComponent(portal.home);
+  const api = apiURL(portal, '/v1/me/heart/chat').href;
   let needsCheck = false;
   let checking: Promise<boolean> | undefined;
   return {
@@ -229,10 +213,11 @@ export function portalConnection(
       const route = url.pathname.slice(new URL(api).pathname.length);
       const method = init.method || 'GET';
       const model = llmMethods[route];
+      // An optional Heart status read may be unavailable on older Home gateways.
       const checkOnFailure = !model && route !== '/api/status';
       if (
         url.origin + url.pathname !== api + route ||
-        !chatRoutes[route]?.includes(method)
+        (homeChatMethods[route] !== method && !model?.includes(method))
       )
         return new Response(null, { status: 404 });
       if (needsCheck) {
@@ -241,8 +226,7 @@ export function portalConnection(
             const ok =
               next?.user === user &&
               next.access.stage === 'ready' &&
-              next.access.being === access.being &&
-              next.heartId === heartId;
+              next.access.being === access.being;
             if (!ok) changed();
             needsCheck = !ok;
             return ok;
@@ -255,13 +239,13 @@ export function portalConnection(
       }
       if (model && method !== 'GET') {
         // A Home account can be rebound while the settings editor is open.
-        const signal = init.signal ?? AbortSignal.timeout(20000);
-        const me = await portalRequest(portal, '/v1/me', signal, user);
-        if (
-          me?.user?.id !== user ||
-          me.being?.being_id !== access.being ||
-          (await readHeartId(portal, user, signal)) !== heartId
-        ) {
+        const me = await portalRequest(
+          portal,
+          '/v1/me',
+          init.signal ?? AbortSignal.timeout(20000),
+          user,
+        );
+        if (me?.user?.id !== user || me.being?.being_id !== access.being) {
           changed();
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
         }

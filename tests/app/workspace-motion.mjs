@@ -202,6 +202,15 @@ try {
   await page.getByRole('button',{name:'回到对话',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('#place-panel') && !document.querySelector('#chat-view').hasAttribute('data-animating'));
   assert.equal(await page.locator('#chat-view').isVisible(),true,'Closing the last right page restores chat');
+  const topBlur = () =>
+    page.locator('#chat-frame .chat-edge-blur').first().evaluate(edge => ({
+      height: edge.getBoundingClientRect().height,
+      filter: getComputedStyle(edge.firstElementChild).backdropFilter,
+    }));
+  const closedBlur = await topBlur();
+  const firstMessageInset = await page.locator('#chat-frame #messages')
+    .evaluate(node => parseFloat(getComputedStyle(node).paddingTop));
+  assert.equal(closedBlur.height, firstMessageInset, 'Top blur stops before the first message at rest');
   await toggle.click();
   await page.waitForFunction(()=>document.querySelector('#being-info').getAnimations().length);
   const stableLeft=await page.evaluate(()=>{
@@ -222,8 +231,10 @@ try {
   assert.deepEqual(stableLeft.blurCorners, Array(4).fill(stableLeft.radius), 'Edge blur follows the chat corners during drawer motion');
   for (const filter of stableLeft.filters) assert.match(filter, /blur\(/);
   await settle();
+  assert.deepEqual(await topBlur(), closedBlur, 'Opening Being Home keeps the top blur stable');
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
+  assert.deepEqual(await topBlur(), closedBlur, 'Closing Being Home keeps the top blur stable');
   // Responsive panes keep the same layout axis when chat is collapsed or restored.
   await page.evaluate(()=>window.fixtureApp.navigate('firesides'));
   await page.waitForFunction(()=>!document.querySelector('#place-panel').dataset.animating);

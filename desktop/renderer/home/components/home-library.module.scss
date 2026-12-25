@@ -113,7 +113,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 13px;
+  margin-bottom: 12px;
 }
 
 .searchField {
@@ -278,12 +278,18 @@
   --thumbnail-width: 54px;
   --thumbnail-height: 40px;
 
-  grid-template-columns: repeat(auto-fill, minmax(min(132px, calc((100% - 8px) / 2)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(142px, calc((100% - 8px) / 2)), 1fr));
   gap: 8px;
 
-  .folderName {
-    // Align icons and names with file tiles even without a folder count.
-    margin-block-end: calc(11px * var(--lh-ui) + 6px);
+  .fileSize {
+    min-height: 1.5em;
+    line-height: 1.5;
+  }
+
+  .fileName {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.5;
   }
 
   .tile {
@@ -437,6 +443,10 @@
   }
 }
 .fileName {
+  // Keep truncated labels hoverable above the full-tile click target.
+  position: relative;
+  z-index: 1;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

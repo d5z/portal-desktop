@@ -469,12 +469,10 @@ export function MobileNavigation({
 export function ChatWelcome({
   connect,
   logo,
-  disabled = false,
   notice,
 }: {
   connect(): void;
   logo: string;
-  disabled?: boolean;
   notice?: string;
 }) {
   return (
@@ -484,13 +482,8 @@ export function ChatWelcome({
         <h1>{t('welcomeTitle')}</h1>
         <p>{t('welcomeHint')}</p>
       </div>
-      <button
-        className="welcome-connect welcome-login-button"
-        disabled={disabled}
-        aria-busy={disabled}
-        onClick={connect}
-      >
-        <span>{disabled ? t('connecting') : t('myBeing')}</span>
+      <button className="welcome-connect welcome-login-button" onClick={connect}>
+        <span>{t('myBeing')}</span>
         <span className={`welcome-connect-arrow ${welcome.connectArrow}`} aria-hidden="true">
           <Glyph
             name="arrow-up-right-16"

@@ -199,9 +199,10 @@ export function useChatBridge(
   useEffect(() => {
     if (!mobileWeb && !state.host) document.documentElement.dataset.theme = theme;
   }, [theme, state, mobileWeb]);
+  const title = state.displayName ?? state.name;
   useEffect(() => {
-    if (!state.host) document.title = state.name;
-  }, [state.name, state]);
+    if (!state.host) document.title = title;
+  }, [title, state]);
   const close = () => {
     setPanel(null);
     if (panelReturnsToSettings) bridge.send({ type: 'beings:settings-route-dismissed' });

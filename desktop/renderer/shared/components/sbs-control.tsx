@@ -6,6 +6,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 export function SbsControl({
   conversation,
+  showStatus = false,
+  readOnly = false,
+  connection,
   known,
   enabled,
   origin,
@@ -19,6 +22,9 @@ export function SbsControl({
   name,
 }: {
   conversation?: { phase: string; label?: string };
+  showStatus?: boolean;
+  readOnly?: boolean;
+  connection?: string;
   name?: string;
   known: boolean;
   enabled: boolean;
@@ -57,9 +63,20 @@ export function SbsControl({
   const activity = conversation?.phase;
   const current = activity && activity !== 'idle' ? activity : undefined;
   const displayPhase = current ?? (origin ? phase : undefined);
-  const indicatorOnly =
-    displayPhase === 'thinking' || displayPhase === 'working' || displayPhase === 'done';
-  const caption = current ? conversation?.label : !idle ? status.replace(/^SBS /, '') : undefined;
+  const caption = current
+    ? (conversation?.label ?? connection)
+    : origin
+      ? status
+      : conversation?.label;
+  const persistent =
+    displayPhase === 'waiting' || displayPhase === 'error' || displayPhase === 'offline';
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    setRevealed(showStatus && !!caption);
+    if (!showStatus || !caption || persistent) return;
+    const timer = window.setTimeout(() => setRevealed(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [showStatus, caption, persistent]);
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -80,6 +97,7 @@ export function SbsControl({
     panel.current?.focus();
     const observer = new ResizeObserver(place);
     if (panel.current) observer.observe(panel.current);
+    if (trigger.current) observer.observe(trigger.current);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
@@ -116,6 +134,49 @@ export function SbsControl({
       window.removeEventListener('blur', blur);
     };
   }, [open]);
+  const identity = name ? (
+    <>
+      <span className={styles.identityName}>
+        <span
+          className={styles.dot}
+          data-enabled={known && enabled}
+          data-active={activity ? activity === 'thinking' || activity === 'working' : !!origin}
+          aria-hidden="true"
+        />
+        <span id="conversation-name" className={styles.name}>
+          {name}
+        </span>
+      </span>
+      <span
+        className={styles.inlineStatus}
+        data-visible={showStatus && revealed}
+        role="status"
+        aria-live="polite"
+        aria-hidden={!showStatus}
+      >
+        <span>{caption}</span>
+      </span>
+    </>
+  ) : (
+    <span
+      className={styles.dot}
+      data-enabled={known && enabled}
+      data-active={!!origin}
+      aria-hidden="true"
+    />
+  );
+  if (readOnly)
+    return (
+      <div className={styles.root}>
+        <span
+          className={`${styles.trigger} ${styles.identity}`}
+          data-phase={activity}
+          aria-disabled="true"
+        >
+          {identity}
+        </span>
+      </div>
+    );
   return (
     <div className={styles.root}>
       <button
@@ -128,42 +189,10 @@ export function SbsControl({
         aria-controls={open ? id : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={indicatorOnly ? undefined : caption || status}
+        title={showStatus && revealed ? '' : caption || status}
         onClick={() => setOpen((value) => !value)}
       >
-        {name ? (
-          <>
-            <span className={styles.identityName}>
-              <span
-                className={styles.dot}
-                data-enabled={known && enabled}
-                data-active={
-                  activity ? activity === 'thinking' || activity === 'working' : !!origin
-                }
-                aria-hidden="true"
-              />
-              <span id="conversation-name" className={styles.name}>
-                {name}
-              </span>
-            </span>
-            {caption && (
-              <span
-                className={indicatorOnly ? styles.screenReaderStatus : styles.inlineStatus}
-                role="status"
-                aria-live="polite"
-              >
-                <span>{caption}</span>
-              </span>
-            )}
-          </>
-        ) : (
-          <span
-            className={styles.dot}
-            data-enabled={known && enabled}
-            data-active={!!origin}
-            aria-hidden="true"
-          />
-        )}
+        {identity}
       </button>
       {!name && origin && (
         <span className={styles.active} role="status" aria-live="polite">
