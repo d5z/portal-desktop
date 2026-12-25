@@ -50,6 +50,33 @@ function localDocumentNames(saved: SavedSceneSend) {
     .map((file) => file.name);
 }
 
+// Heart has accepted this send, but the gateway can no longer serve its card.
+// Only uploaded files have IDs. Other originals are displayed by LocalAttachments.
+function acceptedAttachmentView(saved: SavedSceneSend, messageId: string): AttachmentMessage {
+  const parts: AttachmentMessage['parts'] = [];
+  if (saved.text) parts.push({ type: 'text', text: saved.text });
+  for (const file of saved.files) {
+    if (file.attachmentId)
+      parts.push({
+        type: 'attachment',
+        attachment_id: file.attachmentId,
+        name: file.name,
+        mime: file.type,
+        size: file.size,
+        parse_status: 'unavailable',
+      });
+  }
+  return {
+    version: 1,
+    message_id: messageId,
+    channel: 'portal',
+    scene_id: saved.scene.sceneId!,
+    created_at: Math.floor(saved.createdAt / 1000),
+    delivery_status: 'accepted',
+    parts,
+  };
+}
+
 // Only the outgoing Heart request needs Base64.
 function encodeImage(file: Attachment, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -683,16 +710,24 @@ export function createSceneOutbox(
                 }
                 if (hasPreviews && status !== 'failed')
                   previewsStored = await cachePreviews(next.saved, cache, next.entry.message);
-                if (!transfer.messageId) return;
+                const messageId = transfer.messageId;
+                if (!messageId) return;
                 // The Heart response owns the reply stream. A slow attachment
                 // status write must not block reading SSE or starting catch-up.
-                const sync = views
-                  .update(transfer.messageId, { delivery_status: status })
-                  .then(show, () => {
-                    if (disposed) return;
-                    next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
-                    publish();
-                  });
+                const sync = views.update(messageId, { delivery_status: status }).then(show, () => {
+                  if (disposed) return;
+                  if (state.desktop && status === 'accepted') {
+                    const view = next.entry.message.attachmentViews?.[0];
+                    show(
+                      view
+                        ? { ...view, delivery_status: status }
+                        : acceptedAttachmentView(next.saved, messageId),
+                    );
+                    return;
+                  }
+                  next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
+                  publish();
+                });
                 if (status !== 'accepted') await sync;
               }
             },

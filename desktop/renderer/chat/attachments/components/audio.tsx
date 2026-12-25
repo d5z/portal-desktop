@@ -146,6 +146,7 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
           endpoint={endpoint}
           id={id}
           name={name}
+          parseFailed={!transcriptError && part.parse_status === 'failed'}
           audioMenu={(actions) => (
             <AttachmentAudioMenu
               name={name}
@@ -186,7 +187,7 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
             </div>
           </div>
         )}
-      {transcriptError ? (
+      {transcriptError && (
         <ChatStatusRow
           title={t('unableToLoadTranscript')}
           detail={name}
@@ -194,15 +195,6 @@ export function AttachmentAudio({ part, endpoint }: { part: AttachmentPart; endp
           inActions
           retry={{ label: t('retryTranscription'), run: retryTranscript }}
         />
-      ) : (
-        part.parse_status === 'failed' && (
-          <ChatStatusRow
-            title={t('unableToTranscribeAudio')}
-            detail={name}
-            tone="error"
-            inActions
-          />
-        )
       )}
       {error && (
         <ChatStatusRow

@@ -227,6 +227,7 @@ export function ComposerDock({
     const outbox = !inPopup && queue.items.length > 0 && (
       <ComposerQueue
         items={queue.items}
+        showFileCards={!!queueSlot}
         saving={editingQueued?.saving}
         allowInterrupt={canSteer && !state.stopping}
         onEdit={editingQueued ? undefined : (item) => queue.begin(item, editor)}

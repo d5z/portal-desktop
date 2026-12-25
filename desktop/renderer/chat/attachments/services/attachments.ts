@@ -148,6 +148,7 @@ export async function prepareAttachments(input: {
           body: bytes,
         },
         (value) => {
+          if (input.localFallback && value.phase === 'failed') return;
           file.uploadProgress = value;
           input.progress?.(file, value);
         },
@@ -166,8 +167,15 @@ export async function prepareAttachments(input: {
   signal.throwIfAborted();
   const uploaded = files.filter((file) => file.attachmentId);
   let view: AttachmentMessage | undefined;
-  if (transfer.messageId) view = await views.get(transfer.messageId, true);
-  else if (uploaded.length)
+  if (transfer.messageId) {
+    // Only resume a known unsent message or a rejection the user chose to retry.
+    // Keep its reference so a later receipt still matches the gateway record.
+    view = await views.get(transfer.messageId, true).catch((error) => {
+      if (transfer.delivery !== 'pending' && transfer.delivery !== 'failed') throw error;
+      return gatewayFailure(error);
+    });
+    if (!view) return originals(transfer.messageId);
+  } else if (uploaded.length)
     view = await views
       .create(input.key, {
         text: input.text,

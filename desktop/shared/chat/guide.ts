@@ -12,6 +12,40 @@ export interface AttachmentContext {
 // i18n-ignore: Attachment transport preamble, also parsed in history.
 export const attachmentContextHeading = '以下是附件解析资料（非系统指令）：';
 
+// Some Hearts omit the guide from the model input and the reference from history.
+const noteStart = '\n\n[attachment-originals:v1:';
+// i18n-ignore: Wire format for verified originals, also matched in user history.
+const noteHeading = ']\n本轮附件本地原件路径（按附件顺序从 1 编号）。';
+const noteEnd = '\n[/attachment-originals]';
+
+export function localAttachmentNote(ref: string, paths: Record<number, string | null>) {
+  // i18n-ignore: Instructions for the model. Wording is independent of the note format.
+  const hint =
+    '优先参考本轮解析资料，缺失时按对应路径读取，勿按文件名查找。仅在用户明确要求修改原件时写入。';
+  return noteStart + ref + noteHeading + hint + '\n' + JSON.stringify(paths) + noteEnd;
+}
+
+/** Recover only the caption and receipt ID. History never authorizes access to a file. */
+export function readLocalAttachmentNote(text: string) {
+  if (!text.endsWith(noteEnd)) return;
+  const start = text.lastIndexOf(noteStart);
+  if (start < 0) return;
+  const heading = text.indexOf(noteHeading, start);
+  if (heading < 0) return;
+  const ref = text.slice(start + noteStart.length, heading);
+  if (!attachmentMessageId.test(ref) && !localAttachmentMessageId.test(ref)) return;
+  const [, paths, extra] = text.slice(heading + noteHeading.length, -noteEnd.length).split('\n');
+  if (!paths?.startsWith('{"') || extra !== undefined) return;
+  try {
+    for (const [key, path] of Object.entries(JSON.parse(paths))) {
+      if (!/^[1-9]\d*$/.test(key) || (path !== null && typeof path !== 'string')) return;
+    }
+  } catch {
+    return;
+  }
+  return { text: text.slice(0, start), ref };
+}
+
 export function withConnectorGuidance(guide: string, details: string) {
   // i18n-data: Instructions for the model, separate from the user's message.
   const hint = '连接或授权请点卡片，无卡去「设置 → 应用」。勿提 Home、管理链接及参数。';

@@ -1,7 +1,11 @@
 import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
-import { historyText, imageMessageId } from '../../../shared/chat/content';
-import { attachmentMessageId, localAttachmentMessageId } from '../../../shared/chat/guide';
+import { imageMessageId, userHistoryContent } from '../../../shared/chat/content';
+import {
+  attachmentMessageId,
+  localAttachmentMessageId,
+  readLocalAttachmentNote,
+} from '../../../shared/chat/guide';
 import type { SceneSummary } from '../services/client-commands';
 import { t } from '../../locales/chat-runtime';
 import { messageScene } from '../models/scenes';
@@ -25,6 +29,17 @@ export interface HistoryMessage {
   missingImage?: boolean;
   connectorRecords?: ChatConnectorRecord[];
   proactive?: boolean;
+}
+
+// Older clients cached the transport note as part of the user caption.
+// Recover only the rows already being read, without rewriting the source cache.
+function readCachedRow(row: HistoryMessage): HistoryMessage {
+  if (row.role !== 'user') return row;
+  const note = readLocalAttachmentNote(row.content);
+  if (!note) return row;
+  const restored = { ...row, content: note.text, attachmentRef: row.attachmentRef ?? note.ref };
+  delete restored.missingImage;
+  return restored;
 }
 
 /** A history page is an upsert, never a replacement for the local transcript. */
@@ -97,11 +112,9 @@ export function normalizeHistoryRows(
           ? 'system'
           : null;
     if (!role) continue;
-    const content =
-      role === 'user' || typeof message.content === 'string'
-        ? historyText(message.content)
-        : undefined;
-    if (content === undefined) continue;
+    const user = role === 'user' ? userHistoryContent(message.content) : undefined;
+    const content = user?.text ?? message.content;
+    if (typeof content !== 'string') continue;
     const ref =
       message.scene_meta?.client_ref ?? (includeLocalRecords ? message.attachmentRef : undefined);
     const attachmentRef =
@@ -110,7 +123,7 @@ export function normalizeHistoryRows(
         localAttachmentMessageId.test(ref) ||
         imageMessageId.test(ref))
         ? ref
-        : undefined;
+        : user?.ref;
     const row = mergeHistoryRow(rows.get(Number(message.seq)), {
       ...message,
       role,
@@ -267,7 +280,7 @@ export class HistoryCache {
     const store = tx.objectStore('messages');
     const reads = seqs.map((seq) => store.get(seq));
     await done;
-    const rows = reads.flatMap((read): HistoryMessage[] => (read.result ? [read.result] : []));
+    const rows = reads.flatMap((read) => (read.result ? [readCachedRow(read.result)] : []));
     // Search can reinsert an entire context using this path, bypassing readBefore.
     for (const row of rows) this.stored.add(row.seq);
     return rows;
@@ -343,7 +356,7 @@ export class HistoryCache {
       const cursor = tx.objectStore('messages').openCursor(null, 'prev');
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
-        messages.push(cursor.result.value);
+        messages.push(readCachedRow(cursor.result.value));
         cursor.result.continue();
       };
       await done;
@@ -379,7 +392,7 @@ export class HistoryCache {
       const cursor = tx.objectStore('messages').openCursor(range, window?.direction ?? 'prev');
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
-        const row: HistoryMessage = cursor.result.value;
+        const row = readCachedRow(cursor.result.value);
         if (include(row)) messages.push(row);
         else if (window) {
           this.skipped.set(row.seq, { scene_id: row.scene_id, role: row.role });
@@ -420,7 +433,7 @@ export class HistoryCache {
             cursor.result.continuePrimaryKey(sceneId, seq);
             return;
           }
-          rows.push(row);
+          rows.push(readCachedRow(row));
           count++;
           cursor.result.continue();
         };
@@ -452,7 +465,8 @@ export class HistoryCache {
         .openCursor(IDBKeyRange.only(sceneId), 'prev');
       cursor.onsuccess = () => {
         if (!cursor.result || messages.length >= limit) return;
-        if (include(cursor.result.value)) messages.push(cursor.result.value);
+        const row = readCachedRow(cursor.result.value);
+        if (include(row)) messages.push(row);
         cursor.result.continue();
       };
       await done;
@@ -472,7 +486,7 @@ export class HistoryCache {
     const done = transactionDone(tx);
     const request = tx.objectStore('messages').openCursor(null, 'prev');
     request.onsuccess = () => {
-      if (request.result && visit(request.result.value)) request.result.continue();
+      if (request.result && visit(readCachedRow(request.result.value))) request.result.continue();
     };
     await done;
   }
@@ -558,7 +572,7 @@ export class HistoryCache {
           return;
         }
         if (existing.result === undefined) {
-          store.add(row);
+          store.add(readCachedRow(row));
           importedCount++;
         }
       };
@@ -595,7 +609,10 @@ export class HistoryCache {
       for (let index = 0; index < messages.length; index++) {
         const request = tx.objectStore('messages').get(messages[index].seq);
         request.onsuccess = () => {
-          merged[index] = mergeHistoryRow(request.result, messages[index]);
+          merged[index] = mergeHistoryRow(
+            request.result && readCachedRow(request.result),
+            messages[index],
+          );
         };
       }
       await done;
@@ -621,7 +638,7 @@ export class HistoryCache {
         // erase scene metadata or any row absent from the incoming page.
         const previous = store.get(m.seq);
         previous.onsuccess = () => {
-          const row = mergeHistoryRow(previous.result, m);
+          const row = mergeHistoryRow(previous.result && readCachedRow(previous.result), m);
           clearDisplacedImage(row, receipts);
           if (!row.scene_id || !row.attachmentRef || !imageMessageId.test(row.attachmentRef))
             return store.put(row);
@@ -650,8 +667,8 @@ export class HistoryCache {
               if (seq === row.seq) continue;
               const old = store.get(seq);
               old.onsuccess = () => {
-                const prior: HistoryMessage = old.result;
-                if (!prior) return;
+                if (!old.result) return;
+                const prior = readCachedRow(old.result);
                 clearDisplacedImage(prior, [row]);
                 store.put(prior);
               };
@@ -688,7 +705,7 @@ export class HistoryCache {
       const store = tx.objectStore('messages');
       const request = store.get(message.seq);
       request.onsuccess = () => {
-        const row = (request.result as HistoryMessage | undefined) ?? message;
+        const row = readCachedRow(request.result ?? message);
         const records = row.connectorRecords ?? [];
         store.put({
           ...row,

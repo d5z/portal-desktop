@@ -1,4 +1,5 @@
 import { t } from '../locales/plugins';
+import { historyText } from '../../shared/chat/content';
 import type {
   PluginBeingContext,
   PluginCapability,
@@ -290,7 +291,7 @@ export function createPluginServices(options: {
             .slice(-limit)
             .map((m: any) => ({
               role: m.role,
-              content: m.content.slice(0, 16000),
+              content: (m.role === 'user' ? historyText(m.content) : m.content).slice(0, 16000),
               ...(typeof m.at === 'string' ? { at: m.at } : {}),
             })),
         };

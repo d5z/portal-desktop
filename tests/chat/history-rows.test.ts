@@ -1,6 +1,10 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { RecentChatHistory } from '../../desktop/main/chat/recent-history';
+import { createPluginServices } from '../../desktop/main/plugins/services';
+import { historyText } from '../../desktop/shared/chat/content';
+import { localAttachmentNote } from '../../desktop/shared/chat/guide';
 import { AttachmentMessageContent, originalMessageText } from '../../desktop/renderer/chat/components/message-content';
 import { messageMarker, messageReferences } from '../../desktop/renderer/chat/attachments/services/messages';
 import { HistoryCache, mergeHistoryRow, normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
@@ -122,6 +126,62 @@ it('moves a tentative upload aside when its sequence receives a different photo'
 });
 
 describe('durable history rows', () => {
+  it.each(['doc_' + crypto.randomUUID(), 'msg_' + 'c'.repeat(64)])(
+    'recovers %s from older Heart receipts without caching the attachment note',
+    ref => {
+      const text = '请读取报价单';
+      const sent = text + localAttachmentNote(ref, { 1: '/private/报价单.xlsx', 2: null });
+      const content = [{type:'text',text:sent},{type:'image',media_type:'image/png',data:'YWJj'}];
+      const rows = normalizeHistoryRows([
+        { ...caption, seq: 1, content: sent },
+        { ...caption, seq: 2, content },
+      ]);
+      expect(rows).toEqual([1, 2].map(seq => ({ ...caption, seq, content: text, attachmentRef: ref })));
+      expect(normalizeHistoryRows(rows, true)).toEqual(rows);
+      expect(historyText(sent)).toBe(text);
+      expect(historyText(content)).toBe(text);
+    },
+  );
+  it('prefers an explicit receipt and leaves assistant text intact', () => {
+    const ref = 'msg_' + 'f'.repeat(64);
+    const content = caption.content + localAttachmentNote('doc_' + crypto.randomUUID(), { 1: '/private/input.xlsx' });
+    const answer = { seq: 2, role: 'assistant', content };
+    expect(normalizeHistoryRows([
+      { ...caption, seq: 1, content, scene_meta: { client_ref: ref } },
+      answer,
+    ])).toEqual([{ ...caption, seq: 1, attachmentRef: ref }, answer]);
+  });
+  it('removes local paths before truncating recent questions and plugin history', async () => {
+    const endpoint = 'https://fixture.test/being';
+    const text = 'x'.repeat(15900);
+    const note = localAttachmentNote('doc_' + crypto.randomUUID(), { 1: '/private/' + 'a'.repeat(150) + '.xlsx' });
+    const messages = [
+      { ...caption, seq: 1, content: text + note },
+      { ...caption, seq: 2, role: 'being', content: 'answer' + note },
+    ];
+    const proxy = { handle: async (request: Request) => Response.json({
+      messages: new URL(request.url).searchParams.get('after') === '2' ? [] : messages,
+    }) };
+    const identity = { endpoint };
+    const recent = new RecentChatHistory(proxy, () => identity);
+    expect(await recent.read(endpoint)).toMatchObject([{ seq: 1, content: text }]);
+    const plugins = createPluginServices({
+      contextKey: () => 'fixture', endpoint: () => endpoint, proxy,
+      being: () => ({ connected: true, name: 'Test', sceneId: 'room', sceneLabel: 'Room' }),
+      town: vi.fn(), confirmChat: vi.fn(),
+    });
+    const history = await plugins.call('being.history', {}, {
+      manifest: {
+        schemaVersion: 1, apiVersion: 1, id: 'example.history', name: 'History', version: '1.0.0',
+        description: 'History test', author: 'Test', entry: 'index.html', capabilities: ['being.read'],
+        contributes: { views: [] },
+      },
+      signal: new AbortController().signal, emit: vi.fn(), check: vi.fn(),
+    });
+    expect(history).toEqual({ sceneId: 'room', messages: [
+      { role: 'user', content: text }, { role: 'being', content: 'answer' + note },
+    ] });
+  });
   it('retains only the attachment identity from transient scene metadata', () => {
     const id = 'msg_' + 'b'.repeat(64);
     const row = {seq:42,role:'user',content:'',scene_id:'room'};

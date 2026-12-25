@@ -8,12 +8,26 @@ import { AttachmentDownloads } from '../../desktop/main/chat/downloads';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
 import { sceneKey } from '../../desktop/main/chat/scene-guide';
 import { prepareAttachments } from '../../desktop/renderer/chat/attachments/services/attachments';
-import { attachmentContextHeading, fitsInlineGuide } from '../../desktop/shared/chat/guide';
+import { attachmentContextHeading, fitsInlineGuide, localAttachmentNote, readLocalAttachmentNote } from '../../desktop/shared/chat/guide';
 
 const connection = parseConnection('https://echo.beings.town/alice/?token=fixture');
 const scene = { scene_id: 'room', scene_meta: { client: 'test', scene_label: 'Room' } };
 const client_ref = 'msg_' + 'a'.repeat(64);
 const guide = attachmentContextHeading + '\n附件："稿件.txt"\n云端解析结果';
+
+it('only removes a complete attachment note at the end of a user caption', () => {
+  const paths = { 1: '/private/folder/"notes"\n1.xlsx', 2: null };
+  const caption = '请只读\n\n第一张表';
+  const sent = caption + localAttachmentNote(client_ref, paths);
+  expect(readLocalAttachmentNote(sent)).toEqual({ text: caption, ref: client_ref });
+  for (const quoted of [
+    sent + '\n后续正文',
+    sent.slice(0, -1),
+    sent.replace(client_ref, 'invalid'),
+    sent.replace(JSON.stringify(paths), '{"1":false}'),
+    sent.replace(JSON.stringify(paths), '{"1":'),
+  ]) expect(readLocalAttachmentNote(quoted)).toBeUndefined();
+});
 
 it('checks local-only uploads against the selected room and bytes, including after restart', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-source-fallback-'));
@@ -136,11 +150,30 @@ it('forwards only verified paths for local and mixed messages after lost upload 
       expect(response.status).toBe(200);
       const body = await response.json();
       expect(body.scene_meta.client_ref).toBe(ref);
+      expect(readLocalAttachmentNote(body.message)).toEqual({ text: '查看文件', ref });
+      expect(body.message).toContain(JSON.stringify({ 1: local, 2: uploaded, 3: null }));
       expect(body.scene_meta.guide).toContain(JSON.stringify({ 1: local, 2: uploaded, 3: null }));
       expect(body.scene_meta).not.toHaveProperty('attachment_sources');
       for (const secret of [token, uploadedToken, '/untrusted/path'])
         expect(JSON.stringify(body)).not.toContain(secret);
     }
+    const image = { type: 'image', media_type: 'image/png', data: 'YWJj' };
+    const mixed = async (source: string) => {
+      const response = await proxy.handle(new Request('beings://chat/api/chat/stream', {
+        method: 'POST',
+        body: JSON.stringify({
+          content: [{ type: 'text', text: '对照图片' }, image],
+          scene_meta: { client_ref: localRef, attachment_sources: [{ token: source, localOnly: true }] },
+        }),
+      }));
+      return response.json();
+    };
+    const sent = await mixed(token);
+    expect(sent.message).toBeUndefined();
+    expect(sent.content[1]).toEqual(image);
+    expect(sent.content[0].text).toContain(local);
+    expect(readLocalAttachmentNote(sent.content[0].text)).toEqual({ text: '对照图片', ref: localRef });
+    expect((await mixed('unverified')).content[0].text).toBe('对照图片');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -257,7 +290,9 @@ it('sends only the verified originals for this upload and room, preserving posit
         }),
       );
     const body = await send(guide);
-    expect(body.message).toBe('修改第二份稿件');
+    expect(readLocalAttachmentNote(body.message)).toEqual({ text: '修改第二份稿件', ref: client_ref });
+    expect(body.message).toContain(JSON.stringify({ 2: second.file, 3: first.file }));
+    expect(body.message).not.toContain('云端解析结果');
     expect(body.scene_meta.client_ref).toBe(client_ref);
     expect(body.scene_meta.guide).toContain(JSON.stringify({ 2: second.file, 3: first.file }));
     expect(body.scene_meta.guide).toContain(guide);
@@ -323,7 +358,9 @@ it('sends only the verified originals for this upload and room, preserving posit
         'chat/stream',
         JSON.stringify({ message: '请修改', scene_meta: context }),
       );
-      expect(sent.message).toBe('请修改');
+      expect(readLocalAttachmentNote(sent.message)).toEqual({ text: '请修改', ref: client_ref });
+      expect(sent.message).toContain(JSON.stringify({ 1: first.file, 2: second.file }));
+      expect(sent.message).not.toContain('第二份正文');
       expect(sent.scene_meta.client_ref).toBe(client_ref);
       expect(sent.scene_meta.guide).toContain(JSON.stringify({ 1: first.file, 2: second.file }));
       expect(JSON.stringify(sent)).not.toContain('PRIVATE_FAILURE');

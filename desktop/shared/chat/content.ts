@@ -1,4 +1,5 @@
 import { MAX_ATTACHMENT_BYTES } from '../files/attachments';
+import { readLocalAttachmentNote } from './guide';
 
 // Inline media shares one JSON request. Gateway documents travel separately.
 export const MAX_CHAT_REQUEST_BYTES = MAX_ATTACHMENT_BYTES;
@@ -40,8 +41,14 @@ export function chatContent(
   };
 }
 
+/** Older Heart receipts can retain the attachment note but omit the scene metadata. */
+export function userHistoryContent(content: unknown): { text: string; ref?: string } | undefined {
+  const text = typeof content === 'string' ? content : chatText({ content });
+  if (text !== undefined) return readLocalAttachmentNote(text) ?? { text };
+}
+
 export function historyText(content: unknown) {
-  return typeof content === 'string' ? content : chatText({ content });
+  return userHistoryContent(content)?.text;
 }
 
 /** Heart accepts either the original message or a caption followed by images. */

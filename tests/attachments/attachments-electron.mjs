@@ -121,6 +121,8 @@ try {
   const pendingRow = pending.getByRole('listitem',{name:/请分析附件/});
   const progress = pendingRow.getByRole('status');
   await progress.filter({hasText:/上传中|上传 \d+%|确认中/}).waitFor();
+  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.txt']);
+  await pendingRow.locator('.composer-queue-thumbnail').waitFor();
   assert.equal(await pendingRow.locator('.composer-queue-drag-handle').count(),0);
   assert.deepEqual(await pendingRow.locator('.composer-queue-row-actions button').evaluateAll(buttons =>
     buttons.map(button=>button.getAttribute('aria-label'))),['取消排队：请分析附件']);
@@ -138,6 +140,7 @@ try {
     }
   });
   await progress.filter({hasText:/^解析 1\/1$/}).waitFor();
+  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.txt']);
   await page.reload();
   await pending.getByRole('button',{name:/预览第 1 条待发消息/}).waitFor();
   assert.equal(await page.locator('.message.user').count(),0);

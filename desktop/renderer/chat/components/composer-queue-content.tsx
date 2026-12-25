@@ -15,11 +15,16 @@ import {
 } from '@floating-ui/react';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { ChatOverlayRoot } from '../../shared/components/chat-host';
+import {
+  attachmentExtension,
+  AttachmentFileInfo,
+} from '../../shared/components/attachment-download';
 
 export function ComposerQueueContent({
   text,
   summary,
   names,
+  documents,
   image,
   position,
   dragging,
@@ -29,6 +34,7 @@ export function ComposerQueueContent({
   text: string;
   summary: string;
   names: string[];
+  documents: { name: string; size: number }[];
   image?: { src?: string; blob?: Blob };
   position: number;
   dragging: boolean;
@@ -78,6 +84,7 @@ export function ComposerQueueContent({
   const role = useRole(context, { role: 'dialog' });
   const { getReferenceProps, getFloatingProps } = useInteractions([click, dismiss, role]);
   const src = blob ? objectUrl : image?.src;
+  const caption = text || (documents.length === names.length ? '' : summary);
   return (
     <div className="composer-queue-copy">
       {status}
@@ -92,16 +99,32 @@ export function ComposerQueueContent({
           }),
         })}
       >
-        {src && (
-          <img
-            className="composer-queue-thumbnail"
-            src={src}
-            alt={t('imageAttachment')}
-            draggable={false}
-          />
+        {documents.map(({ name, size }, index) => {
+          const extension = attachmentExtension(name);
+          return (
+            <span key={index} className="attachment-card" data-format={extension}>
+              <span className="attachment-file-row">
+                <span className="attachment-file-main">
+                  <AttachmentFileInfo name={name} size={size} extension={extension} />
+                </span>
+              </span>
+            </span>
+          );
+        })}
+        {(src || caption) && (
+          <span className="composer-queue-caption">
+            {src && (
+              <img
+                className="composer-queue-thumbnail"
+                src={src}
+                alt={t('imageAttachment')}
+                draggable={false}
+              />
+            )}
+            {caption && <span className="composer-queue-content">{caption}</span>}
+            {progress && <span className="composer-queue-status">{progress}</span>}
+          </span>
         )}
-        <span className="composer-queue-content">{text || summary}</span>
-        {progress && <span className="composer-queue-status">{progress}</span>}
       </button>
       {open && !dragging && (
         <FloatingPortal root={overlayRoot}>
