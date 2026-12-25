@@ -321,8 +321,7 @@ export function createConnectionMonitor(
     healthInFlight = true;
     clearTimeout(healthTimer);
     try {
-      const useActiveStream = homeChat && state.desktop;
-      const r = await fetch(apiUrl(useActiveStream ? '/api/stream/active' : '/health'), {
+      const r = await fetch(apiUrl(homeChat ? '/api/stream/active' : '/health'), {
         method: 'GET',
         cache: 'no-store',
         signal: AbortSignal.timeout(6000),
@@ -331,7 +330,7 @@ export function createConnectionMonitor(
 
       let commit = '';
       try {
-        if (useActiveStream) await r.body?.cancel();
+        if (homeChat) await r.body?.cancel();
         else commit = (await r.text()).trim().split(/\s+/)[1] || '';
       } catch {}
       if (lifetime.aborted) return;

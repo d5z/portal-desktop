@@ -19,7 +19,7 @@ const bundle = await build({
  import {useWebAppearance} from './web/appearance';
  import {InstallController} from './web/install';
  const installation=new InstallController(window);
- const connection=portalConnection({base:location.href,home:'https://home.test/',api:'https://home.test/',clientId:'web-test'},'owner',{stage:'ready',being:'b',name:'Xu'},'b',()=>{});
+ const connection=portalConnection({base:location.href,home:'https://home.test/',api:'https://home.test/',clientId:'web-test'},'owner',{stage:'ready',being:'b',name:'Xu'},()=>{});
  const group={active:'0',scenes:['主对话','读书笔记整理','周末去哪里散步','整理本周的工作计划'].map((scene_label,i)=>({scene_id:String(i),scene_meta:{scene_label}}))};
  const noop=()=>{};
  function Fixture(){

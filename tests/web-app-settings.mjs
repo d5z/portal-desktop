@@ -40,7 +40,6 @@ const connection = api.portalConnection(
   portal,
   'user',
   { stage: 'ready', being: 'b', name: 'name' },
-  'b',
   () => {},
 );
 const signal = new AbortController().signal;

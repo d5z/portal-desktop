@@ -215,9 +215,9 @@ export function PortalEntry({
   const connection = useMemo(
     () =>
       user && access?.stage === 'ready'
-        ? portalConnection(portal, user, access, session?.heartId, () => void current.current())
+        ? portalConnection(portal, user, access, () => void current.current())
         : null,
-    [portal, user, access, session?.heartId],
+    [portal, user, access],
   );
   if (session && access)
     return (

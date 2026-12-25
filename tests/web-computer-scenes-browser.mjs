@@ -32,7 +32,6 @@ try {
     },
     '/v1/me': me,
     '/v1/me/eligibility': { state: 'active', can_redeem: false },
-    '/v1/me/heart': { configured: true, heart_being_id: 'heart-id' },
     '/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
     '/v1/me/first-use': {
       being_id: 'chat-id',
@@ -48,14 +47,7 @@ try {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname;
-    const echo = url.origin === 'https://echo.beings.town' && path.startsWith('/heart-id/');
-    const headers = {
-      'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Headers': 'X-Being-Web-Client, X-Being-Expected-User, Content-Type',
-    };
-    if (echo && request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
-    if (!echo && url.origin !== origin) return route.abort();
+    if (url.origin !== origin) return route.abort();
     if (path === '/web-config.json') return route.fulfill({json:{
       mode:'server', apiBase:'', portalBase:origin+'/', accountBase:origin+'/',
       homeApi:origin+'/', issuer:origin+'/oidc/',clientId:'web-test'
@@ -83,7 +75,7 @@ try {
         });
       }
     }
-    if (echo && path.endsWith('/api/history')) {
+    if (path.endsWith('/api/history')) {
       main ??= new URL(request.frame().url()).searchParams.get('scene_id');
       const rows = [
         { seq: 1, role: 'user', scene_id: main, content: '主对话内容' },
@@ -92,19 +84,16 @@ try {
       ];
       if (other) rows.push({ seq: 4, role: 'user', scene_id: other, content: '新对话内容' });
       return route.fulfill({
-        headers,
         json: { messages: rows.filter((row) => row.seq > Number(url.searchParams.get('after'))) },
       });
     }
-    if (echo && path.endsWith('/api/chat/stream')) {
+    if (path.endsWith('/api/chat/stream')) {
       sent = request.postDataJSON();
       return route.fulfill({
-        headers,
         contentType: 'text/event-stream',
         body: 'event: content_block_delta\ndata: {"delta":{"text":"收到"}}\n\nevent: message_stop\ndata: {}\n\n',
       });
     }
-    if (echo) return route.fulfill({ headers, json: {} });
     if (path.startsWith('/v1/') || path.startsWith('/auth/'))
       return route.fulfill({ json: replies[path] ?? {} });
     if (request.method() !== 'GET') return route.abort();
