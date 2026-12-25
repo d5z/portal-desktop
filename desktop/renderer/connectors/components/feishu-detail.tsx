@@ -383,6 +383,7 @@ export function FeishuDetail({
                 channelId={bot.tools.channel_id}
                 actions={permissions}
                 api={api}
+                resources={resources}
                 sessionVersion={sessionVersion}
                 busy={busy}
                 request={request}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import type { HomeConnectorTool } from '../../../shared/home/api';
+import type { ConnectorResources } from '../../../shared/home/connectors';
 import { feishuReadTools, type FeishuRead, type FeishuReadTool } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 import { t as common } from '../../shared/locales/common';
@@ -34,6 +35,7 @@ const readable = (tool: HomeConnectorTool) =>
 
 export function FeishuTools({
   api,
+  resources,
   sessionVersion,
   installationId,
   channelId,
@@ -42,6 +44,7 @@ export function FeishuTools({
   request,
 }: {
   api: BotToolAPI;
+  resources: ConnectorResources;
   sessionVersion?: () => number | undefined;
   installationId: string;
   channelId: string;
@@ -52,15 +55,25 @@ export function FeishuTools({
   const navigation = useRef(0);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<FeishuReadTool>();
-  const { tools, toolBusy, toolConfirmation, toolsLoading, toolsError, loadTools, toggleTool } =
-    useConnectorTools({
-      api,
-      sessionVersion,
-      botChannel: { id: channelId, installationId, actionPrefix: botActions },
-      navigation,
-      currentAccount: () => channelId,
-      setError,
-    });
+  const {
+    tools,
+    toolBusy,
+    toolConfirmation,
+    toolsLoading,
+    toolsError,
+    loadTools,
+    toggleTool,
+    enablingAll,
+    enableAllTools,
+  } = useConnectorTools({
+    api,
+    resources,
+    sessionVersion,
+    botChannel: { id: channelId, installationId, actionPrefix: botActions },
+    navigation,
+    currentAccount: () => channelId,
+    setError,
+  });
   const history = tools?.some((tool) => reader(tool) === 'list_messages' && readable(tool));
   return (
     <>
@@ -71,7 +84,8 @@ export function FeishuTools({
         tools={tools}
         toolsLoading={toolsLoading}
         toolsError={toolsError || error}
-        enablingAll={false}
+        enablingAll={enablingAll}
+        onEnableAll={enableAllTools}
         onToggleTool={toggleTool}
         toolBusy={toolBusy}
         onLoadTools={() => {
@@ -92,7 +106,7 @@ export function FeishuTools({
                 className={styles.link}
                 aria-label={t(labels[name])}
                 title={t(labels[name])}
-                disabled={busy || toolsLoading || !!toolBusy.size || !readable(tool)}
+                disabled={busy || enablingAll || toolsLoading || !!toolBusy.size || !readable(tool)}
                 onClick={() => setSelected(name)}
               >
                 {t('fsPreview')}

@@ -84,6 +84,15 @@ export function useConnectorTools({
   const toolsLoadingInstallation = useRef<string | undefined>(undefined);
   const toolsAccount = useRef<string | undefined>(undefined);
 
+  // A shared Kit can also contain personal tools or other bot channels.
+  const scopedTools = (rows: HomeConnectorTool[]) =>
+    botChannel
+      ? rows.filter(
+          (tool) =>
+            tool.connection_id === botChannel.id && tool.action.startsWith(botChannel.actionPrefix),
+        )
+      : rows;
+
   const loadTools = useMemoizedFn(async (installationId: string, force = false) => {
     if (toolsLoadingInstallation.current === installationId && !force) return;
     const cached = toolsCache.current.get(installationId);
@@ -109,17 +118,7 @@ export function useConnectorTools({
     setToolsLoading(true);
     setToolsError('');
     try {
-      // Bot channels share Kit tools, but have no personal-account access record.
-      const readTools = async () => {
-        const result = await api.tools(installationId);
-        return botChannel
-          ? result.filter(
-              (tool) =>
-                tool.connection_id === botChannel.id &&
-                tool.action.startsWith(botChannel.actionPrefix),
-            )
-          : result;
-      };
+      const readTools = () => api.tools(installationId).then(scopedTools);
       const [initialTools, access] = await Promise.all([
         readTools(),
         botChannel ? undefined : api.beingAccess(installationId),
@@ -158,8 +157,7 @@ export function useConnectorTools({
   const activeInstallationId = botChannel?.installationId ?? activeInstallation?.id;
   const canEnableAll =
     !!resources &&
-    !!activeAccount?.usable &&
-    activeInstallation?.desired_state === 'enabled' &&
+    (!!botChannel || (activeAccount?.usable && activeInstallation?.desired_state === 'enabled')) &&
     toolsInstallation.current === activeInstallationId &&
     toolsAccount.current === accountId &&
     tools?.some(
@@ -234,6 +232,7 @@ export function useConnectorTools({
     const current = () => request === toolRequest.current && sameAccount();
     enablingTools.current = true;
     setEnablingAll(true);
+    setError('');
     setToolsError('');
     let submitting = false;
     try {
@@ -254,7 +253,7 @@ export function useConnectorTools({
       if (replay) {
         input = previous.input;
       } else {
-        snapshot = await resources.request<HomeConnectorTool[]>(context, path);
+        snapshot = scopedTools(await resources.request<HomeConnectorTool[]>(context, path));
         if (!current()) return;
         const cached = toolsCache.current.get(activeInstallationId);
         if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: snapshot });
@@ -303,7 +302,9 @@ export function useConnectorTools({
         toolsCache.current.delete(activeInstallationId);
         return;
       }
-      const updates = new Map(updated.map((tool) => [toolKey(tool), tool]));
+      const updates = new Map(scopedTools(updated).map((tool) => [toolKey(tool), tool]));
+      if (botChannel && input.tools.some((tool) => !updates.get(toolKey(tool))?.enabled))
+        throw Error(t('couldntEnableAllTools'));
       const next = snapshot.map((tool) => updates.get(toolKey(tool)) ?? tool);
       const cached = toolsCache.current.get(activeInstallationId);
       if (cached) toolsCache.current.set(activeInstallationId, { ...cached, tools: next });

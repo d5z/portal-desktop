@@ -8,7 +8,7 @@ import { feishuBotPath, parseFeishuBot, validFeishuRequest } from '../desktop/sh
 import type { BotToolAPI } from '../desktop/renderer/connectors/hooks/use-connector-tools';
 import { toolKey } from '../desktop/renderer/connectors/models/catalog';
 import type { WebConnection } from './connection';
-import type { PortalRequestOptions } from './portal';
+import { PortalError, type PortalRequestOptions } from './portal';
 import { appIdentity, appRequest } from './home';
 
 const toolsPath = (id: string) =>
@@ -24,12 +24,13 @@ export function createFeishuClient(
   const context = { endpoint: connection.endpoint, account, session, canWriteFiles: false };
   // Home scopes the chat through /me. Bot commands echo the ID from the bot resource.
   let botBeingId: string | undefined;
+  let botToolsPath: string | undefined;
   async function verify(signal: AbortSignal, options?: PortalRequestOptions) {
     signal.throwIfAborted();
     const me = await appIdentity(connection, signal, options);
     signal.throwIfAborted();
     if (me.user.id !== account || me.being?.id !== profile)
-      throw Object.assign(new Error(), { code: 'home_session_changed' });
+      throw new PortalError(409, 'home_session_changed');
   }
 
   const resources: ConnectorResources = {
@@ -43,7 +44,14 @@ export function createFeishuClient(
     ) {
       const signal = child ? AbortSignal.any([lifetime, child]) : lifetime;
       signal.throwIfAborted();
-      if (current !== context || path !== feishuBotPath) throw new Error();
+      if (current !== context) throw new Error();
+      if (path !== feishuBotPath) {
+        // Only the connected bot's installation may serve the batch preview and write.
+        if (!botToolsPath) throw new Error();
+        if (method === 'POST' && path === botToolsPath + '/enable-all') await verify(signal);
+        else if (method !== 'GET' || path !== botToolsPath || body !== undefined) throw new Error();
+        return appRequest<T>(connection, path, signal, method, body);
+      }
       let options: PortalRequestOptions | undefined;
       if (method === 'PUT') {
         if (!validFeishuRequest(body)) throw new Error();
@@ -59,6 +67,7 @@ export function createFeishuClient(
       if (botBeingId !== undefined && bot.being_id !== botBeingId)
         throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
       botBeingId ??= bot.being_id;
+      botToolsPath = bot.tools?.installation_id ? toolsPath(bot.tools.installation_id) : undefined;
       return bot as T;
     },
   };

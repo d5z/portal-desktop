@@ -140,6 +140,8 @@ Web 使用浏览器的 Home 会话，不能读取 Electron 的登录凭据。要
 
 「飞书机器人」和个人「飞书」在应用目录中各自独立。机器人与 Desktop 共用详情页。Web 通过当前环境的 Home 会话调用 `GET /v1/me/feishu-bot` 读取状态，调用 `PUT` 提交绑定、验证、设置和工具预览。读取状态后和写入前，通过 `/v1/me` 核对账号、聊天 Being 及其档案。机器人命令的 `expected_being_id` 取自本次打开应用目录后首次核验通过的机器人响应，后续响应必须与该值一致。工具开关使用机器人通道的 `connector-tools`。机器人权限受限时，个人连接仍可从原有 Kit 入口管理。
 
+Web 和 Desktop 的「全部开启」会重新读取工具列表，仅开启当前机器人通道下已授权且尚未开启的 `feishu_app_bot.*` 工具。搜索只影响列表展示。若包含写操作，客户端会显示工具总数和写操作数量，等用户确认后再向 `/v1/me/kit-installations/{id}/connector-tools/enable-all` 发送一次 POST。已授权工具全部开启后，按钮自动隐藏。
+
 点击「创建飞书应用」时，Web 预开新标签页，收到 `begin` 返回的可信 `verification_url` 后跳转。若新窗口被拦截，可用「重新打开飞书」继续同一次申请。服务端负责自动接入，页面在等待时每 6 秒调用 `poll`，返回页面时刷新状态。5 分钟内创建并通过审批无需手填凭据。服务端返回 `expired`、`check_app` 或等待满 5 分钟后仍返回 `pending` 时可手动填入 App ID 和 App Secret。停用可恢复，断开机器人连接使用 `unlink`，不移除个人账号。
 
 独立登录使用 Home Web 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
