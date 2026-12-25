@@ -372,10 +372,9 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
     setMissing(false);
     setRevision((value) => value + 1);
   };
-  const { visible, restricted } = useFeishuCatalog(
+  const { visible } = useFeishuCatalog(
     page?.kits?.enabled ? page.feishu.resources : undefined,
     page?.kits?.items ?? [],
-    page?.installations ?? [],
     query,
     selected,
   );
@@ -384,34 +383,21 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       setSelected(undefined);
       if (changed) load();
     };
-    const tools = (kit: HomeConnectorCatalogItem, botRestricted = false) => (
-      <AppTools
-        kit={kit}
-        botRestricted={botRestricted}
-        scope={{ connection, account: page.account, profile: page.profile }}
-        back={back}
-      />
-    );
-    // The catalog may still be loading the bot status when the user opens the detail.
-    const personal =
-      isFeishuEntry(selected) && selected.legacy.length === 1
-        ? tools(selected.legacy[0], true)
-        : undefined;
     return (
       <div data-no-swipe>
         <div className="connector-settings web-app-detail">
-          {!isFeishuEntry(selected) ? (
-            tools(selected)
-          ) : restricted && personal ? (
-            personal
-          ) : (
+          {isFeishuEntry(selected) ? (
             <FeishuDetail
               kit={selected}
               resources={page.feishu.resources}
               api={page.feishu.api}
               back={<AppBack onClick={() => back(true)} />}
-              restrictedFallback={personal}
-              onLegacy={setSelected}
+            />
+          ) : (
+            <AppTools
+              kit={selected}
+              scope={{ connection, account: page.account, profile: page.profile }}
+              back={back}
             />
           )}
         </div>

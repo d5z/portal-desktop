@@ -159,7 +159,6 @@ export function useConnectorCatalog(
   const { botEntry, visible } = useFeishuCatalog(
     authenticated && !authenticating && catalogEnabled && !catalogError ? resources : undefined,
     catalog,
-    installations,
     catalogQuery,
     selected,
   );

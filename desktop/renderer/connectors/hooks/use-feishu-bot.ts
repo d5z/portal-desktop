@@ -7,12 +7,17 @@ import { botAccessDenied, feishuError } from '../models/feishu';
 
 export type BotRequest = (action?: FeishuAction, signal?: AbortSignal) => Promise<FeishuBot>;
 
-export function useFeishuBot(resources: ConnectorResources) {
+export function useFeishuBot(
+  resources: ConnectorResources,
+  openBrowser?: (url: string) => Promise<void>,
+) {
   const [bot, setBot] = useState<FeishuBot>();
   const [error, setError] = useState('');
   const [restricted, setRestricted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toolError, setToolError] = useState('');
+  const [timedOut, setTimedOut] = useState(false);
+  const pendingUntil = useRef(0);
   const lifetime = useRef<AbortController | null>(null);
   const context = useRef<ConnectorContext | undefined>(undefined);
   const flight = useRef(false);
@@ -67,8 +72,16 @@ export function useFeishuBot(resources: ConnectorResources) {
       const result = await request(action);
       if (signal.aborted) return;
       setBot(result);
-      if (action === 'begin' && result.verification_url)
-        window.open(result.verification_url, '_blank', 'noopener,noreferrer');
+      // Home owns approval. Only offer a local fallback if a fresh poll still
+      // reports pending after five minutes. Never expire a bot that is starting.
+      if (result.state === 'pending') {
+        if (action === 'begin' || !pendingUntil.current)
+          pendingUntil.current = Date.now() + 300_000;
+        setTimedOut(Date.now() >= pendingUntil.current);
+      } else {
+        pendingUntil.current = 0;
+        setTimedOut(false);
+      }
       // null advertises installation support. Older Homes omit the field entirely.
       const tools = result.tools;
       if (
@@ -89,7 +102,7 @@ export function useFeishuBot(resources: ConnectorResources) {
           if (!signal.aborted) setToolError(t('fsInstallFailed'));
         }
       }
-      return true;
+      return result;
     } catch (e) {
       if (signal.aborted) return;
       setRestricted(!action && botAccessDenied(e));
@@ -102,7 +115,6 @@ export function useFeishuBot(resources: ConnectorResources) {
           (e.code === 'feishu_bot_changed' || e.code === 'home_session_changed'))
       )
         setBot(undefined);
-      return false;
     } finally {
       if (!signal.aborted) {
         flight.current = false;
@@ -111,10 +123,33 @@ export function useFeishuBot(resources: ConnectorResources) {
     }
   });
 
+  // Reserve a Web tab during the click, before Home can consume user activation.
+  // Desktop opens the verified URL directly in the shell's browser drawer.
+  const openPage = async (page: 'create' | { url: string }) => {
+    const signal = lifetime.current!.signal;
+    const tab = openBrowser ? null : window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    const target = page === 'create' ? (await run('begin'))?.verification_url : page.url;
+    if (!target || signal.aborted) {
+      tab?.close();
+      return;
+    }
+    setError('');
+    try {
+      if (openBrowser) await openBrowser(target);
+      else if (tab && !tab.closed) tab.location.replace(target);
+      else setError(t('fsOpenFailed'));
+    } catch {
+      tab?.close();
+      if (!signal.aborted) setError(t('fsOpenFailed'));
+    }
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
     context.current = undefined;
+    pendingUntil.current = 0;
     flight.current = false;
     void run();
     return () => controller.abort();
@@ -122,16 +157,21 @@ export function useFeishuBot(resources: ConnectorResources) {
 
   const refresh = useMemoizedFn(() => run(bot?.state === 'pending' ? 'poll' : undefined));
   useEffect(() => {
-    const waiting = bot?.state === 'pending' || bot?.state === 'starting';
+    const waiting = (bot?.state === 'pending' && !timedOut) || bot?.state === 'starting';
     if (!waiting) return;
     const tick = () => void refresh();
+    const visible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
     const timer = window.setInterval(tick, 6000);
     window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', visible);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', visible);
     };
-  }, [bot?.state, refresh]);
+  }, [bot?.state, refresh, timedOut]);
 
-  return { bot, busy, restricted, error, toolError, run, request, refresh };
+  return { bot, busy, restricted, error, toolError, run, request, refresh, timedOut, openPage };
 }

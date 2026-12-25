@@ -16,42 +16,40 @@ export const isLocalKit = (kit: HomeConnectorCatalogItem) =>
   kit.local_install === undefined
     ? hasLocalRuntime(kit) && !hasRemoteRuntime(kit)
     : kit.local_install?.kind === 'town';
-// A desktop catalog destination, never a release ID for the Kit API.
-const botEntry = Symbol('feishu');
+// A built-in destination on both hosts, never a release ID for the Kit API.
+const botEntry = Symbol('feishu-bot');
 export interface FeishuEntry extends HomeConnectorCatalogItem {
   [botEntry]: true;
-  legacy: HomeConnectorCatalogItem[];
   bound: boolean;
 }
 export const isFeishuEntry = (kit: HomeConnectorCatalogItem): kit is FeishuEntry => botEntry in kit;
-export const isFeishuKit = (kit: HomeConnectorCatalogItem) =>
+// A release that also provides personal sign-in must stay on the normal Kit path.
+export const isFeishuBotKit = (kit: HomeConnectorCatalogItem) =>
   !isLocalKit(kit) &&
-  (kit.account_providers?.includes('feishu_app_bot') ||
-    (kit.account_providers?.includes('feishu') &&
-      kit.kit_id.split('/').at(-1)?.toLowerCase() === 'feishu'));
+  kit.account_providers?.includes('feishu_app_bot') &&
+  !kit.account_providers.includes('feishu');
 
 export function feishuEntry(
   kits: HomeConnectorCatalogItem[],
-  installations: HomeConnectorInstallation[],
   name: string,
   description: string,
   bound: boolean,
 ): FeishuEntry {
-  const matches = kits.filter(isFeishuKit);
-  const legacy = matches.filter(
-    (kit) =>
-      kit.account_providers.includes('feishu') &&
-      kit.installation_ids.some((id) =>
-        installations.some((item) => item.id === id && item.desired_state !== 'removed'),
-      ),
-  );
+  const artwork =
+    kits.find((kit) => kit.icon_url && isFeishuBotKit(kit)) ??
+    kits.find(
+      (kit) =>
+        kit.icon_url &&
+        kit.account_providers?.includes('feishu') &&
+        kit.kit_id.split('/').at(-1)?.toLowerCase() === 'feishu',
+    );
   return {
     [botEntry]: true,
-    release_id: 'builtin:feishu',
-    kit_id: 'feishu',
+    release_id: 'builtin:feishu-bot',
+    kit_id: 'feishu-bot',
     name,
     description,
-    icon_url: matches.find((kit) => kit.icon_url)?.icon_url,
+    icon_url: artwork?.icon_url,
     version: '',
     category: '',
     runtimes: ['cloud'],
@@ -59,8 +57,7 @@ export function feishuEntry(
     requires_accounts: false,
     availability: 'listed',
     unavailable_reason: null,
-    installation_ids: legacy.flatMap((kit) => kit.installation_ids),
-    legacy,
+    installation_ids: [],
     bound,
   };
 }

@@ -8,8 +8,7 @@
 .actions,
 .status,
 .ownership,
-.query,
-.disclosure summary {
+.query {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -54,6 +53,12 @@
 }
 .actions {
   flex-wrap: wrap;
+  &:empty {
+    display: none;
+  }
+}
+.header .actions button {
+  white-space: nowrap;
 }
 .primary,
 .secondary,
@@ -97,6 +102,7 @@
   background: var(--settings-card);
 }
 .destructive {
+  border-color: var(--line);
   color: var(--error);
 }
 .detail button.link {
@@ -234,7 +240,6 @@
   }
 }
 .note,
-.disclosure p,
 .setup p,
 .dialog p {
   font-size: var(--font-sm);
@@ -248,37 +253,6 @@
 }
 .setup {
   padding: 20px;
-}
-.disclosure {
-  border-top: 1px solid var(--line);
-  margin-top: 28px;
-  summary {
-    min-height: 52px;
-    cursor: pointer;
-    font-weight: 500;
-    list-style: none;
-  }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  small {
-    color: var(--secondary);
-    font-size: var(--font-xs);
-    font-weight: 400;
-  }
-  svg {
-    margin-inline-start: auto;
-    color: var(--secondary);
-  }
-  &[open] {
-    padding-bottom: 12px;
-  }
-  &[open] summary svg {
-    transform: rotate(180deg);
-  }
-  + .disclosure {
-    margin-top: 0;
-  }
 }
 .dialog {
   width: min(470px, calc(100vw - 32px));
@@ -324,6 +298,7 @@
 }
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .form label {
@@ -367,17 +342,47 @@
     margin: 0;
   }
 }
-@container feishu (max-width:490px) {
+@container feishu (max-width:680px) {
   .header {
     flex-wrap: wrap;
     margin-bottom: 22px;
     gap: 12px;
   }
-  .header .actions:has(.primary) {
+  .header .actions {
+    order: 1;
     width: 100%;
   }
-  .header .primary {
-    flex: 1;
+}
+@container feishu (max-width:490px) {
+  .header .actions > button,
+  .setup .actions > button {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .header .actions > .primary {
+    flex-basis: 100%;
+  }
+  .header {
+    gap: 8px;
+  }
+  :global(#client-settings-dialog) .header {
+    :global(.connector-card-icon) {
+      width: 40px;
+      height: 40px;
+      flex-basis: 40px;
+    }
+    :global(.connector-refresh) {
+      width: 44px;
+      height: 44px;
+      flex: none;
+    }
+    :global(.connector-detail-name) {
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      h3 {
+        font-size: var(--font-lg);
+      }
+    }
   }
   .rows,
   .setup {

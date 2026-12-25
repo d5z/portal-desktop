@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import type { HomeConnectorCatalogItem } from '../../../shared/home/api';
 import type { ConnectorResources } from '../../../shared/home/connectors';
 import { feishuAppId, feishuChatUrl, type FeishuSetting } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
@@ -57,26 +56,25 @@ export function FeishuDetail({
   api,
   sessionVersion,
   back,
-  restrictedFallback,
-  onLegacy,
+  openBrowser,
 }: {
   kit: FeishuEntry;
   resources: ConnectorResources;
   api: BotToolAPI;
   sessionVersion?: () => number | undefined;
   back?: ReactNode;
-  restrictedFallback?: ReactNode;
-  onLegacy: (kit: HomeConnectorCatalogItem) => void;
+  openBrowser?: (url: string) => Promise<void>;
 }) {
-  const { bot, run, busy, restricted, error, toolError, refresh, request } =
-    useFeishuBot(resources);
+  const { bot, run, busy, restricted, error, toolError, refresh, request, timedOut, openPage } =
+    useFeishuBot(resources, openBrowser);
   const { confirm, dialog } = useConfirmation();
   const [manual, setManual] = useState(false);
-  if (restricted && restrictedFallback) return restrictedFallback;
   const state = bot?.state;
-  const setup = state === 'not_connected' || state === 'check_app' || state === 'expired';
+  const expired = state === 'expired' || (state === 'pending' && timedOut);
+  const setup = state === 'not_connected' || state === 'check_app' || expired;
   const online = state === 'connected';
   const settings = bot?.settings;
+  const canStop = online || state === 'offline' || (state === 'starting' && !!settings);
   const configure = async (setting: FeishuSetting, enabled: boolean) => {
     if (
       enabled &&
@@ -91,19 +89,32 @@ export function FeishuDetail({
       return;
     await run({ configure: { setting, enabled } });
   };
-  const change = async (action: 'disable' | 'unlink' | 'begin') => {
+  const change = async (action: 'disable' | 'unlink') => {
     const [title, message] =
-      action === 'begin'
-        ? [t('fsCreate'), t('fsCreateHint')]
-        : action === 'disable'
-          ? [t('fsStop'), t('fsStopHint')]
-          : [t('fsUnlink'), t('fsUnlinkHint')];
+      action === 'disable' ? [t('fsStop'), t('fsStopHint')] : [t('fsUnlink'), t('fsUnlinkHint')];
     if (await confirm({ title, message, detail: bot?.app_id, buttons: [common('cancel'), title] }))
       await run(action);
   };
-  const chatUrl = online && bot?.app_id && feishuChatUrl(bot.app_id);
+  const appId = bot?.app_id;
+  const chatUrl = online && appId && feishuChatUrl(appId);
   const verificationUrl = bot?.verification_url;
-  const open = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
+  const permissions = appId && (
+    <button
+      type="button"
+      className={styles.link}
+      disabled={busy}
+      onClick={() => void openPage({ url: 'https://open.feishu.cn/app/' + appId + '/auth' })}
+    >
+      {t('fsPermissions')}
+      <Icon
+        className="connector-line-icon"
+        name="arrow-up-right-16"
+        width="16"
+        height="16"
+        aria-hidden="true"
+      />
+    </button>
+  );
   const setting = (key: FeishuSetting, title: string, hint: string, children?: ReactNode) => (
     <Setting
       title={title}
@@ -126,9 +137,9 @@ export function FeishuDetail({
             <h3>{kit.name}</h3>
             <span className="connector-runtime-tab">{t('cloud')}</span>
           </div>
-          <div className={styles.status} role="status" data-state={state}>
+          <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
             {state
-              ? feishuStatus(state)
+              ? feishuStatus(expired ? 'expired' : state)
               : restricted
                 ? t('fsAccessRestricted')
                 : busy
@@ -139,7 +150,11 @@ export function FeishuDetail({
         </div>
         <div className={styles.actions}>
           {chatUrl && (
-            <button type="button" className={styles.primary} onClick={() => open(chatUrl)}>
+            <button
+              type="button"
+              className={styles.primary}
+              onClick={() => window.open(chatUrl, '_blank', 'noopener,noreferrer')}
+            >
               {t('fsChat')}
               <Icon
                 className="connector-line-icon"
@@ -160,22 +175,42 @@ export function FeishuDetail({
               {t('fsResume')}
             </button>
           )}
-          <button
-            type="button"
-            className="connector-refresh"
-            title={t('fsRefresh')}
-            aria-label={t('fsRefresh')}
-            aria-busy={busy}
-            disabled={busy}
-            onClick={() => void refresh()}
-          >
-            <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
-          </button>
+          {canStop && (
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={busy}
+              onClick={() => void change('disable')}
+            >
+              {t('fsStop')}
+            </button>
+          )}
+          {online && (
+            <button
+              type="button"
+              className={styles.destructive}
+              disabled={busy}
+              onClick={() => void change('unlink')}
+            >
+              {t('fsUnlink')}
+            </button>
+          )}
         </div>
+        <button
+          type="button"
+          className="connector-refresh"
+          title={t('fsRefresh')}
+          aria-label={t('fsRefresh')}
+          aria-busy={busy}
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
+          <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
+        </button>
       </header>
       {restricted ? (
         <p className={styles.note} role="status">
-          {kit.legacy.length ? t('fsPersonalOnly') : error}
+          {error}
         </p>
       ) : (
         error && (
@@ -190,17 +225,17 @@ export function FeishuDetail({
           <p>
             {state === 'check_app'
               ? t('fsExistingHint')
-              : state === 'expired'
+              : expired
                 ? t('fsExpiredHint')
                 : t('fsIntroHint')}
           </p>
-          {!manual && state !== 'check_app' ? (
+          {!manual && !expired && state !== 'check_app' ? (
             <div className={styles.actions}>
               <button
                 type="button"
                 className={styles.primary}
                 disabled={busy}
-                onClick={() => void change('begin')}
+                onClick={() => void openPage('create')}
               >
                 {t('fsCreate')}
               </button>
@@ -254,7 +289,17 @@ export function FeishuDetail({
                 <button type="submit" className={styles.primary} disabled={busy}>
                   {t('fsConnect')}
                 </button>
-                {state !== 'check_app' && (
+                {state === 'expired' && (
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    disabled={busy}
+                    onClick={() => void openPage('create')}
+                  >
+                    {t('fsCreate')}
+                  </button>
+                )}
+                {state === 'not_connected' && (
                   <button
                     type="button"
                     className={styles.secondary}
@@ -269,10 +314,14 @@ export function FeishuDetail({
           )}
         </section>
       )}
-      {state === 'pending' && verificationUrl && (
+      {state === 'pending' && !timedOut && verificationUrl && (
         <section className={styles.setup}>
           <p>{t('fsWaitingHint')}</p>
-          <button type="button" className={styles.primary} onClick={() => open(verificationUrl)}>
+          <button
+            type="button"
+            className={styles.primary}
+            onClick={() => void openPage({ url: verificationUrl })}
+          >
             {t('fsReview')}
           </button>
         </section>
@@ -326,86 +375,29 @@ export function FeishuDetail({
             online && <p className="field-help">{t('fsNoSettings')}</p>
           )}
           {online &&
-            bot.tools &&
-            (bot.tools.installation_id ? (
+            (bot.tools?.installation_id ? (
               <FeishuTools
                 key={bot.tools.channel_id + bot.tools.installation_id}
                 installationId={bot.tools.installation_id}
                 channelId={bot.tools.channel_id}
-                appId={bot.app_id}
+                actions={permissions}
                 api={api}
                 sessionVersion={sessionVersion}
                 busy={busy}
                 request={request}
               />
             ) : (
-              toolError && (
-                <p role="alert" className="form-error">
-                  {toolError}
-                </p>
-              )
-            ))}
-          {(online || state === 'offline' || (state === 'starting' && settings)) && (
-            <details className={styles.disclosure}>
-              <summary>
-                {t('fsManage')}
-                <Icon
-                  className="connector-line-icon"
-                  name="chevron-down"
-                  width="16"
-                  height="16"
-                  aria-hidden="true"
-                />
-              </summary>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.secondary}
-                  disabled={busy}
-                  onClick={() => void change('disable')}
-                >
-                  {t('fsStop')}
-                </button>
-                {online && bot.app_id && (
-                  <button
-                    type="button"
-                    className={styles.destructive}
-                    disabled={busy}
-                    onClick={() => void change('unlink')}
-                  >
-                    {t('fsUnlink')}
-                  </button>
+              <>
+                {permissions}
+                {toolError && (
+                  <p role="alert" className="form-error">
+                    {toolError}
+                  </p>
                 )}
-              </div>
-            </details>
-          )}
+              </>
+            ))}
         </>
       )}
-      <details className={styles.disclosure} open={kit.legacy.length > 0}>
-        <summary>
-          {t('fsPersonal')}
-          {!kit.legacy.length && <small>{t('fsLater')}</small>}
-          <Icon
-            className="connector-line-icon"
-            name="chevron-down"
-            width="16"
-            height="16"
-            aria-hidden="true"
-          />
-        </summary>
-        <p>{t('fsPersonalHint')}</p>
-        {kit.legacy.map((item) => (
-          <button
-            type="button"
-            key={item.release_id}
-            className={styles.secondary}
-            disabled={busy}
-            onClick={() => onLegacy(item)}
-          >
-            {t('fsLegacy')} · {item.name}
-          </button>
-        ))}
-      </details>
     </div>
   );
 }

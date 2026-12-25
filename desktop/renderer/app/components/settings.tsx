@@ -75,6 +75,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     : settingsTabs;
   const route = app.settingsRoute;
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
+  const [browserDetail, setBrowserDetail] = useState<SettingsDetail | null>(null);
   const [modelDetail, setModelDetail] = useState<SettingsDetail | null>(null);
   const [generalDetail, setGeneralDetail] = useState<'notifications' | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
@@ -153,6 +154,19 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   useEffect(() => {
     if (!open || activeTab !== 'apps') setConnectorDetail(null);
   }, [open, activeTab]);
+  // Native browser views are hidden under an open dialog. Keep the connector
+  // mounted while its page is in front so setup can continue in the background.
+  const browsing = !!browserDetail && browserDetail === connectorDetail;
+  useEffect(() => {
+    if (!browserDetail) return;
+    if (!browsing) {
+      setBrowserDetail(null);
+      return;
+    }
+    return app.api.onBrowser((state) => {
+      if (!state.open) setBrowserDetail(null);
+    });
+  }, [app, browsing, browserDetail]);
   useLayoutEffect(() => {
     if (open && !tabQuery)
       document
@@ -283,10 +297,10 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const close = () => requestClose();
   // Community settings open editors/previews in document.body. Keep the frame
   // out of Chromium's top layer, with the same background and focus isolation.
-  useManagerFocus(open, close, 'client-settings-dialog');
+  useManagerFocus(open && !browsing, close, 'client-settings-dialog');
   return (
     <Dialog
-      open={open}
+      open={open && !browsing}
       modal={false}
       backdropClassName="client-settings-backdrop"
       aria-modal="true"
@@ -624,7 +638,14 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               hidden={activeTab !== 'apps'}
             >
               {open && activeTab === 'apps' && (
-                <ConnectorSettings model={app} onDetailChange={setConnectorDetail} />
+                <ConnectorSettings
+                  model={app}
+                  onDetailChange={setConnectorDetail}
+                  openBrowser={async (url) => {
+                    await app.api.openBrowser(url);
+                    setBrowserDetail(connectorDetail);
+                  }}
+                />
               )}
             </div>
           </div>

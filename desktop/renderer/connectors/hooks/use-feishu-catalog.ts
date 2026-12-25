@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { HomeConnectorCatalogItem, HomeConnectorInstallation } from '../../../shared/home/api';
+import type { HomeConnectorCatalogItem } from '../../../shared/home/api';
 import type { ConnectorResources } from '../../../shared/home/connectors';
 import { feishuBotPath, type FeishuBot } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 import { botAccessDenied, feishuStatus } from '../models/feishu';
-import { feishuEntry, isFeishuKit } from '../models/catalog';
+import { feishuEntry, isFeishuBotKit } from '../models/catalog';
 
 export function useFeishuCatalog(
   resources: ConnectorResources | undefined,
   catalog: HomeConnectorCatalogItem[],
-  installations: HomeConnectorInstallation[],
   catalogQuery: string,
   selected?: HomeConnectorCatalogItem,
 ) {
@@ -39,7 +38,6 @@ export function useFeishuCatalog(
 
   const botEntry = feishuEntry(
     catalog,
-    installations,
     t('feishuName'),
     botState === 'restricted'
       ? t('fsAccessRestricted')
@@ -48,14 +46,14 @@ export function useFeishuCatalog(
         : t('feishuIntro'),
     !!botState && ['connected', 'starting', 'offline', 'disabled'].includes(botState),
   );
-  const visible = resources ? catalog.filter((kit) => !isFeishuKit(kit)) : catalog;
+  const visible = resources ? catalog.filter((kit) => !isFeishuBotKit(kit)) : catalog;
   const keyword = catalogQuery.toLowerCase().replaceAll(' ', '');
   if (
     resources &&
     (['feishubot', '飞书机器人', '飞书bot'].some((name) => name.includes(keyword)) ||
-      catalog.some(isFeishuKit))
+      catalog.some(isFeishuBotKit))
   )
     visible.unshift(botEntry);
 
-  return { botEntry, visible, restricted: botState === 'restricted' };
+  return { botEntry, visible };
 }

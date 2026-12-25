@@ -1,7 +1,7 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  feishuName: { en: 'Feishu', zh: '飞书' },
+  feishuName: { en: 'Feishu Bot', zh: '飞书机器人' },
   feishuIntro: { en: 'Add Being to Feishu', zh: '让 Being 加入飞书' },
   fsNotConnected: { en: 'Bot not connected', zh: '机器人未接入' },
   fsPending: { en: 'Waiting for confirmation in Feishu', zh: '等待飞书确认' },
@@ -23,10 +23,6 @@ export const messages = {
   fsAccessHint: {
     en: 'This session does not have permission to manage Feishu bots. Contact your administrator to request access.',
     zh: '当前登录会话没有管理飞书机器人的权限。请联系管理员开通。',
-  },
-  fsPersonalOnly: {
-    en: 'You can manage your personal Feishu account here. This session does not have permission to manage bots.',
-    zh: '这里可以管理你的飞书个人账号。当前登录会话没有管理机器人的权限。',
   },
   fsDenied: {
     en: 'Check your Feishu app permissions and try again.',
@@ -76,16 +72,12 @@ export const messages = {
   },
   fsGuestsConfirm: { en: 'Allow others', zh: '确认开启' },
   fsCreate: { en: 'Create a Feishu app', zh: '创建飞书应用' },
-  fsCreateHint: {
-    en: 'This creates a new app in Feishu. If you already have one or are awaiting approval, cancel and choose “Connect existing app”.',
-    zh: '将在飞书中创建新应用。如果已有应用或正在等待审批，请取消并选择「接入已有应用」。',
-  },
   fsStop: { en: 'Disable bot', zh: '停用机器人' },
   fsStopHint: {
     en: 'The bot will stop sending and receiving messages. You can resume it without linking again.',
     zh: '机器人将停止收发消息，保留当前绑定。你可以随时恢复。',
   },
-  fsUnlink: { en: 'Unlink bot', zh: '解除绑定' },
+  fsUnlink: { en: 'Disconnect', zh: '断开连接' },
   fsUnlinkHint: {
     en: 'The bot will stop messaging and lose access to its tools. The app will remain in Feishu.',
     zh: '机器人将停止收发消息，工具授权也会撤销。飞书开放平台上的应用会保留。',
@@ -98,14 +90,18 @@ export const messages = {
     zh: '请在飞书开放平台核对已申请的应用，审批通过后填入应用凭据。',
   },
   fsIntroHint: {
-    en: 'Chat privately or mention Being in a group. No personal account authorization required.',
-    zh: '在飞书里私聊 Being，或在群里 @ 它。无需授权个人账号。',
+    en: 'Chat privately or mention Being in a group. Create an app and get approval within 5 minutes to connect automatically.',
+    zh: '在飞书里私聊 Being，或在群里 @ 它。5 分钟内创建应用并通过审批，即可自动连接。',
   },
   fsExisting: { en: 'Connect existing app', zh: '接入已有应用' },
   fsConnect: { en: 'Connect bot', zh: '接入机器人' },
   fsWaitingHint: {
-    en: 'Confirm in Feishu. The status will update automatically when you return.',
-    zh: '请在飞书完成确认，返回后会自动更新连接状态。',
+    en: 'Create the app in Feishu and get approval within 5 minutes to connect automatically. After that, enter the App ID and App Secret here.',
+    zh: '请在飞书中创建应用。5 分钟内审批通过后，机器人会自动连接。超时后，请在这里填写 App ID 和 App Secret。',
+  },
+  fsOpenFailed: {
+    en: 'Could not open Feishu. Allow pop-ups and try again.',
+    zh: '未能打开飞书，请允许打开新窗口后重试。',
   },
   fsReview: { en: 'Open Feishu again', zh: '重新打开飞书' },
   fsStartingHint: {
@@ -117,7 +113,7 @@ export const messages = {
     zh: '请检查飞书应用的机器人能力和消息事件订阅，然后刷新。',
   },
   fsMessages: { en: 'Messaging', zh: '消息收发' },
-  fsPrivate: { en: 'Direct messages', zh: '私聊回复' },
+  fsPrivate: { en: 'Direct messages', zh: '私聊收发' },
   fsPrivateHint: {
     en: 'Reply when you message the bot directly.',
     zh: '接收并回复发给机器人的私聊消息。',
@@ -144,14 +140,6 @@ export const messages = {
     en: 'This gateway does not support message settings yet.',
     zh: '当前网关暂不支持单独设置消息收发。',
   },
-  fsManage: { en: 'Manage bot', zh: '机器人管理' },
-  fsPersonal: { en: 'My Feishu account', zh: '我的飞书账号' },
-  fsLater: { en: 'Coming later', zh: '暂未开放' },
-  fsPersonalHint: {
-    en: 'Reading documents or managing calendars as you requires separate authorization. Cloud connections work while your computer is offline. Local connections require it to stay online.',
-    zh: '以个人身份读取文档、管理日程需要单独授权。云端连接可在电脑离线时使用，本地连接需保持电脑在线。',
-  },
-  fsLegacy: { en: 'Manage existing Feishu connection', zh: '管理已有的飞书连接' },
   fsVerify: { en: 'Verify my identity', zh: '验证本人身份' },
   fsAgain: { en: 'Verify again', zh: '重新验证' },
   fsVerifyHint: {
@@ -185,7 +173,7 @@ export const messages = {
   fsMessageId: { en: 'Message ID (om_…)', zh: '消息 ID（om_…）' },
   fsWikiId: { en: 'Wiki node token', zh: '知识库节点 Token' },
   fsDocId: { en: 'Document ID', zh: '文档 ID' },
-  fsPermissions: { en: 'Feishu permissions', zh: '管理飞书权限' },
+  fsPermissions: { en: 'Feishu permissions', zh: '管理飞书应用权限' },
   fsPreview: { en: 'Query', zh: '查询' },
   fsToolsHint: {
     en: 'People who can chat with the bot may use its tools. Replies may include content from other groups. Writes and deletions are off by default.',

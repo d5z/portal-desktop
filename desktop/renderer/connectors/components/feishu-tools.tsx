@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import type { HomeConnectorTool } from '../../../shared/home/api';
 import { feishuReadTools, type FeishuRead, type FeishuReadTool } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 import { t as common } from '../../shared/locales/common';
 import { Dialog } from '../../shared/components/dialog';
-import { Icon } from '../../shared/icons/icon';
 import { useConnectorTools, type BotToolAPI } from '../hooks/use-connector-tools';
 import type { BotRequest } from '../hooks/use-feishu-bot';
 import { feishuError } from '../models/feishu';
@@ -38,7 +37,7 @@ export function FeishuTools({
   sessionVersion,
   installationId,
   channelId,
-  appId,
+  actions,
   busy,
   request,
 }: {
@@ -46,7 +45,7 @@ export function FeishuTools({
   sessionVersion?: () => number | undefined;
   installationId: string;
   channelId: string;
-  appId?: string;
+  actions: ReactNode;
   busy: boolean;
   request: BotRequest;
 }) {
@@ -79,30 +78,7 @@ export function FeishuTools({
           setError('');
           void loadTools(installationId, true);
         }}
-        actions={
-          appId && (
-            <button
-              type="button"
-              className={styles.link}
-              onClick={() =>
-                window.open(
-                  'https://open.feishu.cn/app/' + appId + '/auth',
-                  '_blank',
-                  'noopener,noreferrer',
-                )
-              }
-            >
-              {t('fsPermissions')}
-              <Icon
-                className="connector-line-icon"
-                name="arrow-up-right-16"
-                width="16"
-                height="16"
-                aria-hidden="true"
-              />
-            </button>
-          )
-        }
+        actions={actions}
         searchLabel={(tool) => {
           const name = reader(tool);
           return name ? t(labels[name]) : '';

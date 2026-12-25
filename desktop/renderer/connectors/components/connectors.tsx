@@ -24,7 +24,7 @@ import { ConnectorDetailView } from './connector-detail';
 import {
   accountInstallation,
   isFeishuEntry,
-  isFeishuKit,
+  isFeishuBotKit,
   isLocalKit,
   isWeixinPreview,
   localKitDetail,
@@ -37,6 +37,7 @@ import { ConnectorCatalog, ConnectorToolbar } from './connector-catalog';
 
 type ConnectorSettingsProps = {
   model: AppModel;
+  openBrowser: (url: string) => Promise<void>;
   onDetailChange?: (detail: SettingsDetail | null) => void;
 };
 
@@ -49,6 +50,7 @@ export function ConnectorSettings(props: ConnectorSettingsProps) {
 
 function ConnectorManager({
   model,
+  openBrowser,
   onDetailChange,
   api,
 }: ConnectorSettingsProps & { api: HomeConnectorAPI }) {
@@ -364,14 +366,7 @@ function ConnectorManager({
     ) => {
       cancelToolConfirmation();
       if (isFeishuEntry(kit)) return openKit(kit);
-      if (
-        resources &&
-        !reauthorization &&
-        !account &&
-        !chosenMethod &&
-        isFeishuKit(kit) &&
-        kit.account_providers.includes('feishu_app_bot')
-      ) {
+      if (resources && !reauthorization && !account && !chosenMethod && isFeishuBotKit(kit)) {
         return openKit({ ...botEntry, icon_url: kit.icon_url || botEntry.icon_url });
       }
       const preparedQR =
@@ -858,7 +853,7 @@ function ConnectorManager({
             api={api}
             resources={resources}
             sessionVersion={() => model.homeState?.sessionVersion}
-            onLegacy={openKit}
+            openBrowser={openBrowser}
           />
         )
       ) : selected ? (

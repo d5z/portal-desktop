@@ -9,14 +9,11 @@ import {
 } from '../../desktop/shared/home/feishu';
 import {
   feishuEntry,
+  isFeishuBotKit,
   isFeishuEntry,
-  isFeishuKit,
   localKitFor,
 } from '../../desktop/renderer/connectors/models/catalog';
-import type {
-  HomeConnectorCatalogItem,
-  HomeConnectorInstallation,
-} from '../../desktop/shared/home/api';
+import type { HomeConnectorCatalogItem } from '../../desktop/shared/home/api';
 
 const channel_id = '12345678-1234-4567-8910-123456789abc';
 const bot = { being_id: 'test', state: 'connected', app_id: 'cli_example' };
@@ -38,7 +35,8 @@ describe('Feishu bot resource', () => {
     expect(appMethods(feishuBotPath)).toEqual(['GET', 'PUT']);
     expect(appMethods(feishuBotPath + '/other')).toEqual([]);
     expect(validFeishuRequest({ action: 'unlink' })).toBe(false);
-    expect(command('disable')).toBe(true);
+    for (const action of ['begin', 'poll', 'disable', 'resume', 'unlink'])
+      expect(command(action)).toBe(true);
     expect(command({ configure: { setting: 'pair_owner', enabled: true } })).toBe(true);
     expect(command({ configure: { setting: 'owner_verified', enabled: true } })).toBe(false);
     expect(command({ configure: { setting: 'proactive', enabled: true }, extra: true })).toBe(
@@ -84,7 +82,7 @@ describe('Feishu bot resource', () => {
 });
 
 describe('Feishu catalog destination', () => {
-  it('keeps local kits and third-party kits distinct and preserves active personal connections', () => {
+  it('keeps personal releases independent of the built-in bot and its connection state', () => {
     const kit: HomeConnectorCatalogItem = {
       name: 'Feishu',
       kit_id: 'home/feishu',
@@ -98,18 +96,21 @@ describe('Feishu catalog destination', () => {
       availability: 'listed',
       unavailable_reason: null,
       installation_ids: ['active'],
+      icon_url: 'https://example.org/feishu.png',
     };
-    const installed = [{ id: 'active', desired_state: 'enabled' }] as HomeConnectorInstallation[];
-    expect(isFeishuKit({ ...kit, runtimes: ['local'] })).toBe(false);
-    expect(isFeishuKit({ ...kit, kit_id: 'other/report' })).toBe(false);
-    const entry = feishuEntry(
-      [kit, { ...kit, installation_ids: ['removed'] }],
-      installed,
-      'Feishu',
-      '',
-      false,
-    );
-    expect(entry.legacy).toEqual([kit]);
+    const botKit = { ...kit, account_providers: ['feishu_app_bot'] };
+    expect(isFeishuBotKit(botKit)).toBe(true);
+    expect(isFeishuBotKit({ ...botKit, runtimes: ['local'] })).toBe(false);
+    expect(isFeishuBotKit({ ...kit, kit_id: 'other/report' })).toBe(false);
+    expect(isFeishuBotKit({ ...kit, account_providers: ['feishu', 'feishu_app_bot'] })).toBe(false);
+    expect(isFeishuBotKit(kit)).toBe(false);
+    expect(isFeishuBotKit({ ...kit, installation_ids: [] })).toBe(false);
+    const entry = feishuEntry([kit], 'Feishu Bot', '', false);
+    expect(entry.icon_url).toBe(kit.icon_url);
+    expect(entry.installation_ids).toEqual([]);
+    expect(entry.bound).toBe(false);
+    expect(entry.release_id).not.toBe(kit.release_id);
+    expect(feishuEntry([], 'Feishu Bot', '', true).bound).toBe(true);
     expect(isFeishuEntry(entry)).toBe(true);
     expect(isFeishuEntry(kit)).toBe(false);
     expect(
