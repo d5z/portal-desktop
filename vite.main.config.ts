@@ -16,5 +16,6 @@ export default defineConfig(({ command }) => ({
     PORTAL_DESKTOP_BUILD: JSON.stringify(`${revision} · ${new Date().toISOString()}`),
     'process.env.PORTAL_DESKTOP_RELEASE_SUFFIX': JSON.stringify(release.version.slice(release.base.length)),
   },
-  build: { rollupOptions: { external: ['electron', 'bufferutil', 'utf-8-validate'] } },
+  // Node 22 omits node:sqlite from the builtinModules list used by Forge.
+  build: { rollupOptions: { external: ['electron', 'node:sqlite', 'bufferutil', 'utf-8-validate'] } },
 }));
