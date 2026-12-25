@@ -18,6 +18,8 @@ Web 根据部署生成的 `web-config.json` 中的 `environment` 核对账号站
 4. 业务读写、文件、模型和聊天流使用 `/v1/me` 下的已授权接口，携带当前会话的 `X-Being-Expected-User`。不得自行设置 Origin 或添加 Bearer。账号切换后停止原账号的请求并重新确认会话。
 5. 收到 `reauthentication_required` 时用 `POST /auth/session/reauthenticate` 完成复核，用户确认后手动重试。退出使用 `POST /auth/session/logout`。两者都校验预期用户。
 
+创建飞书应用（`PUT /v1/me/feishu-bot`，`action=begin`）收到 `403 reauthentication_required` 时，Web 和 Desktop 均在详情页提示。Web 由用户点击「确认身份」发起复核，不自动重放创建请求。
+
 ## 云电脑
 
 通过 `POST /v1/me/computer/live-view-session` 获得只读观看权限。浏览器访问返回的预览路径，WSS 握手由浏览器携带 Cookie 和 Origin。收起、放大与分屏不更换连接。结束观看时清空画面并撤销授权。人工接管使用 `POST /v1/me/computer/desktop-handoff`，核对目标并以顶层表单提交到 API 的 `desktop/web/start`。不要通过 URL 传递授权信息。

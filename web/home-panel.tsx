@@ -32,7 +32,7 @@ import {
 } from 'react';
 import type { HomeOperation } from '../desktop/shared/home/api';
 import type { HomeConnectorCatalogItem } from '../desktop/shared/home/api';
-import { PortalError } from './portal';
+import { PortalError, requestVerification } from './portal';
 import { ComputerPresence } from '../desktop/renderer/home/components/computer-presence';
 import { GroveDirectory } from './grove-directory';
 import type { TownModel } from '../desktop/renderer/town/models/town';
@@ -379,6 +379,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
     selected,
   );
   if (selected && page) {
+    const portal = connection.portalAccount?.portal;
     const back = (changed: boolean) => {
       setSelected(undefined);
       if (changed) load();
@@ -391,6 +392,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
               kit={selected}
               resources={page.feishu.resources}
               api={page.feishu.api}
+              verifyAccount={portal ? () => requestVerification(portal, page.account) : undefined}
               back={<AppBack onClick={() => back(true)} />}
             />
           ) : (

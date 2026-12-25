@@ -57,6 +57,7 @@ export function FeishuDetail({
   sessionVersion,
   back,
   openBrowser,
+  verifyAccount,
 }: {
   kit: FeishuEntry;
   resources: ConnectorResources;
@@ -64,8 +65,9 @@ export function FeishuDetail({
   sessionVersion?: () => number | undefined;
   back?: ReactNode;
   openBrowser?: (url: string) => Promise<void>;
+  verifyAccount?: () => void;
 }) {
-  const { bot, run, busy, restricted, error, toolError, refresh, request, timedOut, openPage } =
+  const { bot, run, busy, error, clearError, toolError, refresh, request, timedOut, openPage } =
     useFeishuBot(resources, openBrowser);
   const { confirm, dialog } = useConfirmation();
   const [manual, setManual] = useState(false);
@@ -140,7 +142,7 @@ export function FeishuDetail({
           <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
             {state
               ? feishuStatus(expired ? 'expired' : state)
-              : restricted
+              : error?.kind === 'restricted'
                 ? t('fsAccessRestricted')
                 : busy
                   ? common('loading')
@@ -208,14 +210,26 @@ export function FeishuDetail({
           <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
         </button>
       </header>
-      {restricted ? (
-        <p className={styles.note} role="status">
-          {error}
-        </p>
+      {error?.kind ? (
+        <div className={styles.note + ' ' + styles.actions} role="status">
+          <span>{error.message}</span>
+          {error.kind === 'verify' && verifyAccount && (
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                clearError();
+                verifyAccount();
+              }}
+            >
+              {t('fsVerifyAccount')}
+            </button>
+          )}
+        </div>
       ) : (
         error && (
           <p role="alert" className="form-error">
-            {error}
+            {error.message}
           </p>
         )
       )}

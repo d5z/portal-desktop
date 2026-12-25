@@ -12,8 +12,10 @@ export function useFeishuBot(
   openBrowser?: (url: string) => Promise<void>,
 ) {
   const [bot, setBot] = useState<FeishuBot>();
-  const [error, setError] = useState('');
-  const [restricted, setRestricted] = useState(false);
+  const [error, setError] = useState<{
+    message: string;
+    kind?: 'restricted' | 'verify';
+  }>();
   const [busy, setBusy] = useState(false);
   const [toolError, setToolError] = useState('');
   const [timedOut, setTimedOut] = useState(false);
@@ -66,8 +68,7 @@ export function useFeishuBot(
     if (!signal || signal.aborted || flight.current || (action && !bot)) return;
     flight.current = true;
     setBusy(true);
-    setRestricted(false);
-    setError('');
+    setError(undefined);
     try {
       const result = await request(action);
       if (signal.aborted) return;
@@ -105,15 +106,22 @@ export function useFeishuBot(
       return result;
     } catch (e) {
       if (signal.aborted) return;
-      setRestricted(!action && botAccessDenied(e));
-      setError(feishuError(e));
+      const failure = e && typeof e === 'object' ? e : {};
+      const code = 'code' in failure ? failure.code : undefined;
       if (
-        !action ||
-        (e &&
-          typeof e === 'object' &&
-          'code' in e &&
-          (e.code === 'feishu_bot_changed' || e.code === 'home_session_changed'))
-      )
+        action === 'begin' &&
+        code === 'reauthentication_required' &&
+        'status' in failure &&
+        failure.status === 403
+      ) {
+        setError({ kind: 'verify', message: t('fsCreateVerify') });
+        return;
+      }
+      setError({
+        kind: !action && botAccessDenied(e) ? 'restricted' : undefined,
+        message: feishuError(e),
+      });
+      if (!action || code === 'feishu_bot_changed' || code === 'home_session_changed')
         setBot(undefined);
     } finally {
       if (!signal.aborted) {
@@ -134,14 +142,14 @@ export function useFeishuBot(
       tab?.close();
       return;
     }
-    setError('');
+    setError(undefined);
     try {
       if (openBrowser) await openBrowser(target);
       else if (tab && !tab.closed) tab.location.replace(target);
-      else setError(t('fsOpenFailed'));
+      else setError({ message: t('fsOpenFailed') });
     } catch {
       tab?.close();
-      if (!signal.aborted) setError(t('fsOpenFailed'));
+      if (!signal.aborted) setError({ message: t('fsOpenFailed') });
     }
   };
 
@@ -173,5 +181,16 @@ export function useFeishuBot(
     };
   }, [bot?.state, refresh, timedOut]);
 
-  return { bot, busy, restricted, error, toolError, run, request, refresh, timedOut, openPage };
+  return {
+    bot,
+    busy,
+    error,
+    clearError: () => setError(undefined),
+    toolError,
+    run,
+    request,
+    refresh,
+    timedOut,
+    openPage,
+  };
 }
