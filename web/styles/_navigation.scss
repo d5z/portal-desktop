@@ -65,6 +65,11 @@
   }
   > .web-options-trigger {
     align-self: end;
+    @media (forced-colors: none) {
+      &:focus-visible {
+        outline: none;
+      }
+    }
   }
 }
 
