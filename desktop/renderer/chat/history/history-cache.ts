@@ -212,6 +212,34 @@ export class HistoryCache {
   // routing fields of skipped rows near the reader, never the message bodies.
   private skipped = new Map<number, Pick<HistoryMessage, 'scene_id' | 'role'>>();
 
+  // Only a single server page can confirm that two nonconsecutive numbers
+  // are neighbors. Never infer this from a scene, a cache write or a search hit.
+  remoteNext = new Map<number, number>();
+  coversRemoteGap(after: number, before: number) {
+    // A local-only message can split one confirmed server gap into several
+    // smaller ones. Keep reading it from IndexedDB without probing either side.
+    if ((this.remoteNext.get(after) ?? 0) >= before) return true;
+    for (const [start, end] of this.remoteNext) if (start < after && end >= before) return true;
+    return false;
+  }
+
+  rememberPage(rows: HistoryMessage[], { after = 0, includePrefix = false } = {}) {
+    let previous = includePrefix ? after : undefined;
+    for (const { seq } of rows) {
+      // Overlap before the requested cursor can repair local rows, but tells
+      // us nothing about the numbers between those rows and the cursor.
+      if (seq <= after) continue;
+      if (previous !== undefined) {
+        if (seq > previous + 1) this.remoteNext.set(previous, seq);
+        else this.remoteNext.delete(previous);
+      }
+      previous = seq;
+    }
+    // Cover the retained first page, two tail pages, viewport and both
+    // 64-row margins. A prepend must not evict the edges still on screen.
+    while (this.remoteNext.size > 320) this.remoteNext.delete(this.remoteNext.keys().next().value!);
+  }
+
   release(seq: number) {
     this.stored.delete(seq);
   }
@@ -724,6 +752,7 @@ export class HistoryCache {
     this.committed.clear();
     this.stored.clear();
     this.skipped.clear();
+    this.remoteNext.clear();
     this.previews.clear();
     this.database?.close();
     this.database = null;

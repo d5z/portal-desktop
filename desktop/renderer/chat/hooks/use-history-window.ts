@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChatItem } from '../models/chat';
-export const HISTORY_WINDOW_PAGE = 40;
+import { HISTORY_WINDOW_PAGE } from '../history/pagination';
+
+export { HISTORY_WINDOW_PAGE };
 export function historyWindowStart(items: ChatItem[], firstId?: string) {
   const found = firstId ? items.findIndex((item) => item.id === firstId) : -1;
   const pageStart = Math.max(0, items.length - HISTORY_WINDOW_PAGE);

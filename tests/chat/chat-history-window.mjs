@@ -242,6 +242,12 @@ try {
   await page.close();
   async function checkPaging(development) {
     const cold = await browser.newPage({viewport:{width:1100,height:850}});
+    const pages = [];
+    // Exercise both a mixed local page and a cold history with sparse numbering.
+    const source = development
+      ? history.filter(row => row.seq !== 37)
+      : history.map((row, i) => ({...row, seq: 1 + i * 4}));
+    const latest = source.at(-1).seq;
     cold.on('pageerror', error => errors.push(error.message));
     if (development) {
       // StrictMode renders a prepend twice before the first DOM commit.
@@ -251,26 +257,52 @@ try {
       }));
     }
     await cold.route('**/api/history*', async route => {
-      if (new URL(route.request().url()).searchParams.get('limit') === '40')
+      const params = new URL(route.request().url()).searchParams;
+      const limit = Number(params.get('limit'));
+      const after = Number(params.get('after'));
+      if (limit === 40) {
+        pages.push(after);
         await new Promise(resolve => setTimeout(resolve, 90));
-      await route.continue();
+      }
+      const messages = params.has('after')
+        ? source.filter(row => row.seq > after).slice(0, limit)
+        : source.slice(-limit);
+      await route.fulfill({json:{messages}});
     });
     await cold.goto('http://127.0.0.1:'+server.address().port);
     const transcript = cold.frameLocator('#chat').locator('#messages');
-    await transcript.locator('[data-history-seq="200"]').waitFor();
+    await transcript.locator(`[data-history-seq="${latest}"]`).waitFor();
     await setLayout('flow', cold);
-    const motion = await transcript.evaluate(async el => {
+    if (development) {
+      // The middle page is half local, half remote. Only the cache still has 37.
+      await cold.evaluate(rows => new Promise((resolve, reject) => {
+        const request = indexedDB.open('loom-history-' + encodeURIComponent(location.origin));
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction('messages', 'readwrite');
+          for (const row of rows) tx.objectStore('messages').put(row);
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => reject(tx.error);
+        };
+      }), history.filter(row => row.seq >= 21 && row.seq <= 59 && row.seq % 2));
+    }
+    const motion = await transcript.evaluate(async (el, latest) => {
       const tick = () => new Promise(requestAnimationFrame);
       await tick();
       await tick();
       const top = el.getBoundingClientRect().top + 24;
       const bottom = top + el.clientHeight - 170;
       const samples = [];
+      const seen = new Set();
       let maxError = 0, stalled = 0, peak = 0;
       let time = await tick();
-      for (const [delta, steps, destination] of [[-350, 22], [350, 8], [-350, 150, 1], [350, 150, 200]]) {
+      for (const [delta, steps, destination] of [[-350, 22], [350, 8], [-350, 150, 1], [350, 150, latest]]) {
         for (let i = 0; i < steps; i++) {
           const rows = [...el.querySelectorAll('.message')];
+          const ids = rows.map(row => Number(row.dataset.historySeq));
+          if (ids.some((seq, i) => i && seq <= ids[i - 1])) throw Error('Duplicate or out-of-order messages');
+          for (const id of ids) seen.add(id);
           // Archived placeholders also occupy the mounted row budget.
           peak = Math.max(peak, el.querySelectorAll('[data-row-id]').length);
           // Track a row in the overlap of consecutive viewports, even when a
@@ -279,7 +311,8 @@ try {
             const box = node.getBoundingClientRect();
             return box.bottom > top + Math.max(0, delta) && box.top < bottom + Math.min(0, delta);
           });
-          if (!anchor) throw Error('Empty viewport during continuous scrolling');
+          if (!anchor) throw Error('Empty viewport during continuous scrolling ' +
+            JSON.stringify({delta, i, ids, top: el.scrollTop, height: el.scrollHeight}));
           const y = anchor.getBoundingClientRect().top;
           const before = el.scrollTop;
           el.scrollTop += delta;
@@ -290,7 +323,7 @@ try {
           if (!anchor.isConnected) throw Error('Visible message unmounted during paging');
           maxError = Math.max(maxError, Math.abs(anchor.getBoundingClientRect().top - y + applied));
           if (!applied) {
-            const edge = delta < 0 ? 1 : 200;
+            const edge = delta < 0 ? 1 : latest;
             if (el.querySelector(`[data-history-seq="${edge}"]`)) break;
             stalled++;
           }
@@ -298,12 +331,14 @@ try {
         if (destination && !el.querySelector(`[data-history-seq="${destination}"]`))
           throw Error('Did not reach message ' + destination);
       }
-      return {maxError, stalled, peak, p95: samples.sort((a,b) => a-b)[Math.floor(samples.length * .95)]};
-    });
-    console.log('Continuous scroll', { development, ...motion });
+      return {maxError, stalled, peak, unique: seen.size, p95: samples.sort((a,b) => a-b)[Math.floor(samples.length * .95)]};
+    }, latest);
+    console.log('Continuous scroll', { development, pages, ...motion });
     assert.ok(motion.maxError < 3, 'Page changes must preserve the full input distance');
     assert.ok(motion.stalled < 3, 'Fetch older messages before the gesture reaches a page boundary');
     assert.ok(motion.peak <= 40, 'Fast reversals must keep the transcript virtualized');
+    assert.equal(motion.unique, 200, 'Every local and remote row must remain reachable');
+    assert.equal(pages.length, 3, `Expected three batches to reach the oldest message, saw ${pages}`);
     await cold.close();
   }
   await checkPaging(true);

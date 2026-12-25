@@ -253,6 +253,22 @@ it('keeps a recovered stop until a readable reply arrives', () => {
 });
 
 
+it('reuses global neighbors from status recovery without treating the page prefix as empty', async () => {
+  const cache = new HistoryCache('https://fixture.test', 'v1');
+  vi.spyOn(cache, 'readScene').mockResolvedValue([]);
+  const page = [10, 20, 30].map(seq => ({seq, role: 'user', content: 'question', scene_id: 'other'}));
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({history_epoch: 'v1', messages: page}))
+    .mockResolvedValueOnce(new Response(null, {status: 204}));
+  const statuses = new SceneHistoryStatuses(new Set(['room']), vi.fn());
+  await statuses.recover(cache, request, new AbortController().signal);
+  expect(cache.coversRemoteGap(0, 10)).toBe(false);
+  expect(cache.coversRemoteGap(10, 15)).toBe(true);
+  expect(cache.coversRemoteGap(10, 30)).toBe(false);
+  expect(cache.coversRemoteGap(20, 30)).toBe(true);
+  cache.close();
+});
+
 it.each([409, 200])('restarts a scene scan at zero on a %i epoch change without contaminating the previous cache', async (status) => {
   const publish = vi.fn();
   const statuses = new SceneHistoryStatuses(new Set(['room', 'old']), publish);

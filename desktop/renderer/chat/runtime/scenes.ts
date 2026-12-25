@@ -645,7 +645,8 @@ export function createSceneRuntime(
           if (disposed) return;
           if (scope === 'current') await owner.runtime.restoreSceneHistory(scene);
           if (disposed) return;
-          await owner.runtime.refreshHistory();
+          // A scene selection shares the global history already checked at startup.
+          await owner.runtime.syncHistoryCursor();
         })
         .finally(() => {
           if (loading) {

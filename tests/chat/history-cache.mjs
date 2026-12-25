@@ -270,18 +270,17 @@ try {
         return rows.slice(after, after + 9);
       });
     const nearest = await read(61);
-    const missing = await read(nearest[0].seq);
     const offline = await read(41);
     const {lastSeq} = await cache.read(1);
     cache.close();
     return {
-      nearest: nearest.map(row => row.seq), missing: missing.map(row => row.seq),
+      nearest: nearest.map(row => row.seq),
       offline: offline.map(row => row.seq), queries, lastSeq,
     };
   });
   const odds = (first, count) => Array.from({length: count}, (_, i) => first + i * 2);
   assert.deepEqual(repaired, {
-    nearest: odds(41, 10), missing: odds(7, 17), offline: odds(1, 20),
+    nearest: odds(1, 30), offline: odds(1, 20),
     queries: [5, 14, 23, 32], lastSeq: 61,
   });
   const sparse = await page.evaluate(async () => {
@@ -306,7 +305,67 @@ try {
     cache.close();
     return { older, forward, scans, fill };
   });
-  assert.deepEqual(sparse, { older: [2, 5, 9], forward: [], scans: [2, 0], fill: [10] });
+  assert.deepEqual(sparse, { older: [2, 5, 9], forward: [], scans: [2, 0], fill: [2, 5, 9, 10] });
+  for (const direction of ['prev', 'next']) {
+    const mixed = await page.evaluate(async direction => {
+      const { HistoryCache, readHistoryPage } = HistoryCacheModule;
+      const cache = new HistoryCache(location.origin + '/mixed-' + direction);
+      const row = seq => ({ seq, role: 'user', content: 'line ' + seq, scene_id: 'room' });
+      const local = [1, 5, 9, 13, 17].map(row);
+      local[2].attachmentRef = 'img_' + crypto.randomUUID();
+      await cache.write(local, 99);
+      const queries = [];
+      const rows = await readHistoryPage(cache, 17, {after: 1, direction}, () => true, () => true,
+        async (after, limit) => {
+          queries.push([after, limit]);
+          // 9 only exists in the local cache.
+          return [3, 5, 7, 11, 13, 15, 17].filter(seq => seq > after).map(row);
+        });
+      const stored = await cache.read();
+      cache.close();
+      return { queries, seqs: rows.map(r => r.seq), saved: stored.messages.map(r => r.seq),
+        attachment: rows.find(r => r.seq === 9)?.attachmentRef === local[2].attachmentRef,
+        cursor: stored.lastSeq };
+    }, direction);
+    assert.deepEqual(mixed, { queries: [[1, 40]], seqs: odds(3, 7), saved: odds(1, 9),
+      attachment: true, cursor: 99 }, direction);
+  }
+  const scroll = await page.evaluate(async () => {
+    const { HistoryCache, readHistoryPage } = HistoryCacheModule;
+    const cache = new HistoryCache(location.origin + '/scroll', 'v1');
+    const row = seq => ({ seq, role: 'user', content: 'line ' + seq, scene_id: 'room' });
+    const saved = Array.from({length: 41}, (_, i) => row(39505 + i * 4));
+    await cache.write(saved, 39665);
+    let remote = saved;
+    const scan = async (direction, include, cap = 40) => {
+      const queries = [];
+      const rows = await readHistoryPage(cache, 39665, {after: 39505, direction}, include,
+        () => true, async (after, limit) => {
+          queries.push(after);
+          return remote.filter(message => message.seq > after).slice(0, Math.min(limit, cap));
+        });
+      return { queries, seqs: rows.map(message => message.seq) };
+    };
+    const forward = await scan('next', () => false);
+    const backward = await scan('prev', () => false);
+    const capped = await scan('prev', () => false, 10);
+    const older = await scan('prev', () => true);
+    remote = [...saved, {...row(39510), scene_id: 'other'}, row(39602)].sort((a, b) => a.seq - b.seq);
+    const fill = await scan('next', message => message.scene_id === 'room' && !saved.some(r => r.seq === message.seq), 10);
+    const {lastSeq} = await cache.read(1);
+    const stored = (await cache.readMessages([39510, 39602])).map(message => message.seq);
+    cache.close();
+    return { forward, backward, capped, older, fill, stored, lastSeq };
+  });
+  assert.deepEqual(scroll.forward, { queries: [39505], seqs: [] });
+  assert.deepEqual(scroll.backward, { queries: [39505], seqs: [] });
+  assert.deepEqual(scroll.capped, { queries: [39505, 39545, 39585, 39625], seqs: [] });
+  assert.deepEqual(scroll.older, {
+    queries: [39505], seqs: Array.from({length: 39}, (_, i) => 39509 + i * 4),
+  });
+  assert.deepEqual(scroll.fill, { queries: [39505, 39541, 39581], seqs: [39602] });
+  assert.deepEqual(scroll.stored, [39510, 39602]);
+  assert.equal(scroll.lastSeq, 39665);
   const migration = await page.evaluate(async () => {
     const { HistoryCache, historyCacheDatabaseName } = HistoryCacheModule;
     const endpoint = location.origin + '/legacy';

@@ -71,6 +71,7 @@ export class SceneHistoryStatuses {
     const found = new Map<string, HistoryMessage>();
     let cursor = 0;
     let epoch = cache.epoch;
+    const remoteNext = cache.remoteNext;
     while (true) {
       const response = await request(
         `/api/history?limit=500&after=${cursor}${epoch ? `&history_epoch=${encodeURIComponent(epoch)}` : ''}`,
@@ -108,6 +109,10 @@ export class SceneHistoryStatuses {
       const page = normalizeHistoryRows(data.messages);
       const next = page.at(-1)?.seq ?? cursor;
       if (next <= cursor) break;
+      // The status scan sees the global page before filtering by scene.
+      // Share only confirmed neighbors, never the possibly truncated prefix.
+      if (epoch === cache.epoch && remoteNext === cache.remoteNext)
+        cache.rememberPage(page, { after: cursor });
       for (const row of page) {
         if (
           row.seq > cursor &&

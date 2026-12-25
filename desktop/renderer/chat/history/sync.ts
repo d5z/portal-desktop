@@ -3,7 +3,7 @@ import type { ChatItem, ChatState, Message, RuntimeOptions } from '../models/cha
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { createChatTransport } from '../runtime/transport';
-import { chatHistoryLimit } from '../../../shared/chat/history';
+import { chatHistoryLimit, MAX_CHAT_HISTORY_LIMIT } from '../../../shared/chat/history';
 import { messageScene } from '../models/scenes';
 import {
   HistoryCache,
@@ -54,6 +54,7 @@ export function createHistorySync(
   const historyLimit = () =>
     Math.min(homeChat ? 100 : Infinity, chatHistoryLimit(state.historyLimit));
   let lastHistorySeq = 0;
+  let tailLimit = 0;
   let reconcileInFlight: Promise<number> | null = null;
   const cacheName = historyCacheDatabaseName(cacheEndpoint);
   const epochKey = cacheName && `${cacheName}:epoch`;
@@ -79,6 +80,7 @@ export function createHistorySync(
     epochChecked = true;
     needsFullHistory = true;
     lastHistorySeq = 0;
+    tailLimit = 0;
     historyCache.close();
     historyCache = new HistoryCache(cacheEndpoint, epoch);
     historyCacheSeeded = false;
@@ -250,7 +252,11 @@ export function createHistorySync(
     while (reconcileInFlight || cursorSyncInFlight) {
       await Promise.all([reconcileInFlight, cursorSyncInFlight]);
     }
-    if (!lifetime.aborted) await reconcileHistory({ preserve: true });
+    if (lifetime.aborted) return;
+    // Manual refresh can discover backfills. Idle cursor polls must not
+    // invalidate the page the reader is still scrolling through.
+    historyCache.remoteNext = new Map();
+    await reconcileHistory({ preserve: true });
   }
 
   async function fetchHistory(incremental: boolean, prefetched: Response | null = null) {
@@ -330,6 +336,7 @@ export function createHistorySync(
         continue;
       }
       if (!incremental) needsFullHistory = false;
+      cache.rememberPage(page, { after: incremental ? cursor : 0 });
       // Keep overlap too: a cursor says where to request next, not which rows
       // the local cache contains (old versions may have left holes).
       messages.push(...page);
@@ -344,6 +351,7 @@ export function createHistorySync(
   }
 
   async function reconcileHistoryOnce({ full = false, preserve = false } = {}) {
+    if (full) historyCache.remoteNext = new Map();
     preserve = preserve || state.items.some((item) => item.kind === 'message' && !!item.historySeq);
     try {
       let hydrated = false;
@@ -383,6 +391,7 @@ export function createHistorySync(
               normalizeHistoryRows(data.messages).filter((row) => row.seq <= lastHistorySeq),
             );
             if (cache === historyCache && !lifetime.aborted) {
+              cache.rememberPage(older);
               void cache.write(older, lastHistorySeq);
               insertCachedHistory(older);
             }
@@ -483,20 +492,39 @@ export function createHistorySync(
   return {
     async fetchHistoryPage(after: number, limit: number, signal: AbortSignal) {
       if (!epochChecked || needsFullHistory) return null;
+      const remoteNext = historyCache.remoteNext;
+      const max = homeChat ? 100 : MAX_CHAT_HISTORY_LIMIT;
+      let size = Math.max(limit, tailLimit);
       try {
-        const response = await fetch(
-          apiUrl(`/api/history?after=${after}&limit=${limit}${historyEpochQuery()}`),
-          { cache: 'no-store', signal },
-        );
-        if (response.status === 204) return [];
-        if (!response.ok) return null;
-        const data = await response.json();
-        if (
-          !Array.isArray(data.messages) ||
-          (data.history_epoch && data.history_epoch !== historyEpoch)
-        )
-          return null;
-        return normalizeHistoryRows(data.messages);
+        while (!signal.aborted && remoteNext === historyCache.remoteNext) {
+          const response = await fetch(
+            apiUrl(`/api/history?after=${after}&limit=${size}${historyEpochQuery()}`),
+            { cache: 'no-store', signal },
+          );
+          if (response.status === 204) return [];
+          if (!response.ok) return null;
+          const data = await response.json();
+          if (
+            signal.aborted ||
+            remoteNext !== historyCache.remoteNext ||
+            !Array.isArray(data.messages) ||
+            (data.history_epoch && data.history_epoch !== historyEpoch)
+          )
+            return null;
+          const rows = normalizeHistoryRows(data.messages);
+          // Some Hearts apply limit to the newest rows after the cursor. A full
+          // page ending at the live edge cannot prove its leading gap is empty.
+          const tail =
+            rows.length === size && rows[0].seq > after + 1 && rows.at(-1)!.seq >= lastHistorySeq;
+          if (tail && size < max) {
+            size = Math.min(max, Math.max(size * 2, historyLimit() + limit));
+            tailLimit = size;
+            continue;
+          }
+          historyCache.rememberPage(rows, { after, includePrefix: !tail });
+          return rows;
+        }
+        return null;
       } catch {
         return null;
       }

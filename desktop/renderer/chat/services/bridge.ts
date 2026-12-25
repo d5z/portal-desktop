@@ -375,16 +375,11 @@ export function createChatBridge(state: ChatState) {
             void Promise.all([selectingScene, historyReady?.()])
               .then(async () => {
                 if (signal.aborted) return;
-                const cache = new HistoryCache(historyScope, historyEpoch());
-                try {
-                  await statuses.recover(
-                    cache,
-                    (path, init) => runtime.request(path, init),
-                    signal,
-                  );
-                } finally {
-                  cache.close();
-                }
+                await statuses.recover(
+                  runtime.historySearchCache(),
+                  (path, init) => runtime.request(path, init),
+                  signal,
+                );
               })
               .catch(() => {});
           };

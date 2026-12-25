@@ -543,6 +543,8 @@ it('unions overlapping and unordered history by seq without deleting cache-only 
       return originalFetch(input, init);
     }));
     await runtime.refreshHistory();
+    // The response overlaps after=400. It cannot establish that 400 is absent.
+    expect(runtime.historySearchCache().coversRemoteGap(399, 401)).toBe(false);
     await runtime.refreshHistory();
     expect(visible(state).filter(item => item.kind === 'message').map(item => [item.historySeq, item.text]))
       .toEqual([[1, '几天前的问题'], [2, '几天前的回复'], [399, '此前缺失的回复'], [401, '新问题'], [402, '新回复']]);
@@ -714,6 +716,130 @@ it('ignores an older page if a search changed its boundary in the same scene', a
     finish([{ ...old[1], seq: 80 }]);
     expect(await pending).toBeNull();
     expect(visible(state).filter(row => row.kind === 'message').map(row => row.historySeq)).toEqual([1,81]);
+  } finally { runtime.dispose(); }
+});
+
+it('does not recheck sparse neighbors while scrolling a synced page, but finds later backfills after refresh', async () => {
+  const rows = [1, 5, 9, 13].map(seq => ({...old[0], seq, content: 'row ' + seq}));
+  network = rows;
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockImplementation(async (before, limit, include, window) =>
+    rows.filter(row => row.seq > (window?.after ?? 0) && row.seq < before && include?.(row)).slice(0, limit));
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  const scroll = async () => {
+    queries.length = 0;
+    const stop = runtime.observeTranscript(visible(state).map(item => item.id), () => false);
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+  };
+  try {
+    await start(runtime);
+    await scroll();
+    expect(queries).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(10001);
+    expect(queries.at(-1)?.searchParams.get('after')).toBe('13');
+    await scroll();
+    expect(queries).toHaveLength(0);
+    await runtime.refreshHistory();
+    await scroll();
+    expect(queries).toHaveLength(1);
+    await scroll();
+    expect(queries).toHaveLength(0);
+    network = [rows[0], rows[1], {...old[1], seq: 7}, rows[2], rows[3]];
+    await runtime.refreshHistory();
+    await scroll();
+    expect(queries).toHaveLength(1);
+    expect(visible(state).filter(item => item.kind === 'message').map(item => item.historySeq))
+      .toEqual([1, 5, 7, 9, 13]);
+  } finally { runtime.dispose(); }
+});
+
+it('reuses a checked server interval across local-only messages in both scroll directions', async () => {
+  const local = [39439, 39445, 39470, 39486, 39504].map(seq => ({
+    ...old[0], seq, content: 'row ' + seq,
+  }));
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({messages: local, lastSeq: 39504});
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue(local);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockImplementation(async (before, limit, include, window) => {
+    const rows = local.filter(row => row.seq > (window?.after ?? 0) && row.seq < before);
+    if (window?.direction === 'prev') rows.reverse();
+    const page = rows.filter(row => include?.(row)).slice(0, limit);
+    return window?.direction === 'prev' ? page.reverse() : page;
+  });
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    network = [local[0], local[3], local[4]];
+    queries.length = 0;
+    const messages = () => visible(state).filter(item => item.kind === 'message');
+    for (const indices of [[0, 1, 2, 3], [2], [1], [3], [0, 1, 2, 3]]) {
+      const stop = runtime.observeTranscript(indices.map(i => messages()[i].id), () => false);
+      await vi.advanceTimersByTimeAsync(1);
+      stop();
+    }
+    expect(queries.map(url => url.searchParams.get('after'))).toEqual(['39439']);
+    expect(messages().map(row => row.historySeq)).toEqual(local.map(row => row.seq));
+  } finally { runtime.dispose(); }
+});
+
+function stubTailHistory(source: HistoryMessage[]) {
+  const original = fetch;
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.pathname !== '/api/history') return original(input, init);
+    const after = Number(url.searchParams.get('after'));
+    const limit = Number(url.searchParams.get('limit'));
+    queries.push(url);
+    return Promise.resolve(Response.json({messages: source.filter(row => row.seq > after).slice(-limit)}));
+  });
+}
+
+it('recovers older rows when after returns only the newest limit rows', async () => {
+  const source = Array.from({length: 180}, (_, i) => ({
+    ...old[0], seq: 4 * i + 1, content: 'row ' + i,
+  }));
+  const tail = source.slice(-100);
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue(null);
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue([]);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  stubTailHistory(source);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    queries.length = 0;
+    const seqs = () => visible(state).filter(row => row.kind === 'message').map(row => row.historySeq);
+    expect(seqs()).toEqual(tail.map(row => row.seq));
+    for (let page = 0; page < 3 && seqs()[0] !== 1; page++) {
+      const count = await runtime.loadOlderHistory(seqs()[0]);
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThanOrEqual(40);
+      expect(seqs()).toEqual(source.slice(-seqs().length).map(row => row.seq));
+    }
+    expect(seqs()).toEqual(source.map(row => row.seq));
+    expect(queries.length).toBeLessThanOrEqual(5);
+    await runtime.refreshHistory();
+    expect(queries.at(-1)?.searchParams.get('after')).toBe(String(source.at(-1)!.seq));
+  } finally { runtime.dispose(); }
+});
+
+it('reveals the nearest newer messages after expanding a tail-limited response', async () => {
+  const source = Array.from({length: 131}, (_, i) => ({
+    ...old[0], seq: 120 + i, content: 'row ' + i,
+  }));
+  const edges = [source[0], source.at(-1)!];
+  vi.mocked(HistoryCache.prototype.read).mockResolvedValue({messages: edges, lastSeq: 250});
+  vi.mocked(HistoryCache.prototype.readScene).mockResolvedValue(edges);
+  vi.spyOn(HistoryCache.prototype, 'readBefore').mockResolvedValue([]);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    stubTailHistory(source);
+    const stop = runtime.observeTranscript([visible(state)[0].id], () => false);
+    await vi.advanceTimersByTimeAsync(1);
+    stop();
+    expect(visible(state).filter(row => row.kind === 'message').map(row => row.historySeq))
+      .toEqual([...source.slice(0, 41), source.at(-1)!].map(row => row.seq));
   } finally { runtime.dispose(); }
 });
 
