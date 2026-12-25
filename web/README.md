@@ -26,6 +26,8 @@ Web 仅支持 Home 云端授权。静态构建、Vite 和 Node 站点都需要�
 
 站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，账号业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
 
+读取站点配置、检查首次会话、发起登录和等待 Being 开通时，Web 统一使用桌面端的启动加载界面。注册排队期间，页面在前台联网时每 5 秒自动查询开通进度，就绪后自动进入首封来信或对话。需要邀请码、核对账号或开通失败时，仍显示对应的操作。
+
 所有环境的 Web 站点暂时通过各自的 Home API 中转 Heart 请求。聊天、历史、状态、停止、Town 配对码和模型接口均使用 `{homeApi}v1/me/heart/chat` 前缀。连接探测复用 `GET /api/stream/active`。待 Echo 支持 Web 跨域和会话鉴权后再切换直连。
 
 普通请求、模型与 SSE 均携带 Cookie 和登记客户端。敏感操作触发密码复核，完成后手动重试。云电脑内嵌只读画面需 computer:read，浏览器原生 WS 自动携带观看 Cookie，CSP 需允许 API 的 HTTPS 和 WSS。打开独立窗口还需 computer:connect，使用短效表单和 Home 确认。

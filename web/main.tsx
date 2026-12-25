@@ -1,5 +1,5 @@
 import { enablePortalMode } from './connection';
-import { PortalEntry } from './portal-entry';
+import { PortalEntry, PortalStartup } from './portal-entry';
 import { loadDeployment } from './deployment';
 import './language';
 import { t as appText } from '../desktop/renderer/locales/app';
@@ -13,6 +13,7 @@ applyInitialWebTheme();
 const installation = new InstallController(window);
 installation.start();
 const root = createRoot(document.getElementById('root')!);
+root.render(<PortalStartup />);
 const deployment = await loadDeployment().catch(() => null);
 if (deployment?.portal) {
   enablePortalMode();
