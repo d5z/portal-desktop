@@ -96,7 +96,7 @@ export function pluginWorkSession(task: SceneTask): PluginWorkSession {
   return {
     id: task.id,
     title: task.brief ? workTitleFromMessage(task.brief) : t('untitledSession'),
-    executor: task.executor || 'internal',
+    executor: task.runtimeExecutor || task.executor || 'internal',
     projectId: task.projectId,
     status: task.status,
     createdAt: task.createdAt,

@@ -116,6 +116,8 @@ export function createChatBridge(state: ChatState) {
   function submitWorkDecision(
     itemId: string,
     decision:
+      | { kind: 'input'; requestId: string; answers: string[] }
+      | { kind: 'delegate'; requestId: string }
       | { kind: 'answer'; questionId: string; action: string; answer?: string }
       | { kind: 'accept'; resultId: string; expectedVersion: number },
   ) {
@@ -654,7 +656,11 @@ export function createChatBridge(state: ChatState) {
           return;
         }
         case 'beings:work-decision-result':
-          decisionReplies.get(data.id)?.(data.error);
+          if (
+            typeof data.id === 'string' &&
+            (data.error === undefined || typeof data.error === 'string')
+          )
+            decisionReplies.get(data.id)?.(data.error);
           return;
         case 'beings:work-splits':
           if (
@@ -758,8 +764,23 @@ export function createChatBridge(state: ChatState) {
       }
     };
     removeListener();
-    if (state.host) state.host.receive = receive;
-    else window.addEventListener('message', receive);
+    if (state.host) {
+      state.host.receive = receive;
+      // Desktop-only. Do not grant the generic frame message channel permission to send.
+      state.host.sendWorkChoice = (sceneId, text, guide) =>
+        new Promise<void>((resolve, reject) => {
+          const fail = () => reject(new Error(t('deliveryUnconfirmedCheckHistory')));
+          if (disposed || !sceneId || sceneId !== state.currentScene.sceneId) return fail();
+          void runtime
+            .send(text, [], {
+              workChoice: guide,
+              preserveComposer: true,
+              intelligentUI: false,
+              onAdmission: (accepted) => (accepted ? resolve() : fail()),
+            })
+            .catch(reject);
+        });
+    } else window.addEventListener('message', receive);
     // Native popover light-dismiss does not cross the sandboxed iframe boundary.
     // This message may only dismiss the shell menu; it cannot change permissions.
     const dismissPermissions = (event: PointerEvent) => {
@@ -775,8 +796,10 @@ export function createChatBridge(state: ChatState) {
     window.addEventListener('pointerdown', dismissPermissions, true);
     window.addEventListener('scroll', scrollPermissions, true);
     removeListener = () => {
-      if (state.host) state.host.receive = undefined;
-      else window.removeEventListener('message', receive);
+      if (state.host) {
+        state.host.receive = undefined;
+        state.host.sendWorkChoice = undefined;
+      } else window.removeEventListener('message', receive);
       window.removeEventListener('pointerdown', dismissPermissions, true);
       window.removeEventListener('scroll', scrollPermissions, true);
     };
@@ -832,6 +855,32 @@ export type ChatBridge = ReturnType<typeof createChatBridge>;
 
 function validTaskPreview(target: WorkTaskOverview) {
   if (typeof target?.id !== 'string') return false;
+  const request = target.inputRequest;
+  if (request !== undefined) {
+    if (
+      typeof request?.id !== 'string' ||
+      !request.id ||
+      !Array.isArray(request.questions) ||
+      !request.questions.length ||
+      request.questions.length > 8
+    )
+      return false;
+    for (const question of request.questions) {
+      if (typeof question?.prompt !== 'string' || !question.prompt.trim()) return false;
+      const { options, descriptions, multiSelect } = question;
+      if (
+        !Array.isArray(options) ||
+        options.length > 8 ||
+        !options.every((option) => typeof option === 'string' && option.trim()) ||
+        (descriptions !== undefined &&
+          (!Array.isArray(descriptions) ||
+            descriptions.length !== options.length ||
+            !descriptions.every((value) => typeof value === 'string'))) ||
+        (multiSelect !== undefined && typeof multiSelect !== 'boolean')
+      )
+        return false;
+    }
+  }
   const policy = target.execution?.runPolicy;
   if (
     policy !== undefined &&

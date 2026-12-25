@@ -5,6 +5,7 @@ import {
   type WorkCompletion,
   type WorkFileReference,
   type WorkGoal,
+  type WorkInputRequest,
   type WorkItem,
   type WorkResult,
   type WorkStage,
@@ -54,6 +55,8 @@ export interface WorkTaskOverview extends WorkSplitTarget {
     runId?: string;
     taskId?: string;
     status?: SceneTask['status'];
+    progressOnly?: true;
+    check?: string;
     relatedIds?: string[];
     reviewer?: string;
     reviewing: boolean;
@@ -68,6 +71,7 @@ export interface WorkTaskOverview extends WorkSplitTarget {
   upstreamChanged?: boolean;
   unresolvedChecks?: number;
   decision?: string;
+  inputRequest?: WorkInputRequest;
   questions?: WorkItem['questions'];
   waitingFor?: string;
   prerequisiteId?: string;
@@ -81,10 +85,13 @@ export function workOverviewSignal(task: WorkTaskOverview) {
     task.stage,
     task.dispatch,
     !!task.execution?.reviewing,
-    task.questions?.find((q) => q.status === 'open')?.prompt,
+    task.inputRequest?.questions[0]?.prompt ??
+      task.questions?.find((q) => q.status === 'open')?.prompt,
     task.decision,
     task.waitingFor,
     task.execution?.beingReview,
+    task.execution?.progressOnly,
+    task.execution?.check,
   );
 }
 

@@ -248,6 +248,33 @@ it('forwards the explicit subagent configuration state from the trusted desktop 
   f.bridge.dispose();
 });
 
+it('keeps executor answers tied to the original Work request and a trusted reply', async () => {
+  const f = fixture();
+  f.state.currentScene.sceneId = 'main';
+  const question = { prompt: '选择主题', options: ['深色', '浅色'], descriptions: ['夜间', '日间'] };
+  const publish = (questions: unknown) => f.send({
+    type: 'beings:work-splits',
+    sceneId: 'main',
+    progress: { records: [], targets: [{ id: 'work_one', stage: 'blocked', inputRequest: { id: 'turn-1', questions } }] },
+  });
+  for (const questions of [[], [null], [{ ...question, options: [5] }],
+    [{ ...question, descriptions: ['夜间'] }], [{ ...question, multiSelect: 'yes' }]]) publish(questions);
+  expect(f.state.workSplits).toBeUndefined();
+  publish([question]);
+  expect(f.state.workSplits?.progress?.targets[0].inputRequest?.questions).toEqual([question]);
+  const decision = { kind: 'input' as const, requestId: 'turn-1', answers: ['浅色'] };
+  const pending = f.bridge.submitWorkDecision('work_one', decision);
+  const request = f.parent.postMessage.mock.calls.at(-1)![0];
+  expect(request).toMatchObject({ ...decision, type: 'beings:work-decision', revision: 'fixture', itemId: 'work_one', sceneId: 'main' });
+  const reply = { type: 'beings:work-decision-result', id: request.id };
+  f.send(reply, 'https://wrong.example');
+  f.send({ ...reply, revision: 'old' });
+  f.send({ ...reply, error: false });
+  f.send({ ...reply, error: '问题已变化' });
+  await expect(pending).rejects.toThrow('问题已变化');
+  f.bridge.dispose();
+});
+
 it('accepts a syncing desktop task but rejects an unrecognized status', () => {
   const f = fixture();
   const updateSceneTasks = vi.fn();

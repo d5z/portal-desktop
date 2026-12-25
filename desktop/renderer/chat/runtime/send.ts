@@ -538,7 +538,10 @@ export function createMessageSender(
     const workRequest =
       !homeChat &&
       !sendOptions.attachmentDelivery &&
-      (sendOptions.workDispatch || commands.includes('work') || msg.includes('beings://work/'));
+      (sendOptions.workDispatch ||
+        sendOptions.workChoice ||
+        commands.includes('work') ||
+        msg.includes('beings://work/'));
     const reconcileUnconfirmed = () => {
       turn.pendingReply = null;
       stopCatchUpWatcher();

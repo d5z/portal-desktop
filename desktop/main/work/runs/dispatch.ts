@@ -319,11 +319,7 @@ export async function startItem(
     if (automatic?.key !== 'handoff') add(rules?.instruction);
     if (!automatic) add(selection?.instruction);
     const upstream =
-      automatic?.key === 'handoff'
-        ? [current]
-        : automatic || !previousRun
-          ? workPrerequisites(current, data.items)
-          : [];
+      automatic?.key === 'handoff' ? [current] : workPrerequisites(current, data.items);
     const versions: WorkInputVersion[] = [];
     const fullInputs = new Map<number, string>();
     for (const row of upstream) {

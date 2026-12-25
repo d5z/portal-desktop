@@ -2,11 +2,29 @@ import {
   workAwaitingContinuation,
   workReviewExecution,
   workReviewing,
+  workRunQuestions,
   type WorkItem,
   type WorkResult,
   type WorkResultPage,
 } from '../../../shared/work/domain';
 import { compareWorkResults } from '../../../shared/work/view';
+
+// A reviewer can help a worker finish an outstanding turn without taking
+// ownership of a delivery. Keep that receipt on the turn, not the review rule.
+export function needsBeingFollowUp(owner: WorkItem, result: WorkResult) {
+  const rule = owner.handoff;
+  return (
+    rule?.executor === 'being' &&
+    (rule.status === 'armed' || rule.status === 'started') &&
+    owner.stage === 'blocked' &&
+    owner.executions?.at(-1)?.resultId === result.id &&
+    workAwaitingContinuation(result) &&
+    !workRunQuestions(owner).length &&
+    (result.executor === 'internal'
+      ? !result.internalCallback || result.internalCallback === 'suppressed'
+      : result.deferCallback)
+  );
+}
 
 export function resultPage(
   results: WorkResult[],
@@ -75,7 +93,8 @@ export function portalCallbackState(
   if (receipt?.delivered || result.delivered) portalCallback = 'sent';
   else if (error) portalCallback = retryAt ? 'retrying' : 'failed';
   else if (waitingReview) portalCallback = 'waiting_review';
-  else if (combined || beingReview) portalCallback = 'pending';
+  else if (combined || beingReview || (owner && needsBeingFollowUp(owner, result)))
+    portalCallback = 'pending';
   else if (result.status === 'cancelled' || result.deferCallback) portalCallback = 'suppressed';
   else
     portalCallback =

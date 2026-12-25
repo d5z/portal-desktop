@@ -1,6 +1,6 @@
 import { t } from '../locales/subagent';
 import { watch, type FSWatcher } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { executorFailure } from '../agent-bridge/protocol';
@@ -208,11 +208,22 @@ export class SceneTaskObserver {
   }
   async read() {
     try {
-      return publicSceneTasks(
-        JSON.parse(await readFile(this.file, 'utf8')),
+      const file = this.file;
+      const tasks = publicSceneTasks(
+        JSON.parse(await readFile(file, 'utf8')),
         this.scenes(),
         this.secrets(),
       );
+      await Promise.all(
+        tasks.map(async (task) => {
+          if (task.status !== 'running' || !/^sub_[a-zA-Z0-9_-]{1,100}$/.test(task.id)) return;
+          const log = await lstat(path.join(path.dirname(file), `task-${task.id}.jsonl`)).catch(
+            () => undefined,
+          );
+          if (log?.isFile()) task.activityRevision = log.mtimeMs + ':' + log.size;
+        }),
+      );
+      return file === this.file ? tasks : [];
     } catch {
       return [];
     }

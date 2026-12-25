@@ -151,10 +151,101 @@ it('explains a directory, oversized file and unreadable file without falling bac
 
 it.each(['WORK_PROGRESS', 'WORK_NEEDS_INPUT'])('keeps %s and its explanation when the file is not due yet', async marker => {
   const { fixture: f, item } = await chain('必须交 agenda.txt');
+  const popups: boolean[] = [];
+  f.network.onBlockersChanged = (_, showWindow) => popups.push(showWindow);
   await f.finish('请提供日期。\n' + marker);
+  expect(popups).toEqual([marker === 'WORK_NEEDS_INPUT']);
+  await f.reopen().collectResults();
   const [blocker] = await f.api('work/blockers');
   expect(blocker.reason).toContain('请提供日期。');
+  expect(!!blocker.progressOnly).toBe(marker === 'WORK_PROGRESS');
+  const page = await f.api('work/attention?view=summary&scope=all');
+  expect(page.entries.find((row: { id:string }) => row.id === item.id)?.attention.kind)
+    .toBe(marker === 'WORK_PROGRESS' ? 'continue_run' : 'answer_executor');
   expect((await f.get(item)).executions![0].deliveryVersion).toBeUndefined();
+  expect(f.tasks).toHaveLength(1);
+});
+
+it.each(['', '   ', 'WORK_DELIVERED'])('rejects an empty receipt %j after reopening and blocks automatic review', async output => {
+  const { fixture: f, item, blocked } = await chain('请提供简短的文字总结', true);
+  await f.finish(output);
+  await blocked('没有最终回复');
+  expect((await f.get(item)).executions?.[0]).toMatchObject({ status:'done', noOutput:true });
+});
+
+it.each(['', '第二步完成一半。\nWORK_PROGRESS'])('keeps a prior version readable but not reviewable while %j awaits continuation', async output => {
+  const { fixture: f, item, accept } = await chain('交一份简短的文字报告');
+  await f.finish('第一版报告');
+  const first = (await f.get(item)).executions![0];
+  await f.run(item);
+  await f.finish(output);
+  await f.reopen().collectResults();
+  const base = 'work/items/' + item.id;
+  expect((await f.get(item)).executions![0]).toEqual(first);
+  expect((await accept(first.resultId)).status).toBe(409);
+  expect((await f.request(base, { stage: 'review' }, 'PATCH')).status).toBe(409);
+  expect((await f.request(base, { stage: 'done' }, 'PATCH')).status).toBe(409);
+  await f.run(item);
+  await f.finish('第二版完整报告\nWORK_DELIVERED');
+  await f.accept(item);
+  expect(await f.get(item)).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 2 });
+});
+
+it.each([
+  ['已核对一项。\nWORK_PROGRESS', 'progressOnly'],
+  ['审核时间范围？\nWORK_NEEDS_INPUT', 'needsInput'],
+  ['', 'noOutput'],
+] as const)('continues the reviewer on the original delivery after %j', async (output, flag) => {
+  const { fixture: f, item, accept } = await chain('交一份简短的文字报告', true);
+  await f.finish('唯一一版报告');
+  const [worker, reviewer] = f.tasks;
+  await f.finish(output);
+  await f.reopen().collectResults();
+  const saved = await f.get(item);
+  expect(saved.stage).toBe('blocked');
+  expect(saved.executions).toMatchObject([
+    { taskId: worker.id, deliveryVersion: 1 },
+    { taskId: reviewer.id, [flag]: true },
+  ]);
+  expect(saved.executions![1].deliveryVersion).toBeUndefined();
+  expect((await accept(worker.id)).status).toBe(409);
+  const [blocker] = await f.api('work/blockers');
+  expect(blocker.taskId).toBe(reviewer.id);
+  expect(!!blocker.progressOnly).toBe(flag === 'progressOnly');
+  expect(f.tasks).toHaveLength(2);
+  await f.api('work/blockers', { id: blocker.id, action: 'retry', note: '继续审核三月的报告。' });
+  const resumed = f.tasks[2];
+  expect(resumed.parentTaskId).toBe(reviewer.id);
+  expect(resumed.brief).toContain('WORK_REVIEW_PASS ' + worker.id);
+  expect(resumed.brief).not.toContain('WORK_DELIVERED');
+  await f.finish('核对通过\nWORK_REVIEW_PASS ' + worker.id);
+  expect(await f.get(item)).toMatchObject({
+    stage: 'done', acceptedResultId: worker.id, acceptedDeliveryVersion: 1,
+    handoff: { runId: resumed.id },
+  });
+});
+
+it('retains mandatory human acceptance when resuming a review', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('人工确认报告');
+  await f.api('work/items/' + item.id + '/automation', {
+    scene_id: f.scene,
+    handoff: { executor: 'internal', instruction: '复核内容', requireHumanAcceptance: true },
+  });
+  await f.run(item);
+  await f.finish('报告正文');
+  await f.finish('已核对一项。\nWORK_PROGRESS');
+  const [worker, reviewer] = f.tasks;
+  const [blocker] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: blocker.id, action: 'retry' });
+  const resumed = f.tasks[2];
+  expect(resumed.parentTaskId).toBe(reviewer.id);
+  expect(resumed.brief).toContain('由用户确认');
+  expect(resumed.brief).not.toContain('WORK_REVIEW_PASS');
+  await f.finish('WORK_REVIEW_PASS ' + worker.id);
+  expect((await f.get(item)).stage).toBe('review');
+  await f.accept(item);
+  expect((await f.get(item)).acceptedResultId).toBe(worker.id);
 });
 
 it('preserves URL versus literal paths and ignores links under a separate reference label', async () => {

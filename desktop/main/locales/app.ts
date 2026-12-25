@@ -47,6 +47,14 @@ export const messages = {
     en: 'Allow Being to perform this task action?',
     zh: '允许 Being 执行此事项操作？',
   },
+  selectAgentCommand: {
+    en: 'Select a trusted executable for {name}',
+    zh: '为 {name} 选择可信的可执行文件',
+  },
+  agentCommandHint: {
+    en: 'Being will run the program to check its version and connection before saving.',
+    zh: '仅选择可信来源的程序。保存前，Being 将运行它以检查版本和连接。',
+  },
   beingWantsToAddAProject: { en: 'Being wants to add a project', zh: 'Being 请求添加事项项目' },
   projectFolderHint: {
     en: 'Select a project folder for this task.',

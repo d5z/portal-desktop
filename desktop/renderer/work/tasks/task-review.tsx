@@ -1,8 +1,10 @@
 import { t } from '../../locales/work';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   beingReviewState,
   workInputs,
+  workInputConfirmation,
+  workAcceptedDelivery,
   workAcceptanceNotice,
   type WorkItem,
   type WorkExecutionVersion,
@@ -18,6 +20,7 @@ import { WorkDeliveryChecks, WorkDeliveryRow } from './task-delivery';
 import { RequirementReading } from './task-requirements';
 import type { WorkTaskOperation } from './types';
 import styles from '../work.module.scss';
+import reviewStyles from './task-review.module.scss';
 import detailStyles from '../components/item-details.module.scss';
 
 export function WorkTaskReview({
@@ -52,10 +55,16 @@ export function WorkTaskReview({
   const deliveryThread = work.threads.find((thread) =>
     thread.tasks.some((task) => task.id === run.taskId),
   );
-  const beingReview = beingReviewState(item);
-  const inputs = workInputs(item, run.taskId, work.snapshot?.items ?? []);
-  const impact = pending && workAcceptanceNotice(item.id, work.snapshot?.items ?? []);
+  const items = work.snapshot?.items ?? [];
+  const beingReview = beingReviewState(item, items);
+  const inputs = workInputs(item, run.taskId, items);
+  const inputConfirmation = pending ? workInputConfirmation(item, run.taskId, items) : undefined;
+  const [confirmed, setConfirmed] = useState<string>();
+  const impact = pending && workAcceptanceNotice(item.id, items);
   const currentPlan = item.planHistory?.at(-1);
+  const decision =
+    inputConfirmation &&
+    JSON.stringify([item.id, run.resultId, currentPlan?.version, inputConfirmation]);
   const changedPlan =
     pending && currentPlan && currentPlan.version !== (run.planVersion ?? 1)
       ? currentPlan
@@ -73,7 +82,12 @@ export function WorkTaskReview({
           ? t('acceptVDeliveryversion', { deliveryVersion: run.deliveryVersion })
           : undefined
       }
-      disabled={busy || run.reviews?.some((check) => check.verdict !== 'pass')}
+      disabled={
+        busy ||
+        (!!decision && confirmed !== decision) ||
+        run.reviews?.some((check) => check.verdict !== 'pass')
+      }
+      disabledReason={decision && confirmed !== decision ? t('confirmOriginalInputs') : undefined}
       onClick={() =>
         void perform(() =>
           work.acceptDelivery(
@@ -81,6 +95,7 @@ export function WorkTaskReview({
             run.resultId,
             currentPlan?.version ?? 1,
             changedPlan ? (run.planVersion ?? 1) : undefined,
+            confirmed === decision ? inputConfirmation : undefined,
           ),
         )
       }
@@ -146,26 +161,57 @@ export function WorkTaskReview({
           )}
         </WorkDeliveryRow>
         {!!inputs.length && (
-          <section aria-label={t('usedDeliveries')}>
+          <section aria-label={t('usedDeliveries')} className={reviewStyles.inputs}>
             <h4>{t('usedDeliveries')}</h4>
-            {inputs.map((input) => (
-              <div key={input.itemId}>
-                {work.snapshot?.items?.some((row) => row.id === input.itemId) ? (
-                  <WorkButton onClick={() => work.openDelivery(input.itemId, input.resultId)}>
-                    {input.title} · v{input.deliveryVersion}
-                  </WorkButton>
-                ) : (
-                  <span>
-                    {input.title} · v{input.deliveryVersion}
-                  </span>
-                )}
-                {input.changed && (
-                  <p role="status" className={styles.hint}>
-                    {t('upstreamChanged')}
-                  </p>
-                )}
-              </div>
-            ))}
+            {inputs.map((input) => {
+              const upstream = items.find((row) => row.id === input.itemId);
+              const current = workAcceptedDelivery(upstream);
+              const version = input.title + ' · v' + input.deliveryVersion;
+              return (
+                <div key={input.itemId} className={reviewStyles.versions}>
+                  {upstream ? (
+                    <WorkButton
+                      compact
+                      onClick={() => work.openDelivery(input.itemId, input.resultId)}
+                    >
+                      {version}
+                    </WorkButton>
+                  ) : (
+                    <span>{version}</span>
+                  )}
+                  {input.changed &&
+                    (current?.deliveryVersion ? (
+                      <WorkButton
+                        compact
+                        onClick={() => work.openDelivery(input.itemId, current.resultId)}
+                      >
+                        {t('currentInputVersion', {
+                          version: current.deliveryVersion,
+                          plan: upstream?.acceptedPlanVersion ?? current.planVersion ?? 1,
+                        })}
+                      </WorkButton>
+                    ) : (
+                      <span>{t('inputNoLongerAccepted')}</span>
+                    ))}
+                </div>
+              );
+            })}
+            {inputs.some((input) => input.changed) && (
+              <p role="status" className={styles.hint}>
+                {t('upstreamChanged')}
+              </p>
+            )}
+            {decision && (
+              <label className={reviewStyles.confirm}>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={confirmed === decision}
+                  onChange={(event) => setConfirmed(event.target.checked ? decision : undefined)}
+                />
+                {t('confirmOriginalInputs')}
+              </label>
+            )}
           </section>
         )}
         {changedPlan && (
@@ -188,7 +234,12 @@ export function WorkTaskReview({
           </section>
         )}
         {impact && <p className={styles.hint}>{impact}</p>}
-        {automaticReview && run === currentDelivery && (
+        {beingReview === 'due' && pending && (
+          <p className={styles.hint} role="status">
+            {t('reviewFollowUpDue')}
+          </p>
+        )}
+        {automaticReview && !decision && run === currentDelivery && (
           <p className={styles.hint} role="status">
             {beingReview === 'sent'
               ? t('waitingForBeingToStart')
@@ -211,7 +262,7 @@ export function WorkTaskReview({
               : undefined
           }
         >
-          {automaticReview && acceptDelivery ? (
+          {automaticReview && !decision && acceptDelivery ? (
             <details>
               <summary className={styles.detailDisclosure}>{t('manualAcceptance')}</summary>
               {acceptDelivery}

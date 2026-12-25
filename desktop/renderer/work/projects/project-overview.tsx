@@ -107,8 +107,8 @@ export function WorkProjectOverview({
         .filter((item) => item.stage !== 'done' && item.stage !== 'cancelled')
         .sort(
           (a, b) =>
-            Number(workNeedsAttention(b)) - Number(workNeedsAttention(a)) ||
-            b.updatedAt - a.updatedAt,
+            Number(workNeedsAttention(b, false, allItems)) -
+              Number(workNeedsAttention(a, false, allItems)) || b.updatedAt - a.updatedAt,
         )
         .slice(0, 5);
   const rules = project.rules;

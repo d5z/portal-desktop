@@ -1,5 +1,21 @@
 .panel {
-  --work-popover-height: 400px;
+  --work-popover-height: 456px;
+
+  &:popover-open {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > button,
+  > footer {
+    flex: none;
+  }
+
+  > section {
+    display: grid;
+    grid-template-rows: auto minmax(var(--work-control-height), 1fr);
+    min-height: calc(26px + var(--work-control-height));
+  }
 
   p {
     display: flex;

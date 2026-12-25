@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import type { WorkProject } from '../../../shared/work/types';
-import { matchTaskView, taskProjectId } from '../models/task-view';
+import { matchTaskView, runningTaskRows, taskProjectId } from '../models/task-view';
 import { useMemo } from 'react';
 import type { WorkItem } from '../../../shared/work/domain';
 import { workTaskList } from '../../../shared/work/view';
@@ -33,7 +33,7 @@ export function useTaskLists(work: WorkModel) {
   const goalDetails = work.panel === 'goals' && !work.importing ? work.goal : undefined;
   const allThreads = work.threads;
   const projectEntries = useMemo(
-    () => workTaskList(work.snapshot, allThreads, true),
+    () => workTaskList(work.snapshot, allThreads, 'project'),
     [work.snapshot, allThreads],
   );
   const listedTasks = useMemo(
@@ -60,6 +60,10 @@ export function useTaskLists(work: WorkModel) {
     for (const thread of allThreads) runs.set(thread.id, thread.tasks.at(-1)!);
     return runs;
   }, [work.snapshot?.tasks, allThreads]);
+  const runningTasks = useMemo(
+    () => runningTaskRows(workTaskList(work.snapshot, allThreads, 'running'), rowRuns),
+    [work.snapshot, allThreads, rowRuns],
+  );
   const scopedSessionItem = work.snapshot?.items?.find((item) => item.id === work.sessionItemScope);
   const threads = useMemo(
     () =>
@@ -89,6 +93,7 @@ export function useTaskLists(work: WorkModel) {
     projectEntries,
     scopedTasks,
     matchingTasks,
+    runningTasks,
     rowRuns,
     threads,
     projectGroups,

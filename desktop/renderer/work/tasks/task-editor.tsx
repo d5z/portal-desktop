@@ -1,4 +1,4 @@
-import { TaskDirectory } from './task-directory';
+import { taskDirectory, TaskDirectoryPath } from './task-directory';
 import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -133,6 +133,12 @@ export function WorkTaskEditor({
       </select>
     </label>
   );
+  const folder = taskDirectory(
+    work.snapshot?.workspace,
+    editingProjectDirectory,
+    editing,
+    editedItem,
+  );
   const executionFields = (
     <>
       <div className={styles.itemFields}>
@@ -176,12 +182,7 @@ export function WorkTaskEditor({
           {editing.isolated && <small>{t('worktreeDescription')}</small>}
         </label>
       </div>
-      <TaskDirectory
-        workspace={work.snapshot?.workspace}
-        project={editingProjectDirectory}
-        fields={editing}
-        item={editedItem}
-      />
+      {folder && <TaskDirectoryPath name={folder.label} directory={folder.directory} />}
       {creatingItem && (
         <BeingNotification
           enabled={editing.notifyBeing}

@@ -216,16 +216,18 @@ try {
       return report;
     };
     await plan.waitFor();
-    await page.evaluate(
-      ({ progress, sceneId, revision }) =>
-        document
-          .querySelector('iframe')
-          .contentWindow.postMessage(
-            { type: 'beings:work-splits', revision, sceneId, progress },
-            location.origin,
-          ),
-      { progress, sceneId, revision },
-    );
+    const publish = (progress) =>
+      page.evaluate(
+        ({ progress, sceneId, revision }) =>
+          document
+            .querySelector('iframe')
+            .contentWindow.postMessage(
+              { type: 'beings:work-splits', revision, sceneId, progress },
+              location.origin,
+            ),
+        { progress, sceneId, revision },
+      );
+    await publish(progress);
     // Jump to each question so its virtualized answer is in the reading window.
     const questions = frame.locator('.chat-index-tick');
     await questions.first().click();
@@ -279,12 +281,108 @@ try {
       'The question should have room for a full button below the task header',
     );
     await choice.click();
+    assert.equal(await preview.locator('input').inputValue(), '');
+    await preview.locator('input').focus();
     assert.equal(await preview.locator('input').inputValue(), '简版');
     await preview.getByRole('button', { name: '提交答复' }).click();
     await page.waitForFunction(() => window.decision?.questionId === 'ask');
     const decision = await page.evaluate(() => window.decision);
     assert.equal(decision.itemId, target.id);
     assert.equal(decision.answer, '简版');
+    const inputRequest = {
+      id: 'run-request',
+      questions: [
+        {
+          prompt: '导出格式？',
+          options: ['文档', '表格'],
+          descriptions: ['包含' + long, '便于统计'],
+        },
+        { prompt: '包含哪些内容？', options: ['金额', '日期'], multiSelect: true },
+      ],
+    };
+    await publish({
+      ...progress,
+      targets: [{ ...target, questions: [], decision: '执行器已阻塞', inputRequest }],
+    });
+    const submit = preview.getByRole('button', { name: '答复并继续' });
+    await submit.waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    await preview.getByRole('button', { name: '文档', exact: true }).click();
+    assert.equal(await submit.isDisabled(), true);
+    await preview.getByRole('button', { name: '金额', exact: true }).click();
+    await preview.getByRole('button', { name: '日期', exact: true }).click();
+    await check('executor-question', preview);
+    await preview.getByRole('button', { name: '让 Being 选', exact: true }).click();
+    await preview.getByText('已请 Being 选', { exact: true }).waitFor();
+    const delegation = await page.evaluate(() => window.decision);
+    assert.equal(delegation.kind, 'delegate');
+    assert.equal(delegation.requestId, inputRequest.id);
+    assert.equal(delegation.itemId, target.id);
+    const editMultiple = preview.getByRole('textbox').nth(1);
+    await editMultiple.focus();
+    assert.equal(await editMultiple.inputValue(), '金额\n日期');
+    const beforeBlur = await editMultiple.boundingBox();
+    await submit.focus();
+    assert.equal((await editMultiple.boundingBox()).height, beforeBlur.height);
+    await submit.click();
+    await page.waitForFunction(() => window.decision?.kind === 'input');
+    const sent = await page.evaluate(() => window.decision);
+    assert.equal(sent.itemId, target.id);
+    assert.equal(sent.requestId, inputRequest.id);
+    assert.deepEqual(sent.answers, ['文档', '金额\n日期']);
+    // A new question for the same task must not reuse the previous answer or busy state.
+    const followUp = {
+      ...target,
+      title: '整理月度对账报告',
+      project: '财务月报',
+      parent: '',
+      executor: 'codex',
+      questions: [],
+      inputRequest: {
+        id: 'next-request',
+        questions: [
+          {
+            prompt: '报告里需要保留哪些交易？',
+            options: ['仅异常交易', '全部交易'],
+            descriptions: ['方便快速复核差异', '便于逐笔核对'],
+          },
+        ],
+      },
+    };
+    await publish({ ...progress, targets: [followUp] });
+    const next = preview.getByRole('region', { name: '报告里需要保留哪些交易？' });
+    await next.waitFor();
+    const answer = next.getByRole('textbox');
+    assert.equal(await answer.inputValue(), '');
+    assert.equal(await submit.isDisabled(), true);
+    assert(
+      await answer.evaluate(
+        (el) => parseFloat(getComputedStyle(el.closest('[role="group"]')).borderWidth) > 0,
+      ),
+    );
+    const selection = next.getByRole('button', { name: '仅异常交易' });
+    await selection.press('Enter');
+    assert.equal(await selection.getAttribute('aria-pressed'), 'true');
+    assert.equal(await answer.inputValue(), '');
+    assert.equal(await submit.isEnabled(), true);
+    assert.equal(await preview.getByRole('textbox').count(), 1);
+    await check('executor-keyboard', preview);
+    await selection.click();
+    await page.mouse.move(0, 0);
+    await check('executor-reply', preview);
+    await preview.getByRole('button', { name: '给 Being 的补充' }).press('Enter');
+    const note = preview.getByRole('textbox', { name: '给 Being 的补充' });
+    assert(await note.evaluate((el) => document.activeElement === el));
+    await note.fill('发给我之前请再核对日期。');
+    await publish(null);
+    await next.locator('textarea[readonly]').waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    await publish({ ...progress, targets: [followUp] });
+    await next.locator('textarea:not([readonly])').waitFor();
+    await answer.focus();
+    assert.equal(await answer.inputValue(), '仅异常交易');
+    assert.equal(await submit.isEnabled(), true);
+    assert.equal(await note.inputValue(), '发给我之前请再核对日期。');
     console.log(
       width,
       'connector',

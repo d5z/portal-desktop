@@ -89,7 +89,9 @@ function taskActivity(item: WorkItem, sessions: SceneTask[], work: WorkModel): A
     if (entry.to === entry.from) continue;
     const text =
       entry.to === 'done'
-        ? t('completeTask')
+        ? entry.usedEarlierInputs
+          ? t('earlierInputsAccepted')
+          : t('completeTask')
         : entry.to === 'cancelled'
           ? t('cancelTask')
           : entry.from === 'done' || entry.from === 'cancelled'
@@ -108,7 +110,7 @@ function taskActivity(item: WorkItem, sessions: SceneTask[], work: WorkModel): A
     if (run.deliveryVersion === undefined && !isReview) continue;
     const actor =
       run.executor === 'internal'
-        ? t('builtInExecutor')
+        ? t('builtInSubagent')
         : work.agents.find((agent) => agent.id === run.executor)?.name;
     events.push({
       key: 'delivery:' + run.resultId,

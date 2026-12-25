@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import {
+  Bot,
   Braces,
   ChevronDown,
   CircleAlert,
@@ -30,6 +31,7 @@ const glyphs = {
   ...controlsGlyphs,
   ...navigationGlyphs,
   ...contentGlyphs,
+  'settings-agents': Bot,
   'chat-agent': beingGlyphs.user,
   'chat-json': Braces,
   'chat-busy': LoaderCircle,

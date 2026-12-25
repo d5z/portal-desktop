@@ -626,7 +626,7 @@ function WorkPlace({ app }: { app: AppModel }) {
         else if (resultTurnId && selectedId)
           app.focusWork({ page: 'results', id: resultTurnId, taskId: selectedId });
         else if (panel === 'goals') app.focusWork({ page: 'goals', id: goalId || undefined });
-        else if (panel === 'items')
+        else if (panel === 'items' || panel === 'running')
           app.focusWork({
             page: 'items',
             id: itemId || (isWorkProjectId(projectId) ? projectId : undefined),

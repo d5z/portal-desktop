@@ -37,6 +37,17 @@ export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map((va
   danger: value === 'cancelled',
 }));
 const rowStageChoices = workStageChoices.filter((choice) => choice.value !== 'done');
+export function replyStageChoices(stage: WorkStage, choices = workStageChoices) {
+  return choices.map((choice) =>
+    choice.value === stage
+      ? {
+          ...choice,
+          label: t('awaitingReply'),
+          icon: <WorkIcon name="question" width="14" height="14" />,
+        }
+      : choice,
+  );
+}
 
 export function WorkTaskAssignment({
   work,
@@ -95,13 +106,11 @@ export function WorkTaskAssignment({
                 (item.wakeup?.executor ? t('startupRuleSuffix') : t('defaultOption'))
               : t('chooseExecutor'),
           },
-          ...work.executorChoices
-            .filter((row) => work.canExecute(row.id))
-            .map((row) => ({
-              value: row.id,
-              label: row.name,
-              icon: <WorkExecutorMark executor={row.id} />,
-            })),
+          ...work.executorChoices.map((row) => ({
+            value: row.id,
+            label: row.name,
+            icon: <WorkExecutorMark executor={row.id} />,
+          })),
         ]}
         onChange={async (executor) => {
           setBusy(true);
@@ -212,6 +221,10 @@ export function WorkTaskRow({
   const editable = item.id.startsWith('work_');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
   const taskSignal = workItemSignal(item, work.snapshot?.items ?? [], attention);
+  const awaitingReply =
+    taskSignal?.kind === 'question' &&
+    (item.stage === 'blocked' ||
+      (item.stage === 'in_progress' && item.activeRun?.check?.kind === 'input'));
   const queued = taskSignal?.kind === 'queued';
   const signal = !queued && taskSignal?.label;
   const signalDetail = taskSignal?.detail;
@@ -227,7 +240,7 @@ export function WorkTaskRow({
           (currentRun === 'cancelled' && closed))));
   const shownRun = queued
     ? 'queued'
-    : showExecution && !duplicateRun && (!closed || !editable)
+    : showExecution && !duplicateRun && !awaitingReply && (!closed || !editable)
       ? currentRun
       : undefined;
   const assign = editable &&
@@ -265,10 +278,12 @@ export function WorkTaskRow({
       label={t('taskStage')}
       className={styles.property}
       value={item.stage}
-      options={rowStageChoices}
+      options={awaitingReply ? replyStageChoices(item.stage, rowStageChoices) : rowStageChoices}
       onChange={(stage) => work.moveItems([item.id], stage)}
     >
-      {list && canComplete ? (
+      {awaitingReply ? (
+        <WorkIcon name="question" width="14" height="14" />
+      ) : list && canComplete ? (
         <WorkIcon name="chevron-down" width="12" />
       ) : (
         <WorkStageMark stage={item.stage} />
@@ -298,17 +313,19 @@ export function WorkTaskRow({
     }
   }
 
-  const signalMark = signal && (!stageGrouped || signal !== workStages[item.stage]) && (
-    <span
-      className={styles.judgment}
-      data-signal={taskSignal?.kind}
-      role="img"
-      aria-label={signalDetail ? signal + ' · ' + signalDetail : signal}
-      data-warm-tooltip={signalDetail || signal}
-    >
-      <span>{signal}</span>
-    </span>
-  );
+  const signalMark = signal &&
+    !(awaitingReply && stagePicker) &&
+    (!stageGrouped || signal !== workStages[item.stage]) && (
+      <span
+        className={styles.judgment}
+        data-signal={taskSignal?.kind}
+        role="img"
+        aria-label={signalDetail ? signal + ' · ' + signalDetail : signal}
+        data-warm-tooltip={signalDetail || signal}
+      >
+        <span>{signal}</span>
+      </span>
+    );
   const execution = (shownRun || assignedExecutor) && (
     <>
       {shownRun && (
@@ -376,6 +393,8 @@ export function WorkTaskRow({
     <span className={styles.state}>
       {canSetStage && !canComplete ? (
         stagePicker
+      ) : awaitingReply ? (
+        <WorkIcon name="question" width="16" height="16" />
       ) : editable ? (
         <WorkCompletion
           stage={item.stage}

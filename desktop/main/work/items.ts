@@ -7,6 +7,7 @@ import { writeWorkJson } from './persist';
 import type { RunReceipt, RunSubmission } from './runs/requests';
 import {
   newWorkGoalFields,
+  workLatestDelivery,
   workPrerequisites,
   workPriorities,
   workRunQuestions,
@@ -23,6 +24,10 @@ import {
 import type { WorkSplitRecord, SubmittedWorkSplit } from '../../shared/work/split';
 import { workGoalId, workRequestId } from '../../shared/work/location';
 import { AgentError } from '../agent-bridge/protocol';
+
+export function reviewFollowUp(startedAt: number, planVersion: number) {
+  return { planVersion, dueAt: startedAt + 15 * 60_000 };
+}
 
 function migrateRunPolicy(row: {
   runPolicy?: WorkResult['runPolicy'];
@@ -467,6 +472,12 @@ export class WorkItems {
           saved.pending.forEach(migrateRunPolicy);
           for (const item of saved.items) {
             item.executions?.forEach(migrateRunPolicy);
+            const receipt = item.handoff?.callback;
+            if (receipt?.startedAt && !receipt.followUp && item.stage === 'review') {
+              const delivery = workLatestDelivery(item);
+              if (delivery?.resultId === receipt.resultId)
+                receipt.followUp = reviewFollowUp(receipt.startedAt, delivery.planVersion ?? 1);
+            }
             // Earlier clients kept an accepted task closed when its requirements changed.
             const plan = item.planHistory?.at(-1);
             if (

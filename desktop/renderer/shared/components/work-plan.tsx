@@ -3,7 +3,7 @@ import { t } from '../locales/common';
 import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../icons/icon';
 import type { SubmittedWorkSplit } from '../../../shared/work/split';
-import { agvExecutor } from '../../../shared/work/executor';
+import { externalExecutorNames } from '../../../shared/work/executor';
 import { workPlanMessage, type Plan, type Step } from '../lib/work-plan-message';
 import styles from './work-plan.module.scss';
 
@@ -15,9 +15,7 @@ import { PlanSteps, dependencyLabel } from './work-plan/steps';
 const executors = localized((): Record<string, string> => ({
   '': t('letBeingChoose'),
   internal: t('builtInSubagentLabel'),
-  codex: 'Codex',
-  deepseek: 'DeepSeek Harness',
-  [agvExecutor.id]: agvExecutor.name,
+  ...externalExecutorNames,
 }));
 
 // Older conversations used one string per criterion.

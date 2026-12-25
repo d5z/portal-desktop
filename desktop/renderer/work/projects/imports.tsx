@@ -5,6 +5,7 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { useMemo, useState } from 'react';
 import type { WorkModel } from '../models/work';
 import type { WorkImportCatalog } from '../../../shared/work/types';
+import { workDirectoryKey } from '../../../shared/work/domain';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
 import styles from '../work.module.scss';
@@ -22,22 +23,33 @@ export function WorkImports({
   clearQuery: () => void;
   onSynced: (message: string) => void;
 }) {
-  const [projectIds, setProjectIds] = useState(() => new Set(catalog.projectIds));
-  const [taskIds, setTaskIds] = useState(() => new Set(catalog.taskIds));
+  // Reapply only the user's edits if a refresh finds new sessions or updated selections.
+  const [changes, setChanges] = useState(new Map<string, boolean>());
+  const { projectIds, taskIds } = useMemo(() => {
+    const projectIds = new Set(catalog.projectIds);
+    const taskIds = new Set(catalog.taskIds);
+    for (const { id } of [...catalog.projects, ...catalog.tasks]) {
+      const selected = changes.get(id);
+      if (selected === undefined) continue;
+      const ids = id.startsWith('agent_') ? taskIds : projectIds;
+      if (selected) ids.add(id);
+      else ids.delete(id);
+    }
+    return { projectIds, taskIds };
+  }, [catalog, changes]);
   const [source, setSource] = useState('all');
   const [expanded, setExpanded] = useState<Record<string, number>>({});
   const unassignedName = t('unassigned');
-  const groups = useMemo(() => {
-    const search = query.toLowerCase().trim();
+  const rows = useMemo(() => {
     const tasksByProject = new Map<string, typeof catalog.tasks>();
+    const projects = new Map(catalog.projects.map((project) => [project.id, project]));
+    const directories = new Map(
+      catalog.projects.map((project) => [project.executor + ':' + project.directory, project]),
+    );
     for (const task of catalog.tasks) {
-      const project = catalog.projects.find(
-        (project) =>
-          project.id === task.projectId ||
-          (!task.projectId &&
-            project.executor === task.executor &&
-            project.directory === task.workdir),
-      );
+      const project = task.projectId
+        ? projects.get(task.projectId)
+        : directories.get(task.executor + ':' + task.workdir);
       const key = project?.id || `${task.executor}_unassigned`;
       const tasks = tasksByProject.get(key) || [];
       tasks.push(task);
@@ -52,48 +64,65 @@ export function WorkImports({
         executor: agent.id,
       })),
     ]
-      .filter((project) => source === 'all' || project.executor === source)
       .map((project) => ({ ...project, tasks: tasksByProject.get(project.id) || [] }))
-      .filter((project) => project.directory || project.tasks.length)
-      .map((project) => ({
-        ...project,
-        tasks: `${project.name} ${project.directory}`.toLowerCase().includes(search)
-          ? project.tasks
-          : project.tasks.filter((task) => (task.brief || '').toLowerCase().includes(search)),
-      }))
-      .filter(
-        (project) =>
-          !search ||
-          project.tasks.length ||
-          `${project.name} ${project.directory}`.toLowerCase().includes(search),
-      );
-  }, [catalog, query, source, unassignedName]);
+      .filter((project) => project.directory || project.tasks.length);
+  }, [catalog, unassignedName]);
+  const groups = useMemo(() => {
+    const search = query.toLowerCase().trim();
+    const byDirectory = new Map<string, (typeof rows)[number] & { ids: string[] }>();
+    for (const row of rows) {
+      if (source !== 'all' && row.executor !== source) continue;
+      const match = `${row.name} ${row.directory}`.toLowerCase().includes(search);
+      const tasks = match
+        ? row.tasks
+        : row.tasks.filter((task) => task.brief?.toLowerCase().includes(search));
+      if (!match && !tasks.length) continue;
+      // Keep source-specific IDs for saving, even when Work shows a single directory.
+      const key = row.directory ? workDirectoryKey(row.directory) : row.id;
+      const group = byDirectory.get(key);
+      if (group) {
+        group.ids.push(row.id);
+        group.tasks.push(...tasks);
+      } else {
+        byDirectory.set(key, { ...row, ids: row.directory ? [row.id] : [], tasks: [...tasks] });
+      }
+    }
+    return [...byDirectory.values()];
+  }, [rows, query, source]);
+  const agentName = (id?: string) => catalog.agents.find((agent) => agent.id === id)?.name || id;
   const visibleTasks = groups.flatMap((group) => group.tasks);
   const visibleProjects = groups.filter((group) => group.directory);
+  const visibleIds = visibleProjects.flatMap((group) => group.ids);
+  const directories = (projects: Set<string>, sessions?: Set<string>) =>
+    new Set(
+      rows
+        .filter(
+          (row) =>
+            row.directory &&
+            (projects.has(row.id) || row.tasks.some((task) => sessions?.has(task.id))),
+        )
+        .map((row) => workDirectoryKey(row.directory)),
+    );
+  const selectedDirectories = directories(projectIds, taskIds);
   const selectedCount = catalog.tasks.filter((task) => taskIds.has(task.id)).length;
-  const removedProjects = catalog.projectIds.filter((id) => !projectIds.has(id)).length;
+  const removedProjects = [...directories(new Set(catalog.projectIds))].filter(
+    (key) => !selectedDirectories.has(key),
+  ).length;
   const removedTasks = catalog.taskIds.filter((id) => !taskIds.has(id)).length;
   const removing = removedProjects > 0 || removedTasks > 0;
   const change = (projects: string[], tasks: string[], checked: boolean) => {
-    setProjectIds((previous) => {
-      const next = new Set(previous);
-      for (const id of projects) {
-        if (checked) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
-    setTaskIds((previous) => {
-      const next = new Set(previous);
-      for (const id of tasks) {
-        if (checked) next.add(id);
-        else next.delete(id);
-      }
+    setChanges((previous) => {
+      const next = new Map(previous);
+      for (const id of [...projects, ...tasks]) next.set(id, checked);
       return next;
     });
   };
   const allSelected = [
-    ...visibleProjects.map((project) => projectIds.has(project.id)),
+    ...visibleProjects.map(
+      (group) =>
+        group.ids.some((id) => projectIds.has(id)) ||
+        group.tasks.some((task) => taskIds.has(task.id)),
+    ),
     ...visibleTasks.map((task) => taskIds.has(task.id)),
   ];
   return (
@@ -130,10 +159,27 @@ export function WorkImports({
               </option>
             ))}
           </select>
+          <small role="status">
+            {t('importCounts', { projects: visibleProjects.length, sessions: visibleTasks.length })}
+          </small>
+          <WorkButton
+            variant="secondary"
+            icon="refresh"
+            disabled={work.importSaving}
+            pending={work.importLoading}
+            onClick={() => void work.openImports()}
+          >
+            {t('refreshList')}
+          </WorkButton>
         </div>
         <div className={styles.importGroups}>
           {catalog.agents
-            .filter((agent) => !agent.available)
+            .filter(
+              (agent) =>
+                !agent.available &&
+                !agent.historyAvailable &&
+                (source === 'all' || source === agent.id),
+            )
             .map((agent) => (
               <div key={agent.id} className={styles.importNotice}>
                 <strong>{agent.name}</strong>
@@ -171,7 +217,7 @@ export function WorkImports({
                 }}
                 onChange={(event) =>
                   change(
-                    visibleProjects.map((project) => project.id),
+                    visibleIds,
                     visibleTasks.map((task) => task.id),
                     event.target.checked,
                   )
@@ -184,9 +230,7 @@ export function WorkImports({
             <button
               onClick={() =>
                 change(
-                  visibleProjects
-                    .filter((project) => !catalog.projectIds.includes(project.id))
-                    .map((project) => project.id),
+                  visibleIds.filter((id) => !catalog.projectIds.includes(id)),
                   visibleTasks
                     .filter((task) => !catalog.taskIds.includes(task.id))
                     .map((task) => task.id),
@@ -218,18 +262,19 @@ export function WorkImports({
                 icon={<WorkIcon name="download" width="24" height="24" />}
                 title={t('nothingToImport')}
                 description={t('importRefreshHint')}
-                action={{ label: t('refreshList'), onClick: () => void work.openImports() }}
               />
             ))}
           {groups.map((group) => {
             const selected = group.tasks.filter((task) => taskIds.has(task.id)).length;
             const checked =
-              (!group.directory || projectIds.has(group.id)) && selected === group.tasks.length;
+              (selected > 0 || group.ids.every((id) => projectIds.has(id))) &&
+              selected === group.tasks.length;
+            const shared = group.ids.length > 1;
             return (
               <section
                 key={group.id}
                 className={styles.importGroup}
-                aria-label={`${group.executor} ${group.name}`}
+                aria-label={shared ? group.name : `${group.executor} ${group.name}`}
               >
                 <label className={styles.importProject}>
                   <input
@@ -237,11 +282,12 @@ export function WorkImports({
                     checked={checked}
                     ref={(el) => {
                       if (el)
-                        el.indeterminate = !checked && (selected > 0 || projectIds.has(group.id));
+                        el.indeterminate =
+                          !checked && (selected > 0 || group.ids.some((id) => projectIds.has(id)));
                     }}
                     onChange={(event) =>
                       change(
-                        group.directory ? [group.id] : [],
+                        group.ids,
                         group.tasks.map((task) => task.id),
                         event.target.checked,
                       )
@@ -253,9 +299,8 @@ export function WorkImports({
                     <small>{group.directory || group.executor}</small>
                   </span>
                   <span>
-                    {catalog.agents.find((agent) => agent.id === group.executor)?.name ||
-                      group.executor}{' '}
-                    · {selected}/{group.tasks.length}
+                    {!shared && <>{agentName(group.executor)} · </>}
+                    {selected}/{group.tasks.length}
                   </span>
                 </label>
                 {group.tasks.slice(0, expanded[group.id] || 60).map((task) => (
@@ -266,6 +311,12 @@ export function WorkImports({
                       onChange={(event) => change([], [task.id], event.target.checked)}
                     />
                     <span title={task.brief}>{task.brief || t('untitledSession')}</span>
+                    {shared && <small>{agentName(task.executor)}</small>}
+                    {task.historyOnly && (
+                      <small>
+                        {task.historySummary ? t('localHistorySummary') : t('localHistoryReadOnly')}
+                      </small>
+                    )}
                     <time>
                       {new Date(task.createdAt).toLocaleDateString(localeTag, {
                         month: 'numeric',
@@ -300,13 +351,14 @@ export function WorkImports({
           {removing
             ? t('removeSelection', { removedProjects, removedTasks })
             : t('importSelection', {
-                length: catalog.projects.filter((project) => projectIds.has(project.id)).length,
+                length: selectedDirectories.size,
                 selectedCount,
               })}
         </span>
         <WorkButton
           variant="primary"
           icon="download"
+          disabled={work.importLoading}
           pending={work.importSaving}
           onClick={async () => {
             const message = await work.saveImports({

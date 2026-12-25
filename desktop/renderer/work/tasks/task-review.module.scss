@@ -1,0 +1,45 @@
+.inputs {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-xs);
+  padding-block: var(--space-sm);
+  border-block: 1px solid var(--work-divider);
+  overflow-wrap: anywhere;
+
+  h4 {
+    margin: 0;
+    font-size: var(--font-sm);
+    font-weight: 550;
+  }
+}
+
+.versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: center;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+
+  > [data-work-button] {
+    max-width: 100%;
+    white-space: normal;
+    text-align: start;
+    color: var(--work-link);
+  }
+}
+
+.confirm {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  cursor: pointer;
+  padding-block: var(--space-xs);
+
+  input {
+    flex: none;
+    margin: 0;
+  }
+}

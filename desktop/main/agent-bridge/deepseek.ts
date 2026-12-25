@@ -53,9 +53,13 @@ function deepseekTurnStatus(reason: {
 export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTaskDetail {
   const taskId = agentTaskId('deepseek', id);
   const turns: NonNullable<SubagentTaskDetail['turns']> = [];
+  const approvals = new Map<string, string>();
+  const deniedCalls = new Set<string>();
   for (const { event } of records) {
     const { type, time: at, data, seq } = event;
-    if (type === 'turn/start' || (!turns.length && type === 'user/message'))
+    if (type === 'turn/start' || (!turns.length && type === 'user/message')) {
+      approvals.clear();
+      deniedCalls.clear();
       turns.push({
         task: {
           id: `${taskId}:${seq}`,
@@ -67,6 +71,7 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
         },
         steps: [],
       });
+    }
     const turn = turns.at(-1);
     if (!turn) continue;
     const text = (content: { type: string; text?: string }[] = []) =>
@@ -117,6 +122,14 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
         name: data.name,
         input: typeof data.arguments === 'string' ? data.arguments : JSON.stringify(data.arguments),
       });
+    if (type === 'approval/asked' && typeof data.id === 'string' && typeof data.callId === 'string')
+      approvals.set(data.id, data.callId);
+    if (type === 'approval/decided') {
+      const callId = approvals.get(data.id);
+      if (callId && ['rejected', 'unavailable', 'cancelled'].includes(data.outcome))
+        deniedCalls.add(callId);
+      approvals.delete(data.id);
+    }
     if (type === 'tool/result')
       turn.steps.push({
         at,
@@ -124,6 +137,7 @@ export function deepseekDetail(id: string, records: RecordEntry[]): SubagentTask
         callId: data.message.toolCallId,
         output: text(data.message.content),
         failed: data.message.isError,
+        ...(deniedCalls.has(data.message.toolCallId) && { denied: true, failed: true }),
       });
     if (type === 'turn/end') {
       turn.task.endedAt = at;
@@ -159,6 +173,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
   confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  nativeRequests?: AgentAdapter['nativeRequests'];
   readonly id = 'deepseek';
   readonly name = 'DeepSeek Harness';
   private auth?: { pid: number; origin: string; cookie: string };
@@ -456,7 +471,7 @@ export class DeepSeekAdapter implements AgentAdapter {
           const handled =
             frame.event === 'approval/request' && this.workSessions.has(frame.agentId);
           const outcome = handled
-            ? this.answerApproval(frame.agentId, frame.request, controller.signal)
+            ? this.answerApproval(frame.agentId, frame.eventId, frame.request, controller.signal)
             : Promise.resolve({ kind: 'next' });
           void outcome
             .then((value) => {
@@ -486,10 +501,12 @@ export class DeepSeekAdapter implements AgentAdapter {
 
   private async answerApproval(
     sessionId: string,
+    eventId: string,
     request: { toolName: string; callId?: string; reason?: string },
     signal: AbortSignal,
   ) {
     const rejected = { kind: 'result', value: 'rejected' };
+    let release: (() => void) | undefined;
     try {
       let confirmed: { turn: string; detail: string } | undefined;
       while (!signal.aborted) {
@@ -527,9 +544,11 @@ export class DeepSeekAdapter implements AgentAdapter {
           );
           return { kind: 'result', value: 'allowed-once' };
         }
+        const taskId = agentTaskId(this.id, sessionId);
+        release ??= this.nativeRequests?.approval(taskId, turn.task.id, eventId, signal);
         const allowed = await this.confirmApproval({
           title: this.name,
-          taskId: agentTaskId(this.id, sessionId),
+          taskId,
           turnId: turn.task.id,
           reason: request.reason,
           message: t('deepSeekTool', { toolName: request.toolName }),
@@ -542,6 +561,8 @@ export class DeepSeekAdapter implements AgentAdapter {
       return rejected;
     } catch {
       return rejected;
+    } finally {
+      release?.();
     }
   }
 
@@ -634,6 +655,9 @@ export class DeepSeekAdapter implements AgentAdapter {
             : undefined,
           workdir: session.cwd,
           createdAt: session.updatedAt,
+          waiting: session.running
+            ? this.nativeRequests?.waiting(agentTaskId(this.id, session.sessionId))
+            : undefined,
           nativeOpen: { label: t('openDeepSeekSession'), target: 'work' },
           status: session.running
             ? 'running'
@@ -663,7 +687,11 @@ export class DeepSeekAdapter implements AgentAdapter {
       throughSeq = page.cursor;
       beforeSeq = page.records[0]?.event.seq;
     }
-    return deepseekDetail(id, records);
+    const detail = deepseekDetail(id, records);
+    const task = detail.turns?.at(-1)?.task;
+    if (task?.status === 'running')
+      task.waiting = this.nativeRequests?.waiting(detail.taskId, task.id);
+    return detail;
   }
   async start(
     directory: string,

@@ -37,6 +37,17 @@ it('shows one row for an executing task with an Ask and ignores questions on clo
   ]);
 });
 
+it('prioritizes a live clarification over blocker text and hides it once closed', () => {
+  const inputRequest = { id: 'current', questions: [{ prompt: '请选择格式', options: ['甲', '乙'] }] };
+  const targets = [
+    task('ask', { stage: 'blocked', inputRequest, decision: '等待处理' }),
+    task('old', { stage: 'cancelled', inputRequest }),
+  ];
+  expect(workProgressRows({ targets, records: [] }, [], 'one')).toMatchObject([
+    { id: 'work_ask', signal: 'attention', status: '待答复', detail: '请选择格式', action: '答复问题' },
+  ]);
+});
+
 it('distinguishes dependency waits from the executor queue and ignores stale dispatch after closure', () => {
   const targets = [
     task('next', { waitingFor: '等待清单验收', prerequisiteId: 'work_list' }),

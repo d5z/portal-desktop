@@ -1,6 +1,22 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  historyReadFailed: {
+    en: 'Could not read local session history. Refresh to try again.',
+    zh: '读取本地会话记录失败，请刷新重试。',
+  },
+  historyOnly: {
+    en: 'This local session is read-only. Continue in the original agent.',
+    zh: '此本地会话仅供查看，请在原智能体中继续。',
+  },
+  nativeRequestExpired: {
+    en: 'This request is no longer active. Resume the original session to continue.',
+    zh: '原生请求已失效，请续接原会话。',
+  },
+  nativeOptionRequired: {
+    en: 'Choose one of the options provided by the agent.',
+    zh: '请选择智能体提供的选项。',
+  },
   invalidProfile: { en: 'Invalid Subagent model settings.', zh: 'Subagent 模型设置无效。' },
   profileMissing: {
     en: 'The model or connection changed. Choose a model again.',
@@ -129,9 +145,21 @@ export const messages = {
     en: 'DeepSeek could not sync client permissions.',
     zh: 'DeepSeek 无法同步客户端权限。',
   },
-  installGemini: {
-    en: 'Install {name} (agy) or Gemini CLI (gemini).',
-    zh: '请安装 {name}（agy）或 Gemini CLI（gemini）。',
+  terminalLaunchFailed: {
+    en: 'Could not open a terminal. Check your terminal and system permissions.',
+    zh: '未能打开终端，请检查系统终端或应用权限。',
+  },
+  claudeIncomplete: {
+    en: 'Claude Code did not finish this turn. Check sign-in, permissions and the project folder.',
+    zh: 'Claude Code 未完成本轮，请检查登录、权限和项目目录。',
+  },
+  claudePermissionDenied: {
+    en: 'Claude Code was denied a tool request. Check the original session before continuing.',
+    zh: 'Claude Code 的工具请求被拒绝，请核对原会话后再继续。',
+  },
+  claudeSessionMismatch: {
+    en: 'Claude Code returned a different session.',
+    zh: 'Claude Code 返回的会话与本次请求不一致。',
   },
   executionDisabled: {
     en: 'Command execution is disabled in the client.',
@@ -169,8 +197,8 @@ export const messages = {
   openAntigravitySession: { en: 'Open in Antigravity', zh: '打开 Antigravity 原生会话' },
   openExecutionChat: { en: 'Open execution chat', zh: '打开执行对话' },
   checkCli: {
-    en: 'Could not find the CLI for this session. Check the executor connection.',
-    zh: '找不到此会话使用的 CLI，请检查执行器连接。',
+    en: 'Could not find the CLI for this session. Check agent settings.',
+    zh: '找不到此会话使用的 CLI，请检查智能体设置。',
   },
   sessionRunning: { en: 'This {name} session is running.', zh: '此 {name} 会话正在运行。' },
   cliMissing: { en: 'Could not find the CLI for this session.', zh: '找不到此会话使用的 CLI。' },
@@ -182,6 +210,10 @@ export const messages = {
     en: 'Could not start Gemini CLI. Check the installation and project directory.',
     zh: '无法启动 Gemini CLI，请检查安装和项目目录。',
   },
+  agentSignInRequired: {
+    en: 'Sign in to {name} in Settings → Agents to run tasks.',
+    zh: '请在「设置 → 智能体」中登录 {name} 后再执行任务。',
+  },
   signInGemini: {
     en: 'Sign in to gemini in a terminal, then retry this task.',
     zh: '请在终端先登录 gemini，再重试此事项。',
@@ -190,7 +222,7 @@ export const messages = {
     en: 'Gemini CLI did not finish. Check sign-in and project access in a terminal and try again.',
     zh: 'Gemini CLI 未完成，请在终端检查登录和项目授权后重试。',
   },
-  installCodexCli: { en: 'Install Codex CLI', zh: '安装 Codex CLI' },
+  installAgentCli: { en: 'Install {name}', zh: '安装 {name}' },
   manifestFailed: {
     en: 'Could not read the {name} release manifest (HTTP {status}).',
     zh: '{name} 发布清单读取失败（HTTP {status}）。',
@@ -219,8 +251,8 @@ export const messages = {
   duplicateExecutor: { en: 'Executor ID already registered: {id}', zh: '执行器 ID 已注册：{id}' },
   unknownExecutor: { en: 'Unknown executor.', zh: '未知的执行器。' },
   invalidConnection: {
-    en: 'Invalid executor connection settings.',
-    zh: '执行器连接设置格式无效。',
+    en: 'Invalid agent settings.',
+    zh: '智能体设置格式无效。',
   },
   connectionError: {
     en: 'Could not connect to the local executor ({status}).',
@@ -237,6 +269,30 @@ export const messages = {
   alreadyInstalled: {
     en: 'The executor is installed. Check the connection again.',
     zh: '此执行器已安装，请重新检测连接。',
+  },
+  cliBusy: {
+    en: 'Wait for this executor to finish its active turns before changing the CLI.',
+    zh: '该执行器有任务正在运行，请在本轮结束后切换或升级 CLI。',
+  },
+  cliChangePending: {
+    en: 'This CLI is already being updated.',
+    zh: '此 CLI 正在更新，请稍后再试。',
+  },
+  managedOnly: {
+    en: 'Switch to the Town-managed CLI before updating it.',
+    zh: '请先切换到 Town 托管的 CLI 再升级。',
+  },
+  cliVersionFailed: {
+    en: 'CLI version verification failed. The current selection is unchanged.',
+    zh: 'CLI 版本验证失败，已保留原来的选择。',
+  },
+  cliSourceMissing: {
+    en: 'This CLI is missing. Run diagnostics again.',
+    zh: '未找到此 CLI，请重新诊断。',
+  },
+  invalidCliExecutable: {
+    en: 'Select an executable file that can run directly.',
+    zh: '请选择可直接运行的 CLI 可执行文件。',
   },
   detectionFailed: {
     en: 'Executor still undetected after installation. Check the official installation instructions.',

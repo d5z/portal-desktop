@@ -1,3 +1,4 @@
+import type { WorkAgentDescriptor } from '../../../shared/work/executor';
 import type { WorkProject } from '../../../shared/work/types';
 import type { AppModel } from '../../app/models/app';
 import { t } from '../../locales/work';
@@ -27,6 +28,12 @@ export function WorkCreateMenu(props: CreateMenuProps) {
   const goalId = projectOnly ? '' : props.goalId;
   const work = app.work;
   const projectId = project?.id || '';
+  const choices = work.newSessionChoices;
+  const heading = t('agentChat');
+  const chatAction = (agent: WorkAgentDescriptor) => {
+    if (work.runs.hasNewDraft(projectId, agent.id)) return t('chatDraft');
+    if (agent.defaultAgent) return t('default');
+  };
   const open = (action: () => void) => {
     document.getElementById(id)?.hidePopover();
     navigate(action);
@@ -68,36 +75,29 @@ export function WorkCreateMenu(props: CreateMenuProps) {
           </button>
         </>
       )}
-      {work.snapshot && (
+      {choices.length > 0 && (
         <section>
           <p>
-            {t('agentChat')}
+            {heading}
             <span title={project?.directory || project?.name}>
               {project?.name || t('standaloneSession')}
             </span>
           </p>
           <WorkChoiceList
-            label={t('agentChat')}
+            label={heading}
             autoFocus={false}
             busy={work.sending}
-            options={work.agents.map((agent) => ({
+            options={choices.map((agent) => ({
               value: agent.id,
               label: agent.name,
               icon: <WorkExecutorMark executor={agent.id} />,
-              disabled: !work.canExecute(agent.id),
-              action: !agent.available
-                ? t('notReady')
-                : agent.canExecute === false
-                  ? t('syncOnly')
-                  : work.runs.hasNewDraft(projectId, agent.id)
-                    ? t('chatDraft')
-                    : undefined,
+              action: chatAction(agent),
             }))}
-            onSelect={(executor) => open(() => work.startNew(projectId, executor))}
+            onSelect={(value) => open(() => work.startNew(projectId, value))}
           />
         </section>
       )}
-      {!projectOnly && (
+      {(!projectOnly || !choices.length) && (
         <footer>
           <button type="button" onClick={() => open(() => app.openWorkAgentSettings())}>
             <WorkIcon name="settings" width="16" />

@@ -8,6 +8,7 @@ import {
 } from '../../../shared/work/split';
 import { workLaunchSession, workSessionStages, workThreads } from '../../../shared/work/view';
 import { workStages } from '../../../shared/work/domain';
+import { externalExecutorNames } from '../../../shared/work/executor';
 
 export const runLabels = localized((): Record<SceneTask['status'], string> => ({
   running: t('runningStatus'),
@@ -24,7 +25,7 @@ export const runLabels = localized((): Record<SceneTask['status'], string> => ({
 const executorLabels = localized((): Record<string, string> => ({
   being: 'Being',
   internal: t('builtInSubagent'),
-  codex: 'Codex',
+  ...externalExecutorNames,
   deepseek: 'DeepSeek',
 }));
 
@@ -44,12 +45,12 @@ export interface WorkProgressRow {
 
 export function openWorkQuestion(task: WorkTaskOverview) {
   if (task.stage !== 'done' && task.stage !== 'cancelled')
-    return task.questions?.find((q) => q.status === 'open');
+    return task.inputRequest?.questions[0] ?? task.questions?.find((q) => q.status === 'open');
 }
 
 export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): WorkProgressRow {
   const { id, title, stage, execution, result } = task;
-  const executor = live?.executor || task.executor;
+  const executor = live?.runtimeExecutor || live?.executor || task.executor;
   const state = workOverviewSignal(task);
   const base = {
     id,
@@ -182,6 +183,7 @@ export function workProgressRows(
     )
       continue;
     const session = thread.tasks.at(-1)!;
+    const executor = session.runtimeExecutor || session.executor;
     const root = sessionsById.get(thread.id)!;
     if (workLaunchSession.test(root.session || '')) continue;
     if (
@@ -207,7 +209,7 @@ export function workProgressRows(
         : session.status === 'unknown'
           ? 'unknown'
           : 'attention',
-      executor: executorLabels()[session.executor || ''] || session.executor,
+      executor: executorLabels()[executor || ''] || executor,
       detail: session.error,
       action: t('openRun'),
     });

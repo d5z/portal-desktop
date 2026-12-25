@@ -1,5 +1,5 @@
 // i18n-data: Persisted /work grammar consumed by submittedWorkSplits, the Work host, and Heart.
-import { agvExecutor } from '../../../shared/work/executor';
+import { externalExecutorNames } from '../../../shared/work/executor';
 
 type Question = { question: string; detail?: string; options: string[] };
 export type Step = {
@@ -33,9 +33,7 @@ export const executionSection = '执行方式';
 const names: Record<string, string> = {
   '': '由 Being 选择',
   internal: '内置 Subagent',
-  codex: 'Codex',
-  deepseek: 'DeepSeek Harness',
-  [agvExecutor.id]: agvExecutor.name,
+  ...externalExecutorNames,
 };
 
 export function workPlanMessage({

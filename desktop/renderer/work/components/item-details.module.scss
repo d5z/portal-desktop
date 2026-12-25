@@ -204,6 +204,9 @@
   &[data-value='blocked'] {
     --task-stage-ink: var(--error);
   }
+  &.awaitingReply {
+    --task-stage-ink: var(--work-running);
+  }
   &[data-value='in_progress'] {
     --task-stage-ink: var(--work-link);
   }

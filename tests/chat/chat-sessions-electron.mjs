@@ -883,6 +883,7 @@ review: try {
   assert.equal((await deferred.json()).status,'deferred');
   await questionCard.getByRole('button',{name:'继续处理'}).click();
   await questionCard.getByRole('button',{name:'滨江剧院'}).click();
+  await questionCard.getByLabel('你的答复').focus();
   assert.equal(await questionCard.getByLabel('你的答复').inputValue(),'滨江剧院');
   await questionCard.getByLabel('你的答复').fill('滨江剧院，先放夜景图');
   await frame.evaluate(el=>{el.style.width='320px';});

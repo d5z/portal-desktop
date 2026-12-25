@@ -7,7 +7,8 @@ import { deliveryText } from '../../desktop/renderer/work/hooks/use-delivery-sum
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WorkLabelChips } from '../../desktop/renderer/work/tasks/task-labels';
-import { combineTaskFilters, defaultTaskView, orderTaskView, taskGroups, matchTaskView, readSavedTaskViews, showTaskField, taskFilterOptions, taskStageVisible, type TaskDisplay, type TaskFilters } from '../../desktop/renderer/work/models/task-view';
+import { combineTaskFilters, defaultTaskView, orderTaskView, taskGroups, matchTaskView, readSavedTaskViews, runningTaskRows, showTaskField, taskFilterOptions, taskStageVisible, type TaskDisplay, type TaskFilters } from '../../desktop/renderer/work/models/task-view';
+import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import type { WorkItem } from '../../desktop/shared/work/domain';
 
 const row = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
@@ -90,7 +91,7 @@ it('groups distinct execution sessions by current project, folding follow-ups an
   const entries = workTaskList({
     items: [row('moved', { projectId: 'new', runIds: ['sub_first', 'sub_second'] }), row('no-run')],
     hiddenProjectSessionIds: ['sub_hidden'], removedItemRunIds: ['sub_removed'],
-  }, threads, true);
+  }, threads, 'project');
   const groups = projectSessions(threads, entries);
   expect(groups.get('new')).toMatchObject([
     { id: 'sub_first', title: 'moved', number: 1, run: { status: 'running', id: 'sub_follow' } },
@@ -98,6 +99,66 @@ it('groups distinct execution sessions by current project, folding follow-ups an
   ]);
   expect(groups.get('old')).toMatchObject([{ id: 'agent_codex_free', title: 'Review' }]);
   expect(groups.has('unassigned')).toBe(false);
+});
+
+it('lists only executing tasks across projects and follows the current turn once per task', () => {
+  const first: SceneTask = { id: 'sub_first', sceneId: 'main', status: 'done', createdAt: 1 };
+  const follow: SceneTask = { ...first, id: 'sub_follow', status: 'running', createdAt: 3, parentTaskId: first.id };
+  const direct: SceneTask = { ...first, id: 'sub_direct', status: 'running', createdAt: 2 };
+  const child = row('work_child', {
+    stage: 'in_progress', projectId: 'p', parentId: 'work_parent', runIds: [first.id],
+    activeRun: { taskId: follow.id }, runRoots: { [follow.id]: first.id },
+  });
+  const tasks = [first, follow, direct];
+  const items = workTaskList({ items: [row('work_parent'), child, row('manual', { stage: 'in_progress' })] }, workThreads(tasks), 'running');
+  const runs = new Map(tasks.map(task => [task.id, task]));
+  expect(runningTaskRows(items, runs).map(({item, run}) => [item.id, run.id])).toEqual([
+    [child.id, follow.id], [direct.id, direct.id],
+  ]);
+  runs.set(follow.id, { ...follow, status: 'done' });
+  expect(runningTaskRows(items, runs).map(({item}) => item.id)).toEqual([direct.id]);
+});
+
+it('shows standalone Work sessions without leaking hidden sessions or duplicating reserved launches', () => {
+  const key = crypto.randomUUID();
+  const root = { sceneId: 'main', createdAt: 1, status: 'running' as const };
+  const threads = workThreads([
+    { ...root, id: 'sub_standalone', session: 'work-' + crypto.randomUUID() },
+    { ...root, id: 'sub_starting', session: 'work-' + key },
+    { ...root, id: 'sub_hidden' },
+    { ...root, id: 'sub_removed' },
+    { ...root, id: 'agent_codex_direct' },
+    { ...root, id: 'agent_imported' },
+    { ...root, id: 'agent_unrelated', sceneId: '' },
+  ]);
+  const snapshot = {
+    items: [row('work_starting', { launches: [{
+      id: 'launch', sceneId: 'main', status: 'starting',
+      recovery: { key, executor: 'internal', submittedAt: 1, planVersion: 1, promptHash: 'hash' },
+    }] })],
+    hiddenProjectSessionIds: ['sub_hidden'], removedItemRunIds: ['sub_removed'], importedTaskIds: ['agent_imported'],
+  };
+  const runs = new Map(threads.map(thread => [thread.id, thread.tasks[0]]));
+  const rows = runningTaskRows(workTaskList(snapshot, threads, 'running'), runs);
+  expect(rows.map(({item}) => item.id)).toEqual(['sub_standalone', 'agent_codex_direct']);
+  expect(workTaskList(snapshot, threads).map(item => item.id)).toEqual(['work_starting']);
+});
+
+it('keeps quiet runs and child waits visible but excludes unconfirmed or paused work', () => {
+  const run: SceneTask = { id: 'agent_a', sceneId: 'main', status: 'running', createdAt: 1, activeTurnId: 'turn' };
+  const item = row('work_a', { stage: 'in_progress', runIds: [run.id] });
+  const count = (fields: Partial<WorkItem>, task: Partial<SceneTask> = {}) =>
+    runningTaskRows([{ ...item, ...fields }], new Map([[run.id, { ...run, ...task }]])).length;
+  for (const status of ['queued', 'unknown', 'done', 'cancelled', 'failed'] as const)
+    expect(count({}, { status })).toBe(0);
+  for (const stage of ['blocked', 'review', 'done', 'cancelled'] as const)
+    expect(count({ stage })).toBe(0);
+  for (const kind of ['input', 'approval', 'offline', 'child', 'silent'] as const)
+    expect(count({ activeRun: { taskId: run.id, check: { kind, since: 1 } } })).toBe(kind === 'silent' || kind === 'child' ? 1 : 0);
+  const waiting = { turnId: 'turn', requestId: 'request', since: 1, kind: 'approval' as const };
+  expect(count({}, { waiting })).toBe(0);
+  expect(count({}, { waiting: { ...waiting, turnId: 'old' } })).toBe(1);
+  expect(count({ questions: [{ id: 'q', prompt: 'Confirm?', options: [], status: 'open' }] })).toBe(0);
 });
 
 it('surfaces descendant actions in parent goals without adding direct links or counting progress twice', () => {

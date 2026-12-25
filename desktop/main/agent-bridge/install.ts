@@ -1,23 +1,43 @@
 import { t } from '../locales/subagent';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { x as extract } from 'tar';
 import { agvExecutor } from '../../shared/work/executor';
 import { runInstallCommand } from '../kits/install';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
-import { antigravityProcessEnvironment, probeWorkCLI, workCLIPath } from './cli';
+import { npmAgents } from './catalog';
+import { workCLIPath } from './cli';
 import { AgentError } from './protocol';
 
 const agyManifestOrigin = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app';
 const agyReleasePrefix = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/';
 
-export function workAgentInstallers(
-  root: string,
-  node: string,
-  pnpm: string,
-  fetcher: typeof fetch = fetch,
-) {
+const agyManifest = () => {
+  const platform = process.platform === 'win32' ? 'windows' : process.platform;
+  const architecture = process.arch === 'x64' ? 'amd64' : 'arm64';
+  return agyManifestOrigin + '/manifests/' + platform + '_' + architecture + '.json';
+};
+
+export async function latestAgentVersion(id: string, fetcher: typeof fetch) {
+  const spec = npmAgents.find((agent) => agent.id === id);
+  const url = spec
+    ? 'https://registry.npmjs.org/' + spec.packageName.replace('/', '%2f') + '/latest'
+    : id === 'agv'
+      ? agyManifest()
+      : undefined;
+  if (!url) return;
+  const response = await fetcher(url, {
+    credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) return;
+  const manifest = await response.json();
+  return typeof manifest?.version === 'string' ? manifest.version : undefined;
+}
+
+export function workAgentInstallers(node: string, pnpm: string, fetcher: typeof fetch = fetch) {
   if (
     !['darwin', 'linux', 'win32'].includes(process.platform) ||
     !['arm64', 'x64'].includes(process.arch)
@@ -28,43 +48,33 @@ export function workAgentInstallers(
     ...process.env,
     PATH: workCLIPath(path.dirname(node)).join(path.delimiter),
   });
-  const withStage = (id: string, install: (directory: string) => Promise<void>) => async () => {
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const directory = await mkdtemp(path.join(root, id + '-'));
-    try {
-      await install(directory);
-      await rename(directory, path.join(root, id));
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  };
+  const installers = npmAgents.map(
+    ({ id, name, packageName }) =>
+      [
+        id,
+        async (directory: string) => {
+          await writeFile(path.join(directory, 'package.json'), JSON.stringify({ private: true }));
+          const args = [
+            pnpm,
+            'add',
+            '--config.node-linker=hoisted',
+            '--registry=https://registry.npmjs.org',
+            '--ignore-scripts',
+            packageName,
+          ];
+          await runInstallCommand(t('installAgentCli', { name }), node, args, directory, env);
+        },
+      ] as const,
+  );
   return {
-    codex: withStage('codex', async (directory) => {
-      await writeFile(path.join(directory, 'package.json'), JSON.stringify({ private: true }));
-      const args = [
-        pnpm,
-        'add',
-        '--config.node-linker=hoisted',
-        '--registry=https://registry.npmjs.org',
-        '--ignore-scripts',
-        '@openai/codex',
-      ];
-      await runInstallCommand(t('installCodexCli'), node, args, directory, env);
-      const launcher = path.join(directory, 'node_modules/@openai/codex/bin/codex.js');
-      await probeWorkCLI(node, [launcher], env, 15000);
-    }),
-    agv: withStage('agv', async (directory) => {
-      const platform = windows ? 'windows' : process.platform;
-      const architecture = process.arch === 'x64' ? 'amd64' : 'arm64';
+    ...Object.fromEntries(installers),
+    agv: async (directory: string) => {
       const options = {
         redirect: 'error',
         credentials: 'omit',
         signal: AbortSignal.timeout(120000),
       } as const;
-      const manifest = await fetcher(
-        `${agyManifestOrigin}/manifests/${platform}_${architecture}.json`,
-        options,
-      );
+      const manifest = await fetcher(agyManifest(), options);
       if (!manifest.ok)
         throw new AgentError(
           t('manifestFailed', { name: agvExecutor.name, status: manifest.status }),
@@ -106,7 +116,6 @@ export function workAgentInstallers(
         await chmod(binary, 0o755);
         await rm(archive);
       }
-      await probeWorkCLI(binary, [], antigravityProcessEnvironment(env), 15000);
-    }),
+    },
   };
 }

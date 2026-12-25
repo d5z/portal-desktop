@@ -87,7 +87,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
   ]);
   const managed = managedNativeSessions(data);
   const taskIds = new Set([...managed, ...selection.taskIds]);
-  const external = await ctx.host.bridge?.snapshot([...taskIds]);
+  const external = await ctx.host.bridge?.snapshot([...taskIds], {
+    projectIds: selection.projectIds,
+  });
   const managedPaths = new Set(
     external?.tasks
       .filter((task) => ctx.projects.isManagedDirectory(task.workdir || ''))
@@ -229,7 +231,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       : data;
   const savedItems = savedData.items;
   const associated = nativeSourceScenes(data);
-  const blockerReasons = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
+  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
   const resultsById = new Map(data.results.map((result) => [result.id, result]));
   const runDirectories = new Map(
     [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),
@@ -254,7 +256,8 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
         };
     }
     if (result) item = { ...item, latestCallback: portalCallbackState(result, item, data.results) };
-    if (blockerReasons.has(item.id)) item = { ...item, reason: blockerReasons.get(item.id) };
+    const issue = blockers.get(item.id);
+    if (issue) item = { ...item, reason: issue.reason, inputRequest: issue.inputRequest };
     if (item.executions?.some((run) => run.files?.length))
       item = {
         ...item,

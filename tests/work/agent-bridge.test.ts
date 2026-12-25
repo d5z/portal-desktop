@@ -7,6 +7,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
+import { ManagedCLI } from '../../desktop/main/agent-bridge/managed-cli';
 import { AgentBridge, mergeProjects } from '../../desktop/main/agent-bridge/registry';
 import { AgentError } from '../../desktop/main/agent-bridge/protocol';
 import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
@@ -263,9 +264,15 @@ it('uses registered model catalogs for Being, task edits and session starts', as
     await rm(directory, { recursive: true, force: true });
   }
 });
-it('installs only a registered executor from the trusted settings route and refreshes availability', async () => {
-  const agv = adapter('agv');
+it('installs only a registered executor from the trusted settings route and refreshes availability', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-install-'));
+  onTestFinished(() => rm(directory, { recursive:true, force:true }));
   let available = false;
+  const agv = {
+    ...adapter('agv'),
+    cli: new ManagedCLI(directory, async dir => dir && available
+      ? {program: process.execPath, args: ['-e', 'console.log("1.2.3")', '--'], env: process.env} : undefined, () => false),
+  };
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   agv.status = async () => ({ id: agv.id, name: agv.name, available });
@@ -799,6 +806,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   const home = await mkdtemp(path.join(os.tmpdir(), 'town-harness-'));
   const dialogs = new ApprovalDialogs(() => {});
   const adapter = new DeepSeekAdapter(home);
+  const bridge = new AgentBridge([adapter]);
   adapter.permissionMode = () => 'full-access';
   adapter.confirmApproval = input => dialogs.request(input);
   let requestId = '';
@@ -848,9 +856,13 @@ it('answers the original DeepSeek approval on its authenticated event stream and
       ask(id);
       await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
       expect(dialogs.current()?.turnId).toMatch(/^agent_deepseek_website:\d+$/);
+      expect((await adapter.read('website')).turns!.at(-1)?.task.waiting).toMatchObject({
+        kind:'approval', requestId:id, turnId:dialogs.current()?.turnId,
+      });
       expect(decisions.has(id)).toBe(false);
       dialogs.answer(dialogs.current()!.id, allow);
       await vi.waitFor(() => expect(decisions.get(id)).toEqual({ kind: 'result', value: allow ? 'allowed-once' : 'rejected' }));
+      expect(bridge.nativeRequests.waiting('agent_deepseek_website')).toBeUndefined();
     }
     ask('changed');
     await vi.waitFor(()=>expect(dialogs.current()?.detail).toContain('index.html'));
@@ -877,7 +889,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     expect(prompt).toEqual([]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
   } finally {
-    adapter.close(); wss.close(); server.closeAllConnections();
+    bridge.close(); wss.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });
   }

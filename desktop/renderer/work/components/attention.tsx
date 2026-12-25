@@ -15,6 +15,7 @@ import { localFileReference } from '../../../shared/files/local';
 import { FileTypeIcon } from '../../shared/components/file-type-icon';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { WorkQuestionCard } from '../../shared/components/work-question';
+import { WorkInputForm } from '../../shared/components/work-input-form';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { LocalFileAction, LocalFileLink } from '../../shared/components/local-file-link';
@@ -31,18 +32,20 @@ const filters = localized(
       all: { label: commonText('all'), prompt: t('attentionDraft') },
       questions: { label: t('awaitingReply'), prompt: t('questionsDraft') },
       review: { label: t('inReview'), prompt: t('reviewDraft') },
+      check: { label: t('needsVerification'), prompt: t('verifyPendingTasks') },
       blocked: { label: t('blocked'), prompt: t('blockedDraft') },
       deferred: { label: commonText('deferred'), prompt: t('deferredDraft') },
     }) satisfies Record<WorkModel['attentionStage'], { label: string; prompt: string }>,
 );
 
-const queueStages = ['all', 'questions', 'review', 'blocked', 'deferred'] as const;
+const queueStages = ['all', 'questions', 'review', 'blocked', 'check', 'deferred'] as const;
 
 const signals = localized(
   () =>
     ({
       questions: { icon: 'question', label: t('awaitingReply') },
       review: { icon: 'file', label: t('inReview') },
+      check: { icon: 'search', label: t('needsVerification') },
       blocked: { icon: 'error', label: t('blocked') },
       deferred: { icon: 'pause', label: commonText('deferred') },
     }) as const,
@@ -51,9 +54,12 @@ type AttentionKind = keyof ReturnType<typeof signals>;
 
 function attentionKinds(item: WorkAttentionEntry): AttentionKind[] {
   const kinds: AttentionKind[] = [];
-  if (item.questions?.some((question) => question.status === 'open')) kinds.push('questions');
+  if (item.inputRequest || item.questions?.some((question) => question.status === 'open'))
+    kinds.push('questions');
   if (item.stage === 'review' && !item.reviewing) kinds.push('review');
-  if (item.stage === 'blocked' || item.reason !== undefined) kinds.push('blocked');
+  if (item.check) kinds.push('check');
+  if (!item.inputRequest && (item.stage === 'blocked' || item.reason !== undefined))
+    kinds.push('blocked');
   if (item.questions?.some((question) => question.status === 'deferred')) kinds.push('deferred');
   return kinds;
 }
@@ -116,9 +122,10 @@ export function useWorkAttention(work: WorkModel, api: DesktopAPI) {
   const groups = entries &&
     active && {
       all: active,
-      questions: active.filter((item) => item.questions?.some((q) => q.status === 'open')),
+      questions: active.filter((item) => attentionKinds(item).includes('questions')),
       review: active.filter((item) => item.stage === 'review' && !item.reviewing),
-      blocked: active.filter((item) => item.stage === 'blocked' || item.reason !== undefined),
+      check: active.filter((item) => item.check),
+      blocked: active.filter((item) => attentionKinds(item).includes('blocked')),
       deferred: entries.filter((item) => item.questions?.some((q) => q.status === 'deferred')),
     };
   return { groups, offline, reload, error: state?.endpoint === endpoint ? state.error : undefined };
@@ -156,6 +163,9 @@ export function WorkAttention({
   const kinds = current ? attentionKinds(current) : [];
   const task = current && work.snapshot?.items?.find((item) => item.id === current.id);
   const linkedGoals = task && attentionGoals(work.snapshot?.items ?? [], work.projects)(task);
+  const prerequisite =
+    current?.check?.prerequisiteId &&
+    work.snapshot?.items?.find((row) => row.id === current.check?.prerequisiteId);
   const goals = linkedGoals && work.goals.filter((goal) => linkedGoals.has(goal.id));
   const resultId = kinds.includes('review') ? current?.latestResultId : undefined;
   const impact =
@@ -214,6 +224,7 @@ export function WorkAttention({
     }
     const previous = visible.find((row) => row.id === next.id);
     if (
+      previous?.inputRequest?.id === next.questionId ||
       previous?.questions?.some(
         (question) => question.id === next.questionId && question.status === next.status,
       )
@@ -240,7 +251,7 @@ export function WorkAttention({
       );
     const nextQuestion =
       nextQuestions &&
-      (nextQuestions.querySelector<HTMLElement>('input:not([readonly])') ??
+      (nextQuestions.querySelector<HTMLElement>(':is(input, textarea):enabled:not([readonly])') ??
         nextQuestions.querySelector<HTMLElement>('button:enabled'));
     const nextAction =
       previous && detail?.querySelector<HTMLElement>('[data-attention-action]:enabled');
@@ -254,35 +265,47 @@ export function WorkAttention({
 
   function renderQuestions(item: WorkAttentionEntry, status: 'open' | 'deferred') {
     const questions = item.questions?.filter((question) => question.status === status);
-    if (!questions?.length) return null;
+    const input = status === 'open' ? item.inputRequest : undefined;
+    if (!questions?.length && !input) return null;
+    const title = status === 'open' ? t('awaitingReply') : commonText('deferred');
+    function afterReply(questionId: string) {
+      advance.current = {
+        id: item.id,
+        index: visible?.indexOf(item) ?? 0,
+        questionId,
+        status,
+        stage,
+      };
+      return reload();
+    }
     return (
-      <section
-        className={styles.section}
-        aria-label={status === 'open' ? t('awaitingReply') : commonText('deferred')}
-      >
-        <h3>{status === 'open' ? t('awaitingReply') : commonText('deferred')}</h3>
+      <section className={styles.section} aria-label={title}>
+        {!input && <h3>{title}</h3>}
         <div className={styles.questions} data-inline-questions={status}>
-          {questions.map((question) => (
+          {input && (
+            <WorkInputForm
+              key={input.id}
+              request={input}
+              {...work.choiceProps(item.id, input.id)}
+              drafts={work.items.answerDrafts}
+              readOnly={offline}
+              submit={async (answers) => {
+                await work.answerInput(input.id, answers);
+                await afterReply(input.id);
+              }}
+            />
+          )}
+          {questions?.map((question) => (
             <WorkQuestionCard
               key={question.id}
               question={question}
+              {...work.choiceProps(item.id, question.id)}
               drafts={work.items.answerDrafts}
               inline
               readOnly={offline}
               submit={async (action, answer) => {
-                await work.workRequest('items/' + item.id + '/questions', 'POST', {
-                  id: question.id,
-                  action,
-                  answer,
-                });
-                advance.current = {
-                  id: item.id,
-                  index: visible?.indexOf(item) ?? 0,
-                  questionId: question.id,
-                  status,
-                  stage,
-                };
-                await reload();
+                await work.answerQuestion(item.id, question.id, action, answer);
+                await afterReply(question.id);
               }}
             />
           ))}
@@ -356,6 +379,19 @@ export function WorkAttention({
         </div>
       </section>
     ),
+    check: current.check && (
+      <section className={styles.section} aria-label={t('needsVerification')}>
+        <h3>{t('needsVerification')}</h3>
+        <p>{current.check.reason}</p>
+        {prerequisite && (
+          <div className={styles.actions}>
+            <WorkButton onClick={() => work.select(prerequisite.id)}>
+              {t('viewPrerequisiteTitle', { title: prerequisite.title })}
+            </WorkButton>
+          </div>
+        )}
+      </section>
+    ),
     blocked: (
       <section className={styles.section} aria-label={t('blocked')}>
         <h3>{t('blocked')}</h3>
@@ -408,7 +444,9 @@ export function WorkAttention({
             className={styles.filters}
             label={t('filterTasksNeedingAttention')}
             value={stage}
-            options={queueStages.map((value) => ({ value, label: filters()[value].label }))}
+            options={queueStages
+              .filter((value) => value !== 'check' || stage === 'check' || groups?.check.length)
+              .map((value) => ({ value, label: filters()[value].label }))}
             onChange={changeStage}
           />
           {offline ? (
@@ -455,7 +493,9 @@ export function WorkAttention({
             <ul className={styles.list} role="list" data-work-scroll="attention-list">
               {visible.map((item, index) => {
                 const summary =
+                  item.inputRequest?.questions[0]?.prompt ||
                   item.reason ||
+                  item.check?.reason ||
                   item.questions?.find(
                     (question) => question.status === (stage === 'deferred' ? 'deferred' : 'open'),
                   )?.prompt;

@@ -210,14 +210,20 @@ export class WorkItems {
     resultId: string,
     expectedVersion: number,
     deliveryPlanVersion?: number,
+    acceptChangedInputs?: string,
   ) => {
     const endpoint = this.work.endpoint;
-    await this.work.workRequest(`items/${itemId}/acceptance`, 'POST', {
-      resultId,
-      expectedVersion,
-      deliveryPlanVersion,
-    });
-    if (endpoint === this.work.endpoint) await this.work.refresh({ changed: true });
+    try {
+      await this.work.workRequest(`items/${itemId}/acceptance`, 'POST', {
+        resultId,
+        expectedVersion,
+        deliveryPlanVersion,
+        acceptChangedInputs,
+      });
+    } finally {
+      // A rejected acceptance may mean another upstream version arrived during review.
+      if (endpoint === this.work.endpoint) await this.work.refresh({ changed: true });
+    }
   };
   readonly moveItems = async (ids: string[], stage: WorkStage) => {
     const endpoint = this.work.endpoint;

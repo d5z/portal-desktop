@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { applyWorkOutcome, recordWorkExecution, setContinuedRun } from '../../desktop/main/work/execution';
+import { codexDetail } from '../../desktop/main/agent-bridge/codex';
+import { applyWorkOutcome, recordWorkExecution, setContinuedRun, workTurnOutput } from '../../desktop/main/work/execution';
+import type { SubagentStep } from '../../desktop/shared/subagent/tasks';
 import type { WorkData } from '../../desktop/main/work/items';
 import { workReadTask } from '../../desktop/main/work/reads';
 import { workGoalEvidence, workLatestDelivery, workReviewExecution, type WorkItem, type WorkResult } from '../../desktop/shared/work/domain';
@@ -101,7 +103,7 @@ it.each(['internal', 'codex'] as const)('separates %s rework receipts from deliv
   expect(data.blockers).toMatchObject([{ taskId: ask.taskId, needsInput: true, reason: expect.stringContaining('Which month?') }]);
   expect(workReadTask(item, new Map(), data.blockers![0])).toMatchObject({
     latest_run: { status: 'done', result_id: ask.id },
-    delivery: { id: first.id, version: 1 }, attention: { kind: 'inspect_blocker' },
+    delivery: { id: first.id, version: 1 }, attention: { kind: 'answer_executor' },
   });
 
   const again = finish('日期范围也要包含周末吗？', undefined, 'January. WORK_DELIVERED / WORK_NEEDS_INPUT');
@@ -142,7 +144,7 @@ it.each([
   ['Which input?\n`WORK_NEEDS_INPUT`', 'other', true],
   ['请确认是 [参考稿](reference.txt) 吗？我没有修改任何文件。', 'other', true],
   ['[原文](article.md)', 'same', true],
-  ['WORK_DELIVERED', undefined, true],
+  ['WORK_DELIVERED', undefined, false],
   ['Updated draft\n\nCan cities grow without consuming more land?', undefined, false],
   ['新版文案：请提供订单编号。\nWORK_DELIVERED', undefined, false],
   ['Updated the guide. Did this help?', 'different', false],
@@ -160,7 +162,9 @@ it.each([
   };
   recordWorkExecution(item, result);
   expect(!!result.needsInput).toBe(needsInput);
-  expect(result.deliveryVersion).toBe(needsInput ? undefined : 2);
+  const empty = summary === 'WORK_DELIVERED';
+  expect(!!result.noOutput).toBe(empty);
+  expect(result.deliveryVersion).toBe(needsInput || empty ? undefined : 2);
   expect(result.summary).not.toMatch(/WORK_NEEDS_INPUT|WORK_DELIVERED/);
   if (needsInput) expect(result.files).toBeUndefined();
 });
@@ -197,8 +201,88 @@ it('does not create an initial delivery when a worker asks for input', () => {
   expect(report).toMatchObject({progressOnly:true,summary:'汇总了一半。'});
   expect(report.deliveryVersion).toBeUndefined();
   expect(workReviewExecution(item)?.resultId).toBe(delivered.id);
-  expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({stage:'blocked',latest_run:{progress_only:true},delivery:{version:1}});
+  expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({
+    stage:'blocked', latest_run:{progress_only:true}, delivery:{version:1},
+    attention:{kind:'continue_run',id:report.taskId}, signal:{kind:'waiting'},
+  });
   expect(data.blockers?.[0].reason).toContain('汇总了一半。');
+});
+
+it.each([
+  ['empty output', [], 'noOutput'],
+  ['whitespace', [{kind:'message', output:'   '}], 'noOutput'],
+  ['empty delivery marker', [{kind:'message', output:'WORK_DELIVERED'}], 'noOutput'],
+  ['commentary', [{kind:'message', phase:'commentary', output:'I will check.'}], 'noOutput'],
+  ['denied tool after a promise', [{kind:'message', output:'I will save the file.'}, {kind:'tool', name:'fileChange'}, {kind:'tool-result', failed:true}], 'noOutput'],
+  ['denied operation', [{kind:'tool-result', failed:true}, {kind:'message', output:'拒绝访问，无法完成。'}], 'noOutput'],
+  ['successful recovery report', [{kind:'tool-result', failed:true}, {kind:'message', output:'拒绝访问，无法完成。已改用备份拿到结果 42。'}], 'deliveryVersion'],
+  ['denial used as example text', [{kind:'message', output:'拒绝访问，无法完成。'}], 'deliveryVersion'],
+  ['terminal question', [{kind:'tool', name:'ask_question', callId:'ask', input:'{"question":"Select a month."}'}, {kind:'tool-result', callId:'ask', failed:true}], 'needsInput'],
+  ['unanswered question before closing text', [{kind:'tool', name:'request_user_input', input:'{"questions":[{"question":"Select a month."}]}'}, {kind:'message', output:'Awaiting answer.'}], 'needsInput'],
+  ['plain clarification', [{kind:'message',output:'Which month?'}], 'needsInput'],
+  ['recovered tool error', [{kind:'tool-result', failed:true}, {kind:'message', output:'The result is 42.'}], 'deliveryVersion'],
+  ['answered question', [{kind:'tool', name:'ask_question', callId:'ask'}, {kind:'tool-result', callId:'ask',output:'March'}, {kind:'message', output:'March report'}], 'deliveryVersion'],
+  ['answered question without a final report', [{kind:'tool', name:'ask_question', callId:'ask'}, {kind:'tool-result', callId:'ask',output:'March'}], 'noOutput'],
+  ['read-only report', [{kind:'message',output:'No files were changed. The result is 42.'}], 'deliveryVersion'],
+  ['report beginning with a request', [{kind:'message',output:'请提供订单号。\n这是模板的第二行。'}], 'deliveryVersion'],
+  ['delivered question', [{kind:'message',output:'Which month?\nWORK_DELIVERED'}], 'deliveryVersion'],
+] satisfies [string, Omit<SubagentStep, 'at'>[], string][])('classifies %s on the first completed turn', (_label, steps, expected) => {
+  const item:WorkItem={id:'work_first',title:'Report',stage:'in_progress',projectId:'',executor:'agv',
+    description:'',priority:'none',dueDate:'',labels:[],parentId:'',createdAt:1,updatedAt:1,notes:[],artifacts:[],runIds:['worker']};
+  const result:WorkResult={id:'worker:1',taskId:'worker',executor:'agv',at:2,status:'done',title:item.title,sceneId:'room',
+    ...workTurnOutput({status:'done'}, steps.map((step, at) => ({ ...step, at })))};
+  const data:WorkData={items:[item],results:[result],pending:[],since:1};
+  recordWorkExecution(item, result);
+  recordWorkExecution(item, result);
+  applyWorkOutcome(data, result, item);
+  expect(item.executions).toHaveLength(1);
+  expect(result).toMatchObject({[expected]: expected === 'deliveryVersion' ? 1 : true});
+  if (expected === 'deliveryVersion') {
+    expect(item.stage).toBe('review');
+    expect(data.blockers).toBeUndefined();
+  } else {
+    expect(result.deliveryVersion).toBeUndefined();
+    expect(workReviewExecution(item)).toBeUndefined();
+    expect(workReadTask(item,new Map(),data.blockers?.[0])).toMatchObject({
+      stage:'blocked', delivery:{status:'none'},
+      latest_run:{[expected==='noOutput'?'no_output':'needs_input']:true},
+    });
+    expect(data.blockers?.[0].reason).toBeTruthy();
+  }
+});
+
+it.each(['Draft\nWORK_DELIVERED', ''])('keeps an unresolved Work question in control of a first turn with reply %j', summary => {
+  const item: WorkItem = {
+    id: 'work_open', title: 'Guide', projectId: '', executor: 'codex', stage: 'in_progress',
+    priority: 'none', description: '', labels: [], dueDate: '', parentId: '', createdAt: 1, updatedAt: 1,
+    runIds: ['worker'], artifacts: [], notes: [],
+    questions: [{ id: 'details', prompt: 'Which month?', options: [], status: 'open',
+      resume: { taskId: 'worker', sceneId: 'room' } }],
+  };
+  const result: WorkResult = { id: 'v1', taskId: 'worker', executor: 'codex', at: 2,
+    status: 'done', sceneId: 'room', title: item.title, summary };
+  const data: WorkData = { items: [item], results: [result], since: 1, pending: [] };
+  recordWorkExecution(item, result);
+  applyWorkOutcome(data, result, item);
+  expect(result.needsInput).toBe(true);
+  expect(result.noOutput).toBeUndefined();
+  expect(workReviewExecution(item)).toBeUndefined();
+  expect(workReadTask(item, new Map())).toMatchObject({
+    stage: 'blocked', attention: { kind: 'answer_question', id: 'details' },
+  });
+  expect(data.blockers).toBeUndefined();
+});
+
+it('treats a declined Codex edit followed by a bare denial as no output even with a delivery marker', () => {
+  const [turn] = codexDetail({
+    id: 'native', name: null, preview: '', cwd: '/a', createdAt: 1, updatedAt: 2, status: { type: 'idle' },
+    turns: [{ id: 'first', status: 'completed', startedAt: 1, completedAt: 2, items: [
+      { id: 'edit', type: 'fileChange', status: 'declined' },
+      { id: 'result', type: 'agentMessage', phase: 'final_answer', text: '拒绝访问，无法完成。\nWORK_DELIVERED' },
+    ] }],
+  }).turns!;
+  expect(turn.task.status).toBe('done');
+  expect(workTurnOutput(turn.task, turn.steps)).toEqual({ noOutput: true, summary: '拒绝访问，无法完成。' });
 });
 
 it('links criterion evidence to the reviewed plan and goal without applying acceptance to another goal', () => {

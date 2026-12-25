@@ -35,7 +35,7 @@ export async function probeWorkCLI(
     timeout,
     windowsHide: true,
   });
-  return stdout.match(/\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/)?.[0];
+  return stdout.match(/\bv?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/)?.[1];
 }
 
 export function antigravityProcessEnvironment(env: NodeJS.ProcessEnv) {
@@ -54,7 +54,11 @@ export function antigravityProcessEnvironment(env: NodeJS.ProcessEnv) {
 /** A managed CLI may be outside the user's terminal PATH. */
 export function workCLILoginCommand(program: string, args: string[] = []) {
   const command = [program, ...args];
-  if (process.platform === 'win32')
-    return '& ' + command.map((arg) => "'" + arg.replaceAll("'", "''") + "'").join(' ');
+  if (process.platform === 'win32') {
+    // PowerShell accepts typographic single quotes as delimiters too.
+    return (
+      '& ' + command.map((arg) => "'" + arg.replace(/['\u2018-\u201B]/g, '$&$&') + "'").join(' ')
+    );
+  }
   return command.map((arg) => "'" + arg.replaceAll("'", "'\\''") + "'").join(' ');
 }

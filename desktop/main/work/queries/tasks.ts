@@ -11,9 +11,11 @@ import {
   workReviewing,
   workCompletion,
   workPendingDependency,
+  workRunCheckReason,
   workGoalProgress,
   workReviewExecution,
   workRunExecution,
+  type WorkBlocker,
   type WorkItem,
   type WorkProjectRules,
   type WorkResult,
@@ -24,6 +26,7 @@ import {
   type WorkSceneProgress,
 } from '../../../shared/work/split';
 import type { WorkData } from '../items';
+import { textInputQuestions } from '../input-questions';
 import { AgentError } from '../../agent-bridge/protocol';
 import { readLiveStatus } from '../../agent-bridge/registry';
 import { workReadPage, workReadTask } from '../reads';
@@ -233,8 +236,13 @@ export async function taskReadPage(
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
   const rank = {
     answer_question: 0,
+    answer_executor: 0,
     check_dispatch: 1,
+    check_dependency: 1,
+    check_run: 1,
     inspect_blocker: 1,
+    continue_run: 2,
+    start_review: 2,
     check_delivery: 2,
     review_delivery: 3,
   };
@@ -278,7 +286,7 @@ export async function sceneProgress(
   const taskNames = new Map(data.items.map((row) => [row.id, row.title]));
   const childrenByParent = workChildrenByParent(data.items);
   const { records, scoped } = sceneWork(data, projects, scene);
-  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
+  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
   const reviews = new Map(
     data.items
       .filter(
@@ -325,6 +333,8 @@ export async function sceneProgress(
             branch: row.workspace?.branch,
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
+            progressOnly: recorded?.progressOnly,
+            check: row.activeRun?.check && workRunCheckReason(row.activeRun.check),
             status: row.activeRun
               ? recorded?.status ||
                 runStatuses.get(row.activeRun.taskId)?.status ||
@@ -334,8 +344,8 @@ export async function sceneProgress(
             reviewer:
               row.handoff?.executor ||
               (!row.projectHandoffDisabled ? project?.rules?.handoff?.executor : undefined),
-            reviewing: workReviewing(row),
-            beingReview: beingReviewState(row),
+            reviewing: workReviewing(row, data.items),
+            beingReview: beingReviewState(row, data.items),
           }
         : undefined;
     const progress =
@@ -379,7 +389,8 @@ export async function sceneProgress(
           ? workInputs(row, delivery.taskId, data.items).some((input) => input.changed)
           : undefined,
       unresolvedChecks: delivery?.reviews?.filter((check) => check.verdict !== 'pass').length,
-      decision: blockers.get(row.id),
+      decision: blockers.get(row.id)?.reason,
+      inputRequest: blockers.get(row.id)?.inputRequest,
       questions: 'questions' in row ? row.questions : undefined,
       waitingFor,
       prerequisiteId:
@@ -406,18 +417,41 @@ export async function sceneProgress(
 }
 
 export function openBlockers(data: WorkData) {
-  return (data.blockers || []).filter((row) => {
+  const visible = (data.blockers || []).flatMap<WorkBlocker>((row) => {
     if (row.checkOnly && row.taskId)
-      return data.pending.some((pending) => pending.taskId === row.taskId);
-    if (!row.itemId) return !data.pending.some((pending) => pending.taskId === row.taskId);
+      return data.pending.some(
+        (pending) =>
+          pending.taskId === row.taskId &&
+          (row.checkSubmittedAt === undefined || row.checkSubmittedAt === pending.submittedAt),
+      )
+        ? [row]
+        : [];
+    if (!row.itemId)
+      return data.pending.some((pending) => pending.taskId === row.taskId) ? [] : [row];
     const item = data.items.find((item) => item.id === row.itemId);
-    if (!item || item.stage === 'done' || item.stage === 'cancelled') return false;
-    if (row.rule) return item[row.rule]?.status === 'failed';
+    if (!item || item.stage === 'done' || item.stage === 'cancelled') return [];
+    if (row.rule) return item[row.rule]?.status === 'failed' ? [row] : [];
     if (row.launchId)
-      return (
-        item.launches?.at(-1)?.id === row.launchId &&
+      return item.launches?.at(-1)?.id === row.launchId &&
         item.launches.at(-1)?.status === (row.checkOnly ? 'unconfirmed' : 'failed')
-      );
-    return item.stage === 'blocked';
+        ? [row]
+        : [];
+    if (item.stage !== 'blocked') return [];
+    // Derive this from the receipt so saved blockers from older clients are quiet too.
+    const run = item.executions?.at(-1);
+    return run?.progressOnly && run.taskId === row.taskId
+      ? [{ ...row, progressOnly: true }]
+      : [row];
+  });
+  // Older clients only saved the text. Match the exact turn when a session was reused.
+  return visible.map((row) => {
+    if (row.inputRequest || !row.needsInput || !row.taskId || row.checkOnly) return row;
+    const run = data.items.find((item) => item.id === row.itemId)?.executions?.at(-1);
+    const result = data.results.findLast(
+      (entry) => entry.taskId === row.taskId && (!run || entry.id === run.resultId),
+    );
+    if (!result?.needsInput || result.deliveryError || result.workItemId !== row.itemId) return row;
+    const questions = result.inputQuestions ?? textInputQuestions(result.summary);
+    return questions.length ? { ...row, inputRequest: { id: row.id, questions } } : row;
   });
 }

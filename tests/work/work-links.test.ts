@@ -23,6 +23,18 @@ describe('Work conversation references', () => {
     expect(workTaskReferences(text).map(({ id, index }) => [id, text.slice(index, index + id.length)])).toEqual(ids.map(id => [id, id]));
     for (const invalid of [ids[0].slice(0, -1), ids[1] + '0', 'prefix_' + ids[2], ids[0] + '-suffix', 'sub_agent', ids[1].slice(12)]) expect(workTaskReferences(invalid)).toEqual([]);
   });
+  it.each(['claude', 'gemini', 'agv', 'claude_history', 'gemini_history_0123456789abcdef', 'agv_local'])('opens %s session references from a chat message', prefix => {
+    const id = ids[1].replace('codex', prefix);
+    expect(workTaskReferences(id)).toEqual([{id, index:0}]);
+    expect(placeFromURL('beings://work/' + id)).toMatchObject({ view: 'work', id });
+    expect(render('继续 ' + id)).toContain(`data-work-task="${id}"`);
+    expect(workTaskReferences(id.slice(0, -1) + ' ' + id + '-suffix')).toEqual([]);
+  });
+  it('only links imported sessions with their own agent and complete project hash', () => {
+    for (const prefix of ['agv_history', 'claude_local', 'gemini_history', 'gemini_history_0123456789abcde']) {
+      expect(workTaskReferences(ids[1].replace('codex', prefix))).toEqual([]);
+    }
+  });
   it.each(ids)('accepts only the specific local Work destination for %s', id => {
     expect(placeFromURL(`beings://work/${id}`)).toEqual({ view: 'work', id });
     expect(validPlaceTarget({ view: 'work', id })).toBe(true);

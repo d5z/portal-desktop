@@ -53,8 +53,15 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   app.api.diagnostics = async () => ({version:'0.1.11',platform:'darwin',build:'fixture',pid:123,startedAt:Date.now(),checks:[{status:'ok',name:'本机配置',detail:'读取正常'}]});
   app.api.connectionDefaults = async () => ({portalName:'fixture',workspace:'/fixture'});
   const fetchFixture = window.fetch.bind(window);
-  window.fetch = (url, init) => String(url).startsWith('beings://chat/')
-    ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
+  window.fetch = (url, init) => {
+    if (String(url) === 'beings://desktop/api/work/agents' && (!init?.method || init.method === 'GET'))
+      return Promise.resolve(Response.json([
+        {id:'internal',name:'内置 Subagent',available:true,updateMode:'off'},
+        {id:'codex',name:'Codex',available:true,source:'external',enabled:true,command:'codex'},
+      ]));
+    return String(url).startsWith('beings://chat/')
+      ? fetchFixture(new URL(new URL(String(url)).pathname, location.origin), init) : fetchFixture(url,init);
+  };
   app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium',inherit_model:false,api_key_configured:true});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
   window.fixtureApp = app;
@@ -132,8 +139,16 @@ try {
     await settings.waitFor({state:'visible'});
     const bounds = await settings.boundingBox();
     const closeBounds = await page.locator('#close-client-settings').boundingBox();
-    for (const tab of ['外观与阅读','通用','Portal']) {
+    for (const tab of ['外观与阅读','通用','Portal','智能体']) {
       await settings.getByRole('tab',{name:tab,exact:true}).click();
+      if (tab === '智能体') {
+        const panel = settings.getByRole('tabpanel',{name:tab,exact:true});
+        await panel.getByRole('button',{name:/Codex/,expanded:false}).click();
+        assert.equal(await panel.getByText('独立终端设置',{exact:true}).count(),0);
+        await panel.locator('summary').filter({hasText:'程序路径'}).click();
+        await panel.getByRole('button',{name:'选择文件',exact:true}).waitFor();
+        assert.equal(await panel.evaluate(el=>el.scrollWidth>el.clientWidth),false);
+      }
       assert.deepEqual(await settings.boundingBox(),bounds,'Settings tabs must not resize or recenter the shell');
       assert.deepEqual(await page.locator('#close-client-settings').boundingBox(),closeBounds);
     }
@@ -150,8 +165,8 @@ try {
     await page.screenshot({path:'test-results/muse-connections.png'});
     // All categories expose controls directly; longer sections expand in place.
     const destinations = [
-      ['执行器连接','#settings-tab-work-agents','agents'],
-      ['模型','#subagent-enabled-input','models'],
+      ['智能体','#settings-tab-work-agents','agents'],
+      ['模型','#settings-panel-models','models'],
       ['Portal','#portal-settings-page','portal'],
       ['Town','#town-auth-form','town'],
       ['外观与阅读','#show-reasoning','appearance'],
@@ -169,7 +184,7 @@ try {
         assert.deepEqual(await settings.locator('#close-client-settings').boundingBox(),closeBounds);
         assert.equal(await page.evaluate(()=>window.fixtureApp.view),workspace);
         assert.equal(await settings.evaluate(node=>node.scrollWidth>node.clientWidth),false);
-        assert.equal(await settings.getByRole('button',{name:'回退',exact:true}).count(),0);
+        assert.equal(await settings.getByRole('button',{name:'返回'+category,exact:true}).count(),0);
         if (kind==='being') assert.equal(await settings.locator('#workspace-input, #subagent-enabled-input').count(),0);
         if (kind==='portal') {
           const summary=settings.locator('.settings-disclosure > summary').filter({hasText:'本机配置'});
@@ -193,7 +208,7 @@ try {
           await current.getByRole('button',{name:'更换',exact:true}).click();
           await settings.getByLabel('模型名称',{exact:true}).waitFor();
           assert.equal(await current.count(),0);
-          await settings.getByRole('button',{name:'回退',exact:true}).click();
+          await settings.getByRole('button',{name:'返回'+category,exact:true}).click();
           await current.getByRole('heading',{name:'local-fixture',exact:true}).waitFor();
         }
         if (kind==='general') {
@@ -203,7 +218,7 @@ try {
           await settings.locator('#open-diagnostics').click();
         }
         await settings.locator('.settings-inline-body').evaluate(node=>{node.scrollTop=0;});
-        await page.screenshot({path:`test-results/inline-settings-${kind}-${viewport.width}.png`});
+        await page.screenshot({path:`test-results/inline-settings-${kind}-${viewport.width}.png`,scale:'css'});
       }
     }
     await page.setViewportSize({width:1440,height:960});
@@ -330,7 +345,7 @@ try {
   }
   if (process.env.PORTAL_LAYOUT_SETTINGS_ONLY === '1') {
     assert.deepEqual(errors,[]);
-    console.log('PASS: stable settings bounds, close target, viewport containment and Escape dismissal.');
+    console.log('PASS: stable settings bounds, agent configuration, close target, viewport containment and Escape dismissal.');
     break testRun;
   }
   await page.evaluate(()=>{const app=window.fixtureApp;app.updates.state={phase:'available',currentVersion:'0.1.7',latestVersion:'0.1.8'};app.changed();});

@@ -71,7 +71,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   const [tabQuery, setTabQuery] = useState('');
   const normalizedTabQuery = tabQuery.trim().toLocaleLowerCase();
   const visibleSettingsTabs = normalizedTabQuery
-    ? settingsTabs.filter((item) => item.label.toLocaleLowerCase().includes(normalizedTabQuery))
+    ? settingsTabs.filter((item) =>
+        (item.id === 'work-agents' ? item.label + ' ' + t('agentKeywords') : item.label)
+          .toLocaleLowerCase()
+          .includes(normalizedTabQuery),
+      )
     : settingsTabs;
   const route = app.settingsRoute;
   const [connectorDetail, setConnectorDetail] = useState<SettingsDetail | null>(null);
@@ -536,6 +540,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
             >
               {open && activeTab === 'work-agents' && (
                 <WorkAgentSettings
+                  key={app.snapshot?.settings.endpoint}
                   app={app}
                   endpoint={app.snapshot?.settings.hasToken ? app.snapshot.settings.endpoint : ''}
                 />

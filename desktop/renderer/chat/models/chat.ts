@@ -325,6 +325,7 @@ export interface ChatSendOptions {
   uiAction?: import('../../shared/intelligent-ui/surfaces').UIInteraction;
   uiSnapshot?: string;
   workDispatch?: { itemId: string; id: string };
+  workChoice?: string;
   themeDraftPrompt?: string;
 }
 

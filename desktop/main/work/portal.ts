@@ -34,7 +34,8 @@ export async function portalRequest(
   launch?: LaunchTransport,
 ) {
   const capability = await portalCapability(runtime);
-  if (!capability) return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
+  if (!capability || (pathname === '/api/work/checks' && capability.workChecks !== true))
+    return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
   // Only task submissions require executor policy support. Receipts and recovery
   // still have to reach the Portal that owns an earlier run.
   if (
@@ -46,6 +47,16 @@ export async function portalRequest(
     return Response.json({ error: t('portalPermissionUnsupported') }, { status: 409, headers });
   if ('modelSelection' in input && capability.modelSelection !== true)
     return Response.json({ error: t('portalModelUnsupported') }, { status: 400, headers });
+  // Older Portals reject unknown JSON fields. They still receive the readable
+  // follow-up and exact result reference in the summary.
+  if (
+    pathname === '/api/subagent/results' &&
+    capability.workReceipts !== true &&
+    'receipt' in input
+  ) {
+    const { receipt: _receipt, ...legacy } = input;
+    input = legacy;
+  }
   if (launch?.onPortalSend)
     await launch.onPortalSend(
       (typeof capability.launchAdmission === 'string' && capability.launchAdmission) || undefined,
@@ -58,10 +69,10 @@ export async function portalRequest(
     // The caller may have already received a pending receipt when Portal replies.
     signal = AbortSignal.timeout(60_000);
   }
-  const binary = input instanceof ReadableStream;
+  const binary = input instanceof ReadableStream ? input : undefined;
   const request: RequestInit & { duplex?: 'half' } = {
     method: 'POST',
-    body: binary ? input : JSON.stringify(input),
+    body: binary ?? JSON.stringify(input),
     ...(binary && { duplex: 'half' as const }),
     headers: {
       'Content-Type': binary ? 'application/octet-stream' : 'application/json',

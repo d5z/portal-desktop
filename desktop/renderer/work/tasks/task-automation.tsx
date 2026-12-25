@@ -139,11 +139,7 @@ export function TaskAutomation({
       <summary>
         <strong>{title}</strong>
         <span>
-          {rule
-            ? workRuleStatus()[rule.status]
-            : inheritedReview
-              ? t('useProjectDefault')
-              : commonText('disabled')}
+          {rule ? workRuleStatus()[rule.status] : inheritedReview ? t('useProjectDefault') : null}
         </span>
         <WorkIcon name="chevron-right" width="14" height="14" />
       </summary>
@@ -158,7 +154,7 @@ export function TaskAutomation({
         </WorkButton>
       )}
       <form onSubmit={submit} aria-label={title} data-work-rule={kind}>
-        <p>{kind === 'handoff' ? t('handoffHint') : t('wakeupHint')}</p>
+        {kind === 'wakeup' && <p>{t('wakeupHint')}</p>}
         {kind === 'wakeup' && (candidates.length > 0 || dependsOn.length > 0) && (
           <details className={styles.prerequisites}>
             <summary>

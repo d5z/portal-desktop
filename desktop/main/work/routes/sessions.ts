@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { t as subagentText } from '../../locales/subagent';
 import { submitRunRequest, type RunSubmission } from '../runs/requests';
 import { recordedTaskStatus, rootTaskId } from '../queries/tasks';
 import { pluginWorkHistory, pluginWorkSession } from '../plugin-views';
@@ -47,6 +48,7 @@ export async function sessionRequest(
     const thread = workThreads(snapshot.tasks).find((row) => row.id === id);
     const latest = thread?.tasks.at(-1);
     if (!thread || !latest) throw new AgentError(t('runSessionNotFound'), 404);
+    if (latest.historyOnly) throw new AgentError(subagentText('historyOnly'), 409);
     let resultId = native ? latest.latestTurnId : latest.id;
     if (native && !resultId) {
       // Some executors only identify individual turns in the session history.
@@ -61,7 +63,7 @@ export async function sessionRequest(
       if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
       const existing = data.items.find((item) => item.runIds.includes(id));
       if (existing) return { id: existing.id };
-      const row = workTaskList(data, [thread], true).find((row) => row.id === id);
+      const row = workTaskList(data, [thread], 'project').find((row) => row.id === id);
       if (
         !row ||
         latest.status !== 'done' ||
@@ -238,6 +240,11 @@ export async function subagentRequest(
     const snapshot = await workSnapshot(ctx);
     if (snapshot.endpoint !== runtime.endpoint || ctx.current().endpoint !== runtime.endpoint)
       throw new AgentError(t('beingChanged'), 409);
+    if (!overview && !request.headers.has('X-Work-Scene') && ctx.host.bridge)
+      snapshot.agents = snapshot.agents?.map((row) => ({
+        ...row,
+        ...ctx.host.bridge!.newSessionSettings(row.id),
+      }));
     return Response.json(overview ? snapshot.tasks.map(pluginWorkSession) : snapshot, { headers });
   }
   if (request.method !== 'POST' || !id || !action)
@@ -256,6 +263,17 @@ export async function subagentRequest(
     if (request.signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
     if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
       throw new AgentError(t('waitForRunStatus'), 409);
+    if (input.input_turn_id !== undefined) {
+      if (!task.executor || action !== 'messages' || typeof input.input_turn_id !== 'string')
+        throw new AgentError(t('invalidQuestionId'), 400);
+      // A native client can advance the thread without changing the summary's updatedAt second.
+      if (
+        task.status === 'running' ||
+        (task.latestTurnId && task.latestTurnId !== input.input_turn_id) ||
+        (await taskDetail(ctx, task, endpoint)).turns?.at(-1)?.task.id !== input.input_turn_id
+      )
+        throw new AgentError(t('answerChanged'), 409);
+    }
     if (
       input?.modelSelection !== undefined &&
       (task.executor || (action !== 'messages' && action !== 'retry'))

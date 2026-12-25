@@ -1,10 +1,10 @@
-import { TaskDirectory } from './task-directory';
+import { taskDirectory, TaskDirectoryRow } from './task-directory';
 import { BeingNotification } from '../components/being-notification';
 import { t } from '../../locales/work';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { useState } from 'react';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
-import { workStages, type WorkItem } from '../../../shared/work/domain';
+import { workDirectoryKey, workStages, type WorkItem } from '../../../shared/work/domain';
 import type { WorkProject } from '../../../shared/work/types';
 import type { WorkModel } from '../models/work';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -63,9 +63,12 @@ export function WorkTaskRunSettings({
   const workflowDisclosure = work.disclosure('task-workflow');
   const wakeup = item.wakeup;
   const projectExecutor = itemProject?.rules?.executor;
-  const availableExecutors = work.executorChoices.filter(
-    (agent) => agent.available && agent.canExecute !== false,
-  );
+  const folder = taskDirectory(work.snapshot?.workspace, itemProject?.directory, item, item);
+  const sharedFolder =
+    folder &&
+    itemProject?.directory &&
+    workDirectoryKey(folder.directory) === workDirectoryKey(itemProject.directory);
+  const availableExecutors = work.executorChoices;
   const selectedExecutor = work.canExecute(launchChoice) ? launchChoice : undefined;
   const launchExecutor =
     item.executor ||
@@ -76,7 +79,7 @@ export function WorkTaskRunSettings({
   const ready = work.canExecute(launchExecutor);
   const showDirectStart =
     item.stage === 'todo' ||
-    item.stage === 'blocked' ||
+    (item.stage === 'blocked' && !item.inputRequest) ||
     (item.stage === 'in_progress' && !item.runIds.length);
   const waitingForDependency = showDirectStart && progressWait;
   const canStart =
@@ -89,17 +92,16 @@ export function WorkTaskRunSettings({
     (!item.isolated || itemProject?.directory) &&
     !runs.some((row) => row.task && isActiveTaskStatus(row.task.status));
   const setupNotice =
-    waitingForDependency ||
-    (showDirectStart &&
-      (item.isolated && !itemProject?.directory
-        ? t('worktreeFolderRequired')
-        : !ready
-          ? item.executor
-            ? t('assignedExecutorUnavailable')
-            : availableExecutors.length
-              ? t('chooseAnotherExecutor')
-              : t('noExecutorsAvailable')
-          : ''));
+    showDirectStart &&
+    (item.isolated && !itemProject?.directory
+      ? t('worktreeFolderRequired')
+      : !ready
+        ? item.executor
+          ? t('assignedExecutorUnavailable')
+          : availableExecutors.length
+            ? t('chooseAnotherExecutor')
+            : t('noExecutorsAvailable')
+        : '');
 
   return (
     <Collapsible.Root
@@ -119,20 +121,6 @@ export function WorkTaskRunSettings({
           </Collapsible.Trigger>
         </h3>
         <Collapsible.Content>
-          <TaskDirectory
-            workspace={work.snapshot?.workspace}
-            project={itemProject?.directory}
-            fields={item}
-            item={item}
-          />
-          <BeingNotification
-            enabled={item.notifyBeing}
-            disabled={busy}
-            onChange={(notifyBeing) =>
-              void perform(() => work.items.updateTaskFields(item, { notifyBeing }))
-            }
-          />
-          <p className={styles.hint}>{t('notifyBeingHint')}</p>
           <dl className={styles.routeFacts}>
             {item.executor && (
               <div>
@@ -142,7 +130,7 @@ export function WorkTaskRunSettings({
                 </dd>
               </div>
             )}
-            {projectExecutor && (
+            {!item.executor && projectExecutor && (
               <div>
                 <dt>{t('defaultProjectExecutor')}</dt>
                 <dd>
@@ -156,56 +144,42 @@ export function WorkTaskRunSettings({
                 <dd>{item.modelSelection.model}</dd>
               </div>
             )}
-            {itemProject && (
-              <div>
-                <dt>{t('defaultProjectFolder')}</dt>
-                <dd>
-                  {itemProject.directory ? (
-                    <details className={styles.routeFolder}>
-                      <summary className={styles.detailDisclosure} title={itemProject.directory}>
-                        <WorkIcon name="folder" width="16" height="16" />
-                        <span>
-                          {itemProject.directory.split(/[\\/]/).filter(Boolean).at(-1) ||
-                            itemProject.directory}
-                        </span>
-                        <WorkIcon name="chevron-right" width="14" height="14" />
-                      </summary>
-                      <p>{itemProject.directory}</p>
-                    </details>
-                  ) : (
-                    t('noFolderLinked')
-                  )}
-                </dd>
-                <dd className={styles.routeAction}>
-                  {itemProject.directory ? (
-                    <button type="button" onClick={() => copyDirectory(itemProject.directory!)}>
-                      {t('copyProjectPath')}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => attachProjectDirectory(itemProject.id)}>
+            {folder && (
+              <TaskDirectoryRow
+                {...folder}
+                copyDirectory={copyDirectory}
+                copyLabel={
+                  sharedFolder
+                    ? t('copyProjectPath')
+                    : item.isolated
+                      ? t('copyWorktreePath')
+                      : t('copyFolder')
+                }
+              />
+            )}
+            {itemProject &&
+              !sharedFolder &&
+              (itemProject.directory ? (
+                <TaskDirectoryRow
+                  label={t('projectFolder')}
+                  directory={itemProject.directory}
+                  copyLabel={t('copyProjectPath')}
+                  copyDirectory={copyDirectory}
+                />
+              ) : (
+                <div>
+                  <dt>{t('projectFolder')}</dt>
+                  <dd>
+                    <WorkButton
+                      compact
+                      icon="folder"
+                      onClick={() => attachProjectDirectory(itemProject.id)}
+                    >
                       {t('linkFolder')}
-                    </button>
-                  )}
-                </dd>
-              </div>
-            )}
-            {item.isolated && (
-              <div>
-                <dt>{t('taskWorktree')}</dt>
-                <dd>
-                  <span className={styles.branchName} title={item.workspace?.directory}>
-                    {item.workspace?.branch || t('createdOnTheFirstRun')}
-                  </span>
-                </dd>
-                {item.workspace && (
-                  <dd className={styles.routeAction}>
-                    <button type="button" onClick={() => copyDirectory(item.workspace!.directory)}>
-                      {t('copyWorktreePath')}
-                    </button>
+                    </WorkButton>
                   </dd>
-                )}
-              </div>
-            )}
+                </div>
+              ))}
             {prerequisites.length > 0 && (
               <div>
                 <dt>{t('prerequisites')}</dt>
@@ -235,8 +209,16 @@ export function WorkTaskRunSettings({
               </div>
             )}
           </dl>
+          <BeingNotification
+            enabled={item.notifyBeing}
+            disabled={busy}
+            onChange={(notifyBeing) =>
+              void perform(() => work.items.updateTaskFields(item, { notifyBeing }))
+            }
+          />
           <div className={styles.planActions} role="group" aria-label={t('taskExecutionActions')}>
             <WorkButton
+              compact
               variant="secondary"
               icon="settings"
               disabled={busy}
@@ -245,6 +227,7 @@ export function WorkTaskRunSettings({
               {t('configureExecutorAndEnvironment')}
             </WorkButton>
             <WorkButton
+              compact
               variant="secondary"
               icon="delegate"
               title={t('draftPlanHint')}
@@ -314,6 +297,7 @@ export function WorkTaskRunSettings({
           {!!item.runGroups?.length && <WorkGroupRuns key={item.id} work={work} item={item} />}
           <WorkTaskExecutionDetails
             sessions={runs}
+            taskFolder={folder?.directory}
             activeId={activeSession?.id}
             work={work}
             copyDirectory={copyDirectory}

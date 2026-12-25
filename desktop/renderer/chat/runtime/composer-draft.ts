@@ -236,6 +236,7 @@ export function createComposerDraft(
           sendOptions.uiSnapshot ??
           state.intelligentUISnapshots?.[state.currentScene.sceneId || 'global'],
         workDispatch: sendOptions.workDispatch,
+        workChoice: sendOptions.workChoice,
         themeDraftPrompt:
           sendOptions.themeDraftPrompt ??
           (filesOverride ? undefined : state.composer.themeDraftPrompt),
@@ -251,6 +252,7 @@ export function createComposerDraft(
   ) {
     try {
       if (sendOptions.feedbackDraftId) return feedbackGuide;
+      if (sendOptions.workChoice) return sendOptions.workChoice;
       const error = computerUseError(text, state);
       if (error) {
         addMessage('system', error);

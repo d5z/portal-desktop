@@ -27,6 +27,7 @@ import {
 } from '../../shared/work/transport';
 import { briefBytes, checkWorkFiles, followUpBytes } from '../../shared/work/attachments';
 import { workCommandPayload, workCommands } from './commands';
+import { isChoiceGrant } from './delegation';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
 import { workSnapshot, taskDetail } from './queries/snapshot';
@@ -245,7 +246,9 @@ export async function workContext(
       throw new AgentError(t('selectBeingProject'), 404);
     if (starting && ['workdir', 'directory', 'cwd'].some((key) => Object.hasOwn(input, key)))
       throw new AgentError(t('fileLaunchDirectory'), 400);
-    const executor = starting ? input.executor || 'internal' : task?.executor || 'internal';
+    const executor = starting
+      ? input.executor || 'internal'
+      : task?.runtimeExecutor || task?.executor || 'internal';
     const agent = snapshot.agents?.find((row) => row.id === executor);
     const mode = agent?.capabilities?.attachments;
     const steering = command === 'steer-with-files';
@@ -345,6 +348,9 @@ export async function workContext(
       throw new AgentError(t('questionUseAnswer'), 400);
     if (command === 'answer' && !Object.hasOwn(input, 'id'))
       throw new AgentError(t('questionIdRequired'), 400);
+    // A delegated answer must come from the conversation that received the grant.
+    if (command === 'answer' && isChoiceGrant(input.id) && !sceneId)
+      throw new AgentError(t('currentConversationRequired'), 409);
     let commandScene = sceneId;
     if (!commandScene && input.scene_id !== undefined) {
       if (typeof input.scene_id !== 'string' || !ctx.host.sceneIds().includes(input.scene_id))
