@@ -18,7 +18,7 @@ Web 根据部署生成的 `web-config.json` 中的 `environment` 核对账号站
 4. 业务读写、文件、模型和聊天流使用 `/v1/me` 下的已授权接口，携带当前会话的 `X-Being-Expected-User`。不得自行设置 Origin 或添加 Bearer。账号切换后停止原账号的请求并重新确认会话。
 5. 收到 `reauthentication_required` 时用 `POST /auth/session/reauthenticate` 完成复核，用户确认后手动重试。退出使用 `POST /auth/session/logout`。两者都校验预期用户。
 
-创建飞书应用（`PUT /v1/me/feishu-bot`，`action=begin`）收到 `403 reauthentication_required` 时，Web 和 Desktop 均在详情页提示。Web 由用户点击「确认身份」发起复核，不自动重放创建请求。
+创建飞书应用（`PUT /v1/me/feishu-bot`，`action=begin`）失败时，Web 和 Desktop 仅用 Toast 提示。Web 在创建前核对账号和提交创建请求时仍检查服务端响应，遇到 `reauthentication_required` 不弹出密码框、不自动重试。只有获取到有效的 `verification_url` 才会打开飞书。
 
 ## 云电脑
 

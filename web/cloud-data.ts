@@ -139,7 +139,7 @@ export function webCloudData(connection: WebConnection): CloudDataSource {
       const key = crypto.randomUUID();
       const response = await (
         account
-          ? portalResponse(account.portal, path, signal, account.user, body, method, key)
+          ? portalResponse(account.portal, path, signal, account.user, body, method, { key })
           : homeResponse(path, signal, method, body, key)
       ).catch(privacyError);
       const accepted = response?.status === 202 && progress(await response.json());

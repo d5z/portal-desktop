@@ -8,6 +8,7 @@ import { feishuBotPath, parseFeishuBot, validFeishuRequest } from '../desktop/sh
 import type { BotToolAPI } from '../desktop/renderer/connectors/hooks/use-connector-tools';
 import { toolKey } from '../desktop/renderer/connectors/models/catalog';
 import type { WebConnection } from './connection';
+import type { PortalRequestOptions } from './portal';
 import { appIdentity, appRequest } from './home';
 
 const toolsPath = (id: string) =>
@@ -23,9 +24,9 @@ export function createFeishuClient(
   const context = { endpoint: connection.endpoint, account, session, canWriteFiles: false };
   // Home scopes the chat through /me. Bot commands echo the ID from the bot resource.
   let botBeingId: string | undefined;
-  async function verify(signal: AbortSignal) {
+  async function verify(signal: AbortSignal, options?: PortalRequestOptions) {
     signal.throwIfAborted();
-    const me = await appIdentity(connection, signal);
+    const me = await appIdentity(connection, signal, options);
     signal.throwIfAborted();
     if (me.user.id !== account || me.being?.id !== profile)
       throw Object.assign(new Error(), { code: 'home_session_changed' });
@@ -43,13 +44,16 @@ export function createFeishuClient(
       const signal = child ? AbortSignal.any([lifetime, child]) : lifetime;
       signal.throwIfAborted();
       if (current !== context || path !== feishuBotPath) throw new Error();
+      let options: PortalRequestOptions | undefined;
       if (method === 'PUT') {
         if (!validFeishuRequest(body)) throw new Error();
         if (body.expected_being_id !== botBeingId)
           throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
-        await verify(signal);
+        // Creation errors stay in the bot detail, including errors from the identity check.
+        if (body.action === 'begin') options = { promptOnReauth: false };
+        await verify(signal, options);
       } else if (method !== 'GET' || body !== undefined) throw new Error();
-      const bot = parseFeishuBot(await appRequest(connection, path, signal, method, body));
+      const bot = parseFeishuBot(await appRequest(connection, path, signal, method, body, options));
       if (!bot) throw new Error();
       if (method === 'GET') await verify(signal);
       if (botBeingId !== undefined && bot.being_id !== botBeingId)

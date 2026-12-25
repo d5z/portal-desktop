@@ -5,6 +5,7 @@ import { t } from '../../locales/home';
 import { t as common } from '../../shared/locales/common';
 import { useConfirmation } from '../../shared/components/confirmation-dialog';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
+import { Toast } from '../../shared/components/toast';
 import { Icon } from '../../shared/icons/icon';
 import type { FeishuEntry } from '../models/catalog';
 import { feishuStatus } from '../models/feishu';
@@ -57,7 +58,6 @@ export function FeishuDetail({
   sessionVersion,
   back,
   openBrowser,
-  verifyAccount,
 }: {
   kit: FeishuEntry;
   resources: ConnectorResources;
@@ -65,9 +65,8 @@ export function FeishuDetail({
   sessionVersion?: () => number | undefined;
   back?: ReactNode;
   openBrowser?: (url: string) => Promise<void>;
-  verifyAccount?: () => void;
 }) {
-  const { bot, run, busy, error, clearError, toolError, refresh, request, timedOut, openPage } =
+  const { bot, run, busy, error, toolError, refresh, request, timedOut, openPage } =
     useFeishuBot(resources, openBrowser);
   const { confirm, dialog } = useConfirmation();
   const [manual, setManual] = useState(false);
@@ -210,28 +209,16 @@ export function FeishuDetail({
           <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
         </button>
       </header>
-      {error?.kind ? (
-        <div className={styles.note + ' ' + styles.actions} role="status">
-          <span>{error.message}</span>
-          {error.kind === 'verify' && verifyAccount && (
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => {
-                clearError();
-                verifyAccount();
-              }}
-            >
-              {t('fsVerifyAccount')}
-            </button>
-          )}
-        </div>
-      ) : (
-        error && (
-          <p role="alert" className="form-error">
-            {error.message}
-          </p>
-        )
+      {error?.kind === 'toast' ? (
+        <Toast id="feishu-create-toast" message={error.message} tone="error" />
+      ) : error?.kind === 'restricted' ? (
+        <p className={styles.note} role="status">
+          {error.message}
+        </p>
+      ) : error && (
+        <p role="alert" className="form-error">
+          {error.message}
+        </p>
       )}
       {setup && (
         <section className={styles.setup}>

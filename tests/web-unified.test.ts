@@ -1,7 +1,8 @@
 import { afterEach, it, expect, vi } from 'vitest';
 import { webCloudData } from '../web/cloud-data';
 import { parseDeployment } from '../web/deployment';
-import { login, portalConnection, portalRequest, requestVerification } from '../web/portal';
+import { login, portalConnection, portalRequest } from '../web/portal';
+import { createFeishuClient } from '../web/feishu';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 
 const settings = {
@@ -107,30 +108,47 @@ it('pins the issuer, callback and client before navigating', async () => {
   await expect(login(portal, signal)).rejects.toThrow();
   expect(assign).toHaveBeenCalledTimes(1);
 });
-it('defers verification only for Feishu creation and never replays the write', async () => {
+it('reports Feishu creation failures without a password prompt or a replay', async () => {
   const events = vi.fn();
   const error = 'reauthentication_required';
-  const fetch = vi.fn(async () => Response.json({ error }, { status: 403 }));
+  const signal = AbortSignal.timeout(3000);
+  const connection = {
+    portalAccount: { portal, user: 'user' },
+    endpoint: 'being',
+    beingId: 'b',
+    name: 'name',
+    api: '',
+    token: '',
+    relaySecret: '',
+  };
+  const { resources } = createFeishuClient(connection, 'user', 'profile', 1, signal);
+  const context = await resources.context();
+  let rejectIdentity = false;
+  const writes: string[] = [];
   vi.stubGlobal('window', { dispatchEvent: events });
-  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith('/v1/me') && !rejectIdentity)
+      return Response.json({ user: { id: 'user' }, being: { being_id: 'b', id: 'profile' } });
+    if (url.pathname.endsWith(feishuBotPath) && init.method === 'GET')
+      return Response.json({ state: 'not_connected', being_id: 'bot' });
+    if (init.method === 'PUT') writes.push(JSON.parse(String(init.body)).action);
+    return Response.json({ error }, { status: 403 });
+  });
+  await resources.request(context, feishuBotPath);
   const write = (action: string) =>
-    portalRequest(
-      portal,
-      feishuBotPath,
-      AbortSignal.timeout(3000),
-      'user',
-      { expected_being_id: 'bot', action },
-      'PUT',
-    );
+    resources.request(context, feishuBotPath, 'PUT', { expected_being_id: 'bot', action });
   await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(['begin']);
+  rejectIdentity = true;
+  await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(['begin']);
   expect(events).not.toHaveBeenCalled();
-  requestVerification(portal, 'user');
+  rejectIdentity = false;
+  await expect(write('unlink')).rejects.toMatchObject({ status: 403, code: error });
+  expect(events).toHaveBeenCalledTimes(1);
   expect(events).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'being-reauthenticate', detail: { portal, user: 'user' } }),
   );
-  expect(fetch).toHaveBeenCalledTimes(1);
-  await expect(write('unlink')).rejects.toMatchObject({ status: 403, code: error });
-  expect(events).toHaveBeenCalledTimes(2);
 });
 
 it('uses one client for session, API, models and streaming without replaying a sensitive write', async () => {

@@ -14,7 +14,7 @@ export function useFeishuBot(
   const [bot, setBot] = useState<FeishuBot>();
   const [error, setError] = useState<{
     message: string;
-    kind?: 'restricted' | 'verify';
+    kind?: 'restricted' | 'toast';
   }>();
   const [busy, setBusy] = useState(false);
   const [toolError, setToolError] = useState('');
@@ -23,6 +23,12 @@ export function useFeishuBot(
   const lifetime = useRef<AbortController | null>(null);
   const context = useRef<ConnectorContext | undefined>(undefined);
   const flight = useRef(false);
+
+  useEffect(() => {
+    if (error?.kind !== 'toast') return;
+    const timer = setTimeout(() => setError(undefined), 4500);
+    return () => clearTimeout(timer);
+  }, [error]);
 
   // All operations, including short-lived verification and tool previews, belong to this detail.
   const request = useMemoizedFn(
@@ -106,21 +112,13 @@ export function useFeishuBot(
       return result;
     } catch (e) {
       if (signal.aborted) return;
-      const failure = e && typeof e === 'object' ? e : {};
-      const code = 'code' in failure ? failure.code : undefined;
-      if (
-        action === 'begin' &&
-        code === 'reauthentication_required' &&
-        'status' in failure &&
-        failure.status === 403
-      ) {
-        setError({ kind: 'verify', message: t('fsCreateVerify') });
-        return;
-      }
-      setError({
-        kind: !action && botAccessDenied(e) ? 'restricted' : undefined,
-        message: feishuError(e),
-      });
+      const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+      if (action === 'begin') setError({ kind: 'toast', message: feishuError(e, action) });
+      else
+        setError({
+          kind: !action && botAccessDenied(e) ? 'restricted' : undefined,
+          message: feishuError(e),
+        });
       if (!action || code === 'feishu_bot_changed' || code === 'home_session_changed')
         setBot(undefined);
     } finally {
@@ -143,13 +141,15 @@ export function useFeishuBot(
       return;
     }
     setError(undefined);
+    const openFailed = () =>
+      setError({ kind: page === 'create' ? 'toast' : undefined, message: t('fsOpenFailed') });
     try {
       if (openBrowser) await openBrowser(target);
       else if (tab && !tab.closed) tab.location.replace(target);
-      else setError({ message: t('fsOpenFailed') });
+      else openFailed();
     } catch {
       tab?.close();
-      if (!signal.aborted) setError({ message: t('fsOpenFailed') });
+      if (!signal.aborted) openFailed();
     }
   };
 
@@ -181,16 +181,5 @@ export function useFeishuBot(
     };
   }, [bot?.state, refresh, timedOut]);
 
-  return {
-    bot,
-    busy,
-    error,
-    clearError: () => setError(undefined),
-    toolError,
-    run,
-    request,
-    refresh,
-    timedOut,
-    openPage,
-  };
+  return { bot, busy, error, toolError, run, request, refresh, timedOut, openPage };
 }

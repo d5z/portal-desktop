@@ -32,7 +32,7 @@ function clientHeaders(portal: Portal, user?: string) {
   if (user) headers.set('X-Being-Expected-User', user);
   return headers;
 }
-export function requestVerification(portal: Portal, user?: string) {
+function requestVerification(portal: Portal, user?: string) {
   if (user)
     window.dispatchEvent(new CustomEvent('being-reauthenticate', { detail: { portal, user } }));
 }
@@ -74,6 +74,8 @@ export class PortalError extends Error {
     super('Portal ' + status);
   }
 }
+export type PortalRequestOptions = { key?: string; promptOnReauth?: boolean };
+
 export async function portalResponse(
   portal: Portal,
   path: string,
@@ -81,7 +83,7 @@ export async function portalResponse(
   user?: string,
   body?: unknown,
   method = body ? 'POST' : 'GET',
-  key?: string,
+  { key, promptOnReauth = true }: PortalRequestOptions = {},
 ) {
   const url = apiURL(portal, path);
   if (!user && path !== '/auth/session' && path !== '/auth/session/login')
@@ -103,18 +105,8 @@ export async function portalResponse(
   if (response.status === 401 && path === '/auth/session') return null;
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    if (data?.error === 'reauthentication_required') {
-      // The bot detail lets the user choose when to verify after a rejected creation.
-      const deferToBotDetail =
-        response.status === 403 &&
-        path === feishuBotPath &&
-        method === 'PUT' &&
-        typeof body === 'object' &&
-        body !== null &&
-        'action' in body &&
-        body.action === 'begin';
-      if (!deferToBotDetail) requestVerification(portal, user);
-    }
+    if (promptOnReauth && data?.error === 'reauthentication_required')
+      requestVerification(portal, user);
     const code = path === feishuBotPath ? (data?.error?.code ?? data?.error) : data?.error;
     throw new PortalError(response.status, typeof code === 'string' ? code : undefined);
   }

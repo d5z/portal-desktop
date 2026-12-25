@@ -38,12 +38,14 @@ export function botAccessDenied(error: unknown) {
   );
 }
 
-export function feishuError(error: unknown, read?: FeishuReadTool) {
+export function feishuError(error: unknown, operation?: FeishuReadTool | 'begin') {
   if (botAccessDenied(error)) return t('fsAccessHint');
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
     case 'feishu_bot_permission_denied':
-      return read ? t('fsScope', { scope: scopes[read] }) : t('fsDenied');
+      return operation && operation !== 'begin'
+        ? t('fsScope', { scope: scopes[operation] })
+        : t('fsDenied');
     case 'feishu_bot_no_being':
       return t('fsNoBeing');
     case 'home_session_changed':
@@ -60,6 +62,7 @@ export function feishuError(error: unknown, read?: FeishuReadTool) {
     case 'feishu_bot_unavailable':
       return t('fsUnavailable');
     default:
-      return read ? t('fsReadFailed') : t('fsError');
+      if (operation === 'begin') return t('fsCreateFailed');
+      return operation ? t('fsReadFailed') : t('fsError');
   }
 }

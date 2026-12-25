@@ -1,7 +1,7 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { appMethods, computerMethod } from './app-routes';
-import { PortalError, portalFileContent, portalRequest } from './portal';
+import { PortalError, portalFileContent, portalRequest, type PortalRequestOptions } from './portal';
 import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
 import {
@@ -108,10 +108,22 @@ export async function identity(connection: WebConnection, signal: AbortSignal) {
   return { ...me, computer_enabled: me.computer_enabled && computerAvailable(me.lifecycle) };
 }
 
-export async function appIdentity(connection: WebConnection, signal: AbortSignal) {
+export async function appIdentity(
+  connection: WebConnection,
+  signal: AbortSignal,
+  options?: PortalRequestOptions,
+) {
   const account = connection.portalAccount;
   if (!account) return identity(connection, signal);
-  const me = await portalRequest(account.portal, '/v1/me', signal, account.user);
+  const me = await portalRequest(
+    account.portal,
+    '/v1/me',
+    signal,
+    account.user,
+    undefined,
+    'GET',
+    options,
+  );
   if (
     !connection.beingId ||
     me?.user?.id !== account.user ||
@@ -139,12 +151,13 @@ export function appRequest<T>(
   signal: AbortSignal,
   method = 'GET',
   body?: unknown,
+  options?: PortalRequestOptions,
 ): Promise<T> {
   const account = connection.portalAccount;
   if (!account) return homeRequest<T>(path, signal, method, body);
   if (!appMethods(path.split('?')[0]).some((allowed) => allowed === method))
     throw Error(t('homeUnavailable'));
-  return portalRequest(account.portal, path, signal, account.user, body, method);
+  return portalRequest(account.portal, path, signal, account.user, body, method, options);
 }
 
 export async function catalog(connection: WebConnection, signal: AbortSignal, query: string) {
@@ -272,7 +285,7 @@ export function computerRequest<T>(
   if (computerMethod(path) !== method) throw Error(t('homeUnavailable'));
   const account = connection.portalAccount;
   return account
-    ? portalRequest(account.portal, path, signal, account.user, body, method, key)
+    ? portalRequest(account.portal, path, signal, account.user, body, method, { key })
     : homeRequest<T>(path, signal, method, body, key);
 }
 

@@ -4,11 +4,13 @@ import { useLayoutEffect, useRef } from 'react';
 import styles from './toast.module.scss';
 
 export function Toast({
+  id = 'toast',
   message,
   copied,
   tone,
   quiet,
 }: {
+  id?: string;
   message: string;
   copied?: boolean;
   tone?: 'error' | 'sync' | 'warning';
@@ -25,7 +27,7 @@ export function Toast({
   return (
     <div
       ref={ref}
-      id="toast"
+      id={id}
       className={quiet ? `${styles.root} ${styles.quiet}` : styles.root}
       popover="manual"
       data-tone={tone}

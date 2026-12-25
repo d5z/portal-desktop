@@ -20,11 +20,10 @@ export const messages = {
     zh: '飞书拒绝了读取。请检查应用权限 {scope}。',
   },
   fsAccessRestricted: { en: 'Bot access restricted', zh: '机器人权限受限' },
-  fsCreateVerify: {
-    en: 'Verify your Being account, then try creating the Feishu app again.',
-    zh: '请先确认 Being 账号身份，再点击「创建飞书应用」。',
+  fsCreateFailed: {
+    en: 'Could not create the Feishu app. Try again later.',
+    zh: '暂时无法创建飞书应用，请稍后重试。',
   },
-  fsVerifyAccount: { en: 'Verify account', zh: '确认身份' },
   fsAccessHint: {
     en: 'This session does not have permission to manage Feishu bots. Contact your administrator to request access.',
     zh: '当前登录会话没有管理飞书机器人的权限。请联系管理员开通。',
