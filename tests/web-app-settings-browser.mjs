@@ -41,6 +41,7 @@ try {
       being: { id: 'profile', being_id: 'chat-id', display_name: 'Demo' },
     },
     '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/heart': { configured: true, heart_being_id: 'heart-id' },
     '/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
     '/v1/me/first-use': { being_id: 'chat-id', version: '1', requires_read: false },
     '/v1/me/app-catalog': {
@@ -110,7 +111,15 @@ try {
         },
       });
     }
-    if (url.origin !== origin) return route.abort();
+    const echo = url.origin === 'https://echo.beings.town' && path.startsWith('/heart-id/');
+    const headers = {
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Headers': 'X-Being-Web-Client, X-Being-Expected-User, Content-Type',
+    };
+    if (echo && request.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
+    if (!echo && url.origin !== origin) return route.abort();
+    if (echo) return route.fulfill({ headers, json: {} });
     if (path === '/web-config.json') return route.fulfill({json:{
       mode:'server', apiBase:'', portalBase:origin+'/', accountBase:origin+'/',
       homeApi:origin+'/', issuer:origin+'/oidc/',clientId:'web-test'

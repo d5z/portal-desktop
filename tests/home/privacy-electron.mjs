@@ -206,7 +206,7 @@ try {
     ],
   );
   await openTab('computer');
-  await button('电脑更多操作').click();
+  await button('云电脑更多操作').click();
   await button('清除浏览器数据').click();
   await page.getByRole('dialog').getByRole('button', { name: '清除浏览器数据' }).click();
   await page.getByText(/已预约清理/).waitFor();
@@ -217,7 +217,7 @@ try {
   });
   await button('刷新电脑状态').click();
   await button('打开浏览器').waitFor();
-  await button('电脑更多操作').click();
+  await button('云电脑更多操作').click();
   await button('清除浏览器数据').click();
   await page.getByRole('dialog').getByRole('button', { name: '清除浏览器数据' }).click();
   const cleared = page.getByText('已清除浏览器数据', { exact: true });

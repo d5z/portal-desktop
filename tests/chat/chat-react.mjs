@@ -783,17 +783,25 @@ try {
     `A reply boundary must split continuation bubbles: ${JSON.stringify(continuationReplies.slice(-4))}`);
   await post({type:'beings:reasoning-display',show:false});
   await pasteDraft('hold'); await frame.locator('#send-btn').click(); await frame.locator('#send-btn.stop').waitFor();
-  await frame.locator('.thinking-dots').waitFor();
+  const waitingButterfly = frame.locator('.thinking-bubble img');
+  await waitingButterfly.waitFor();
+  assert.ok(await waitingButterfly.evaluate(async img => {
+    await img.decode();
+    return img.currentSrc !== img.src && img.naturalWidth === 42;
+  }));
   assert.equal(await frame.locator('.run-activity').count(), 0);
   assert.equal(await frame.locator('.quiet-activity').textContent(), 'Desktop', 'Quiet progress shows the scene beside the thinking indicator');
-  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots.png'});
+  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble.png'});
   const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
   await post({type:'beings:appearance',theme:'dark'});
   await child().waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.notEqual(await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor),lightBubble);
-  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-dots-dark.png'});
+  await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble-dark.png'});
   await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await frame.locator('.thinking-dots i').first().evaluate(el => getComputedStyle(el).animationName),'none');
+  await child().waitForFunction(() => {
+    const img = document.querySelector('.thinking-bubble img');
+    return img?.complete && img.naturalWidth === 42 && img.currentSrc === img.src;
+  });
   await page.emulateMedia({reducedMotion:'no-preference'});
   await post({type:'beings:appearance',theme:'light'});
 
@@ -801,16 +809,20 @@ try {
   const thinkingSummary = frame.locator('.run-activity.running > summary');
   assert.equal(await thinkingSummary.locator('.message-scene').textContent(), 'Desktop');
   assert.equal(await chevronGap(thinkingSummary), 8, 'The chevron follows the live timer');
-  const thinkingSpinner = thinkingSummary.locator('.run-icon');
+  const thinkingIcon = thinkingSummary.locator('.run-icon img');
+  assert.ok(await thinkingIcon.evaluate(async img => {
+    await img.decode();
+    return img.currentSrc !== img.src && getComputedStyle(img.closest('.run-icon'), '::before').content === 'none';
+  }));
   const restingBackground = await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor);
-  await thinkingSpinner.hover();
+  await thinkingIcon.hover();
   assert.notEqual(await thinkingSummary.evaluate(el => getComputedStyle(el).backgroundColor), restingBackground);
-  assert.equal(await thinkingSpinner.evaluate(el => {
+  assert.equal(await thinkingIcon.evaluate(el => {
     const icon = el.getBoundingClientRect();
     const summary = el.closest('summary').getBoundingClientRect();
     return icon.left > summary.left && icon.right < summary.right &&
       Math.abs((icon.top + icon.bottom) - (summary.top + summary.bottom)) <= 2;
-  }), true, 'The spinner is centered inside the summary hover target');
+  }), true, 'The butterfly is centered inside the summary hover target');
 
   // Release the first token only after inspecting the waiting state. Sending it
   // with `thinking` made the screenshot race an intentionally removed indicator.

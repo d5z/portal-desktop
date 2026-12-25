@@ -86,12 +86,16 @@ try {
       'auth/session/callback',
       'auth/session',
       'v1/me',
-      'v1/me/heart/chat/api/llm/config',
-      'v1/me/heart/chat/api/chat/stream',
+      'v1/me/heart',
       'v1/me/computer/live-view-session',
     ]);
     context.on('response', (response) => {
       const url = new URL(response.url());
+      if (url.origin === 'https://echo.beings.town') {
+        const operation = /^\/[\w-]+\/(api\/(?:llm\/config|chat\/stream))$/.exec(url.pathname);
+        if (operation) console.log(operation[1], response.status());
+        return;
+      }
       if (url.origin !== api.origin || !url.pathname.startsWith(api.pathname)) return;
       const operation = url.pathname.slice(api.pathname.length);
       if (operations.has(operation)) console.log(operation, response.status());

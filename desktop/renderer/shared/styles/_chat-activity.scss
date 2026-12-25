@@ -123,20 +123,13 @@
   transform: rotate(90deg);
 }
 
-.run-activity.running .run-icon svg {
-  display: none;
+.thinking-butterfly {
+  display: block;
 }
 
-.run-activity.running .run-icon::before {
-  content: '';
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border: 1.5px solid var(--border);
-  border-top-color: var(--text-dim);
-  border-right-color: var(--text-dim);
-  border-radius: var(--radius-circle);
-  animation: run-spin 1s linear infinite;
+/* Center the transparent SVG canvas in the existing 16px slot without moving the timer. */
+.run-activity.running .run-icon {
+  place-content: center;
 }
 
 .run-activity[data-outcome='error'] .run-icon {
@@ -398,10 +391,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .run-activity.running .run-icon::before {
-    animation: none;
-  }
-
   :is(.run-chevron, .run-entry-disclosure, .run-entry-icon > :is(svg, .run-tool-mark)) {
     transition: none;
   }

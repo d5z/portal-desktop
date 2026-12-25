@@ -13,7 +13,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Quiet progress uses CSS only; hidden trace rows never mount their timers. */
+/* Hidden trace rows never mount their timers. */
 .quiet-activity {
   display: flex;
   align-items: center;
@@ -22,62 +22,22 @@
   margin: 8px 0 16px;
 }
 
-/* The pending row occupies exactly the same line and spacing as its first
-   prose token. Swapping the two must not move the bottom-pinned transcript. */
+/* Reserve the first reply line without stretching the 72 × 42 waiting bubble. */
 .quiet-activity:not(.needs-attention) {
-  display: block;
+  display: grid;
+  align-content: center;
+  min-height: var(--reply-min-height);
+  gap: 0;
   margin: 0 0 24px;
 }
 
 .thinking-bubble {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  min-width: var(--reply-min-width);
-  min-height: var(--reply-min-height);
-  padding: var(--reply-padding-y) var(--reply-padding-x);
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 42px;
   border-radius: var(--radius-dialog);
   background: var(--chat-reply);
-  color: var(--text-dim);
-  font-size: var(--reading-size, var(--font-body));
-  line-height: var(--lh-reading);
-}
-
-.thinking-dots {
-  display: flex;
-  gap: 5px;
-}
-
-.thinking-dots i {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: var(--radius-circle);
-  background: currentcolor;
-  animation: thinking-dot 1.4s ease-in-out infinite;
-}
-
-.thinking-dots i:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.thinking-dots i:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
-@keyframes thinking-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0);
-  }
-
-  30% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
 }
 
 .quiet-activity-notice {
@@ -85,11 +45,6 @@
   line-height: var(--lh-body);
   color: var(--text-dim);
   overflow-wrap: anywhere;
-}
-
-.thinking-bubble svg {
-  width: 18px;
-  height: 18px;
 }
 
 .quiet-activity-status-icon {
@@ -201,13 +156,6 @@
 .chat-status-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .thinking-dots i {
-    animation: none;
-    opacity: 0.65;
-  }
 }
 
 /* Quiet grouped timestamps and a selection action beside the selected passage. */

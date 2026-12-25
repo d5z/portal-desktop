@@ -10,7 +10,7 @@
 
 ## Being 名称
 
-Web 与 Desktop 从当前对话的 Heart 连接读取 `GET /api/status`，直接显示非空的 `being_name`（包括 `Being`），缺失或为空时兼容 `name`。确认收到本轮回复后重新读取名称，包括从历史补回的回复，不解析聊天正文。网关首次读取失败时，等待重连或手动刷新再重试。侧栏头像取名称首字，顶栏和资料卡显示名称。Home 会话需网关转发 `GET /v1/me/heart/chat/api/status`，不可用时保留档案名。显示名称不参与 Home 历史记录或会话路由。
+Web 与 Desktop 从当前对话的 Heart 连接读取 `GET /api/status`，直接显示非空的 `being_name`（包括 `Being`），缺失或为空时兼容 `name`。确认收到本轮回复后重新读取名称，包括从历史补回的回复，不解析聊天正文。网关首次读取失败时，等待重连或手动刷新再重试。侧栏头像取名称首字，顶栏和资料卡显示名称。状态接口不可用时保留档案名。显示名称不参与 Home 历史记录或会话路由。
 
 ## Home 服务端会话模式
 
@@ -24,7 +24,11 @@ Web 仅支持 Home 云端授权。静态构建、Vite 和 Node 站点都需要�
 | WEB_OAUTH_ISSUER | issuer | https://id.example.test/oidc/ |
 | PORTAL_WEB_CLIENT_ID | clientId | example-web |
 
-站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
+站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，账号业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
+
+所有环境的 Web 站点在账号就绪后从 Home 的 `GET /v1/me/heart` 读取已绑定的 `heart_being_id`，统一直连 `https://echo.beings.town/{heart_being_id}`。健康检查、状态、历史、活跃流、发送、停止和模型请求复用[桌面 Heart 路由表](../desktop/shared/chat/routes.ts)。Town 配对码通过同一条 `POST /api/chat/stream` 请求获取。
+
+Echo 需要识别浏览器可发送的会话 Cookie，允许站点来源携带凭据跨域访问，并支持 GET、POST、PATCH 和 `X-Being-Web-Client`、`X-Being-Expected-User`、`Content-Type` 的预检。Home 专属 Cookie 不会自动发往 Echo。
 
 普通请求、模型与 SSE 均携带 Cookie 和登记客户端。敏感操作触发密码复核，完成后手动重试。云电脑内嵌只读画面需 computer:read，浏览器原生 WS 自动携带观看 Cookie，CSP 需允许 API 的 HTTPS 和 WSS。打开独立窗口还需 computer:connect，使用短效表单和 Home 确认。
 
@@ -62,7 +66,7 @@ Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问
 
 在**设置 → 通用 → 界面语言**中选择简体中文、English 或跟随浏览器。默认按浏览器偏好顺序选择支持的语言，均不匹配时使用英文。浏览器将偏好保存在本站的 `town.language` 中。页面、聊天帧和同站点的其他标签页会立即同步，无需刷新，未发送的草稿会保留。桌面客户端独立保存偏好。
 
-宽屏左栏顶部的 Being 头像可返回主对话，中间显示对话、搜索和已固定的入口。点击「更多功能」可固定或取消固定常用入口，固定顺序保存在当前浏览器。左下角菜单提供设置、对话与帮助和退出登录。点击菜单外部（包括聊天区）可收起菜单。「关于 Being」在「对话与帮助」中。设置以弹窗打开，可搜索分类，按 Esc 先清空搜索，再关闭弹窗。Web 不提供事项、本机 Portal 或悬浮输入。外观与阅读支持跟随系统、主题预设、导入导出、字号、思考过程和每次加载的历史条数。已导入的颜色和字体仍然生效，暂时隐藏手动编辑入口。「设置 → 模型」在 Home 登录后先验证账号和 Being，再读取 Home 的 `portal/api/v1/me/heart/chat/api/llm/config`。仅当接口返回可用配置时展示编辑器。Home 需支持同路径下的 config（GET、PATCH）、routes 和 models（GET）、keys（POST），静态站点还需要对应方法的跨域预检。每次写入前重新核对身份。本机 subagent 在桌面端配置，手机设置页隐藏此入口。应用通过当前登录方式访问 Home。
+宽屏左栏顶部的 Being 头像可返回主对话，中间显示对话、搜索和已固定的入口。点击「更多功能」可固定或取消固定常用入口，固定顺序保存在当前浏览器。左下角菜单提供设置、对话与帮助和退出登录。点击菜单外部（包括聊天区）可收起菜单。「关于 Being」在「对话与帮助」中。设置以弹窗打开，可搜索分类，按 Esc 先清空搜索，再关闭弹窗。Web 不提供事项、本机 Portal 或悬浮输入。外观与阅读支持跟随系统、主题预设、导入导出、字号、思考过程和每次加载的历史条数。已导入的颜色和字体仍然生效，暂时隐藏手动编辑入口。「设置 → 模型」在 Home 登录后先验证账号和 Being，再读取 Echo 的 `/api/llm/config`。仅当接口返回可用配置时展示编辑器。Echo 需支持同路径下的 config（GET、PATCH）、routes 和 models（GET）、keys（POST），静态站点还需要对应方法的跨域预检。每次写入前重新核对身份。本机 subagent 在桌面端配置，手机设置页隐藏此入口。应用通过当前登录方式访问 Home。
 
 网页版与桌面端首次使用时跟随系统明暗设置，也可在「外观与阅读」中选择浅色、深色、晨雾、夜海、霞光或鎏金。晨雾与霞光使用浅色界面，夜海与鎏金使用深色界面。切回跟随系统会恢复默认明暗配色，保留已保存的自定义主题。每个浏览器单独保存选择。
 
@@ -83,6 +87,8 @@ Web 外壳和对话帧在加载部署配置前先应用浏览器保存的主题�
 窗口宽度达到 1024 像素时，对话页默认显示左侧导航、中间对话和右侧 Being Home。点击 Being Home 右上角的关闭按钮收起右栏，对话顶栏才会显示「打开右侧栏」图标。较窄的窗口点击同一图标会打开 Being Home 弹窗，关闭后图标重新出现。「设置 → 应用」仅显示云端应用。右栏「详情」显示当前对话和自主醒来状态，应用设置和模型设置在「配置」下，「资料库」提供最近文件、工作区目录、搜索、预览和下载。登录 Home 后，应用页可以搜索云端应用、打开 Home 连接入口、查看已安装应用的账号和工具、搜索和切换工具。应用详情按账号展示工具，默认折叠并显示已启用数量。展开后可搜索工具名称和说明，单独切换或启用该账号全部已授权工具。开启写操作工具需要额外确认。有账号时，点击「断开」并确认会断开该应用的全部账号，停止相关工具调用，保留历史记录。其他账号管理仍在 Home 完成。云电脑页支持启动、停止和在新窗口打开桌面。浏览器需要允许此站点打开新窗口。
 
 Portal 向 Home 的 `POST /auth/session/login` 提交 `return_to`，校验授权地址后跳转。回调由 Home 的 `/auth/session/callback` 处理。
+
+「Being Home → 详情 → 配置 → 云端数据管理」与 Desktop 共用状态、影响预览和确认界面。Home 通过 `GET /v1/me` 返回 `lifecycle`，只有允许且有预览的操作才能确认。Web 在提交前重新检查账号、Being 档案及预览版本。当前标签页只保存任务回执，不保存密码。
 
 云电脑使用 `/v1/me/computer` 下的业务接口。预览与控制分离，观看会话不会获得输入权限。
 
@@ -131,6 +137,12 @@ Web 使用浏览器的 Home 会话，不能读取 Electron 的登录凭据。要
 网页版采用 Apache-2.0 许可。两种发行包的根目录均包含 `LICENSE`、`NOTICE` 和第三方许可文件。重新打包或部署静态站点时请保留这些文件。自定义版本建议标明维护方和支持渠道。
 
 ### 应用和插件
+
+「飞书机器人」和个人「飞书」在应用目录中各自独立。机器人与 Desktop 共用详情页。Web 通过当前环境的 Home 会话调用 `GET /v1/me/feishu-bot` 读取状态，调用 `PUT` 提交绑定、验证、设置和工具预览。读取状态后和写入前，通过 `/v1/me` 核对账号、聊天 Being 及其档案。机器人命令的 `expected_being_id` 取自本次打开应用目录后首次核验通过的机器人响应，后续响应必须与该值一致。工具开关使用机器人通道的 `connector-tools`。机器人权限受限时，个人连接仍可从原有 Kit 入口管理。
+
+Web 和 Desktop 的「全部开启」会重新读取工具列表，仅开启当前机器人通道下已授权且尚未开启的 `feishu_app_bot.*` 工具。搜索只影响列表展示。若包含写操作，客户端会显示工具总数和写操作数量，等用户确认后再向 `/v1/me/kit-installations/{id}/connector-tools/enable-all` 发送一次 POST。已授权工具全部开启后，按钮自动隐藏。
+
+点击「创建飞书应用」时，Web 预开新标签页，收到 `begin` 返回的可信 `verification_url` 后跳转。若新窗口被拦截，可用「重新打开飞书」继续同一次申请。服务端负责自动接入，页面在等待时每 6 秒调用 `poll`，返回页面时刷新状态。5 分钟内创建并通过审批无需手填凭据。服务端返回 `expired`、`check_app` 或等待满 5 分钟后仍返回 `pending` 时可手动填入 App ID 和 App Secret。停用可恢复，断开机器人连接使用 `unlink`，不移除个人账号。
 
 独立登录使用 Home Web 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
 

@@ -836,7 +836,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     app.once('will-quit', () => clearInterval(workResultsTimer));
     installApplicationMenu(showWindow, showUpdates);
     lifecycle.tray = createApplicationTray(showWindow);
-    lifecycle.openWhenReady(() => appearance.palette.surface);
+    lifecycle.openWhenReady(() => appearance.palette);
     const window = lifecycle.window;
     if (window && isPackagedClient()) {
       window.webContents.once('did-finish-load', () => {

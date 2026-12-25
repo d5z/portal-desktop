@@ -10,6 +10,8 @@ const notifications = new EventEmitter();
 vi.mock('electron', () => ({ contextBridge: bridge, ipcRenderer: notifications, webUtils: {} }));
 
 const target = {
+  isDestroyed: () => false,
+  mainFrame: { isDestroyed: () => false, detached: false },
   send(channel: string, ...payload: unknown[]) {
     notifications.emit(channel, { sender: 'private electron event' }, ...payload);
   },
@@ -20,6 +22,21 @@ afterEach(() => {
   vi.resetModules();
   bridge.exposeInMainWorld.mockClear();
   notifications.removeAllListeners();
+});
+
+it('skips a lost renderer and resumes notifications on the replacement frame', () => {
+  const send = vi.fn();
+  const contents = { ...target, send, mainFrame: { isDestroyed: () => true, detached: false } };
+  const notify = () => sendDesktopEvent(contents, 'beings:notification-open');
+  notify();
+  contents.mainFrame = { isDestroyed: () => false, detached: true };
+  notify();
+  expect(send).not.toHaveBeenCalled();
+  contents.mainFrame = target.mainFrame;
+  notify();
+  contents.isDestroyed = () => true;
+  notify();
+  expect(send).toHaveBeenCalledExactlyOnceWith('beings:notification-open');
 });
 
 it('forwards only public payloads and releases each subscription independently', async () => {

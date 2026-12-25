@@ -1,5 +1,6 @@
 import { t } from '../locales/chat';
-import { llmMethods, llmPaths } from '../../shared/llm';
+import { chatRoutes } from '../../shared/chat/routes';
+import { llmPaths } from '../../shared/llm';
 import { createHash, randomUUID } from 'node:crypto';
 import { attachmentRequestSignal } from '../../shared/files/attachments';
 import { attachmentRoute, handleAttachment, streamUpload } from './attachments';
@@ -28,15 +29,6 @@ import { SceneGuides, sceneKey } from './scene-guide';
 const sourcePrefix = '事项消息标识 ';
 const messageDigest = (text: string) => createHash('sha256').update(text).digest('hex');
 
-export const chatRoutes: Record<string, readonly string[]> = {
-  '/health': ['GET'],
-  '/api/status': ['GET'],
-  '/api/history': ['GET'],
-  '/api/stream/active': ['GET'],
-  '/api/chat/stream': ['POST'],
-  '/api/stop': ['POST'],
-  ...llmMethods,
-};
 export function upstreamRequest(request: Request, connection: Connection) {
   const local = new URL(request.url);
   if (

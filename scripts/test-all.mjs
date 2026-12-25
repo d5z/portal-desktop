@@ -103,6 +103,7 @@ try {
   await step('connectors-network', process.execPath, ['tests/connectors/connectors-network-electron.mjs']);
   await step('connector-workspace-electron', process.execPath, ['tests/connectors/connector-workspace-electron.mjs']);
   await step('connectors-navigation', process.execPath, ['tests/connectors/connectors-navigation.mjs']);
+  await step('feishu-tools', process.execPath, ['tests/connectors/feishu-tools.mjs']);
   await step('connectors-local-kit', process.execPath, ['tests/connectors/connectors-local-kit.mjs']);
   await step('connectors-credentials', process.execPath, ['tests/connectors/connectors-credentials.mjs']);
   await step('workspace-motion', process.execPath, ['tests/app/workspace-motion.mjs']);

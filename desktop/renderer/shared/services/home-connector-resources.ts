@@ -1,4 +1,5 @@
 import { t } from '../locales/common';
+import { feishuBotPath, parseFeishuBot } from '../../../shared/home/feishu';
 import { rememberConnectorImport } from './connector-workspace-store';
 import {
   connectorImport,
@@ -48,7 +49,8 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
       if (response.ok) throw new Error(t('invalidConnectorResponse'));
     }
     if (!response.ok) {
-      const code = typeof value?.error === 'string' ? value.error : undefined;
+      const error = path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error;
+      const code = typeof error === 'string' ? error : undefined;
       const message = path.includes('/weixin-qr')
         ? `HTTP ${response.status}${code && /^[a-zA-Z0-9_.-]{1,80}$/.test(code) ? ` · ${code}` : ''}`
         : code || t('requestFailedHttpStatus', { status: response.status });
@@ -60,6 +62,11 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
         throw new Error(t('invalidWorkspaceSaveStatusResponse'));
       rememberConnectorImport(context, parsed);
       return parsed as unknown as T;
+    }
+    if (path === feishuBotPath) {
+      const bot = parseFeishuBot(value);
+      if (!bot) throw new Error(t('invalidMessagingResponse'));
+      return bot as T;
     }
     if (isWeixinAutoChannelPath(path)) {
       if (

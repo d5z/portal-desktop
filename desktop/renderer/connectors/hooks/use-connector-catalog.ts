@@ -10,12 +10,15 @@ import type { AppModel } from '../../app/models/app';
 import type { LocalKit } from '../../../shared/host/tools';
 import { publicErrorMessage } from '../../../shared/errors';
 import { useModel } from '../../shared/hooks/use-model';
+import { useFeishuCatalog } from './use-feishu-catalog';
+import type { ConnectorResources } from '../../../shared/home/connectors';
 import { localKitFor, localSourceId } from '../models/catalog';
 
 export function useConnectorCatalog(
   model: AppModel,
   api: HomeConnectorAPI,
   onLoginChange: () => void,
+  resources?: ConnectorResources,
 ) {
   const town = useModel(model.town);
   const [authenticated, setAuthenticated] = useState(false);
@@ -153,6 +156,13 @@ export function useConnectorCatalog(
     };
   }, [api, load, model.api.home]);
 
+  const { botEntry, visible } = useFeishuCatalog(
+    authenticated && !authenticating && catalogEnabled && !catalogError ? resources : undefined,
+    catalog,
+    catalogQuery,
+    selected,
+  );
+
   const installLocal = (kit: HomeConnectorCatalogItem) => {
     const sourceId = localSourceId(kit);
     if (
@@ -185,8 +195,9 @@ export function useConnectorCatalog(
     installLocal,
     prepareBusy: town.tools.installPending,
     toolbar: { runtimeFilter, setRuntimeFilter, query, setQuery, load, catalogLoading },
+    botEntry,
     list: {
-      catalog,
+      catalog: visible,
       catalogQuery,
       runtimeFilter,
       showEmpty: !catalogLoading && !catalogError,

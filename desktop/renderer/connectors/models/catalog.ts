@@ -16,10 +16,57 @@ export const isLocalKit = (kit: HomeConnectorCatalogItem) =>
   kit.local_install === undefined
     ? hasLocalRuntime(kit) && !hasRemoteRuntime(kit)
     : kit.local_install?.kind === 'town';
+// A built-in destination on both hosts, never a release ID for the Kit API.
+const botEntry = Symbol('feishu-bot');
+export interface FeishuEntry extends HomeConnectorCatalogItem {
+  [botEntry]: true;
+  bound: boolean;
+}
+export const isFeishuEntry = (kit: HomeConnectorCatalogItem): kit is FeishuEntry => botEntry in kit;
+// A release that also provides personal sign-in must stay on the normal Kit path.
+export const isFeishuBotKit = (kit: HomeConnectorCatalogItem) =>
+  !isLocalKit(kit) &&
+  kit.account_providers?.includes('feishu_app_bot') &&
+  !kit.account_providers.includes('feishu');
+
+export function feishuEntry(
+  kits: HomeConnectorCatalogItem[],
+  name: string,
+  description: string,
+  bound: boolean,
+): FeishuEntry {
+  const artwork =
+    kits.find((kit) => kit.icon_url && isFeishuBotKit(kit)) ??
+    kits.find(
+      (kit) =>
+        kit.icon_url &&
+        kit.account_providers?.includes('feishu') &&
+        kit.kit_id.split('/').at(-1)?.toLowerCase() === 'feishu',
+    );
+  return {
+    [botEntry]: true,
+    release_id: 'builtin:feishu-bot',
+    kit_id: 'feishu-bot',
+    name,
+    description,
+    icon_url: artwork?.icon_url,
+    version: '',
+    category: '',
+    runtimes: ['cloud'],
+    account_providers: ['feishu_app_bot'],
+    requires_accounts: false,
+    availability: 'listed',
+    unavailable_reason: null,
+    installation_ids: [],
+    bound,
+  };
+}
+
 export const localSourceId = (kit: HomeConnectorCatalogItem) =>
   kit.local_install?.source_id ||
   (kit.local_install === undefined && hasLocalRuntime(kit) ? kit.kit_id : undefined);
 export function localKitFor(kit: HomeConnectorCatalogItem, localKits: LocalKit[]) {
+  if (isFeishuEntry(kit)) return;
   const sourceId = localSourceId(kit);
   return localKits.find(
     (item) =>

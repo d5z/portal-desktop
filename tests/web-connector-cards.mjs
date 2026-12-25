@@ -29,7 +29,7 @@ const bundle = await build({
       import { connectorCards } from './desktop/renderer/chat/models/connector-cards';
       import { connectorToolResults, connectorInstallReply } from './desktop/shared/chat/connectors';
       const connection = portalConnection({base: '${base}', home: '${home}', api:'${home}',clientId:'web-test'}, 'user',
-        {stage:'ready', being:'being', name:'Display Name'}, () => {});
+        {stage:'ready', being:'being', name:'Display Name'}, 'heart', () => {});
       const payload = { _connector_action_v1: {kind: 'connect', reference: 'being-home-dev/${release}'} };
       const text = ['\x60\x60\x60json', JSON.stringify(payload), '\x60\x60\x60'].join('\\n');
       const scene = {sceneId:'a', strict:true};
@@ -127,7 +127,7 @@ try {
         },
       });
     const path = req.url().slice((home + 'v1/me').length);
-    if (path === '/heart/chat/api/chat/stream') {
+    if (req.url() === 'https://echo.beings.town/heart/api/chat/stream') {
       sends.push(req.postDataJSON());
       return route.fulfill({
         headers: {

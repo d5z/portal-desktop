@@ -1,6 +1,7 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
+import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { appMethods, computerMethod } from './app-routes';
-import { PortalError, portalFileContent, portalRequest } from './portal';
+import { PortalError, portalFileContent, portalRequest, type PortalRequestOptions } from './portal';
 import { loadDeployment } from './deployment';
 import { workspacePath, workspaceListing } from '../desktop/shared/files/being';
 import {
@@ -32,6 +33,7 @@ export const installURL = (connection: WebConnection, release: string) =>
 
 export type HomeIdentity = {
   user: { id: string };
+  username?: string;
   being: { id: string; display_name: string } | null;
   computer_enabled: boolean;
   storage?: { status: string } | null;
@@ -48,13 +50,13 @@ export function currentConnection(expected: WebConnection) {
 }
 
 // Use the browser's Home session only. Never forward Loom credentials or follow a login redirect.
-export async function homeRequest<T>(
+export async function homeResponse(
   path: string,
   signal: AbortSignal,
   method = 'GET',
   body?: unknown,
   key?: string,
-): Promise<T> {
+) {
   if ((await loadDeployment()).portal) throw Error(t('homeUnavailable'));
   const base = HOME_BASE_URL + '/v1/me';
   const target = new URL(HOME_BASE_URL + path);
@@ -78,9 +80,14 @@ export async function homeRequest<T>(
     const value = await response.json().catch(() => null);
     throw Object.assign(Error(t('homeUnavailable')), {
       status: response.status,
-      code: value?.error,
+      code: path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error,
     });
   }
+  return response;
+}
+
+export async function homeRequest<T>(...args: Parameters<typeof homeResponse>): Promise<T> {
+  const response = await homeResponse(...args);
   // Match portalRequest for successful actions that return no JSON body.
   const value: unknown = response.status === 204 ? {} : await response.json();
   return value as T;
@@ -101,10 +108,22 @@ export async function identity(connection: WebConnection, signal: AbortSignal) {
   return { ...me, computer_enabled: me.computer_enabled && computerAvailable(me.lifecycle) };
 }
 
-export async function appIdentity(connection: WebConnection, signal: AbortSignal) {
+export async function appIdentity(
+  connection: WebConnection,
+  signal: AbortSignal,
+  options?: PortalRequestOptions,
+) {
   const account = connection.portalAccount;
   if (!account) return identity(connection, signal);
-  const me = await portalRequest(account.portal, '/v1/me', signal, account.user);
+  const me = await portalRequest(
+    account.portal,
+    '/v1/me',
+    signal,
+    account.user,
+    undefined,
+    'GET',
+    options,
+  );
   if (
     !connection.beingId ||
     me?.user?.id !== account.user ||
@@ -115,6 +134,7 @@ export async function appIdentity(connection: WebConnection, signal: AbortSignal
   const profile = me.being.id;
   return {
     user: { id: account.user },
+    username: me.username,
     lifecycle: me.lifecycle as HomeIdentity['lifecycle'],
     storage: me.storage as HomeIdentity['storage'],
     being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },
@@ -131,12 +151,13 @@ export function appRequest<T>(
   signal: AbortSignal,
   method = 'GET',
   body?: unknown,
+  options?: PortalRequestOptions,
 ): Promise<T> {
   const account = connection.portalAccount;
   if (!account) return homeRequest<T>(path, signal, method, body);
   if (!appMethods(path.split('?')[0]).some((allowed) => allowed === method))
     throw Error(t('homeUnavailable'));
-  return portalRequest(account.portal, path, signal, account.user, body, method);
+  return portalRequest(account.portal, path, signal, account.user, body, method, options);
 }
 
 export async function catalog(connection: WebConnection, signal: AbortSignal, query: string) {
@@ -264,7 +285,7 @@ export function computerRequest<T>(
   if (computerMethod(path) !== method) throw Error(t('homeUnavailable'));
   const account = connection.portalAccount;
   return account
-    ? portalRequest(account.portal, path, signal, account.user, body, method, key)
+    ? portalRequest(account.portal, path, signal, account.user, body, method, { key })
     : homeRequest<T>(path, signal, method, body, key);
 }
 

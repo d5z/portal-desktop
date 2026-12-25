@@ -1,6 +1,9 @@
 import { afterEach, it, expect, vi } from 'vitest';
+import { webCloudData } from '../web/cloud-data';
 import { parseDeployment } from '../web/deployment';
 import { login, portalConnection, portalRequest } from '../web/portal';
+import { createFeishuClient } from '../web/feishu';
+import { feishuBotPath } from '../desktop/shared/home/feishu';
 
 const settings = {
   mode: 'static',
@@ -14,6 +17,65 @@ const settings = {
 const parse = (data: unknown) => parseDeployment(data, 'https://www.example.test').portal!;
 const portal = parse(settings);
 afterEach(() => vi.unstubAllGlobals());
+it('checks the cloud preview again before writing and stores only the accepted receipt', async () => {
+  const connection = portalConnection(
+    portal,
+    'user',
+    { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
+    'heart-b',
+    vi.fn(),
+  );
+  const source = webCloudData(connection);
+  const signal = AbortSignal.timeout(3000);
+  const action = 'close_filesystem';
+  const lifecycle = {
+    revision: crypto.randomUUID(),
+    computer: 'enabled',
+    filesystem: 'enabled',
+    allowed_actions: [action],
+    impacts: [
+      { action, will_close: ['computer'], will_erase: ['work'], will_keep: [], irreversible: true },
+    ],
+  };
+  const me = { user: { id: 'user' }, being: { id: 'profile', being_id: 'b' }, lifecycle };
+  const receipt = {
+    action,
+    id: crypto.randomUUID(),
+    phase: 'drain',
+    status: 'pending',
+    error_code: null,
+  };
+  const setItem = vi.fn();
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem });
+  const writes: RequestInit[] = [];
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    if (init.method === 'GET') return Response.json(me);
+    writes.push(init);
+    expect(url.href).toBe(settings.homeApi + 'v1/me/filesystem/close');
+    return Response.json({ ...receipt, extra: 'ignored' }, { status: 202 });
+  });
+  const { contextVersion } = await source.refresh(signal);
+  const submit = (revision: string) =>
+    source.submit(
+      contextVersion!,
+      action,
+      { revision, confirmed: true, current_password: 'test' },
+      signal,
+    );
+  await expect(submit(crypto.randomUUID())).rejects.toMatchObject({ code: 'stale_revision' });
+  me.being.id = 'another-profile';
+  await expect(submit(lifecycle.revision)).rejects.toMatchObject({ code: 'home_session_changed' });
+  expect(writes).toHaveLength(0);
+  me.being.id = 'profile';
+  await submit(lifecycle.revision);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].method).toBe('POST');
+  const headers = new Headers(writes[0].headers);
+  expect(headers.get('X-Being-Expected-User')).toBe('user');
+  expect(headers.has('Idempotency-Key')).toBe(true);
+  expect(JSON.parse(setItem.mock.calls[0][1])).toEqual(receipt);
+});
+
 it('requires complete configuration and the registered site origin', () => {
   expect(portal.home).toBe(settings.accountBase);
   for (const key of ['homeApi', 'issuer', 'clientId', 'accountBase', 'portalBase']) {
@@ -47,12 +109,57 @@ it('pins the issuer, callback and client before navigating', async () => {
   await expect(login(portal, signal)).rejects.toThrow();
   expect(assign).toHaveBeenCalledTimes(1);
 });
+it('reports Feishu creation failures without a password prompt or a replay', async () => {
+  const events = vi.fn();
+  const error = 'reauthentication_required';
+  const signal = AbortSignal.timeout(3000);
+  const connection = {
+    portalAccount: { portal, user: 'user' },
+    endpoint: 'being',
+    beingId: 'b',
+    name: 'name',
+    api: '',
+    token: '',
+    relaySecret: '',
+  };
+  const { resources } = createFeishuClient(connection, 'user', 'profile', 1, signal);
+  const context = await resources.context();
+  let rejectIdentity = false;
+  const writes: string[] = [];
+  vi.stubGlobal('window', { dispatchEvent: events });
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith('/v1/me') && !rejectIdentity)
+      return Response.json({ user: { id: 'user' }, being: { being_id: 'b', id: 'profile' } });
+    if (url.pathname.endsWith(feishuBotPath) && init.method === 'GET')
+      return Response.json({ state: 'not_connected', being_id: 'bot' });
+    if (init.method === 'PUT') writes.push(JSON.parse(String(init.body)).action);
+    return Response.json({ error }, { status: 403 });
+  });
+  await resources.request(context, feishuBotPath);
+  const write = (action: string) =>
+    resources.request(context, feishuBotPath, 'PUT', { expected_being_id: 'bot', action });
+  await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(['begin']);
+  rejectIdentity = true;
+  await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(['begin']);
+  expect(events).not.toHaveBeenCalled();
+  rejectIdentity = false;
+  await expect(write('unlink')).rejects.toMatchObject({ status: 403, code: error });
+  expect(events).toHaveBeenCalledTimes(1);
+  expect(events).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'being-reauthenticate', detail: { portal, user: 'user' } }),
+  );
+});
+
 it('uses one client for session, API, models and streaming without replaying a sensitive write', async () => {
   const requests: { url: string; init: RequestInit }[] = [];
   const events = vi.fn();
   vi.stubGlobal('window', { dispatchEvent: events });
   vi.stubGlobal('fetch', async (input: URL | string, init: RequestInit) => {
     requests.push({ url: String(input), init });
+    if (String(input) === settings.homeApi + 'v1/me/heart')
+      return Response.json({ configured: true, heart_being_id: 'heart-b' });
     return init.method === 'PATCH'
       ? Response.json({ error: 'reauthentication_required' }, { status: 403 })
       : Response.json({ user: { id: 'user' }, being: { being_id: 'b' } });
@@ -63,18 +170,40 @@ it('uses one client for session, API, models and streaming without replaying a s
     portal,
     'user',
     { stage: 'ready', being: 'b', name: 'name', version: '1', readAt: null },
+    'heart-b',
     vi.fn(),
   );
-  const api = settings.homeApi + 'v1/me/heart/chat/api/';
+  expect(connection.api).toBe('https://echo.beings.town/heart-b');
+  const api = connection.api + '/api/';
+  await connection.portalFetch!(connection.api + '/health', {});
+  await connection.portalFetch!(api + 'history?limit=20', {});
+  await connection.portalFetch!(api + 'stream/active?after=3', {});
+  await connection.portalFetch!(api + 'stop', { method: 'POST' });
+  await connection.portalFetch!(api + 'llm/routes', {});
+  await connection.portalFetch!(api + 'llm/models?route=demo', {});
+  await connection.portalFetch!(api + 'llm/keys', { method: 'POST', body: '{}' });
+  for (const url of [api + 'chat', 'https://echo.beings.town/other/api/chat/stream']) {
+    expect((await connection.portalFetch!(url, { method: 'POST' })).status).toBe(404);
+  }
   await connection.portalFetch!(api + 'status', { method: 'GET' });
   expect((await connection.portalFetch!(api + 'status', { method: 'POST' })).status).toBe(404);
   await connection.portalFetch!(api + 'chat/stream', { method: 'POST', body: '{}' });
   await connection.portalFetch!(api + 'llm/config', { method: 'PATCH', body: '{}' });
   expect(requests.map((r) => r.url)).toEqual([
     settings.homeApi + 'auth/session',
+    connection.api + '/health',
+    api + 'history?limit=20',
+    api + 'stream/active?after=3',
+    api + 'stop',
+    api + 'llm/routes',
+    api + 'llm/models?route=demo',
+    settings.homeApi + 'v1/me',
+    settings.homeApi + 'v1/me/heart',
+    api + 'llm/keys',
     api + 'status',
     api + 'chat/stream',
     settings.homeApi + 'v1/me',
+    settings.homeApi + 'v1/me/heart',
     api + 'llm/config',
   ]);
   expect(events).toHaveBeenCalledTimes(1);

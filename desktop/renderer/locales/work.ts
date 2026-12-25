@@ -742,15 +742,21 @@ export const messages = {
     zh: '本次交付按要求 v{value} 执行，请按当前要求 v{version} 复核',
   },
   usedDeliveries: { en: 'Inputs used at dispatch', zh: '派发时采用的前置交付' },
-  goalEvidenceConfirmed: { en: 'Accepted for this goal version', zh: '本版目标已有验收记录' },
-  goalEvidenceStale: { en: 'Recheck after changes', zh: '要求或前置已变化，需复核' },
+  goalEvidenceConfirmed: {
+    en: 'This goal version has an acceptance record.',
+    zh: '本版目标已有验收记录',
+  },
+  goalEvidenceStale: {
+    en: 'Requirements or prerequisites changed. Recheck.',
+    zh: '要求或前置已变化，请复核',
+  },
   goalEvidencePending: { en: 'Confirm for this goal', zh: '待核对目标要求' },
   goalEvidenceMissing: {
     en: 'No review with the same criterion',
     zh: '暂无相同标准的分项审核记录',
   },
   upstreamChanged: {
-    en: 'This input or its acceptance has changed. Check the impact on this delivery.',
+    en: 'A prerequisite delivery or its acceptance has changed. Check the impact on this delivery.',
     zh: '前置交付或验收状态已变化，请核对本次成果是否受影响。',
   },
   viewLatestUpdate: { en: 'Latest conversation update', zh: '查看最近补充' },
@@ -790,7 +796,10 @@ export const messages = {
     en: 'Could not deliver verification request',
     zh: '核验请求送达失败',
   },
-  verificationRequestPending: { en: 'Verification request pending', zh: '核验请求等待送达' },
+  verificationRequestPending: {
+    en: 'Waiting for the verification request to be delivered',
+    zh: '核验请求等待送达',
+  },
   waitingForAutomaticReview: { en: 'Waiting for automatic review', zh: '等待自动审核' },
   notifyBeing: { en: 'Notify Being when the run finishes', zh: '执行完成后通知 Being' },
   notifyBeingHint: {
@@ -1171,7 +1180,7 @@ export const messages = {
     zh: '执行器交付后，Portal 会通知 Being 核验本次结果。',
   },
   workflowReceiptHint: {
-    en: 'Tasks with notifications enabled send one combined receipt after review. You decide when to close the task.',
+    en: 'Tasks with notifications enabled send one combined receipt to the source conversation after review. You decide when to close the task.',
     zh: '已开启通知的任务会在审核结束后合并发送回执到来源对话。结案由你确认。',
   },
   reviewAfterDelivery: { en: 'Review after delivery', zh: '交付后审核' },

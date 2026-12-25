@@ -3,6 +3,7 @@ import { t as commonText } from '../../shared/locales/common';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { Dialog } from '../../shared/components/dialog';
 import { homeConnectorResources } from '../../shared/services/home-connector-resources';
+import { FeishuDetail } from './feishu-detail';
 import { WeixinPairing } from './weixin-pairing';
 import { WeixinAutoChannelSettingsCard } from './weixin-auto-channel';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -22,6 +23,8 @@ import { publicErrorMessage } from '../../../shared/errors';
 import { ConnectorDetailView } from './connector-detail';
 import {
   accountInstallation,
+  isFeishuEntry,
+  isFeishuBotKit,
   isLocalKit,
   isWeixinPreview,
   localKitDetail,
@@ -34,6 +37,7 @@ import { ConnectorCatalog, ConnectorToolbar } from './connector-catalog';
 
 type ConnectorSettingsProps = {
   model: AppModel;
+  openBrowser: (url: string) => Promise<void>;
   onDetailChange?: (detail: SettingsDetail | null) => void;
 };
 
@@ -46,6 +50,7 @@ export function ConnectorSettings(props: ConnectorSettingsProps) {
 
 function ConnectorManager({
   model,
+  openBrowser,
   onDetailChange,
   api,
 }: ConnectorSettingsProps & { api: HomeConnectorAPI }) {
@@ -76,11 +81,17 @@ function ConnectorManager({
     prepareBusy,
     installLocal,
     toolbar,
+    botEntry,
     list,
-  } = useConnectorCatalog(model, api, () => {
-    cancelToolConfirmation();
-    setQRTarget(undefined);
-  });
+  } = useConnectorCatalog(
+    model,
+    api,
+    () => {
+      cancelToolConfirmation();
+      setQRTarget(undefined);
+    },
+    resources,
+  );
   const [pendingConnection, setPendingConnection] = useState<string>();
   const [detail, setDetail] = useState<HomeConnectorDetail>();
   const [localDetail, setLocalDetail] = useState<HomeLocalKitDetail>();
@@ -128,8 +139,9 @@ function ConnectorManager({
     toggleTool,
     enableAllTools,
   } = useConnectorTools({
-    model,
-    session,
+    api,
+    resources,
+    sessionVersion: () => model.homeState?.sessionVersion,
     activeAccount,
     activeInstallation,
     navigation,
@@ -145,6 +157,7 @@ function ConnectorManager({
 
   const refreshDetail = async (releaseId: string, preferredAccount?: string) => {
     const request = navigation.current;
+    if (page.current && isFeishuEntry(page.current)) return;
     if (page.current && isLocalKit(page.current)) {
       const result = await api.appDetail(releaseId);
       if (request !== navigation.current || page.current?.release_id !== releaseId) return;
@@ -273,6 +286,11 @@ function ConnectorManager({
     setAdopt(false);
     setValues({});
     setError('');
+    if (isFeishuEntry(kit)) {
+      setBusy(false);
+      setFlow(undefined);
+      return;
+    }
     setBusy(true);
     setFlow(session.forRelease(kit.release_id));
     try {
@@ -347,6 +365,10 @@ function ConnectorManager({
       reauthorization?: ChatReauthorizationTarget,
     ) => {
       cancelToolConfirmation();
+      if (isFeishuEntry(kit)) return openKit(kit);
+      if (resources && !reauthorization && !account && !chosenMethod && isFeishuBotKit(kit)) {
+        return openKit({ ...botEntry, icon_url: kit.icon_url || botEntry.icon_url });
+      }
       const preparedQR =
         !account &&
         page.current?.release_id === kit.release_id &&
@@ -823,7 +845,18 @@ function ConnectorManager({
       {selected && busy && (
         <ConnectorLoading label={detail ? t('processing') : t('loadingGroup')} />
       )}
-      {selected ? (
+      {selected && isFeishuEntry(selected) && resources ? (
+        authenticated &&
+        !authenticating && (
+          <FeishuDetail
+            kit={selected}
+            api={api}
+            resources={resources}
+            sessionVersion={() => model.homeState?.sessionVersion}
+            openBrowser={openBrowser}
+          />
+        )
+      ) : selected ? (
         <>
           {!detail && (
             <div className="connector-detail-heading">

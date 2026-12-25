@@ -431,7 +431,6 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
   }, [privacyOpen]);
   const beingId = (app.snapshot?.settings.being || '').trim();
   const name = app.beingDisplayName;
-  const { initial, palette } = beingMonogram(name, beingId);
   const status = !app.beingConnected
     ? commonText('disconnected')
     : {
@@ -531,8 +530,6 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
           <BeingOrb
             key={JSON.stringify([endpoint, beingId, currentScene])}
             name={name}
-            initial={initial}
-            palette={palette}
             connection={status}
             status={beingStatus}
             visible={!hidden && !privacyOpen}

@@ -138,9 +138,12 @@ it.each([true, false])('exposes delegated work even when reasoning visibility is
   expect(completed).toContain('2 项失败');
   expect(completed).not.toContain('查看本轮 subagent 执行详情');
 });
-it('shows an accessible three-dot bubble without mounting the trace and preserves file results', () => {
+it('shows an accessible butterfly bubble without mounting the trace and preserves file results', () => {
   const html = render(run);
-  expect(html).toContain('thinking-dots');
+  expect(html).toContain('thinking-bubble');
+  expect(html).toContain('media="(prefers-reduced-motion: no-preference)"');
+  expect(html).toContain('being-bubble.svg');
+  expect(html).toContain('being-bubble-still.svg');
   expect(html).toContain('role="status"');
   expect(html).toContain('report.html');
   expect(html).not.toContain('run-activity');
@@ -155,10 +158,24 @@ it.each(['error','timeout','stopped'] as const)('keeps the %s notice visible wit
   const html = render({...run,end:2,status,outcome:status,hint:'需要确认任务结果'});
   expect(html).toContain('需要确认任务结果');
   expect(html).toContain(`data-tone="${status === 'stopped' ? 'stopped' : 'error'}"`);
-  expect(html).not.toContain('thinking-dots');
+  expect(html).not.toContain('thinking-bubble');
 });
 it('can render the full activity when the preference is enabled', () => {
   expect(render({...run,end:2,status:'done'},true)).toContain('run-activity');
+});
+
+it('shows the butterfly beside live reasoning and keeps the timer and disclosure', () => {
+  const live: Run = { ...run, status: 'thinking', label: '思考中', entries: [{ type: 'think' }] };
+  const html = render(live, true);
+  expect(html).toContain('being-bubble.svg');
+  expect(html).toContain('being-bubble-still.svg');
+  expect(html).toContain('run-elapsed');
+  expect(html).toContain('run-chevron');
+  expect(html).not.toContain('thinking-bubble');
+  expect(render({ ...live, waitingForReply: true, status: 'waiting' }, true)).not.toContain('thinking-butterfly');
+  for (const outcome of ['done', 'stopped', 'error', 'timeout'] as const) {
+    expect(render({ ...live, end: 3001, status: outcome, outcome }, true)).not.toContain('thinking-butterfly');
+  }
 });
 
 it.each([
@@ -217,12 +234,12 @@ it('shows only the latest progress per scene without losing errors or artifacts'
   const visible = quietProgressRuns(runs);
   expect([...visible]).toEqual(['next','other']);
   const html = renderToStaticMarkup(createElement(ChatActivity, {run,showDetails:false,showProgress:false}));
-  expect(html).not.toContain('thinking-dots');
+  expect(html).not.toContain('thinking-bubble');
   expect(html).toContain('report.html');
   expect(renderToStaticMarkup(createElement(ChatActivity, {run:{...run,status:'error'},showDetails:false,showProgress:false}))).toContain('data-tone="error"');
 });
 
-it('replaces typing dots with streamed text and restores them for an interrupt or tool stage', () => {
+it('replaces the waiting bubble with streamed text and restores it for an interrupt or tool stage', () => {
   const reply:any = {kind:'message',role:'being',id:'reply',text:'回答',streaming:true};
   expect([...quietProgressRuns([reply,run])]).toEqual([]);
   expect([...quietProgressRuns([{...reply,streaming:false},run])]).toEqual(['quiet']);
@@ -262,9 +279,9 @@ it('keeps an elapsed row without an empty disclosure after a plain reply', () =>
   expect(render({...run, entries:[], status:'thinking'}, true)).toContain('run-activity');
 });
 
-it.each(['queued', 'waiting', 'reconnecting'] as const)('shows %s as a passive status instead of thinking dots', status => {
+it.each(['queued', 'waiting', 'reconnecting'] as const)('shows %s as a passive status without a waiting bubble', status => {
   const html = render({...run, entries:[], status, label:'等待状态', waitingForReply:true});
   expect(html).toContain('等待状态');
-  expect(html).not.toContain('thinking-dots');
+  expect(html).not.toContain('thinking-bubble');
   expect(html).toContain('role="status"');
 });

@@ -12,8 +12,12 @@
     justify-content: space-between;
     gap: 8px;
   }
+  header,
   footer {
     flex-wrap: wrap;
+  }
+  header button {
+    margin-inline-start: auto;
   }
   section,
   dl {

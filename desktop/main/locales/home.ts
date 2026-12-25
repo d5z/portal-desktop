@@ -199,7 +199,7 @@ export const messages = {
     zh: '请在电脑栏连接并关联当前 Being 的 Home 账号。',
   },
   filesUnavailable: {
-    en: 'Workspace files are disabled for this Home.',
+    en: 'Workspace file service isn’t enabled for this Home.',
     zh: '当前 Home 尚未启用工作区文件服务。',
   },
   statusFailed: { en: 'Could not read the cloud computer status.', zh: '无法读取云电脑状态。' },
@@ -247,7 +247,7 @@ export const messages = {
     zh: '请先关联当前 Being，或切换到对应的 Home 账号。',
   },
   notReady: {
-    en: 'The cloud computer or storage is still starting. Refresh in a moment.',
+    en: 'The cloud computer or storage isn’t ready yet. Refresh in a moment.',
     zh: '云电脑或存储尚未就绪，请稍后刷新。',
   },
   waitForStartup: { en: 'Wait for the cloud computer to start.', zh: '请等待云电脑启动完成。' },

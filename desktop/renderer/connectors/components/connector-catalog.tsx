@@ -4,7 +4,13 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import type { HomeConnectorCatalogItem } from '../../../shared/home/api';
 import type { useConnectorCatalog } from '../hooks/use-connector-catalog';
-import { hasRemoteRuntime, isLocalKit, localKitFor, localSourceId } from '../models/catalog';
+import {
+  isFeishuEntry,
+  hasRemoteRuntime,
+  isLocalKit,
+  localKitFor,
+  localSourceId,
+} from '../models/catalog';
 import { Icon } from '../../shared/icons/icon';
 import { ConnectorIcon } from '../../shared/components/connector-icon';
 
@@ -120,6 +126,7 @@ export function ConnectorCatalog({
     if (runtimeFilter === 'local' && !localSourceId(kit)) continue;
     if (runtimeFilter === 'cloud' && !hasRemoteRuntime(kit)) continue;
     if (
+      (isFeishuEntry(kit) && kit.bound) ||
       kit.installation_ids.some((id) => !installationsAvailable || installed.has(id)) ||
       localKitFor(kit, actions.localKits)
     )
@@ -238,7 +245,7 @@ function ConnectorGroup({
               <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
               <div className="connector-card-copy">
                 <strong>{kit.name}</strong>
-                {!connected && (kit.description || disabled) && (
+                {(!connected || isFeishuEntry(kit)) && (kit.description || disabled) && (
                   <small>
                     {disabled
                       ? kit.unavailable_reason || kit.description || t('currentlyUnavailable')

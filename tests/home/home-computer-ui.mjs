@@ -86,7 +86,7 @@ try {
   await expand.click();
   await collapse.waitFor();
   await page.waitForFunction(() => window.layouts.at(-1)?.visible === true && window.layouts.at(-1)?.presentation === 'browser');
-  assert.equal(await page.getByRole('button', { name: '电脑更多操作' }).isVisible(), false);
+  assert.equal(await page.getByRole('button', { name: '云电脑更多操作' }).isVisible(), false);
   const divider = page.getByRole('separator', { name: '调整云端浏览器宽度' });
   const pane = page.locator('.cloud-browser-pane');
   const beforeDrag = await pane.boundingBox();
@@ -112,9 +112,9 @@ try {
   const openCount = await page.evaluate(() => window.actions.filter(a => a === 'open').length);
   await page.getByRole('button', { name: '刷新电脑状态' }).click();
   assert.equal(await page.evaluate(() => window.actions.filter(a => a === 'open').length), openCount, 'refreshing status must retain the existing viewing session');
-  await page.getByRole('button', { name: '电脑更多操作' }).click();
+  await page.getByRole('button', { name: '云电脑更多操作' }).click();
   await page.waitForFunction(() => window.layouts.at(-1)?.visible === false);
-  await page.getByRole('button', { name: '停止电脑…', exact: true }).click();
+  await page.getByRole('button', { name: '停止云电脑…', exact: true }).click();
   assert.equal(await page.evaluate(() => window.actions.includes('stop')), false);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.waitForFunction(() => window.layouts.at(-1)?.visible === true);
@@ -139,10 +139,10 @@ try {
   await page.getByRole('button', { name: '重新打开', exact: true }).click();
   await expand.waitFor();
   assert.equal(await page.evaluate(() => window.actions.filter(a => a === 'open').length), 2);
-  await page.getByRole('button', { name: '电脑更多操作' }).click();
+  await page.getByRole('button', { name: '云电脑更多操作' }).click();
   await page.getByRole('button', { name: '关闭浏览器', exact: true }).click();
   assert.equal(await page.evaluate(() => window.actions.at(-1)), 'close');
-  await page.getByRole('button', { name: '电脑更多操作' }).click();
+  await page.getByRole('button', { name: '云电脑更多操作' }).click();
   await page.locator('#being-info').screenshot({ path: 'output/playwright/home-ready-menu.png' });
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.setHome({ binding: 'missing', viewer: 'closed' }));

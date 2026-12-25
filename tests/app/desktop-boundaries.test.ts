@@ -65,7 +65,7 @@ describe('desktop mutation serialization', () => {
 
 describe('trusted desktop IPC', () => {
   const setup = () => {
-    const frame = { url: 'beings://desktop/' };
+    const frame = { url: 'beings://desktop/', isDestroyed: () => false, detached: false };
     const contents = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false, send: vi.fn() });
     const owner = Object.assign(new EventEmitter(), { webContents: contents, isDestroyed: () => false, isVisible: () => true }) as unknown as BrowserWindow;
     let window: BrowserWindow | null = owner;
@@ -278,7 +278,10 @@ describe('desktop lifecycle', () => {
     };
     const lifecycle = new DesktopLifecycle(options);
     const window = Object.assign(new EventEmitter(), {
-      webContents: Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() }),
+      webContents: Object.assign(new EventEmitter(), {
+        isDestroyed: () => false, send: vi.fn(),
+        mainFrame: { isDestroyed: () => false, detached: false },
+      }),
       isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isResizable: () => true,
       show: vi.fn(), focus: vi.fn(),
     });

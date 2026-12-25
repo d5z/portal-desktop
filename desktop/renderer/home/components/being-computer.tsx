@@ -596,14 +596,16 @@ export function BeingComputer({
               disabled={!!busy}
               onClick={() => void run(confirmation)}
             >
-              {t('confirm')}
-              {confirmation === 'bind'
-                ? t('link')
-                : confirmation === 'stop'
-                  ? t('stop')
-                  : confirmation === 'recreate'
-                    ? t('restore')
-                    : t('exit')}
+              {privacy('confirm', {
+                action:
+                  confirmation === 'bind'
+                    ? t('link')
+                    : confirmation === 'stop'
+                      ? t('stop')
+                      : confirmation === 'recreate'
+                        ? t('restore')
+                        : t('exit'),
+              })}
             </button>
             <button type="button" onClick={() => setConfirmation(undefined)}>
               {commonText('cancel')}

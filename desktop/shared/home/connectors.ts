@@ -1,3 +1,4 @@
+import { feishuBotPath } from './feishu';
 import { workspacePath } from '../files/being';
 import type { HomeConnectorEnableState } from './api';
 
@@ -85,7 +86,7 @@ export const isWeixinAutoChannelPath = (path: string) =>
   );
 /** These fixed resources preserve the Home paths; no arbitrary forwarding. */
 export function connectorResourceMethods(path: string): readonly string[] | undefined {
-  if (isWeixinAutoChannelPath(path)) return ['GET', 'PUT'];
+  if (path === feishuBotPath || isWeixinAutoChannelPath(path)) return ['GET', 'PUT'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr$/.test(path))
     return ['GET', 'POST', 'DELETE'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr\/(advance|verify)$/.test(path))

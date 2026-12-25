@@ -10,6 +10,7 @@ const { outputFiles } = await build({
     resolveDir: process.cwd(),
     contents: `
     export * from './web/home';
+    export {createFeishuClient} from './web/feishu';
     export {ConnectorCatalog} from './desktop/renderer/connectors/components/connector-catalog';
     export * from './web/portal';
     export * from './web/app-routes';
@@ -39,6 +40,7 @@ const connection = api.portalConnection(
   portal,
   'user',
   { stage: 'ready', being: 'b', name: 'name' },
+  'b',
   () => {},
 );
 const signal = new AbortController().signal;
@@ -82,6 +84,39 @@ test('Portal app identity, pagination, search, installation and account isolatio
   being_id = 'unexpected';
   await assert.rejects(api.appIdentity(connection, signal));
   assert.ok(!routes.some((route) => route.endsWith('/heart')));
+});
+test('Feishu targets the bot resource while the Portal session still owns the chat', async (t) => {
+  const path = '/v1/me/feishu-bot';
+  const me = { user: { id: 'user' }, being: { being_id: 'b', id: 'profile' } };
+  const bot = { being_id: 'bot-being', state: 'not_connected' };
+  const writes = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.headers.get('X-Being-Expected-User'), 'user');
+    if (url.pathname === '/dev/v1/me') return Response.json(me);
+    assert.equal(url.pathname, '/dev' + path);
+    if (init.method === 'PUT') writes.push(JSON.parse(init.body));
+    return Response.json(bot);
+  });
+  const { resources } = api.createFeishuClient(connection, 'user', 'profile', 1, signal);
+  const ctx = await resources.context();
+  const read = () => resources.request(ctx, path);
+  const write = (expected_being_id) =>
+    resources.request(ctx, path, 'PUT', { expected_being_id, action: 'begin' });
+  const changed = { code: 'feishu_bot_changed' };
+  await assert.rejects(write(bot.being_id), changed);
+  const initial = await read();
+  assert.equal(initial.state, 'not_connected');
+  await assert.rejects(write(connection.beingId), changed);
+  await write(initial.being_id);
+  assert.deepEqual(writes, [{ expected_being_id: 'bot-being', action: 'begin' }]);
+  me.being.id = 'other-profile';
+  await assert.rejects(read(), { code: 'home_session_changed' });
+  await assert.rejects(write(initial.being_id), { code: 'home_session_changed' });
+  assert.equal(writes.length, 1);
+  me.being.id = 'profile';
+  bot.being_id = 'another-bot';
+  await assert.rejects(read(), changed);
+  await assert.rejects(write(initial.being_id), changed);
 });
 test('Web routes preserve allowed methods and reject unregistered computer actions', async (t) => {
   const send = t.mock.method(globalThis, 'fetch', async (url, init) => {

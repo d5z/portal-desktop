@@ -40,13 +40,13 @@ document.querySelectorAll('[data-action]').forEach(button=>button.onclick=async(
 document.querySelector('#task').onclick=()=>post({type:'beings:scene-tasks',endpoint:'fixture',subagentReady:true,tasks:[{id:'background',sceneId:'${scene}',createdAt:Date.now(),status:'running'}]});
 document.querySelector('#narrow').onclick=()=>frame.style.width=frame.style.width==='435px'?'100%':'435px';
 document.querySelector('#reload').onclick=()=>frame.contentWindow.location.reload();
-let maxDots=0, reorders=0, overlaps=0, previous=[], errors=[], baseline=null, drift=0, waiting=null, firstTokenShift=null;
-document.querySelector('#reset').onclick=()=>{maxDots=0;reorders=0;overlaps=0;previous=[];drift=0;waiting=null;firstTokenShift=null;const d=frame.contentDocument;const box=d.querySelector('#messages');const node=[...d.querySelectorAll('.message')].find(n=>n.getBoundingClientRect().bottom>box.getBoundingClientRect().top+1);baseline=node?{node,top:node.getBoundingClientRect().top}:null;};
+let maxBubbles=0, reorders=0, overlaps=0, previous=[], errors=[], baseline=null, drift=0, waiting=null, firstTokenShift=null;
+document.querySelector('#reset').onclick=()=>{maxBubbles=0;reorders=0;overlaps=0;previous=[];drift=0;waiting=null;firstTokenShift=null;const d=frame.contentDocument;const box=d.querySelector('#messages');const node=[...d.querySelectorAll('.message')].find(n=>n.getBoundingClientRect().bottom>box.getBoundingClientRect().top+1);baseline=node?{node,top:node.getBoundingClientRect().top}:null;};
 frame.onload=()=>{frame.contentWindow.addEventListener('error',e=>errors.push(e.message));};
 function sample(){
  const d=frame.contentDocument,box=d?.querySelector('#messages');
  if(box){
-  const dots=d.querySelectorAll('.thinking-dots').length;maxDots=Math.max(maxDots,dots);
+  const bubbles=d.querySelectorAll('.thinking-bubble').length;maxBubbles=Math.max(maxBubbles,bubbles);
   const pending=d.querySelector('.thinking-bubble'),user=[...d.querySelectorAll('.message.user')].at(-1);
   if(pending&&user)waiting={user,userTop:user.getBoundingClientRect().top,rect:pending.getBoundingClientRect()};
   else if(waiting){
@@ -60,7 +60,7 @@ function sample(){
   previous=nodes;
   for(let i=1;i<nodes.length;i++)if(nodes[i].getBoundingClientRect().top<nodes[i-1].getBoundingClientRect().bottom-1)overlaps++;
   if(baseline?.node.isConnected)drift=Math.max(drift,Math.abs(baseline.node.getBoundingClientRect().top-baseline.top));
-  document.querySelector('#metrics').textContent=JSON.stringify({dots,maxDots,reorders,overlaps,firstTokenShift,readingDrift:Math.round(drift*10)/10,messages:d.querySelectorAll('.message').length,markers:d.querySelectorAll('.breath-marker').length,bottomGap:Math.round(box.scrollHeight-box.scrollTop-box.clientHeight),errors});
+  document.querySelector('#metrics').textContent=JSON.stringify({bubbles,maxBubbles,reorders,overlaps,firstTokenShift,readingDrift:Math.round(drift*10)/10,messages:d.querySelectorAll('.message').length,markers:d.querySelectorAll('.breath-marker').length,bottomGap:Math.round(box.scrollHeight-box.scrollTop-box.clientHeight),errors});
  }
  requestAnimationFrame(sample);
 }sample();

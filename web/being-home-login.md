@@ -15,8 +15,10 @@ Web 根据部署生成的 `web-config.json` 中的 `environment` 核对账号站
 1. 页面以 `credentials: include` 和公开的 `X-Being-Web-Client` 请求 `GET /auth/session`。未登录返回 401。
 2. 用户触发登录后，向 `POST /auth/session/login` 提交站点前缀内的 `return_to`。校验授权端点、客户端、回调、授权码类型和 PKCE S256 后进行顶层导航。
 3. Home 在 API 回调中完成换码并设置 HttpOnly Cookie。浏览器返回站点后重新读取会话，再请求 `GET /v1/me`、资格、开通进度和首次来信。前端不接收或持久化 OAuth 令牌。
-4. 业务读写、文件、模型和聊天流使用 `/v1/me` 下的已授权接口，携带当前会话的 `X-Being-Expected-User`。不得自行设置 Origin 或添加 Bearer。账号切换后停止原账号的请求并重新确认会话。
+4. 账号业务和文件使用 Home 的 `/v1/me` 接口。就绪后通过 `GET /v1/me/heart` 取得绑定，模型和聊天流在所有环境直连 `https://echo.beings.town/{heart_being_id}`，携带当前会话的 `X-Being-Expected-User`。不得自行设置 Origin 或添加 Bearer。账号切换后停止原账号的请求并重新确认会话。
 5. 收到 `reauthentication_required` 时用 `POST /auth/session/reauthenticate` 完成复核，用户确认后手动重试。退出使用 `POST /auth/session/logout`。两者都校验预期用户。
+
+创建飞书应用（`PUT /v1/me/feishu-bot`，`action=begin`）失败时，Web 和 Desktop 仅用 Toast 提示。Web 在创建前核对账号和提交创建请求时仍检查服务端响应，遇到 `reauthentication_required` 不弹出密码框、不自动重试。只有获取到有效的 `verification_url` 才会打开飞书。
 
 ## 云电脑
 

@@ -30,31 +30,11 @@
 }
 
 #being-info .being-avatar {
-  --avatar-ink: light-dark(#3c6467, #a2c4c2);
-
-  border: 1px solid var(--line);
-  background: light-dark(var(--neutral-0), var(--neutral-card));
-  color: var(--avatar-ink);
-  font-weight: 500;
-
-  &[data-palette='indigo'] {
-    --avatar-ink: light-dark(#595372, #bab2ce);
-  }
-
-  &[data-palette='clay'] {
-    --avatar-ink: light-dark(#79574d, #cdb0a4);
-  }
-
-  &[data-palette='blue'] {
-    --avatar-ink: light-dark(#465d76, #aabed3);
-  }
-}
-
-#being-info .being-avatar {
-  width: 62px;
-  height: 62px;
-  margin-bottom: 12px;
-  font: 500 27px / 33px var(--font-sans);
+  width: 72px;
+  height: 72px;
+  margin-bottom: 16px;
+  background: transparent;
+  border: 0;
 }
 
 #being-info .being-profile h2 {

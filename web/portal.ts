@@ -1,14 +1,11 @@
+import { feishuBotPath } from '../desktop/shared/home/feishu';
+import { chatRoutes } from '../desktop/shared/chat/routes';
 import { llmMethods } from '../desktop/shared/llm';
 import { connectorGuide } from '../desktop/shared/chat/connectors';
 import { fitsInlineGuide, withConnectorGuidance } from '../desktop/shared/chat/guide';
 import type { WebDeployment } from './deployment';
 import type { WebConnection } from './connection';
-import {
-  accountAccess,
-  accountMethods,
-  homeChatMethods,
-  type Access,
-} from '../desktop/shared/home/onboarding';
+import { accountAccess, accountMethods, type Access } from '../desktop/shared/home/onboarding';
 export type Portal = NonNullable<WebDeployment['portal']>;
 function apiURL(portal: Portal, path: string) {
   if (!path.startsWith('/') || path.includes('\\')) throw Error('Invalid Home route');
@@ -31,7 +28,7 @@ function clientHeaders(portal: Portal, user?: string) {
   if (user) headers.set('X-Being-Expected-User', user);
   return headers;
 }
-function verification(portal: Portal, user?: string) {
+function requestVerification(portal: Portal, user?: string) {
   if (user)
     window.dispatchEvent(new CustomEvent('being-reauthenticate', { detail: { portal, user } }));
 }
@@ -73,6 +70,8 @@ export class PortalError extends Error {
     super('Portal ' + status);
   }
 }
+export type PortalRequestOptions = { key?: string; promptOnReauth?: boolean };
+
 export async function portalResponse(
   portal: Portal,
   path: string,
@@ -80,7 +79,7 @@ export async function portalResponse(
   user?: string,
   body?: unknown,
   method = body ? 'POST' : 'GET',
-  key?: string,
+  { key, promptOnReauth = true }: PortalRequestOptions = {},
 ) {
   const url = apiURL(portal, path);
   if (!user && path !== '/auth/session' && path !== '/auth/session/login')
@@ -102,11 +101,10 @@ export async function portalResponse(
   if (response.status === 401 && path === '/auth/session') return null;
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    if (data?.error === 'reauthentication_required') verification(portal, user);
-    throw new PortalError(
-      response.status,
-      typeof data?.error === 'string' ? data.error : undefined,
-    );
+    if (promptOnReauth && data?.error === 'reauthentication_required')
+      requestVerification(portal, user);
+    const code = path === feishuBotPath ? (data?.error?.code ?? data?.error) : data?.error;
+    throw new PortalError(response.status, typeof code === 'string' ? code : undefined);
   }
   return response;
 }
@@ -155,6 +153,19 @@ export async function login(portal: Portal, signal: AbortSignal) {
   signal.throwIfAborted();
   location.assign(url.href);
 }
+async function readHeartId(portal: Portal, user: string, signal: AbortSignal) {
+  const heart = await portalRequest(portal, '/v1/me/heart', signal, user);
+  const id = heart?.heart_being_id;
+  if (
+    heart?.configured !== true ||
+    heart.conflicted ||
+    typeof id !== 'string' ||
+    !/^[a-zA-Z0-9_-]+$/.test(id)
+  )
+    throw new PortalError(409, 'heart_binding_unavailable');
+  return id;
+}
+
 export async function inspectPortal(
   portal: Portal,
   signal: AbortSignal,
@@ -179,23 +190,30 @@ export async function inspectPortal(
   if (previous?.access.stage === 'ready' && me?.being?.being_id !== previous.access.being)
     throw new PortalError(409, 'home_session_changed');
   const access = await accountAccess(user, me, request);
-  return { user, access, request };
+  return {
+    user,
+    access,
+    request,
+    heartId: access.stage === 'ready' ? await readHeartId(portal, user, signal) : undefined,
+  };
 }
 export function portalConnection(
   portal: Portal,
   user: string,
   access: Access,
+  heartId: string | undefined,
   changed: () => void,
 ): WebConnection {
-  if (access.stage !== 'ready') throw Error('Chat locked');
+  if (access.stage !== 'ready' || !heartId) throw Error('Chat locked');
   const endpoint =
     new URL(
       'account/' + encodeURIComponent(user) + '/' + encodeURIComponent(access.being),
       portal.base,
     ).href +
     '#' +
-    encodeURIComponent(portal.home);
-  const api = apiURL(portal, '/v1/me/heart/chat').href;
+    encodeURIComponent(portal.home) +
+    (heartId === access.being ? '' : '/' + heartId);
+  const api = 'https://echo.beings.town/' + heartId;
   let needsCheck = false;
   let checking: Promise<boolean> | undefined;
   return {
@@ -211,11 +229,10 @@ export function portalConnection(
       const route = url.pathname.slice(new URL(api).pathname.length);
       const method = init.method || 'GET';
       const model = llmMethods[route];
-      // An optional Heart status read may be unavailable on older Home gateways.
       const checkOnFailure = !model && route !== '/api/status';
       if (
         url.origin + url.pathname !== api + route ||
-        (homeChatMethods[route] !== method && !model?.includes(method))
+        !chatRoutes[route]?.includes(method)
       )
         return new Response(null, { status: 404 });
       if (needsCheck) {
@@ -224,7 +241,8 @@ export function portalConnection(
             const ok =
               next?.user === user &&
               next.access.stage === 'ready' &&
-              next.access.being === access.being;
+              next.access.being === access.being &&
+              next.heartId === heartId;
             if (!ok) changed();
             needsCheck = !ok;
             return ok;
@@ -237,13 +255,13 @@ export function portalConnection(
       }
       if (model && method !== 'GET') {
         // A Home account can be rebound while the settings editor is open.
-        const me = await portalRequest(
-          portal,
-          '/v1/me',
-          init.signal ?? AbortSignal.timeout(20000),
-          user,
-        );
-        if (me?.user?.id !== user || me.being?.being_id !== access.being) {
+        const signal = init.signal ?? AbortSignal.timeout(20000);
+        const me = await portalRequest(portal, '/v1/me', signal, user);
+        if (
+          me?.user?.id !== user ||
+          me.being?.being_id !== access.being ||
+          (await readHeartId(portal, user, signal)) !== heartId
+        ) {
           changed();
           return Response.json({ error: 'session_user_changed' }, { status: 409 });
         }
@@ -285,7 +303,7 @@ export function portalConnection(
             .catch(() => null)
         )?.error === 'reauthentication_required'
       ) {
-        verification(portal, user);
+        requestVerification(portal, user);
         return response;
       }
       if (checkOnFailure && response.status >= 500) needsCheck = true;

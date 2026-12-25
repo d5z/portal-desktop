@@ -14,11 +14,11 @@ export const messages = {
   preparingBeing: { en: 'Preparing your Being', zh: '正在准备你的 Being' },
   setupFailed: { en: 'Setup failed', zh: '开通未成功' },
   invalidInvitation: {
-    en: 'Enter a valid six-character invitation code.',
+    en: 'Enter a valid six-character invitation code using letters and numbers.',
     zh: '请输入包含字母和数字的六位有效邀请码。',
   },
   invitationCode: { en: 'Invitation code', zh: '邀请码' },
-  invitationPlaceholder: { en: 'Invitation code', zh: '六位邀请码' },
+  invitationPlaceholder: { en: 'Six-character invitation code', zh: '六位邀请码' },
   redeem: { en: 'Redeem', zh: '兑换邀请码' },
   queuePosition: { en: 'Queue position', zh: '排队位置' },
   syncReadingStatus: { en: 'Syncing reading status…', zh: '正在同步阅读状态…' },

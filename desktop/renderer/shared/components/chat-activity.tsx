@@ -19,6 +19,28 @@ import type {
 } from '../models/chat-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
 import { ChatStatusRow } from './chat-status-row';
+import bubble from '../assets/being/being-bubble.svg';
+import bubbleStill from '../assets/being/being-bubble-still.svg';
+
+// The standalone chat can inline SVGs. Whitespace ends a URL in srcset.
+const bubbleSource = bubble.replace(/\s/g, encodeURIComponent);
+
+function ThinkingButterfly({ size }: { size: number }) {
+  return (
+    <picture aria-hidden="true">
+      <source media="(prefers-reduced-motion: no-preference)" srcSet={bubbleSource} />
+      <img
+        className="thinking-butterfly"
+        src={bubbleStill}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    </picture>
+  );
+}
+
 const duration = (seconds: number) =>
   seconds < 60
     ? t('durationSeconds', { seconds })
@@ -406,11 +428,7 @@ export function ChatActivity({
               role="status"
               aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}
             >
-              <span className="thinking-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <ThinkingButterfly size={42} />
             </div>
           </div>
         )
@@ -494,6 +512,7 @@ function DetailedChatActivity({
     [now, setNow] = useState(Date.now);
   const passive =
     run.waitingForReply && !run.scheduling?.tasks.some((task) => isActiveTaskStatus(task.status));
+  const running = !run.end && !passive;
   const status = run.status || run.outcome || (passive ? 'waiting' : 'thinking');
   const settledSummary = !!run.end && (status === 'done' || superseded);
   const showElapsed = !passive && status !== 'reconnecting';
@@ -538,7 +557,7 @@ function DetailedChatActivity({
   return (
     <div className="chat-run">
       <details
-        className={`run-activity${run.end || passive ? '' : ' running'}`}
+        className={`run-activity${running ? ' running' : ''}`}
         data-outcome={run.outcome}
         data-status={status}
         data-reply-wait={replyWait ? '' : undefined}
@@ -557,23 +576,23 @@ function DetailedChatActivity({
                 repeatError ? t('activity') : run.label || CHAT_SCENE_ACTIVITY_LABELS[status]
               }
             >
-              <Icon
-                name={
-                  repeatError
-                    ? 'chat-wrench'
-                    : run.outcome === 'stopped'
-                      ? 'chat-stop'
-                      : run.outcome === 'error'
-                        ? 'chat-error'
-                        : status === 'timeout' || passive
-                          ? 'chat-clock'
-                          : run.end
-                            ? 'chat-check'
-                            : status === 'working'
-                              ? 'chat-wrench'
-                              : 'chat-clock'
-                }
-              />
+              {running ? (
+                <ThinkingButterfly size={26} />
+              ) : (
+                <Icon
+                  name={
+                    repeatError
+                      ? 'chat-wrench'
+                      : run.outcome === 'stopped'
+                        ? 'chat-stop'
+                        : run.outcome === 'error'
+                          ? 'chat-error'
+                          : status === 'timeout' || passive
+                            ? 'chat-clock'
+                            : 'chat-check'
+                  }
+                />
+              )}
             </span>
           )}
           <span className="run-caption">

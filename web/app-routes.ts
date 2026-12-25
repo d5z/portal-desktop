@@ -1,4 +1,6 @@
 import { CONNECTOR_NETWORK_ROUTES } from '../desktop/shared/home/api';
+import { feishuBotPath } from '../desktop/shared/home/feishu';
+import { connectorResourceMethods } from '../desktop/shared/home/connectors';
 
 // Only the resources used by Web settings and chat cards. Package downloads and local installation stay in Desktop.
 const routes = (
@@ -27,6 +29,7 @@ const routes = (
 });
 
 export function appMethods(path: string) {
+  if (path === feishuBotPath) return connectorResourceMethods(path) ?? [];
   if (/^\/v1\/me\/kit-installations\/[A-Za-z0-9_-]+\/connector-tools\/enable-all$/.test(path))
     return ['POST'] as const;
   return routes.filter((route) => route.pattern.test(path)).map((route) => route.method);

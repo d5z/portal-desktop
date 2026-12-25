@@ -941,8 +941,6 @@ function Workspace({
             <BeingOrb
               key={sceneGroup?.active}
               name={beingName}
-              initial={monogram.initial}
-              palette={monogram.palette}
               connection={connectionLabel}
               status={beingStatus}
               visible
@@ -975,25 +973,11 @@ function Workspace({
             </>
           }
           openApps={() => openSettings('apps')}
-          actions={
-            <>
-              <button onClick={() => openSettings('models')}>
-                <Glyph name="lucide-layers" />
-                {commonText('modelSettings')}
-                <Glyph name="chat-chevron-right" />
-              </button>
-              <button
-                onClick={() => {
-                  if (!wide) closeHome();
-                  post({ type: 'beings:chat-action', action: 'privacy' });
-                }}
-              >
-                <Glyph name="lucide-shield-check" />
-                {appText('privacy')}
-                <Glyph name="chat-chevron-right" />
-              </button>
-            </>
-          }
+          openModels={() => openSettings('models')}
+          openPrivacy={() => {
+            if (!wide) closeHome();
+            post({ type: 'beings:chat-action', action: 'privacy' });
+          }}
         />
       )}
       {settingsOpen && (
