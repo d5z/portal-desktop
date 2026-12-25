@@ -133,11 +133,6 @@
   background: var(--bg-soft);
 }
 
-#settings-panel .model-search:focus-within {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px var(--accent-tint);
-}
-
 #settings-panel .model-search input {
   min-width: 0;
   flex: 1;
@@ -396,9 +391,12 @@
   color: var(--text-dim);
 }
 
-#settings-panel .field-input:focus {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px var(--accent-tint);
+:where(:root:not([data-chat-host='desktop']), :root[data-web-chat]) #settings-panel {
+  .model-search:focus-within,
+  .field-input:focus {
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 2px var(--accent-tint);
+  }
 }
 
 #settings-panel .hint {

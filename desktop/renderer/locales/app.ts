@@ -592,6 +592,10 @@ export const messages = {
     en: 'Being chat changed. Add the draft again.',
     zh: 'Being 对话已切换，请重新加入草稿。',
   },
+  skydiveChatChanged: {
+    en: 'The conversation changed. The being-skydive summary was not sent.',
+    zh: '对话已切换，未发送 being-skydive 记录。',
+  },
   openThisPageInBeing: {
     en: 'Open this page in Being.',
     zh: '请通过 Being 桌面客户端打开此页面。',

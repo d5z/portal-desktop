@@ -14,14 +14,18 @@ import type { ClientBrowser } from '../browser/browser';
 import { type ApprovalDialogs } from '../chat/approval-dialogs';
 import type { ClientErrorLog } from './error-log';
 import { type AttachmentDownloads } from '../chat/downloads';
-import { focusedFloatingComposer } from './floating-composer';
+import { sceneKey } from '../chat/scene-guide';
+import { showConfirmation } from './confirmation';
+import { focusedFloatingComposer, requestFloatingComposer } from './floating-composer';
 import { editChat } from './context-menu';
 import type { RegisterHandler } from './ipc';
 import { LocalApps } from './local-apps';
 import { type LocalFilePreviews } from './local-file-preview';
 import type { Exclusive } from './mutations';
 import { type SettingsStore } from './settings';
+import type { createSkydiveLauncher } from './skydive';
 import { clientStartup } from './startup';
+import { windowPresentation } from './window-presentation';
 export function openCodexThread(id: unknown) {
   if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
     throw new Error(t('invalidCodexSessionId'));
@@ -33,12 +37,15 @@ export function registerShellIpc(options: {
   exclusive: Exclusive;
   directory: string;
   store: SettingsStore;
+  skydive: ReturnType<typeof createSkydiveLauncher>;
   localFiles: LocalFilePreviews;
   attachmentDownloads: AttachmentDownloads;
+  currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
   revokeComputerApprovals(): void;
   errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
+  showWindow(): void;
   browser(): ClientBrowser | undefined;
 }) {
   const {
@@ -46,6 +53,7 @@ export function registerShellIpc(options: {
     exclusive,
     directory,
     store,
+    skydive,
     localFiles,
     attachmentDownloads,
     approvalDialogs,
@@ -79,12 +87,55 @@ export function registerShellIpc(options: {
   handle('beings:download-directory', (change) =>
     attachmentDownloads.downloadDirectory(change === true),
   );
-  handle('beings:attachment-source', (filename: string) =>
-    attachmentDownloads.registerSource(filename),
-  );
+  handle('beings:attachment-source', (filename: string) => {
+    const connection = store.connection;
+    const scene = options.currentScene();
+    return connection && scene
+      ? attachmentDownloads.registerSource(filename, sceneKey(connection, scene))
+      : null;
+  });
   handle('beings:client-startup', (enabled?: boolean) =>
     clientStartup(app, process.platform, process.execPath, enabled),
   );
+  handle('beings:open-skydive', async (scope) => {
+    const window = getWindow()!;
+    // Release the settings queue once the bar is ready so logout can still cancel it.
+    const session = await exclusive(async () => {
+      const opened = await skydive.open(scope);
+      requestFloatingComposer(window, false);
+      try {
+        await windowPresentation(window).hide();
+      } catch (error) {
+        skydive.close();
+        options.showWindow();
+        throw error;
+      }
+      return opened;
+    });
+    if (!session) return null; // The original caller owns the return and confirmation.
+    const tasks = await session.finished;
+    if (window !== getWindow() || window.isDestroyed()) return null;
+    options.showWindow();
+    if (!tasks || session.signal.aborted) return null;
+    const intro = t('skydiveSummary');
+    const entries = tasks.map(({ goal, result }, index) => ({
+      id: index + 1,
+      heading: t('skydiveTask', { goal }),
+      text: t('skydiveResult', { result: result ?? t('skydiveUnverified') }),
+    }));
+    const answer = await showConfirmation(
+      window,
+      {
+        title: t('skydiveSyncTitle'),
+        message: t('skydiveSyncMessage', { being: session.being, count: entries.length }),
+        detail: { intro, entries },
+        buttons: [t('skydiveSkip'), t('skydiveSync')],
+      },
+      session.signal,
+    );
+    if (answer.response !== 1 || session.signal.aborted) return null;
+    return [intro, ...entries.map(({ heading, text }) => `${heading}\n${text}`)].join('\n\n');
+  });
   const localApps = new LocalApps(path.join(directory, 'local-apps.json'));
   handle('beings:local-apps', () => localApps.list());
   handle('beings:associate-app', (entry: unknown) =>

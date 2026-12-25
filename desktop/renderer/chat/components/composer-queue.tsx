@@ -411,6 +411,7 @@ function QueueRow({
               height="14"
             />
             {failed ? t('sendFailed') : attachmentProgress || status || t('nextStepQueue')}
+            {failed && item.queueHttpStatus && ` · HTTP ${item.queueHttpStatus}`}
           </small>
         )}
         {item.retry ? (

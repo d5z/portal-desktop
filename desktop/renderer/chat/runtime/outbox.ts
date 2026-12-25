@@ -37,6 +37,18 @@ type QueuedSend = {
   cancelled: boolean;
 };
 
+function localDocumentNames(saved: SavedSceneSend) {
+  // A local file-only message already shows every name in the submitted summary.
+  if (saved.attachment?.localRef && !saved.text) return [];
+  return saved.files
+    .filter(
+      (file) =>
+        !directImage(file) &&
+        (saved.attachment?.localRef || file.uploadProgress?.phase === 'local'),
+    )
+    .map((file) => file.name);
+}
+
 // Only the outgoing Heart request needs Base64.
 function encodeImage(file: Attachment, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -382,21 +394,25 @@ export function createSceneOutbox(
     }
     return true;
   }
-  async function cacheImages(
+  async function cachePreviews(
     saved: SavedSceneSend,
     cache: ReturnType<typeof historyCache>,
     message?: Message,
   ) {
-    const previews = imagePreviews(saved.files);
-    if (!previews.length) return true;
-    const ref = saved.attachment?.messageId ?? 'img_' + saved.id;
+    const images = imagePreviews(saved.files);
+    const localNames = localDocumentNames(saved);
+    if (!images.length && !localNames.length) return true;
+    const ref = saved.attachment?.messageId ?? saved.attachment?.localRef ?? 'img_' + saved.id;
     // A retry after a history reset belongs to the original transcript.
     const previous =
       saved.previewEpoch !== undefined && saved.previewEpoch !== cache.epoch
         ? new HistoryCache(cacheScope, saved.previewEpoch)
         : undefined;
     const stored = await (previous ?? cache)
-      .saveImages(saved.scene.sceneId ?? '', ref, previews)
+      .savePreviews(saved.scene.sceneId ?? '', ref, {
+        images,
+        ...(localNames.length && { localNames }),
+      })
       .catch(() => false);
     if (previous) {
       previous.close();
@@ -417,14 +433,18 @@ export function createSceneOutbox(
             !!item.historySeq,
         );
       if (target) {
-        target.attachmentUploads = previews.map(({ name, blob }) => ({
-          name,
-          blob,
-          direct: true,
-          mime: blob.type,
-          size: blob.size,
-        }));
-        target.queueNotice = t('unableToCacheImages');
+        target.localDocumentNames = localNames;
+        if (images.length)
+          target.attachmentUploads = images.map(({ name, blob }) => ({
+            name,
+            blob,
+            direct: true,
+            mime: blob.type,
+            size: blob.size,
+          }));
+        target.queueNotice = localNames.length
+          ? t('unableToCacheAttachments')
+          : t('unableToCacheImages');
       }
     }
     return stored;
@@ -441,6 +461,20 @@ export function createSceneOutbox(
           attachmentIds(item).includes(messageId),
       );
     if (queued.saved.phase !== 'sending') return false;
+    if (queued.saved.attachment?.localRef) {
+      const { localRef, submittedText, delivery } = queued.saved.attachment;
+      if (submittedText === undefined || (delivery !== 'sending' && delivery !== 'unknown'))
+        return false;
+      return state.items.some(
+        (item) =>
+          item.kind === 'message' &&
+          item.role === 'user' &&
+          item.historySeq &&
+          item.sceneId === queued.saved.scene.sceneId &&
+          item.attachmentRef === localRef &&
+          item.text.replace(/\r\n/g, '\n').trim() === submittedText.replace(/\r\n/g, '\n').trim(),
+      );
+    }
     if (queued.saved.attachment || queued.entry.message.attachmentRef)
       return state.items.some(
         (item) =>
@@ -558,6 +592,7 @@ export function createSceneOutbox(
                 key: next.saved.id,
                 text: next.saved.text,
                 files,
+                localFallback: state.desktop,
                 sceneId: next.saved.scene.sceneId!,
                 sceneLabel: next.saved.scene.sceneLabel,
                 transfer,
@@ -591,26 +626,53 @@ export function createSceneOutbox(
           ];
           const cache = historyCache();
           let previewsStored = true;
-          if (images.length) next.entry.message.attachmentRef = context.client_ref;
-          await next.session.runtime.send(next.entry.text, encoded, {
+          // The guide alone is not a message. Reuse the file-only bubble's
+          // summary unless Web sends its own parsed attachment envelope.
+          const text =
+            next.entry.text ||
+            (files.length && (state.desktop || !context.guide) ? next.entry.message.text : '');
+          const names = localDocumentNames(next.saved);
+          const hasPreviews = images.length > 0 || names.length > 0;
+          if (names.length) next.entry.message.localDocumentNames = names;
+          if (hasPreviews || transfer.localRef)
+            next.entry.message.attachmentRef = context.client_ref;
+          if (transfer.localRef) {
+            next.entry.message.attachmentOnly = false;
+            next.entry.message.text = text;
+            onUserTextChanged(next.entry.message);
+          }
+          await next.session.runtime.send(text, encoded, {
             ...next.entry.sendOptions,
             queuedMessage: next.entry.message,
             attachmentContext: context,
-            attachmentDelivery: async (status: 'sending' | 'accepted' | 'failed' | 'unknown') => {
+            attachmentDelivery: async (status, rejection) => {
+              transfer.rejectionStatus = rejection?.status;
               if (status === 'sending') {
                 next.controller.signal.throwIfAborted();
                 next.saved.phase = 'sending';
-                if (images.length) next.saved.previewEpoch = cache.epoch;
+                if (hasPreviews) next.saved.previewEpoch = cache.epoch;
                 transfer.delivery = 'sending';
+                transfer.submittedText = text.trim();
                 await save();
-                if (transfer.messageId)
-                  show(await views.update(transfer.messageId, { delivery_status: 'sending' }));
+                if (transfer.messageId) {
+                  // Once the local sending checkpoint is durable, a gateway
+                  // metadata outage must not prevent the single Heart POST.
+                  const view = await views
+                    .update(transfer.messageId, { delivery_status: 'sending' })
+                    .catch((error) => {
+                      if (!state.desktop) throw error;
+                    });
+                  next.controller.signal.throwIfAborted();
+                  if (view) show(view);
+                }
                 next.entry.message.queued = false;
               } else {
                 transfer.delivery = status;
                 if (status === 'accepted' || status === 'unknown') detachQueued(next, true);
                 else {
                   next.saved.phase = 'failed';
+                  next.saved.error = rejection?.reason;
+                  next.saved.errorLocale = locale;
                   next.entry.message.queued = true;
                 }
                 try {
@@ -618,8 +680,8 @@ export function createSceneOutbox(
                 } catch {
                   next.entry.message.queueNotice = t('deliveryStatusHasNotSyncedCheck');
                 }
-                if (images.length && status !== 'failed')
-                  previewsStored = await cacheImages(next.saved, cache, next.entry.message);
+                if (hasPreviews && status !== 'failed')
+                  previewsStored = await cachePreviews(next.saved, cache, next.entry.message);
                 if (!transfer.messageId) return;
                 // The Heart response owns the reply stream. A slow attachment
                 // status write must not block reading SSE or starting catch-up.
@@ -634,9 +696,11 @@ export function createSceneOutbox(
               }
             },
           });
-          if (!disposed && transfer.delivery === 'failed') throw new Error(t('attachmentDeclined'));
           if (disposed) return;
-          if (transfer.delivery === 'accepted') {
+          if (transfer.delivery === 'failed') {
+            next.entry.message.queueNotice = next.saved.error || t('submissionRejected');
+            offerAttachmentRetry(next);
+          } else if (transfer.delivery === 'accepted') {
             if (previewsStored) await queueStore.write(next.saved.id);
           } else {
             detachQueued(next, true);
@@ -703,7 +767,7 @@ export function createSceneOutbox(
     if (disposed) return;
     for (const row of saved) {
       // Never put an acknowledged upload back in the dispatch queue.
-      if (row.attachment?.delivery === 'accepted' && row.files.some(directImage)) {
+      if (row.attachment?.delivery === 'accepted') {
         acceptedPreviews.push(row);
         continue;
       }
@@ -748,7 +812,7 @@ export function createSceneOutbox(
   async function reconcile(source: 'startup' | 'attachments') {
     if (source === 'startup') {
       for (const saved of acceptedPreviews.splice(0)) {
-        const stored = await cacheImages(saved, historyCache());
+        const stored = await cachePreviews(saved, historyCache());
         if (disposed) return;
         if (stored) await queueStore.write(saved.id).catch(() => {});
       }
@@ -759,10 +823,13 @@ export function createSceneOutbox(
       // A reload can interrupt the POST after Heart accepted it but before
       // the preview was committed. Recover it from the durable outbox first.
       let stored = true;
-      if (queued.saved.phase === 'sending' && queued.saved.files.some(directImage)) {
+      if (
+        queued.saved.phase === 'sending' &&
+        (queued.saved.files.some(directImage) || localDocumentNames(queued.saved).length)
+      ) {
         queued.claimed = true;
         queued.saved.attachment = { ...queued.saved.attachment, delivery: 'accepted' };
-        stored = await cacheImages(queued.saved, historyCache());
+        stored = await cachePreviews(queued.saved, historyCache());
         if (disposed) return;
       }
       detachQueued(queued);
@@ -858,6 +925,20 @@ export function createSceneOutbox(
           publish();
           try {
             await queueStore.create(saved);
+            if (state.desktop && saved.attachment) {
+              const tokens = saved.files.flatMap((file) => file.sourceToken ?? []);
+              if (tokens.length)
+                // The main process can still bind in-memory originals at dispatch
+                // if the local checkpoint is unavailable.
+                await attachmentRequest(saved.scene.sceneId, queued.controller.signal)(
+                  '/api/local-downloads?action=queue-sources',
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(tokens),
+                  },
+                ).catch(() => {});
+            }
             queued.persisted = true;
             entry.message.queueNotice = undefined;
             entry.message.retry = undefined;
@@ -913,6 +994,8 @@ export function createSceneOutbox(
       for (const queued of sendQueue) {
         const { saved, entry, claimed, persisted } = queued;
         entry.message.queuePhase = saved.phase;
+        entry.message.queueHttpStatus =
+          saved.phase === 'failed' ? saved.attachment?.rejectionStatus : undefined;
         entry.message.queueBusy = claimed;
         entry.message.canInterruptQueued =
           persisted &&

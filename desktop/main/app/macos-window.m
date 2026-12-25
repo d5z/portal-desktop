@@ -53,11 +53,28 @@ static napi_value requestScreenCaptureAccess(napi_env env, napi_callback_info in
   return NULL;
 }
 
+extern napi_value skydiveCapture(napi_env, napi_callback_info);
+extern napi_value skydiveDisplay(napi_env, napi_callback_info);
+extern napi_value skydiveCanType(napi_env, napi_callback_info);
+extern napi_value skydiveKey(napi_env, napi_callback_info);
+extern napi_value skydivePointer(napi_env, napi_callback_info);
+extern napi_value skydivePasteboard(napi_env, napi_callback_info);
+extern napi_value skydiveEscape(napi_env, napi_callback_info);
+extern napi_value skydiveInputMonitoring(napi_env, napi_callback_info);
+
 NAPI_MODULE_INIT() {
   const napi_property_descriptor functions[] = {
     { .utf8name = "configureFloatingWindow", .method = configureFloatingWindow },
     { .utf8name = "layoutWindowButtons", .method = layoutWindowButtons },
     { .utf8name = "requestScreenCaptureAccess", .method = requestScreenCaptureAccess },
+    { .utf8name = "skydiveCapture", .method = skydiveCapture },
+    { .utf8name = "skydiveDisplay", .method = skydiveDisplay },
+    { .utf8name = "skydiveCanType", .method = skydiveCanType },
+    { .utf8name = "skydiveKey", .method = skydiveKey },
+    { .utf8name = "skydivePointer", .method = skydivePointer },
+    { .utf8name = "skydivePasteboard", .method = skydivePasteboard },
+    { .utf8name = "skydiveEscape", .method = skydiveEscape },
+    { .utf8name = "skydiveInputMonitoring", .method = skydiveInputMonitoring },
   };
   napi_define_properties(env, exports, sizeof(functions) / sizeof(functions[0]), functions);
   return exports;

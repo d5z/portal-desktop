@@ -1,3 +1,4 @@
+import { deliveryScope } from '../portal/service-record';
 import { t } from '../locales/chat';
 import { app, net } from 'electron';
 import type { ChatScene } from '../../shared/chat/scenes';
@@ -57,6 +58,7 @@ export async function createDesktopChat(options: {
     ) {
       const snapshot = () => ({
         settings: store.snapshotSettings,
+        deliveryScope: store.connection ? deliveryScope(store.connection) : undefined,
         portal: store.connectionAllowed
           ? portal.state
           : { phase: 'stopped' as const, message: '', logs: [] },

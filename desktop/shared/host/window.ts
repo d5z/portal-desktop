@@ -3,7 +3,12 @@ export const CLIPBOARD_TEXT_MAX_LENGTH = 16 * 1024 * 1024;
 export interface ConfirmationPrompt {
   title: string;
   message: string;
-  detail?: string;
+  detail?:
+    | string
+    | {
+        intro: string;
+        entries: { id: number; heading: string; text: string }[];
+      };
   buttons: string[];
   checkboxLabel?: string;
 }

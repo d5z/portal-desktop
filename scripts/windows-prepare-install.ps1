@@ -4,16 +4,20 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 try {
   # The previous installation can still be running under its original filename.
   $legacy = Join-Path (Split-Path -Parent $Executable) 'portal-desktop.exe'
+  $skydive = Join-Path (Split-Path -Parent $Executable) 'resources\being-skydive\being-skydive.exe'
   $filter = "Name='Being.exe' OR Name='portal-desktop.exe'"
   $running = @(Get-CimInstance Win32_Process -Filter $filter | Where-Object {
     $_.ExecutablePath -in @($Executable, $legacy) -and $_.CommandLine -notmatch '--type='
   })
-  if ($running.Count -eq 0) { exit 0 }
-  $Executable = $running[0].ExecutablePath
-  $null = Start-Process -FilePath $Executable -ArgumentList "--prepare-installer=$Version" -WindowStyle Hidden -PassThru
+  if ($running.Count -gt 0) {
+    $null = Start-Process -FilePath $running[0].ExecutablePath -ArgumentList "--prepare-installer=$Version" -WindowStyle Hidden -PassThru
+  }
   $deadline = (Get-Date).AddSeconds(120)
   do {
-    $remaining = @(Get-CimInstance Win32_Process -Filter $filter | Where-Object { $_.ExecutablePath -eq $Executable })
+    # The floating bar releases its files after its parent exits.
+    $remaining = @(Get-CimInstance Win32_Process -Filter "$filter OR Name='being-skydive.exe'" | Where-Object {
+      $_.ExecutablePath -in @($Executable, $legacy, $skydive)
+    })
     if ($remaining.Count -eq 0) { exit 0 }
     Start-Sleep -Milliseconds 250
   } while ((Get-Date) -lt $deadline)

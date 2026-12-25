@@ -28,7 +28,7 @@ $archive = [IO.Compression.ZipFile]::OpenRead($zip[0].FullName)
 $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.exe')
 try {
   $manifest = 'resources/runtime-bundle.json'
-  foreach ($name in @("$($identity.executableName).exe", "resources/$($identity.portalExecutable)", "resources/$($identity.fileOperationsHelper)", $manifest)) {
+  foreach ($name in @("$($identity.executableName).exe", "resources/$($identity.portalExecutable)", "resources/$($identity.fileOperationsHelper)", "resources/being-skydive/being-skydive.exe", $manifest)) {
     $entries = @($archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $name })
     if ($entries.Count -ne 1) { throw "Expected one $name in the Windows ZIP." }
     if ($name -eq $manifest) {

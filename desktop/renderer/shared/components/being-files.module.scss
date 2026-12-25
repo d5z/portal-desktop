@@ -431,6 +431,6 @@
     cursor: pointer;
   }
   &:focus-within {
-    outline: 1px solid var(--accent);
+    outline: var(--focus-outline, 1px solid var(--accent));
   }
 }

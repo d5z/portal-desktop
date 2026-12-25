@@ -134,6 +134,7 @@
   min-width: 0;
   position: relative;
   height: 28px;
+  border-radius: var(--radius-xs);
 }
 
 .audio-waveform-bars {
@@ -161,12 +162,6 @@
   margin: 0;
   opacity: 0;
   cursor: pointer;
-}
-
-.audio-waveform:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: var(--radius-xs);
 }
 
 .audio-menu > summary {

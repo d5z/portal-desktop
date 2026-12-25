@@ -70,6 +70,7 @@ import { type DesktopNotifications } from './notifications';
 import { configureLocalSession, registerLocalProtocol } from './protocol';
 import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
+import { createSkydiveLauncher } from './skydive';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
 import { bundledPnpmCLI, isPackagedClient, nativeResource } from './resources';
 import { createApplicationTray, installApplicationMenu, updateTrayMenu } from './tray';
@@ -92,6 +93,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => {};
   let closeComputerPreview = () => {};
+  let closeSkydive = () => {};
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -122,6 +124,8 @@ export function createDesktopApplication(options: DesktopOptions) {
   const mutations = new MutationQueue();
   const exclusive = mutations.run;
   const cleanupForQuit = async () => {
+    // Installer shutdown can start cleanup before Electron emits before-quit.
+    closeSkydive();
     await lifecycle.prepareWindowsForQuit();
     await discardPendingUpdate?.().catch((error) => errorLog.report('update-discard', error));
     await dshPlugins?.shutdown();
@@ -588,6 +592,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         moveFloatingComposer(lifecycle.window, dx, dy);
     });
     handle('beings:floating-composer-show-chat', () => showComposerChat(lifecycle.window));
+    const palette = () => appearance.palette;
     const desktopHome = await createDesktopHome({
       directory,
       assets,
@@ -629,13 +634,18 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
       handle,
       network: connectorNetwork,
-      palette: () => appearance.palette,
+      palette,
       log: (event, fields) => errorLog.info('home-viewer', JSON.stringify({ event, ...fields })),
     });
     home = desktopHome.home;
     homeChat = desktopHome.chat;
     homeWeb = (args, signal) => desktopHome.webTools.execute(args, signal);
+    const skydive = createSkydiveLauncher(nativeResource(), directory, store, palette);
+    closeSkydive = skydive.close;
+    app.on('before-quit', closeSkydive);
     registerShellIpc({
+      skydive,
+      showWindow: lifecycle.showWindow,
       revokeComputerApprovals: commands.revokeComputerApprovals,
       handle,
       exclusive,
@@ -643,6 +653,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       store,
       localFiles,
       attachmentDownloads,
+      currentScene: () => chat.currentScene()?.scene_id,
       approvalDialogs,
       errorLog,
       window: () => lifecycle.window,
@@ -766,6 +777,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       (theme) => {
         desktopPlugins.windows.updateTheme(theme);
         desktopHome.refreshAppearance();
+        skydive.refreshTheme();
       },
       () => {
         const language = localeRuntime.hostState();
@@ -824,7 +836,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     app.once('will-quit', () => clearInterval(workResultsTimer));
     installApplicationMenu(showWindow, showUpdates);
     lifecycle.tray = createApplicationTray(showWindow);
-    lifecycle.openWhenReady(() => appearance.palette.surface);
+    lifecycle.openWhenReady(() => appearance.palette);
     const window = lifecycle.window;
     if (window && isPackagedClient()) {
       window.webContents.once('did-finish-load', () => {

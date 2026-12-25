@@ -38,7 +38,6 @@ import { DesktopConversation } from '../chat/desktop-conversation';
 import { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import type { AppModel } from './models/app';
 import { useModel } from '../shared/hooks/use-model';
-import { usePointerFocus } from '../shared/hooks/use-pointer-focus';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
 import { defaultThemes, dialogueThemeKey } from '../../shared/theme';
 import { applyDesktopTheme } from '../shared/desktop-theme';
@@ -92,7 +91,6 @@ export function App({ model }: { model: AppModel }) {
   const providerActive = !!useModel(app.plugins).workProvider;
   const chatPanel = useRef<HTMLElement>(null);
   const [chatWidth, setChatWidth] = usePanelWidth('chat', 640);
-  usePointerFocus();
   useChatBridge(app, panel, host);
   useEffect(() => {
     if (!app.chatSource || app.chatLoading) return;

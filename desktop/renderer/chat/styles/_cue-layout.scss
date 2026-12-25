@@ -183,11 +183,6 @@
   box-shadow: 0 5px 18px rgb(0 0 0 / 6%);
 }
 
-#input-area:focus-within {
-  border-color: color-mix(in srgb, var(--text) 24%, transparent);
-  box-shadow: 0 5px 18px rgb(0 0 0 / 8%);
-}
-
 #input-area #input-row {
   display: flex;
   align-items: center;

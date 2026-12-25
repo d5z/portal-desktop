@@ -705,6 +705,7 @@ export class AppModel extends Store {
     this.work.configure(next.settings.endpoint);
     const sameBeing = Boolean(
       this.chatSource &&
+      this.snapshot?.deliveryScope === next.deliveryScope &&
       this.snapshot?.settings.endpoint === next.settings.endpoint &&
       this.snapshot?.settings.being === next.settings.being,
     );
@@ -754,6 +755,8 @@ export class AppModel extends Store {
       if (homeScope && !hasToken) {
         this.chatSource = `beings://chat/?name=${encodeURIComponent(this.beingDisplayName)}&history_scope=${encodeURIComponent(homeScope)}&history_limit=${this.chatHistoryLimit}&home_session=${this.homeState?.sessionVersion}&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       } else {
+        if (next.deliveryScope)
+          this.chatSource += '&delivery_scope=' + encodeURIComponent(next.deliveryScope);
         const cacheScope = chatCacheScope(next.settings.endpoint, this.homeState);
         if (cacheScope !== next.settings.endpoint)
           this.chatSource += `&chat_cache_scope=${encodeURIComponent(cacheScope)}`;

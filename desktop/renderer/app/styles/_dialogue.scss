@@ -79,7 +79,7 @@ body {
         color-mix(in srgb, var(--dialogue-cool), white 34%),
         color-mix(in srgb, var(--dialogue-glow), white 40%)
       );
-      outline-color: var(--dialogue-edge);
+      border-color: var(--dialogue-edge);
       color: #101317;
     }
   }
@@ -127,7 +127,7 @@ body {
       height: 36px;
       margin: 0;
       font-size: 15px;
-      outline: 1px solid #ffffffe6;
+      border: 1px solid #ffffffe6;
       color: #1b1b1f;
       background: linear-gradient(135deg, #d0e4ff 14.286%, #bff0f5 85.714%);
       &:disabled {
@@ -136,10 +136,6 @@ body {
       }
       &:hover:not(:disabled, :active) {
         filter: brightness(0.95);
-      }
-      &:focus-visible {
-        outline: 2px solid var(--focus-ring);
-        outline-offset: 2px;
       }
     }
   }
@@ -167,7 +163,7 @@ body[data-dialogue-theme] {
     .rail-button.rail-being {
       background: var(--dialogue-selected);
       color: var(--dialogue-ink);
-      outline-color: var(--dialogue-panel-edge);
+      border-color: var(--dialogue-panel-edge);
     }
   }
   .workspace-rail .rail-navigation {

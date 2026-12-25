@@ -100,7 +100,7 @@
 }
 
 .folder-stage:focus-visible .folder-focus {
-  stroke: var(--folder-focus);
+  stroke: var(--focus-outline, var(--folder-focus));
   stroke-width: 2;
 }
 

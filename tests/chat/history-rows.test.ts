@@ -1,4 +1,8 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AttachmentMessageContent, originalMessageText } from '../../desktop/renderer/chat/components/message-content';
+import { messageMarker, messageReferences } from '../../desktop/renderer/chat/attachments/services/messages';
 import { HistoryCache, mergeHistoryRow, normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
 import { SceneHistoryStatuses } from '../../desktop/renderer/chat/history/scene-history-status';
 import { createHistoryReconciler } from '../../desktop/renderer/chat/history/reconcile';
@@ -13,10 +17,10 @@ function imageHistory() {
     nextId: () => ++id, selectedScene: () => ({ sceneId: 'room' }), historyOwner: () => null,
     liveReplyIds: () => new Set(), onStopMarker: vi.fn(), onUserTextChanged: vi.fn(), restoredHistory: new WeakSet(),
   }, new Map(), () => 0, () => true, vi.fn(), vi.fn());
-  const upload = (name: string) => {
+  const upload = (name: string, attachmentRef = 'img_' + crypto.randomUUID()) => {
     const message: Message = {
       id: name, kind: 'message', role: 'user', text: 'same', sceneId: 'room', timestamp: '', label: 'you',
-      consecutive: false, streaming: false, attachmentRef: 'img_' + crypto.randomUUID(),
+      consecutive: false, streaming: false, attachmentRef,
       attachmentUploads: [{ name, size: 3, direct: true }],
     };
     state.items.push(message);
@@ -27,6 +31,48 @@ function imageHistory() {
 }
 
 const caption = { role: 'user', scene_id: 'room', content: 'same' };
+
+it('matches a local document and image only to their own room, reference and text', () => {
+  const { state, upload, insert } = imageHistory();
+  const ref = 'doc_' + crypto.randomUUID();
+  const live = upload('scan.png', ref);
+  const receipt = { ...caption, scene_meta: { client_ref: ref } };
+  insert(normalizeHistoryRows([
+    { ...caption, seq: 1 },
+    { ...receipt, seq: 2, scene_id: 'other' },
+    { ...receipt, seq: 3, content: 'different' },
+    { ...receipt, seq: 4, content: [
+      { type: 'text', text: caption.content },
+      { type: 'image', media_type: 'image/png', data: 'YWJj' },
+    ] },
+  ]));
+  expect(state.items).toHaveLength(4);
+  expect(live).toMatchObject({ historySeq: 4, attachmentRef: ref });
+  const imageCache = new HistoryCache('https://fixture.test');
+  const lookup = vi.spyOn(imageCache, 'peekPreviews').mockReturnValue({ images: [{ name: 'scan.png', blob: new Blob(['abc']) }], localNames: ['draft.pdf'] });
+  const html = renderToStaticMarkup(createElement(AttachmentMessageContent, { message: live, imageCache }));
+  expect(lookup).toHaveBeenCalledWith('room', ref);
+  expect(html).toContain('scan.png');
+  expect(html).toContain('draft.pdf');
+  expect(html).toContain('same');
+  imageCache.close();
+});
+
+it('preserves local file-only history without looking up a gateway message or requiring images', () => {
+  const { state, insert } = imageHistory();
+  const ref = 'doc_' + crypto.randomUUID();
+  const row = { ...caption, seq: 1, content: 'Report (1).pdf' };
+  const rows = normalizeHistoryRows([{ ...row, scene_meta: { client_ref: ref, guide: '/private/path' } }]);
+  expect(rows).toEqual([{ ...row, attachmentRef: ref }]);
+  expect(messageReferences(messageMarker('msg_' + 'a'.repeat(64)), ref)).toEqual([]);
+  insert(rows);
+  const message = state.items[0] as Message;
+  expect(originalMessageText(message)).toBe(row.content);
+  const html = renderToStaticMarkup(createElement(AttachmentMessageContent, { message }));
+  expect(html).toContain(row.content);
+  expect(html).not.toContain('attachment-fallback');
+  expect(html).not.toContain('attachment-image');
+});
 
 it.each(['before', 'after'])('ignores an obsolete caption page replayed %s the receipt', order => {
   const { state, insert } = imageHistory();

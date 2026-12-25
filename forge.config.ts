@@ -21,6 +21,7 @@ import { preparePortalComputer } from './scripts/prepare-portal-computer.mjs';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
 const macWindowModule = path.resolve('resources/macos-window.node');
+const skydive = process.platform === 'darwin' ? 'being-skydive.app' : 'being-skydive';
 const extraResource = [
   binary,
   path.resolve('LICENSE'),
@@ -34,6 +35,7 @@ const extraResource = [
   ...bundledPluginDirectories(path.resolve('plugins')).values(),
 ];
 if (process.platform === 'darwin') extraResource.push(macWindowModule);
+if (['darwin', 'win32'].includes(process.platform)) extraResource.push(path.resolve('resources', skydive));
 if (process.platform === 'win32') extraResource.push(path.resolve('resources', windowsInstaller.fileOperationsHelper));
 if (['win32', 'linux'].includes(process.platform)) extraResource.push(path.resolve('resources/portal-computer'));
 const rendererName = 'main_window';
@@ -78,7 +80,10 @@ const config: ForgeConfig = {
       const nodeHeaders = path.resolve(path.dirname(realpathSync(process.execPath)), '../include/node');
       execFileSync('/usr/bin/xcrun', ['clang', '-arch', 'arm64', '-arch', 'x86_64',
         '-mmacosx-version-min=12.0', '-I', nodeHeaders, '-fobjc-arc', '-framework', 'AppKit', '-framework', 'CoreGraphics',
-        '-bundle', '-undefined', 'dynamic_lookup', 'desktop/main/app/macos-window.m', '-o', macWindowModule,
+        '-framework', 'Carbon', '-framework', 'ApplicationServices', '-framework', 'ImageIO',
+        '-weak_framework', 'ScreenCaptureKit', '-bundle', '-undefined', 'dynamic_lookup',
+        'desktop/main/app/macos-window.m', 'desktop/main/computer/skydive-input.m',
+        'desktop/main/computer/skydive-capture.m', '-o', macWindowModule,
       ], { stdio: 'inherit' });
     },
     preStart: async () => {
@@ -102,6 +107,7 @@ const config: ForgeConfig = {
           const app = path.join(output, `${pkg.productName}.app`);
           await verifyMacSignature(app, signing.clientIdentifier);
           await verifyMacSignature(path.join(app, 'Contents/Resources/heart-portal'), signing.portalIdentifier);
+          await verifyMacSignature(path.join(app, 'Contents/Resources', skydive), signing.skydiveIdentifier);
         }
       }
     },

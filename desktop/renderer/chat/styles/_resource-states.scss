@@ -193,15 +193,8 @@
   color: var(--text-dim);
 }
 
-.message-bubble-body:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: var(--radius-xl);
-}
-
-:root[data-chat-host='desktop'] .message-bubble-body:focus-visible {
+:root[data-web-chat] .message-bubble-body:focus-visible {
   outline: 1px solid var(--chat-link);
   outline-offset: 2px;
+  border-radius: var(--radius-xl);
 }
-
-/* Menus share the active plugin palette with messages and the composer. */

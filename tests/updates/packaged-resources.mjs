@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { createServer as createProxyServer } from 'node:http';
 import { createServer } from 'node:https';
 import { connect } from 'node:net';
-import { X509Certificate } from 'node:crypto';
+import { randomBytes, X509Certificate } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'parse5';
@@ -21,6 +23,57 @@ try {
   app = await launchDesktop(options);
   assert(await app.evaluate(({ app }) => app.isPackaged));
   const resources = await app.evaluate(() => process.resourcesPath);
+  if (['darwin', 'win32'].includes(process.platform)) {
+    const mac = process.platform === 'darwin';
+    const skydive = path.join(resources, mac ? 'being-skydive.app/Contents' : 'being-skydive');
+    const notices = path.join(skydive, mac ? 'Resources' : '_internal', 'notices');
+    assert.match(await readFile(path.join(notices, 'UPSTREAM.txt'), 'utf8'),
+      /github\.com\/wpyNJU\/being-computer-use\/tree\/[0-9a-f]{40}/);
+    assert.match(await readFile(path.join(notices, 'Silero-VAD-LICENSE.txt'), 'utf8'), /Silero Team/);
+    const executable = path.join(skydive, mac ? 'MacOS/being-skydive' : 'being-skydive.exe');
+    const options = {
+      timeout: 60000,
+      env: { ...process.env, HOME: profile, APPDATA: profile, LOCALAPPDATA: profile, QT_QPA_PLATFORM: 'offscreen' },
+    };
+    execFileSync(executable, ['--smoke-test'], options);
+    // Exercise native GUI standard handles, including the Windows windowed bootloader.
+    const theme = { preset: 'light', surface: '#FAFAFA', ink: '#191919', accent: '#656AD9' };
+    const input = controlScope => JSON.stringify({ being: 'fixture', token: 'skydive-test-only', controlScope, theme }) + '\n' +
+      JSON.stringify({ theme: { preset: 'dark', surface: '#1C1C1C', ink: '#E8E8E8', accent: '#8C8FE2' } }) + '\nfocus\n';
+    const scope = randomBytes(32).toString('hex');
+    const session = controlScope => execFileSync(executable, ['--town-session'], {
+      ...options, encoding: 'utf8', input: input(controlScope),
+    });
+    if (mac) {
+      // A standalone macOS helper must not fall back to local devices without Being.
+      assert.throws(() => session(scope), error => error.status === 2 && !error.stdout);
+      const controls = path.join(profile, 'Library/Preferences/being-skydive');
+      await mkdir(controls, { recursive: true });
+      await writeFile(path.join(controls, 'control-' + scope + '.enabled'), '');
+      for (const valid of [false, true]) {
+        const child = spawn(executable, ['--town-session'], {
+          ...options, stdio: ['pipe', 'pipe', 'inherit', 'pipe'],
+        });
+        const exit = once(child, 'close');
+        let output = '';
+        child.stdout.on('data', chunk => { output += chunk; });
+        const device = child.stdio[3];
+        const requests = [];
+        createInterface({ input: device }).on('line', line => {
+          const request = JSON.parse(line);
+          requests.push(request);
+          device.write(JSON.stringify({ id: request.id, result: null }) + '\n');
+        });
+        child.stdin.end(input(valid ? scope : '../another-profile'));
+        assert.equal((await exit)[0], valid ? 0 : 2);
+        assert.equal(output, valid ? 'ready\n' : '');
+        assert.deepEqual(requests, valid ? [{ id: 1, op: 'check' }] : []);
+      }
+    } else {
+      assert.throws(() => session('../another-profile'), error => error.status === 2 && !error.stdout);
+      assert.equal(session(scope), 'ready\n');
+    }
+  }
   for (const file of ['LICENSE', 'NOTICE']) {
     assert.deepEqual(await readFile(path.join(resources, file)), await readFile(file), file);
     const bundled = await readFile(path.join(resources, 'HEART-PORTAL-' + file));

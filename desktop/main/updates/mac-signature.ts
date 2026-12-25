@@ -5,7 +5,14 @@ import signing from '../../macos-signing.json';
 const execute = promisify(execFile);
 export const macDmgIdentifier = `${signing.clientIdentifier}.dmg`;
 export async function verifyMacSignature(file: string, identifier: string) {
-  if (![signing.clientIdentifier, signing.portalIdentifier, macDmgIdentifier].includes(identifier))
+  if (
+    ![
+      signing.clientIdentifier,
+      signing.portalIdentifier,
+      signing.skydiveIdentifier,
+      macDmgIdentifier,
+    ].includes(identifier)
+  )
     throw new Error('Unknown macOS signing identifier.');
   const requirement = `=anchor apple generic and identifier "${identifier}" and certificate leaf[subject.OU] = "${signing.teamId}" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`;
   // Deep verification reads the app's sealed resources, including from compressed disk images.

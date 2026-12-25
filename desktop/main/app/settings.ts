@@ -61,7 +61,16 @@ const defaultWorkspace = () => path.join(os.homedir(), 'portal-desktop Workspace
 
 export class SettingsStore {
   private storedConnection: Connection | null = null;
-  connectionAllowed = true;
+  private allowed = true;
+  onConnectionInvalidated?: () => void;
+  get connectionAllowed() {
+    return this.allowed;
+  }
+  set connectionAllowed(value: boolean) {
+    if (this.allowed === value) return;
+    this.allowed = value;
+    if (!value) this.onConnectionInvalidated?.();
+  }
   private published?: { settings: Settings; root: string };
   stageWorkspace() {
     this.published = { settings: this.snapshotSettings, root: this.workspaceRoot };
@@ -89,7 +98,18 @@ export class SettingsStore {
     return this.connectionAllowed ? this.storedConnection : null;
   }
   set connection(value: Connection | null) {
+    const previous = this.storedConnection;
     this.storedConnection = value;
+    if (
+      previous &&
+      (!value ||
+        previous.endpoint !== value.endpoint ||
+        previous.being !== value.being ||
+        previous.homeAccountId !== value.homeAccountId ||
+        previous.authMode !== value.authMode ||
+        previous.token !== value.token)
+    )
+      this.onConnectionInvalidated?.();
   }
   get snapshotSettings(): Settings {
     if (this.published) return { ...this.published.settings };

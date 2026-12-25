@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { AttachmentDownloads } from '../../desktop/main/chat/downloads';
 import { ChatProxy } from '../../desktop/main/chat/proxy';
+import { sceneKey } from '../../desktop/main/chat/scene-guide';
 import { prepareAttachments } from '../../desktop/renderer/chat/attachments/services/attachments';
 import { attachmentContextHeading, fitsInlineGuide } from '../../desktop/shared/chat/guide';
 
@@ -13,6 +14,137 @@ const connection = parseConnection('https://echo.beings.town/alice/?token=fixtur
 const scene = { scene_id: 'room', scene_meta: { client: 'test', scene_label: 'Room' } };
 const client_ref = 'msg_' + 'a'.repeat(64);
 const guide = attachmentContextHeading + '\n附件："稿件.txt"\n云端解析结果';
+
+it('checks local-only uploads against the selected room and bytes, including after restart', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'town-source-fallback-'));
+  const downloads = () =>
+    new AttachmentDownloads(
+      root,
+      async () => undefined,
+      async () => '',
+    );
+  try {
+    const manager = downloads();
+    const account = { ...connection, homeAccountId: 'alice' };
+    const key = sceneKey(account, scene.scene_id);
+    const file = path.join(root, 'Signed copy (1).pdf');
+    await writeFile(file, 'original');
+    const token = (await manager.registerSource(file, key))!;
+    const oldToken = (await manager.registerSource(file))!;
+    const local = { localOnly: true, token };
+    const signal = new AbortController().signal;
+    const paths = (scope: string) => manager.sourcePaths(account.endpoint, scope, [local], signal);
+    const otherRoom = sceneKey(account, 'other');
+    expect(await paths(otherRoom)).toEqual({ 1: null });
+    expect(await paths(sceneKey({ ...account, homeAccountId: 'bob' }, scene.scene_id))).toEqual({
+      1: null,
+    });
+    expect(
+      await paths(
+        sceneKey({ ...account, endpoint: 'https://echo.beings.town/bob' }, scene.scene_id),
+      ),
+    ).toEqual({ 1: null });
+    const hash = createHash('sha256').update('original').digest('hex');
+    await manager.bindSource(token, account.endpoint, 'att_other', hash, otherRoom);
+    expect(
+      await manager.sourcePaths(account.endpoint, otherRoom, [{ id: 'att_other', token }], signal),
+    ).toEqual({});
+    expect(
+      await manager.sourcePaths(
+        account.endpoint,
+        key,
+        [
+          { ...local, token: oldToken },
+          { ...local, id: 'att_wrong' },
+          { localOnly: true, path: file },
+          { token },
+        ],
+        signal,
+      ),
+    ).toEqual({ 1: null, 2: null, 3: null });
+    expect(await downloads().sourcePaths(account.endpoint, key, [local], signal)).toEqual({
+      1: null,
+    });
+    const blocked = path.join(root, 'attachment-downloads.json.tmp');
+    await mkdir(blocked);
+    expect(await paths(key)).toEqual({ 1: null });
+    await rm(blocked, { recursive: true });
+    expect(await paths(key)).toEqual({ 1: file });
+    const restored = downloads();
+    expect(await restored.sourcePaths(account.endpoint, key, [local], signal)).toEqual({ 1: file });
+    await restored.bindSource(token, account.endpoint, 'att_retry', hash, key);
+    expect(
+      await restored.sourcePaths(account.endpoint, key, [{ id: 'att_retry', token }], signal),
+    ).toEqual({ 1: file });
+    await writeFile(file, 'modified');
+    expect(await restored.sourcePaths(account.endpoint, key, [local], signal)).toEqual({ 1: null });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('forwards only verified paths for local and mixed messages after lost upload confirmation', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'town-mixed-fallback-'));
+  const downloads = () =>
+    new AttachmentDownloads(
+      root,
+      async () => undefined,
+      async () => '',
+    );
+  try {
+    const manager = downloads();
+    const key = sceneKey(connection, scene.scene_id);
+    const uploaded = path.join(root, 'uploaded.txt');
+    const local = path.join(root, 'local.pdf');
+    await writeFile(uploaded, 'uploaded');
+    await writeFile(local, 'local');
+    const uploadedToken = (await manager.registerSource(uploaded, key))!;
+    await manager.bindSource(
+      uploadedToken,
+      connection.endpoint,
+      'att_done',
+      createHash('sha256').update('uploaded').digest('hex'),
+      key,
+    );
+    const proxy = new ChatProxy(
+      () => connection,
+      async (_, init) => Response.json(JSON.parse(String(init?.body))),
+      scene,
+    );
+    const restored = downloads();
+    proxy.attachmentSources = restored;
+    const token = (await restored.registerSource(local, key))!;
+    const localRef = 'doc_' + crypto.randomUUID();
+    for (const ref of [localRef, client_ref]) {
+      const scene_meta = {
+        client_ref: ref,
+        attachment_sources: [
+          { token, localOnly: true },
+          ref === localRef
+            ? { token: uploadedToken, localOnly: true }
+            : { token: uploadedToken, id: 'att_done' },
+          { localOnly: true, path: '/untrusted/path' },
+        ],
+        guide: ref === localRef ? '' : guide,
+      };
+      const response = await proxy.handle(
+        new Request('beings://chat/api/chat/stream', {
+          method: 'POST',
+          body: JSON.stringify({ message: '查看文件', scene_meta }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.scene_meta.client_ref).toBe(ref);
+      expect(body.scene_meta.guide).toContain(JSON.stringify({ 1: local, 2: uploaded, 3: null }));
+      expect(body.scene_meta).not.toHaveProperty('attachment_sources');
+      for (const secret of [token, uploadedToken, '/untrusted/path'])
+        expect(JSON.stringify(body)).not.toContain(secret);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('publishes the original path only after its binding is saved and allows retry', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-binding-'));

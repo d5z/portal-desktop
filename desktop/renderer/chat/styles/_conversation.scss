@@ -79,11 +79,6 @@
     border-color 0.18s;
 }
 
-#input-area:focus-within {
-  border-color: var(--accent-border);
-  box-shadow: 0 6px 24px #00000010;
-}
-
 #input-row {
   grid-template-columns: 32px minmax(0, 1fr) 36px;
   gap: 4px 10px;

@@ -14,6 +14,7 @@ export function ConfirmationDialog({
 }) {
   const [checked, setChecked] = useState(false);
   const cancel = () => onAnswer({ response: -1, checkboxChecked: false });
+  const detail = prompt.detail;
   return (
     <Dialog
       open
@@ -31,7 +32,23 @@ export function ConfirmationDialog({
     >
       <h2>{prompt.title}</h2>
       <p>{prompt.message}</p>
-      {prompt.detail && <p className={styles.detail}>{prompt.detail}</p>}
+      {typeof detail === 'object' ? (
+        <div className={styles.preview} role="region" aria-label={prompt.message} tabIndex={0}>
+          <p>{detail.intro}</p>
+          <ul>
+            {detail.entries.map(({ id, heading, text }) => (
+              <li key={id}>
+                {'\n\n'}
+                <strong>{heading}</strong>
+                {'\n'}
+                <span>{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        detail && <p className={styles.detail}>{detail}</p>
+      )}
       {prompt.checkboxLabel && (
         <label className={styles.option}>
           <input

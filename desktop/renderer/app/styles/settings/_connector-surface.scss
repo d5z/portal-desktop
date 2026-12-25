@@ -34,19 +34,11 @@
   padding: 8px 14px 8px 40px;
   border-radius: var(--radius-large);
   background: var(--control);
-  transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 #client-settings-dialog .connector-search input:hover {
   border-color: color-mix(in srgb, var(--secondary) 32%, var(--line));
-}
-
-:root:not([data-pointer-focus]) #client-settings-dialog .connector-search input:focus-visible {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-  outline: none;
 }
 
 #client-settings-dialog .connector-toolbar-utilities > button,

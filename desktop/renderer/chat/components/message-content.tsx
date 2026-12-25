@@ -1,6 +1,7 @@
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
-import type { HistoryCache } from '../history/history-cache';
+import { localAttachmentMessageId } from '../../../shared/chat/guide';
+import type { AttachmentPreviews, HistoryCache } from '../history/history-cache';
 import { ChatOverlayRoot } from '../../shared/components/chat-host';
 import { RemoteImageGalleryPreview } from '../../shared/components/remote-image';
 import { ImageViewer } from '../../shared/components/image-viewer';
@@ -137,15 +138,20 @@ export function AttachmentMessageStatus({
     </ChatStatusRow>
   );
 }
+function usesLocalAttachmentContent(message: Message) {
+  return (
+    message.missingImage ||
+    imageMessageId.test(message.attachmentRef ?? '') ||
+    localAttachmentMessageId.test(message.attachmentRef ?? '')
+  );
+}
 export function originalMessageText(message: Message) {
   const text = message.attachmentViews?.flatMap((view) =>
     view.parts.filter((part) => part.type === 'text').map((part) => part.text),
   );
   return (
     text?.join('\n') ??
-    ((message.attachmentUploads?.length ||
-      message.missingImage ||
-      imageMessageId.test(message.attachmentRef ?? '')) &&
+    ((message.attachmentUploads?.length || usesLocalAttachmentContent(message)) &&
     !message.attachmentOnly
       ? message.text
       : hasAttachmentMessage(message)
@@ -153,36 +159,35 @@ export function originalMessageText(message: Message) {
         : message.text)
   );
 }
-function DirectImages({ message, imageCache }: AttachmentMessageProps) {
-  const { attachmentRef, sceneId, attachmentUploads } = message;
+function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
+  const { attachmentRef, sceneId, attachmentUploads, localDocumentNames } = message;
   const scopeKey = `${sceneId ?? ''}\0${attachmentRef ?? ''}`;
   const cached = useMemo(() => {
     const live = attachmentUploads?.flatMap((file) =>
       file.direct && file.blob ? [{ name: file.name, blob: file.blob }] : [],
     );
-    if (live?.length) return live;
-    return attachmentRef ? imageCache?.peekImages(sceneId ?? '', attachmentRef) : [];
-  }, [attachmentUploads, attachmentRef, imageCache, sceneId]);
-  const [fetched, setFetched] = useState<{
-    key: string;
-    files: { name: string; blob: Blob }[];
-  }>();
-  const files = cached ?? (fetched?.key === scopeKey ? fetched.files : undefined);
+    if (live?.length) return { images: live, localNames: localDocumentNames };
+    return attachmentRef ? imageCache?.peekPreviews(sceneId ?? '', attachmentRef) : { images: [] };
+  }, [attachmentUploads, attachmentRef, imageCache, sceneId, localDocumentNames]);
+  const [fetched, setFetched] = useState<{ key: string; previews: AttachmentPreviews }>();
+  const previews = cached ?? (fetched?.key === scopeKey ? fetched.previews : undefined);
+  const names = localDocumentNames ?? previews?.localNames;
+  const files = previews?.images;
   const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
   const [selected, select] = useState<string>();
   useEffect(() => {
     if (cached !== undefined) return;
     if (!attachmentRef || !imageCache) {
-      setFetched({ key: scopeKey, files: [] });
+      setFetched({ key: scopeKey, previews: { images: [] } });
       return;
     }
     let active = true;
-    void imageCache.readImages(sceneId ?? '', attachmentRef).then(
+    void imageCache.readPreviews(sceneId ?? '', attachmentRef).then(
       (loaded) => {
-        if (active) setFetched({ key: scopeKey, files: loaded });
+        if (active) setFetched({ key: scopeKey, previews: loaded });
       },
       () => {
-        if (active) setFetched({ key: scopeKey, files: [] });
+        if (active) setFetched({ key: scopeKey, previews: { images: [] } });
       },
     );
     return () => {
@@ -200,15 +205,26 @@ function DirectImages({ message, imageCache }: AttachmentMessageProps) {
       next.forEach((item) => URL.revokeObjectURL(item.src));
     };
   }, [files]);
+  const documents = names?.length ? (
+    <div className="attachment-file-label">
+      {names.map((name, index) => (
+        <FileName key={index} name={name} />
+      ))}
+    </div>
+  ) : null;
   if (!files) {
     return imageMessageId.test(attachmentRef ?? '') ? (
       <AttachmentImageUpload src="" name={t('attachmentMessage')} />
-    ) : null;
+    ) : (
+      documents
+    );
   }
   if (!files.length)
     return imageMessageId.test(attachmentRef ?? '') ? (
       <small>{commonText('unableToLoadImage')}</small>
-    ) : null;
+    ) : (
+      documents
+    );
   const resolved =
     images &&
     images.length === files.length &&
@@ -229,6 +245,7 @@ function DirectImages({ message, imageCache }: AttachmentMessageProps) {
   });
   return (
     <>
+      {documents}
       {photos.length > 1 ? <PhotoGrid photos={photos} /> : photos}
       {selected && resolved && (
         <RemoteImageGalleryPreview
@@ -249,7 +266,7 @@ export function AttachmentMessageContent({
   endpoint = message.attachmentEndpoint || '',
   cacheScope = endpoint,
 }: AttachmentMessageProps & { endpoint?: string; cacheScope?: string }) {
-  const direct = message.missingImage || imageMessageId.test(message.attachmentRef ?? '');
+  const direct = usesLocalAttachmentContent(message);
   const cached =
     direct ||
     hasCachedAttachmentMessages(cacheScope, messageReferences(message.text, message.attachmentRef));
@@ -264,7 +281,11 @@ export function AttachmentMessageContent({
             {message.missingImage ? (
               <small>{commonText('unableToLoadImage')}</small>
             ) : (
-              <DirectImages key={message.attachmentRef} message={message} imageCache={imageCache} />
+              <LocalAttachments
+                key={message.attachmentRef}
+                message={message}
+                imageCache={imageCache}
+              />
             )}
             {!message.attachmentOnly && message.text && (
               <div className="attachment-caption">
@@ -585,7 +606,7 @@ function LoadedAttachmentMessage({
         return (
           <div key={view.message_id}>
             {message.attachmentRef === view.message_id && (
-              <DirectImages message={message} imageCache={imageCache} />
+              <LocalAttachments message={message} imageCache={imageCache} />
             )}
             {view.channel !== 'portal' && (
               <small>

@@ -35,7 +35,7 @@ export class AttachmentDownloads {
       })
       .catch(() => {});
   }
-  async registerSource(filename: string) {
+  async registerSource(filename: string, scene?: string) {
     if (!filename || !path.isAbsolute(filename)) return null;
     const hash = createHash('sha256');
     let size = 0;
@@ -45,40 +45,76 @@ export class AttachmentDownloads {
       hash.update(chunk);
     }
     const token = randomUUID();
-    this.sources.set(token, { path: filename, size, sha256: hash.digest('hex'), source: true });
+    this.sources.set(token, {
+      path: filename,
+      size,
+      sha256: hash.digest('hex'),
+      source: true,
+      sourceToken: token,
+      sourceScene: scene,
+    });
     return token;
   }
   async bindSource(token: string, endpoint: string, id: string, checksum: string, scene: string) {
     await this.ready;
-    const file = this.sources.get(token);
-    if (file && file.sha256 === checksum) {
+    const local = JSON.stringify([scene, token]);
+    const file = this.sources.get(token) ?? this.settings.files[local];
+    if (file && file.sha256 === checksum && (!file.sourceScene || file.sourceScene === scene)) {
       await this.persist((settings) => {
+        delete settings.files[local];
         settings.files[JSON.stringify([endpoint, id, null])] = {
           ...file,
-          sourceToken: token,
           sourceScene: scene,
         };
       });
       this.sources.delete(token);
     }
   }
+  private async saveSources(files: SavedFile[]) {
+    await this.persist((settings) => {
+      // These records have no gateway ID and cannot be opened via local-downloads.
+      for (const file of files)
+        settings.files[JSON.stringify([file.sourceScene, file.sourceToken])] = file;
+    });
+    for (const file of files) this.sources.delete(file.sourceToken!);
+  }
   async sourcePaths(endpoint: string, scene: string, refs: unknown, signal: AbortSignal) {
     const paths: Record<number, string | null> = {};
     if (!Array.isArray(refs) || refs.length > 100) return paths;
     await this.ready;
+    const pending: { position: number; file: SavedFile }[] = [];
     for (const [index, ref] of refs.entries()) {
       signal.throwIfAborted();
-      if (typeof ref?.id !== 'string') continue;
+      const local = ref?.id === undefined && ref?.localOnly === true;
+      if (!local && typeof ref?.id !== 'string') continue;
       if (ref.localOnly === true) paths[index + 1] = null;
       if (typeof ref.token !== 'string') continue;
-      const file = this.settings.files[JSON.stringify([endpoint, ref.id, null])];
+      const selected = local ? this.sources.get(ref.token) : undefined;
+      // Upload completion can bind the original before the page gets its attachment ID.
+      const file = local
+        ? (selected ??
+          this.settings.files[JSON.stringify([scene, ref.token])] ??
+          Object.values(this.settings.files).find((f) => f.sourceToken === ref.token))
+        : this.settings.files[JSON.stringify([endpoint, ref.id, null])];
       if (
         file?.source &&
         file.sourceScene === scene &&
         file.sourceToken === ref.token &&
         (await this.verified(file, signal))
-      )
-        paths[index + 1] = file.path;
+      ) {
+        if (selected) pending.push({ position: index + 1, file });
+        else paths[index + 1] = file.path;
+      }
+    }
+    if (pending.length) {
+      signal.throwIfAborted();
+      try {
+        await this.saveSources(pending.map(({ file }) => file));
+      } catch {
+        // Keep uncommitted originals available for retry and their positions marked null.
+        return paths;
+      }
+      for (const { position, file } of pending) paths[position] = file.path;
     }
     return paths;
   }
@@ -133,6 +169,23 @@ export class AttachmentDownloads {
       endpoint = url.searchParams.get('endpoint'),
       id = url.searchParams.get('id'),
       artifact = url.searchParams.get('artifact');
+    if (request.method === 'POST' && url.searchParams.get('action') === 'queue-sources') {
+      const tokens: unknown = await request.json().catch(() => null);
+      if (
+        !Array.isArray(tokens) ||
+        tokens.length > 100 ||
+        tokens.some((t) => typeof t !== 'string')
+      )
+        return new Response(null, { status: 400 });
+      // A queued send may outlive the app. Only commit previously selected
+      // sources, using the identity captured by the shell at selection.
+      const files = tokens.flatMap((token) => {
+        const file = this.sources.get(token);
+        return file?.sourceScene ? [file] : [];
+      });
+      if (files.length) await this.saveSources(files);
+      return new Response(null, { status: 204 });
+    }
     if (
       !endpoint ||
       !/^[a-zA-Z0-9_-]{1,160}$/.test(id || '') ||

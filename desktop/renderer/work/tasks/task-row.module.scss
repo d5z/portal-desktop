@@ -440,8 +440,7 @@
         border-color 140ms ease;
     }
 
-    &:hover,
-    &:focus-within {
+    &:hover {
       border-color: color-mix(in srgb, var(--work-divider), var(--text) 14%);
       box-shadow: var(--panel-shadow);
     }

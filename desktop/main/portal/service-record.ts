@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { chatCacheScope } from '../../shared/chat/history';
 import path from 'node:path';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
@@ -34,6 +35,19 @@ export interface ServiceRegistration {
 
 export function serviceLabel(directory: string) {
   return `town.beings.portal-desktop.portal.${hash(path.resolve(directory))}`;
+}
+
+// Bind a queued Skydive launch to its account even when two logins share an endpoint.
+export function deliveryScope(connection: Connection) {
+  if (connection.homeAccountId)
+    return chatCacheScope(connection.endpoint, {
+      desktopAccess: 'linked',
+      accountId: connection.homeAccountId,
+    });
+  const subject = createHmac('sha256', connection.token)
+    .update(JSON.stringify(['direct', connection.endpoint, connection.relaySecret]))
+    .digest('hex');
+  return 'direct:' + subject;
 }
 
 export function fingerprint(settings: Settings, connection: Connection) {

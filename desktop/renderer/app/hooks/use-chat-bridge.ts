@@ -22,10 +22,29 @@ import { ChatHost } from '../../shared/services/chat-host';
 
 export function createChatHost(app: AppModel, source: string) {
   let pendingFeedback: { id: string; context: string | undefined } | undefined;
+  const { openSkydive } = app.api;
+  const scope = new URL(source).searchParams.get('delivery_scope');
   return new ChatHost(source, {
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
+    openSkydive:
+      openSkydive && scope
+        ? async (sceneId) => {
+            const current = () =>
+              app.chatSource === source && app.snapshot?.chatScene?.scene_id === sceneId;
+            if (!current()) return null;
+            const text = await openSkydive(scope).catch((error) => {
+              app.toast(error);
+              return null;
+            });
+            if (text && !current()) {
+              app.toast(t('skydiveChatChanged'));
+              return null;
+            }
+            return text;
+          }
+        : undefined,
     openExamples(fromFloatingComposer) {
       if (app.chatSource !== source) return;
       app.openUIExamples();

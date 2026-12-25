@@ -91,11 +91,7 @@ export function ChatApp({
   keywordNavigation?: boolean;
   mobileWeb?: boolean;
 } = {}) {
-  usePointerFocus(
-    !host &&
-      typeof document !== 'undefined' &&
-      document.documentElement.dataset.chatHost === 'desktop',
-  );
+  usePointerFocus(mobileWeb);
   const session = useChatSession(connection, host);
   return (
     <ChatErrorBoundary>

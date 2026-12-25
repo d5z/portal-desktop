@@ -4,6 +4,8 @@
 
 ## 简体中文
 
+Windows 主窗口由 Electron 的 Window Controls Overlay 提供系统按钮，桌面壳用 HTML 绘制可拖动的标题栏。布局按系统提供的标题栏可用区域避开按钮，全屏时收起标题栏。插件窗口保留原生边框。
+
 桌面和 Web 共用对话、小镇和一部分界面组件。下图的箭头表示源码依赖方向。桌面页面通过受信协议和 preload 调用宿主，不直接导入主进程实现。
 
 ```mermaid
@@ -58,6 +60,8 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 [Being 语义色](../desktop/renderer/shared/styles/_dialogue-palette.scss)为浅色、深色、晨雾、夜海、霞光、鎏金提供相同的颜色角色。窗口和面板分别绘制底色，卡片使用实色，内嵌区域、悬停和按下分别叠加 3%、6% 和 10% 的黑色或白色。主按钮用 `--action-primary` 和 `--text-on-primary`，开关与滑块用 `--accent-default`。[主题标识](../desktop/shared/theme.ts)随外观消息同步至 Web 聊天帧和云电脑预览，导入的主题继续使用用户的颜色和字体。手动颜色和字体编辑器暂时隐藏。
 
 桌面端在创建主窗口前读取本机外观设置。Windows 和 Linux 使用当前主题的面板底色绘制首帧，macOS 保留原生透明效果。加载页在本地主题返回后立即应用配色，应用快照和 Home 状态并行加载。
+
+桌面端的[焦点样式](../desktop/renderer/shared/styles/interaction.scss)保持控件原有的边框和阴影。Tab 和 Shift+Tab 仍按原顺序移动焦点，聚焦消息后可用 Shift+F10 打开操作菜单。审批弹窗用文字下划线标明按 Enter 会执行的操作。系统强制颜色模式保留焦点提示。Web 聊天帧使用原有的键盘焦点样式。
 
 默认的气泡布局按内容收窄短消息。桌面壳直接将布局偏好绑定到聊天容器和事项会话，选择后立即重排已显示的消息。Web 单独保存偏好，通过 `beings:reading` 的可选 `layout` 字段同步到聊天帧。切换到[对话流](../desktop/renderer/chat/styles/_flow-layout.scss)时，回复使用消息区的可用宽度，输入框保持原宽。主动推送由外层气泡统一承载正文，段落中的文件卡片保留上下间距。任务文档和成果预览保留原排版。运行 `pnpm run build:chat` 后用 `node tests/work/work-electron.mjs --message-layout` 验证布局切换和重载恢复。
 
@@ -129,7 +133,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 桌面主对话和 Web 通过 [Heart 消息协议](../desktop/shared/chat/content.ts) 直传 PNG、JPEG、GIF 和 WebP。`POST /api/chat/stream` 的 `content` 数组在有文字时以 `text` 块开头，之后按选择顺序放入 `image` 块，每块包含 `media_type` 和纯 Base64 的 `data`。直传图片跳过附件网关、解析和路径登记。拒收后保留桌面发件箱重试，不自动改走解析。Home 沿用 `message` 和 `attachments`。
 
-客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，沿用网关的 `msg_` 引用。升级前已上传的附件继续原事务。
+客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，有网关消息时沿用 `msg_` 引用，只有本地原件时使用发件箱生成的 `doc_` 引用。升级前已上传的附件继续原事务。
 
 旧版 Heart 有时只回传图文消息的文字。回执缺少附件引用时，客户端在同一房间内查找发送后新增的历史记录。仅当非空文字一致、时间相差不超过两分钟且只有一条已发出的图文消息符合条件时，才把历史序号绑定到原气泡。同批回执先按明确的 `client_ref` 分配图片，按文字匹配的记录会标记来源。后续页面出现明确引用时，[历史同步](../desktop/renderer/chat/history/sync.ts)会同时纠正气泡和 IndexedDB 中的归属，保留原来的纯文字消息。运行 `node tests/attachments/attachments-electron.mjs` 核对发送和重载后的气泡数量与图片。
 
@@ -137,7 +141,9 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 图片预览以 Blob 保存在本机，按历史缓存范围、历史版本、房间和引用读取。桌面端收到回执后若预览写入失败，会提示用户并保留发件箱中的图片。重启时只重试保存预览，不重发消息。缺少引用的旧图文历史保留文字和图片占位。搜索、最近提问和事项来源只读取文字。
 
-桌面主对话发送其他附件时，[主进程](../desktop/main/chat/downloads.ts)核对上传时登记的原件、账号、Being、房间和文件校验值。上传成功并建立附件消息后，客户端等待解析接口回复，不设解析时限。服务端仍在排队、重试或解析时继续轮询，刷新后复用已保存的任务。用户可以手动取消。解析成功的附件在 Heart 的 `scene_meta.guide` 中带上解析资料和本地绝对路径，解析失败或结果不完整的附件只带本地路径。多附件沿用原顺序编号，整条消息只发送一次。路径可能包含系统用户名和目录名。已变更或无法核实的文件不带路径。如果也没有解析资料，用 `null` 标记对应序号，消息照常发送。取消发送、上传失败和投递状态不明仍按原发件箱规则处理。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。路径用于定位，修改原件仍需用户明确要求和本机写入权限。附件网关及对象存储不会收到本地路径。
+桌面主对话选中其他附件时，[主进程](../desktop/main/chat/downloads.ts)登记原件及所属账号、Being 和房间。消息入队后，主进程在本机保存这份登记，重启后发送前仍要核对文件校验值。客户端只把上传成功的文件登记到网关。上传失败（包括申请上传地址时返回 `415 UNSUPPORTED_TYPE`）、创建附件消息失败、登记解析任务失败或解析资料不完整时，客户端仍将已核验的本地绝对路径放进 Heart 的 `scene_meta.guide`。已登记的任务在排队、重试或解析时持续轮询，刷新后复用任务，用户可以手动取消。解析成功的文件同时附上解析资料。多份文档沿用原顺序编号，整条消息只发送一次。用户没写正文时，客户端用文件名摘要提交，纯图片消息仍使用图片块。使用本地路径发送的文档若没有网关卡片，客户端会在本机历史中保留文件名，文档内容和绝对路径不写入预览缓存。
+
+路径可能包含系统用户名和目录名。附件网关及对象存储不会收到本地路径。已变更或无法核实的原件不带路径，也没有解析资料时用 `null` 标记对应序号。长资料分页时优先在说明中保留路径，路径列表过长时移至分页资料开头。修改原件仍需用户明确要求和本机写入权限。只有对话请求明确被拒时才提供投递重试，并显示 HTTP 状态码。投递状态不明时，发件箱按房间、引用和实际提交的正文核对历史，不自动重发。运行 `node tests/attachments/attachment-fallback-electron.mjs` 核对无正文发送和刷新恢复。
 
 [输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
 
@@ -210,6 +216,48 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 [传输层](../desktop/main/portal/client-server.ts)校验认证、连接代次与请求结构，绑定来源会话，断连时取消等待。主对话的能力入口与私有审批、系统回收站、执行目录校验和任务专属 Home Web 通道分开。Portal 在工作区外启动子任务前，通过私有 `workdir-check` 发送解析后的路径。Work 按当前 Being 核对托管目录或已登记项目，校验失败时禁止启动。子任务使用独立的工具白名单。关闭 Shell 后仍能发现客户端能力，执行操作同时受 Portal 和桌面设置限制。异步操作可以返回[回执](../desktop/shared/capabilities/types.ts)，用 `request_id` 和 `suggested_call` 指引查询。写入超时后先查业务状态，运行时不会自动重放。
 
 审批等待不消耗执行超时。断开连接或切换 Being 时，运行时立即结束等待，忽略迟到的结果。资源处理器在提交前检查取消信号，已完成的提交由资源方保留。插件的 `plugins.describe` 返回当前权限允许的查询和操作帮助，示例可直接传给 `portal_client`。
+
+### 内置 being-skydive 悬浮栏
+
+macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)在发送键旁显示 being-skydive 按钮。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
+
+[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。重复点击只发送 `focus`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
+
+[内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递 `ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
+
+悬浮栏沿用客户端[悬浮输入框](../desktop/renderer/chat/styles/_floating-composer.scss)的尺寸、圆角和控件间距，在屏幕可用区域顶部居中打开，默认关闭麦克风。开启语音时，左侧设置齿轮隐藏，文字框仍可编辑。停止监听后齿轮恢复。语音识别完成时引擎直接提交指令，[构建适配](../scripts/skydive/build.py)将该条本地消息的角色标为 `transcript`。界面只在输入栏底部展示原文，不回填草稿、不重复提交，也不将转写事件发回客户端。回车和发送按钮共用文字提交路径。新指令沿用上游的中断行为。
+
+任务状态和回复组成与输入栏等宽的详情区，跟随悬浮栏移动，底部空间不足时移至上方。状态栏允许鼠标事件穿透，回复区独立接收滚动和点击。点击回复正文或旁边的「×」只收起回复。点击输入栏最右侧的「×」退出整个悬浮栏。
+
+执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭，画面分辨率为中档。`parent.py` 从上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES` 中排除 `gpt-6.1-terra`，设置窗口和本地配置共用过滤后的列表。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
+
+用户打开麦克风后，悬浮栏优先用 16 kHz 单声道采音，设备不支持时按原生采样率采集并重采样。[打包配置](../scripts/skydive/being-skydive.spec)随程序分发 Silero VAD 模型和 ONNX Runtime，在本地检测人声。若模型不可用，引擎会按音量检测。WSS 转写开启双遍识别和文本规范化，仅附带本次悬浮栏最近的对话文本，最多 8 条、每条 200 字、总计 800 字。建立连接或发送配置超时可重试一次，语音缓冲区最多容纳 80 个分包。主对话历史和输入框草稿不参与转写。
+
+执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions`。办公模式每次接收一个动作，允许画面最长 15 秒，规划返回 `continue` 时保持正在执行的动作。游戏模式每批最多三个动作，画面时限为 1.5 秒。首步立即回执，后续动作间隔 120 毫秒。新批次会取消待执行动作，延迟执行前还会核对规划版本、模式和帧时效。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
+
+收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。
+
+内置入口订阅引擎事件。接管桌面时，将 `takeover` 转为管道消息 `{type: "task", goal}`。验收通过后，仅将角色为 `summary` 的 `message` 转为 `{type: "done", result}`。目标和结论各取首句，分别最多 160、240 个字符。空结论使用「任务已完成。」，不回传画面证据、操作记录、截图或普通聊天。主进程只在本次会话内存中汇总，未收到结论的任务标为「未确认完成」。
+
+单次发言、停止语音、任务结束或收起结果提示都不会唤回客户端或触发同步。退出整个悬浮栏后，主进程等待子进程关闭并读完标准输出，再恢复客户端。仅在正常退出且本次存在桌面任务时展示一次汇总预览。
+
+主进程用同一组任务和结果生成预览与消息正文。[确认框](../desktop/renderer/shared/components/confirmation-dialog.tsx)固定标题、接收方和操作按钮，任务列表从首项开始独立滚动。其他纯文本确认框沿用原布局。用户确认后由[原对话](../desktop/renderer/app/hooks/use-chat-bridge.ts)校验对话来源及会话 ID，通过已有消息队列发送一条消息，保留输入框草稿和附件。取消、连接失效或对话已切换时不发送。
+
+内置版本只在运行时内存里使用凭据，跳过上游独立版的配置文件和凭据库。执行与规划连接 `wss://101.132.86.87/skydive/{being_id}/cua/ws/cua`，语音转写连接 `wss://101.132.86.87/voice/{being_id}/api/v3/sauc/bigmodel_async`。两条路由均使用 Bearer 鉴权，拒绝重定向。
+
+桌面控制默认关闭。主进程对客户端配置目录、Home 账号 ID（普通链接为空）和包含 Being ID 的服务端点计算 SHA-256，生成 `controlScope`。开启后，悬浮栏在本机创建空文件 `control-<controlScope>.enabled` 作为授权标记，重启或刷新令牌时沿用同一选择。用户可在权限页查看当前 Being ID、修改开关或打开本地任务日志。保存成功后界面和执行器才应用新状态。关闭开关并保存会删除当前范围的标记，保留 Being 的系统权限。
+
+macOS 由 Being 主进程复用[辅助功能和屏幕录制权限](../desktop/main/computer/mac-access.ts)，另检查「输入监控」以读取 Esc 键的按下状态。只有用户手动开启并保存时，`authorize` 才会按缺失项请求系统授权。权限未齐时提示用户为 Being 补齐权限并重新打开客户端。已开启时，启动检查 `check` 和每轮执行前的 `arm` 只检查权限。麦克风和语音转写仍由 Skydive 处理。Windows 沿用上游的桌面设备实现。
+
+macOS 启动器为每个子进程创建私有双向管道（`fd 3`）。[子进程适配器](../scripts/skydive/mac_desktop.py)和[主进程](../desktop/main/computer/skydive.ts)按行交换 JSON，用 `id` 匹配请求与响应。主进程将管道绑定到子进程 PID 和当前 `controlScope`，核对授权标记后由 `arm` 分配轮次编号 `turn`。设备请求必须属于当前轮次。意图识别可先请求[主屏截图](../desktop/main/computer/skydive-capture.m)，主进程过滤自身和 Skydive 子进程的窗口，丢弃过期轮次的截图。收到 `takeover` 后才允许[键鼠输入和剪贴板粘贴](../desktop/main/computer/skydive-input.m)。原剪贴板内容留在原生模块内，仅在粘贴期间未被其他操作修改时恢复。
+
+按下 Esc 时，主进程先结束当前轮次，释放按键和拖动中的鼠标按钮，清理临时剪贴板，再通过 `{escape: turn}` 通知子进程停止任务和语音监听。开关状态保持不变。轮次结束、切换 Being 或管道断开时也会清理输入状态。会话断开后，子进程终止待处理的设备请求并退出。
+
+[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/1173d8537fa48aaa94254ef982b923e33b217182)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/being-skydive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
+
+打包后使用 `node tests/updates/packaged-resources.mjs` 验证离屏启动和登录管道，使用 `node tests/chat/composer-commands.mjs` 核对按钮和草稿。macOS 可用 `node tests/app/skydive-electron.mjs` 验证真实窗口的隐藏和恢复、切换 Being 和退出。该测试注入模拟任务事件，通过本地服务核对取消、确认及消息正文。
+
+升级悬浮栏后，用独立测试配置核对开关。将悬浮栏分别移到屏幕顶部和底部，打开「连接与权限」，检查标题、说明和底部操作均完整可见。先开启后取消，重新打开设置应保持关闭。再开启并保存。macOS 缺少权限时，核对提示中的应用为 Being，补齐权限并重新打开客户端后再次保存。分别重开悬浮栏和重启客户端，确认开关保持开启，授权有效时无重复系统请求。切换到未授权的 Being 应保持关闭。切回原 Being，关闭开关并保存，重启后应保持关闭。此项检查无需发送任务。
 
 ### Being 和内置子代理如何操作本机
 
@@ -380,7 +428,7 @@ The desktop budget includes the Portal instructions and original file paths. If 
 
 Desktop and Web send PNG, JPEG, GIF and WebP images directly to Heart through [chat content blocks](../desktop/shared/chat/content.ts). The `content` array starts with an optional text block and contains one image block per selection, in order, with `media_type` and raw Base64 `data`. Images bypass file registration, upload and parsing. Home retains `message` and `attachments`. The client limits each JSON request containing inline files to 128 MiB. It estimates the total Base64 size at selection and checks the encoded request before sending.
 
-Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference. Already uploaded files finish their original transaction.
+Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference when available. The outbox uses a `doc_` reference when no gateway message exists. Already uploaded files finish their original transaction.
 
 When older Heart versions return only the caption, the client can associate a new history row with a single pending photo in the same room. The nonempty caption must match and the timestamps must be within two minutes. An explicit `client_ref` takes precedence over caption matching. When the reference arrives on a later page, [history sync](../desktop/renderer/chat/history/sync.ts) corrects both the visible messages and IndexedDB, preserving the plain text row.
 
@@ -388,7 +436,9 @@ The [outbox](../desktop/renderer/chat/runtime/outbox.ts) persists a draft before
 
 The client stores preview Blobs locally by history scope, epoch, room and reference. If a preview write fails after admission, desktop shows a warning and retains the bytes in the outbox. On restart it retries only the local write. Legacy image rows without a reference keep their caption and an image placeholder. Search, recent questions and work source lookup read only the text.
 
-For other desktop attachments the [main process](../desktop/main/chat/downloads.ts) checks the registered upload source, account, Being, room and file checksum. After upload and message creation, the client waits for the parser to respond without a client-side deadline. It polls pending, retrying and running jobs, resumes saved jobs after reload and lets the user cancel. Heart receives absolute paths keyed by attachment position in `scene_meta.guide`, plus parsed content for each successful job. Failed or incomplete parses contribute only the path. Paths can include the local username and folder names. Changed files and unverified files omit the path. When both sources are unavailable, the client marks the position with `null` and still sends. Cancellation, failed uploads and uncertain delivery retain their existing outbox behavior. Paths stay inline when the parse is paged unless the path list itself needs paging, in which case it precedes the parse. Editing the original still requires an explicit user request and local write access. The attachment gateway and object storage do not receive these paths.
+For other desktop files the [main process](../desktop/main/chat/downloads.ts) records the original, account, Being and room at selection. It saves this binding locally once the message is queued and verifies the checksum before dispatch, including after a restart. Only successful uploads enter a gateway message. If upload reservation returns `415 UNSUPPORTED_TYPE`, an upload fails, the gateway cannot create the message or register parse jobs, or parsing fails or returns incomplete results, Heart still receives verified local paths in `scene_meta.guide`. The client polls registered jobs without a deadline, resumes them after reload and lets the user cancel. Successful parses include the extracted content. Document positions follow selection order in one request. Uncaptioned documents use a filename summary as the message. Image-only turns keep their image blocks. For documents without a gateway card, local previews retain filenames and omit document contents and paths.
+
+Paths may include the local username and folder names. The gateway and object storage never receive them. Changed or unverified files omit the path. When both sources are unavailable the position is marked `null`. Paths stay inline unless the list itself needs paging, in which case it precedes the parse. Editing originals requires an explicit user request and local write access. A rejected chat request displays its HTTP status and offers manual retry. Uncertain sends wait for a history match by room, reference and submitted text without automatic replay. Run `node tests/attachments/attachment-fallback-electron.mjs` to check file-only sends and reloads.
 
 [Composer drafts](../desktop/renderer/chat/runtime/composer-draft.ts) include attachments. The composer, pending attachments and send destination switch scenes together while history reads advance the shared cursor in order. Attachments and the outbox share an account scope. The [stream coordinator](../desktop/renderer/chat/runtime/stream.ts) owns [turn state](../desktop/renderer/chat/runtime/stream-turn.ts) per scene. After [submission](../desktop/renderer/chat/runtime/send.ts), only the current [SSE or replay reader](../desktop/renderer/chat/runtime/stream-reader.ts) can advance the cursor. A [pending reply](../desktop/renderer/chat/runtime/reply-wait.ts) can outlive the connection. The [stop action](../desktop/renderer/chat/runtime/stop.ts) cancels the current turn.
 

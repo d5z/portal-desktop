@@ -65,6 +65,7 @@ export interface Message extends MessageScene {
   label: string;
   consecutive: boolean;
   attachmentRef?: string;
+  localDocumentNames?: string[];
   imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
@@ -90,6 +91,7 @@ export interface Message extends MessageScene {
   reorderFailed?: boolean;
   queueNoticeTone?: 'neutral' | 'error';
   queueNotice?: string;
+  queueHttpStatus?: number;
   cancelQueued?: () => void;
   canInterruptQueued?: boolean;
   interruptQueued?: () => void | Promise<void>;

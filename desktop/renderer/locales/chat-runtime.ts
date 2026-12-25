@@ -225,8 +225,8 @@ export const messages = {
     zh: '发送状态尚未同步，请核对历史',
   },
   attachmentDeclined: {
-    en: 'Attachment message declined. Retry or cancel.',
-    zh: '附件消息未被接受，请重试或取消',
+    en: 'The chat request was rejected (HTTP {status}).',
+    zh: '对话请求被拒绝（HTTP {status}）。',
   },
   deliveryUnconfirmed: {
     en: 'Delivery unconfirmed. Check history. This message won’t be resent automatically.',
@@ -452,6 +452,10 @@ export const messages = {
   rejectedWithCode: { en: 'Submission rejected: {code}', zh: '提交未受理：{code}' },
   submissionRejected: { en: 'Submission rejected', zh: '提交未受理' },
   emptyFile: { en: 'Cannot add empty file “{name}”.', zh: '不能添加空文件：{name}' },
+  unableToCacheAttachments: {
+    en: 'Attachment previews could not be saved on this device.',
+    zh: '未能在本机保存附件预览。',
+  },
   unableToCacheImages: {
     en: 'Image previews could not be saved on this device.',
     zh: '未能在本机保存图片预览。',

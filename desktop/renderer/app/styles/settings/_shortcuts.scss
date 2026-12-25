@@ -69,12 +69,6 @@
 
 #client-settings-dialog .shortcut-settings-toolbar input:focus {
   outline: none;
-  box-shadow: none;
-}
-
-.shortcut-settings-toolbar > label:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 @media (forced-colors: active) {

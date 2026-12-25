@@ -1,4 +1,5 @@
 import { HOME_SCHEME } from '../../shared/home/api';
+import type { DesktopTheme } from '../../shared/theme';
 import { setConfirmationsBlocked, showConfirmation } from './confirmation';
 import { t } from '../locales/app';
 import { homeFileReference } from '../../shared/files/being';
@@ -35,7 +36,7 @@ export class DesktopLifecycle {
   quitting = false;
   error = '';
   private windowReady = false;
-  private windowBackground?: () => string;
+  private windowPalette?: () => DesktopTheme;
   private quitCleanupDone = false;
   private sessionEnding = false;
   private prepareInstallerShutdown: ((target: string) => void) | undefined;
@@ -183,8 +184,8 @@ export class DesktopLifecycle {
     for (const window of BrowserWindow.getAllWindows()) windowPresentation(window).cancelQuit();
   }
 
-  openWhenReady(windowBackground?: () => string) {
-    this.windowBackground = windowBackground;
+  openWhenReady(windowPalette?: () => DesktopTheme) {
+    this.windowPalette = windowPalette;
     this.windowReady = true;
     this.createWindow();
     if (this.pendingOAuthReturn) {
@@ -206,9 +207,11 @@ export class DesktopLifecycle {
   private createWindow() {
     if (!this.windowReady || this.quitting || (this.window && !this.window.isDestroyed())) return;
     const { shellURL, errorLog, closePluginSessions, closeComputerPreview } = this.options;
+    const palette = this.windowPalette?.();
     const created = createMainWindow({
       shellURL,
-      backgroundColor: this.windowBackground?.(),
+      backgroundColor: palette?.surface,
+      symbolColor: palette?.ink,
       recoverPlugins: () => {
         void this.options.recoverPlugins()?.then(() => this.window?.webContents.reload());
       },

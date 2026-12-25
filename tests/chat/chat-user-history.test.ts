@@ -124,3 +124,31 @@ it.each(['network','cache'])('restores older assistant replies during an active 
     }
   }finally{runtime.dispose();}
 });
+
+it.each([
+  ['admitted', 'accepted'],
+  ['rejected', 'failed'],
+  ['timeout', 'unknown'],
+  ['gateway', 'unknown'],
+])('records the attachment response and releases uncertain error bodies (%s)', async (kind, expected) => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=a&history_scope=fixture'));
+  const cancel = vi.fn();
+  const post = vi.fn(() => {
+    if (kind === 'gateway' || kind === 'timeout')
+      return new Response(new ReadableStream({ cancel }), { status: kind === 'timeout' ? 408 : 504 });
+    return new Response(null, {status:kind === 'admitted' ? 202 : 400});
+  });
+  vi.stubGlobal('fetch', async (url:string) =>
+    url.endsWith('/api/chat/stream') ? post() : Response.json({messages:[]}));
+  const { runtime, streams }=historySession();
+  const delivery=vi.fn(async()=>{});
+  try {
+    await streams[0].send('attachment', [], {attachmentDelivery:delivery});
+    expect(post).toHaveBeenCalledTimes(1);
+    if (kind === 'gateway' || kind === 'timeout') expect(cancel).toHaveBeenCalledOnce();
+    expect(delivery.mock.calls).toEqual([
+      ['sending'],
+      kind === 'rejected' ? [expected, {status:400, reason:expect.stringContaining('HTTP 400')}] : [expected],
+    ]);
+  } finally { runtime.dispose(); }
+});

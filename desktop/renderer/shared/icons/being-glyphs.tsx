@@ -179,6 +179,13 @@ export const beingGlyphs = {
     18,
     <path transform="translate(3.25 3.25)" d="M 5.75 0 L 5.75 11.5 M 0 5.75 L 11.5 5.75" />,
   ),
+  skydive: glyph(
+    22,
+    <>
+      <path d="M9 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M8.5 14v5M5.5 19H11.5" />
+      <path d="M10.6 8.4l10 3.9-4.4 1.7-1.7 4.5Z M16.2 14l4.3 4.3" strokeWidth="1.75" />
+    </>,
+  ),
   table: glyph(
     16,
     <path

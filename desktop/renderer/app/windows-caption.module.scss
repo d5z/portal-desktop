@@ -1,0 +1,42 @@
+.bar {
+  position: absolute;
+  top: env(titlebar-area-y, 0px);
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, calc(100% - 138px));
+  height: env(titlebar-area-height, 32px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+  color: color-mix(in srgb, var(--text) 86%, transparent);
+  font: 600 12px/1 var(--font-sans);
+  user-select: none;
+  -webkit-app-region: drag;
+
+  &::before {
+    content: '';
+    width: 17px;
+    height: 17px;
+    background-color: currentColor;
+    mask: url('../../../resources/branding/logo.png') center / contain no-repeat;
+  }
+}
+
+// Paint the gradient once so it continues beneath the transparent window controls.
+html:not([data-fullscreen]) body:has(.bar) {
+  padding-top: env(titlebar-area-height, 32px);
+  background-color: var(--workspace-frame);
+
+  &:is([data-dialogue-theme], [data-view='chat']) {
+    background-image: var(--dialogue-backdrop);
+  }
+
+  :global(#client-main),
+  :global(#client-main .workspace-body) {
+    background: transparent;
+  }
+}
+
+html[data-fullscreen] .bar {
+  display: none;
+}

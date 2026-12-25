@@ -64,11 +64,19 @@ try{
  assert.equal(await more.count(), 1, 'Plain messages expose the conversation export menu');
  const copy = page.locator('[data-history-seq="2"]').getByRole('button',{name:'复制正文'});
  assert.equal(await copy.evaluate(el => el.getBoundingClientRect().width), 24);
- await copy.hover();
- await page.getByRole('tooltip').filter({hasText:'复制正文'}).waitFor();
- await bubble.focus();await page.keyboard.press('Shift+F10');await menu.waitFor();
+ const previousMore = page.locator('[data-history-seq="1"]').getByRole('button',{name:'更多消息操作'});
+ await previousMore.press('Tab');
+ const focusedBubble = el => [el === document.activeElement, getComputedStyle(el).outlineStyle];
+ assert.deepEqual(await bubble.evaluate(focusedBubble), [true, 'none']);
+ await page.keyboard.press('Tab');
+ assert.ok(await copy.evaluate(el => el === document.activeElement));
+ await page.keyboard.press('Shift+Tab');
+ assert.deepEqual(await bubble.evaluate(focusedBubble), [true, 'none']);
+ await page.keyboard.press('Shift+F10');await menu.waitFor();
  await page.keyboard.press('Home');await page.keyboard.press('Enter');
  await menu.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>copied.at(-1)),history[1].content);
+ await copy.hover();
+ await page.getByRole('tooltip').filter({hasText:'复制正文'}).waitFor();
  // Check both sides of the conversation while the draft is still empty.
  for (const seq of [2, 4]) {
    const actions = page.locator(`[data-history-seq="${seq}"] .message-hover-buttons button`);
@@ -138,6 +146,7 @@ try{
  await page.waitForFunction(()=>{const n=document.querySelector('[role="menu"][aria-label="消息操作"]');return n?.matches(':popover-open')&&n.getAnimations().length===0;});
  await page.screenshot({path:'test-results/message-menu-narrow.png'});
  await page.keyboard.press('Escape');assert.equal(await bubble.evaluate(n=>n===document.activeElement),true);
+ assert.equal(await bubble.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'Returning from the menu does not outline the message');
  await page.evaluate(()=>document.documentElement.dataset.theme='dark');await bubble.click({button:'right'});
  await page.waitForFunction(()=>{const n=document.querySelector('[role="menu"][aria-label="消息操作"]');return n?.matches(':popover-open')&&n.getAnimations().length===0;});
  await page.screenshot({path:'test-results/message-menu-dark.png'});

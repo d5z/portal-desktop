@@ -55,7 +55,8 @@
     outline: 2px solid var(--graph-ink);
     outline-offset: 2px;
   }
-  &[data-related='true'] > button {
+  :global(:root[data-web-chat]) &[data-related='true'] > button,
+  .graph:has(> .node:hover) &[data-related='true'] > button {
     border-color: color-mix(in srgb, var(--graph-ink) 65%, var(--line));
     box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--graph-ink) 23%, transparent);
   }

@@ -52,19 +52,20 @@ try {
     const { HistoryCache } = HistoryCacheModule;
     const cache = new HistoryCache(location.origin + '/image-preview');
     const images = [{ name: 'photo.png', blob: new Blob(['preview']) }];
-    const saved = await cache.saveImages('room', 'ref', images);
-    const hit = cache.peekImages('room', 'ref') === images;
-    const isolated = cache.peekImages('other', 'ref') === undefined;
+    const previews = { images, localNames: ['document.pdf'] };
+    const saved = await cache.savePreviews('room', 'ref', previews);
+    const hit = cache.peekPreviews('room', 'ref') === previews;
+    const isolated = cache.peekPreviews('other', 'ref') === undefined;
     cache.close();
-    const rejected = !(await cache.saveImages('room', 'ref', images));
-    const cleared = cache.peekImages('room', 'ref') === undefined;
+    const rejected = !(await cache.savePreviews('room', 'ref', previews));
+    const cleared = cache.peekPreviews('room', 'ref') === undefined;
     const reopened = new HistoryCache(location.origin + '/image-preview');
-    const [file] = await reopened.readImages('room', 'ref');
+    const { images: [file], localNames } = await reopened.readPreviews('room', 'ref');
     const content = await file.blob.text();
     reopened.close();
-    return {saved, hit, isolated, rejected, cleared, content};
+    return {saved, hit, isolated, rejected, cleared, content, localNames};
   });
-  assert.deepEqual(previews, {saved:true, hit:true, isolated:true, rejected:true, cleared:true, content:'preview'});
+  assert.deepEqual(previews, {saved:true, hit:true, isolated:true, rejected:true, cleared:true, content:'preview', localNames:['document.pdf']});
   for (const order of ['together', 'after restart', 'legacy caption', 'old cache', 'old cache reversed']) {
     const photos = await page.evaluate(async order => {
       const { ChatState, createChatRuntime, HistoryCache } = HistoryCacheModule;
@@ -125,7 +126,7 @@ try {
         const rendered = live();
         const cache = new HistoryCache(endpoint);
         const stored = (await cache.read()).messages.map(row => [row.seq, row.attachmentRef === ref]);
-        const [file] = await cache.readImages('room', ref);
+        const { images: [file] } = await cache.readPreviews('room', ref);
         cache.close();
         await restart();
         return {rendered, stored, reopened: live(), posts: posts.length, bytes: await file.blob.text()};

@@ -38,7 +38,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible {
-  outline: 2px solid var(--secondary);
+  outline: var(--focus-outline, 2px solid var(--secondary));
   outline-offset: 2px;
 }
 button:not(:disabled):hover {
@@ -150,7 +150,7 @@ button:not(:disabled):hover {
   position: absolute;
   inset: -8px -9% -8px -8px;
   border-radius: 3cqw;
-  outline: 2px solid var(--inked);
+  outline: var(--focus-outline, 2px solid var(--inked));
   pointer-events: none;
 }
 #pull:active {
@@ -255,7 +255,7 @@ button:not(:disabled):hover {
   background: none;
 }
 .close-letter:focus-visible {
-  outline: 2px solid var(--inked);
+  outline: var(--focus-outline, 2px solid var(--inked));
 }
 .close-letter svg {
   width: 14px;

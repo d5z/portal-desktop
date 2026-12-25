@@ -21,7 +21,7 @@
     border-color 0.16s ease,
     box-shadow 0.16s ease;
 }
-#input-area:focus-within {
+:where(:root:not([data-chat-host='desktop']), :root[data-web-chat]) #input-area:focus-within {
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
   box-shadow: none;
 }

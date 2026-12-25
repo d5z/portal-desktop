@@ -116,6 +116,7 @@ try {
   await step('desktop-history-migration', process.execPath, ['tests/chat/desktop-history-migration.mjs']);
   await step('desktop-stream', process.execPath, ['tests/chat/desktop-stream-electron.mjs']);
   await step('packaged-resources', process.execPath, ['tests/updates/packaged-resources.mjs']);
+  if (process.platform === 'darwin') await step('skydive', process.execPath, ['tests/app/skydive-electron.mjs']);
   await step('packaged-runtime', process.execPath, ['tests/updates/packaged-runtime.mjs']);
   await step('home-viewer-packaged', process.execPath, ['tests/home/home-viewer-electron.mjs', '--packaged']);
   await step('home-privacy', process.execPath, ['tests/home/privacy-electron.mjs']);
@@ -130,6 +131,7 @@ try {
   await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
+  await step('attachment-fallback', process.execPath, ['tests/attachments/attachment-fallback-electron.mjs']);
   await step('chat-scroll', process.execPath, ['tests/chat/chat-scroll.mjs']);
   await step('chat-preview-scroll', process.execPath, ['tests/chat/chat-preview-scroll.mjs']);
   await step('chat-scroll-floating-header', process.execPath, ['tests/chat/chat-scroll.mjs', '--floating-header']);

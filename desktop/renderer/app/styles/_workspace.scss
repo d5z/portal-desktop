@@ -33,9 +33,7 @@ html[data-platform='darwin'] :is(.chat-session-titlebar, #place-panel > .place-s
   }
 }
 
-// Windows keeps the native caption outside the renderer. The Mac layout
-// reserves that inset inside the frameless content area, so reusing it on
-// Windows leaves an unnecessary blank band above the workspace.
+// The Windows caption already reserves its own row above the workspace.
 html[data-platform='win32'] .workspace-rail {
   padding-top: 10px;
 }
@@ -596,8 +594,6 @@ html[data-platform='darwin'] .workspace-stage .topbar {
 .rail-navigation,
 .workspace-rail .rail-being {
   background: var(--rail-surface);
-  outline: 1px solid color-mix(in srgb, var(--text) 6%, transparent);
-  outline-offset: -1px;
   box-shadow: var(--control-shadow);
 }
 

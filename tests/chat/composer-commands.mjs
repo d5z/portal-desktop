@@ -5,6 +5,8 @@ import { chromium } from 'playwright';
 const assets = await standaloneChat();
 const desktopAssets = await standaloneChat(undefined, { inspectSession: true });
 const sends = [], history = [];
+const busyTask = '/subagent /computer use 查看测试窗口';
+let finishBusyTurn;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const json = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
@@ -17,7 +19,12 @@ const server = createServer(async (req, res) => {
     history.push({ seq: history.length + 1, role: 'user', scene_id: 'commands', content: request.message });
     history.push({ seq: history.length + 1, role: 'assistant', scene_id: 'commands', content: '已收到' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    return res.end('event: content_block_delta\ndata: {"delta":{"text":"已收到"}}\n\nevent: message_stop\ndata: {}\n\n');
+    const finish = () => res.end('event: content_block_delta\ndata: {"delta":{"text":"已收到"}}\n\nevent: message_stop\ndata: {}\n\n');
+    if (request.message === busyTask) {
+      finishBusyTurn = finish;
+      return res.flushHeaders();
+    }
+    return finish();
   }
   if (url.pathname === '/desktop.html') {
     res.setHeader('Content-Type', 'text/html');
@@ -49,6 +56,8 @@ try {
   };
   const input = page.getByRole('textbox', { name: '消息输入框' });
   const picker = page.getByRole('listbox', { name: '斜杠功能' });
+  const launcher = { name: '打开 being-skydive' };
+  assert.equal(await page.getByRole('button', launcher).count(), 0);
   await input.fill('/');
   await picker.waitFor();
   assert.deepEqual(await picker.locator('strong').allTextContents(),
@@ -256,14 +265,14 @@ try {
   const computerMessage = desktop.locator('.message.user').filter({ hasText: '查看当前标签页' });
   assert.equal(await computerMessage.locator('[data-command=computer-use]').textContent(), '本机操作');
   assert.doesNotMatch(await computerMessage.innerText(), /portal_computer/);
-  await desktopInput.fill('/subagent /computer use 查看测试窗口');
+  await desktopInput.fill(busyTask);
   await desktopInput.locator('[data-command=subagent]').waitFor();
   await desktopInput.locator('[data-command=computer-use]').waitFor();
   await Promise.all([
     desktop.waitForResponse(response => response.url().endsWith('/api/chat/stream')),
     desktopInput.press('Enter'),
   ]);
-  assert.equal(sends[5].message, '/subagent /computer use 查看测试窗口');
+  assert.equal(sends[5].message, busyTask);
   assert.match(sends[5].scene_meta.guide, /内置 Pi 子任务/);
   for (const { scene_meta } of sends.slice(4, 6)) {
     assert.match(scene_meta.guide, /operation=computer\.batch/);
@@ -271,6 +280,78 @@ try {
     assert.match(scene_meta.guide, /勿重跑整批/);
   }
   assert.doesNotMatch(sends[5].scene_meta.guide, /portal_client capability=computer/);
+  const skydive = desktop.getByRole('button', launcher);
+  assert.equal(await skydive.count(), 0, 'The button needs a native desktop host');
+  await desktop.evaluate(() => {
+    const { state } = window.session;
+    window.launches = [];
+    state.host.actions.openSkydive = async sceneId => {
+      window.launches.push(sceneId);
+      return window.skydiveSummary ?? null;
+    };
+    state.changed();
+  });
+  const launcherIcon = skydive.locator('svg');
+  const addIcon = desktop.locator('.composer-add-trigger > svg');
+  const iconStyle = icon => icon.evaluate(node => {
+    const { width, height, stroke, strokeWidth } = getComputedStyle(node);
+    return { width, height, stroke, strokeWidth };
+  });
+  assert.deepEqual(await iconStyle(launcherIcon), { ...await iconStyle(addIcon), width: '22px', height: '22px' });
+  await skydive.click();
+  assert.deepEqual(await desktop.evaluate(() => window.launches), ['commands']);
+  assert.equal(sends.length, 6, 'Cancelling the sync sends nothing');
+  await desktopInput.fill('/sky');
+  assert.equal(await desktopPicker.count(), 0, 'Skydive is not a slash command');
+  const draft = '任务草稿和附件要保留';
+  await desktopInput.fill(draft);
+  await desktop.locator('#file-input').setInputFiles('resources/branding/tray-black@2x.png');
+  await desktop.locator('#pending-files.active').waitFor();
+  await desktop.setViewportSize({ width: 320, height: 550 });
+  const summary = 'being-skydive 任务摘要，仅供记录，请勿重复执行。\n\n任务 · /computer use 整理报表\n结果 · 已生成月报';
+  await desktop.evaluate(text => {
+    const { state } = window.session;
+    window.skydiveSummary = text;
+    state.desktopThemeContext = { variant: 'light', surface: '#ffffff', foreground: '#222222', accent: '#112233' };
+    state.composer.themeDraftPrompt = '任务';
+    state.intelligentUIEnabled = true;
+    state.intelligentUISnapshots.commands = JSON.stringify({ title: '草稿界面' });
+    state.setIntelligentUIForMessage(true);
+  }, summary);
+  await skydive.focus();
+  await skydive.press('Enter');
+  await desktop.waitForFunction(() => window.session.state.queued === 1);
+  assert.equal(sends.length, 6, 'The summary waits for the active turn');
+  const synced = desktop.waitForResponse(response => response.url().endsWith('/api/chat/stream'));
+  finishBusyTurn();
+  assert.equal((await synced).request().headers()['x-portal-scene-id'], 'commands');
+  assert.equal(sends.length, 7);
+  assert.deepEqual(sends[6], { message: summary });
+  assert.deepEqual(await desktop.evaluate(() => {
+    const { state } = window.session;
+    return [window.launches, state.draft, state.files.length, state.intelligentUIForMessage, state.queued];
+  }), [['commands', 'commands'], draft, 1, true, 0]);
+  const button = await skydive.boundingBox(), send = await desktop.locator('#send-btn').boundingBox();
+  assert.deepEqual([button.width, button.height], [36, 36]);
+  assert.equal(send.x - button.x - button.width, 4);
+  assert.ok(button.x >= 0 && send.x + send.width <= 320);
+  await desktop.evaluate(() => {
+    window.session.state.host.actions.openSkydive = () => new Promise(resolve => {
+      window.finishSkydive = resolve;
+    });
+  });
+  await skydive.click();
+  const staleSend = await desktop.evaluate(async () => {
+    const { runtime } = window.session;
+    await runtime.selectScene({ sceneId: 'other' });
+    let sent = false;
+    runtime.send = async () => { sent = true; };
+    window.finishSkydive(window.skydiveSummary);
+    await Promise.resolve();
+    return sent;
+  });
+  assert.equal(staleSend, false, 'Switching chats drops the previous chat’s result');
+  assert.equal(sends.length, 7);
   assert.deepEqual(errors, []);
-  console.log('PASS: slash keyboard/pointer selection, Chinese filtering, IME, + menu, transport context, responsive layout and desktop-only Computer use help and sending.');
+  console.log('PASS: slash commands, Chinese filtering, IME, + menu, transport context, responsive layout, Computer use and confirmed Skydive sync.');
 } finally { await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

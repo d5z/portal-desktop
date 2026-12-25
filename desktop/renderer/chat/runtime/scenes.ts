@@ -1,4 +1,5 @@
 import { attachmentFetch, hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import { localAttachmentMessageId } from '../../../shared/chat/guide';
 import { isActiveStream } from './recovery';
 import { attachmentRequestSignal } from '../../../shared/files/attachments';
 import { localeTag } from '../../../shared/i18n';
@@ -393,7 +394,11 @@ export function createSceneRuntime(
       let added = false;
       for (const item of state.items) {
         if (item.kind !== 'message' || item.role !== 'user' || references.has(item)) continue;
-        if (attachmentIds(item).length) added = true;
+        if (
+          attachmentIds(item).length ||
+          (item.historySeq && localAttachmentMessageId.test(item.attachmentRef ?? ''))
+        )
+          added = true;
       }
       if (added) queueMicrotask(() => void syncAttachmentViews());
     }

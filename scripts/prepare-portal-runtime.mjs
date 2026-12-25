@@ -21,7 +21,7 @@ import lock from './portal-runtime/lock.json' with { type: 'json' };
 import pkg from '../package.json' with { type: 'json' };
 import piManifest from './portal-runtime/pi/package.json' with { type: 'json' };
 
-async function download(cache, url, sha, name) {
+export async function download(cache, url, sha, name) {
   const archive = path.join(cache, name);
   let bytes = await readFile(archive).catch((error) => {
     if (error.code === 'ENOENT') return null;
@@ -48,12 +48,42 @@ async function download(cache, url, sha, name) {
   return archive;
 }
 
-export async function preparePortalRuntime(destination = path.resolve('resources/portal-runtime')) {
+const cache = path.resolve('output/portal-runtime-downloads');
+export const portalPython = {
+  version: lock.pythonVersion,
+  path: process.platform === 'win32' ? 'python/python.exe' : 'python/bin/python3',
+};
+
+function runtimeTarget() {
   const target =
     lock.targets[
       `${{ darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]}-${process.arch}`
     ];
   if (!target) throw new Error(`No Portal runtime for ${process.platform}/${process.arch}`);
+  return target;
+}
+
+async function extractArchive(stage, name, url, sha) {
+  const archive = await download(cache, url, sha, name);
+  execFileSync(process.platform === 'win32' ? 'tar.exe' : 'tar', ['-xf', archive, '-C', stage], {
+    stdio: 'inherit',
+  });
+}
+
+export async function extractPortalPython(stage) {
+  const target = runtimeTarget();
+  const name = `cpython-${lock.pythonVersion}+${lock.pythonRelease}-${target.pythonTarget}-install_only_stripped.tar.gz`;
+  await mkdir(cache, { recursive: true });
+  await extractArchive(
+    stage,
+    name,
+    `https://github.com/astral-sh/python-build-standalone/releases/download/${lock.pythonRelease}/${encodeURIComponent(name)}`,
+    target.pythonSha256,
+  );
+}
+
+export async function preparePortalRuntime(destination = path.resolve('resources/portal-runtime')) {
+  const target = runtimeTarget();
   const windowsSite =
     process.platform === 'win32'
       ? await readFile(
@@ -140,13 +170,12 @@ export async function preparePortalRuntime(destination = path.resolve('resources
     await access(path.join(destination, 'node/bin', launcher));
     return;
   }
-  const cache = path.resolve('output/portal-runtime-downloads');
   await mkdir(cache, { recursive: true });
   const stage = await mkdtemp(path.join(cache, 'stage-'));
   const payload = path.join(stage, 'portal-runtime');
   await mkdir(payload);
   try {
-    const python = process.platform === 'win32' ? 'python/python.exe' : 'python/bin/python3';
+    const python = portalPython.path;
     const node = `node/bin/${process.platform === 'win32' ? 'node.exe' : 'node'}`;
     if ((manifest?.interpreterId ?? manifest?.id) === interpreterId) {
       for (const dir of ['python', 'node', 'pnpm']) {
@@ -157,22 +186,13 @@ export async function preparePortalRuntime(destination = path.resolve('resources
       }
     } else {
       const nodeName = `node-v${lock.nodeVersion}-${target.nodeArchive}`;
-      const pythonName = `cpython-${lock.pythonVersion}+${lock.pythonRelease}-${target.pythonTarget}-install_only_stripped.tar.gz`;
-      for (const [url, sha, name] of [
-        [`https://nodejs.org/dist/v${lock.nodeVersion}/${nodeName}`, target.nodeSha256, nodeName],
-        [
-          `https://github.com/astral-sh/python-build-standalone/releases/download/${lock.pythonRelease}/${encodeURIComponent(pythonName)}`,
-          target.pythonSha256,
-          pythonName,
-        ],
-      ]) {
-        const archive = await download(cache, url, sha, name);
-        execFileSync(
-          process.platform === 'win32' ? 'tar.exe' : 'tar',
-          ['-xf', archive, '-C', stage],
-          { stdio: 'inherit' },
-        );
-      }
+      await extractArchive(
+        stage,
+        nodeName,
+        `https://nodejs.org/dist/v${lock.nodeVersion}/${nodeName}`,
+        target.nodeSha256,
+      );
+      await extractPortalPython(stage);
       const nodeRoot = path.join(stage, nodeName.replace(/\.(zip|tar\.gz)$/, ''));
       await mkdir(path.join(payload, 'node/bin'), { recursive: true });
       const nodeBinary =
@@ -296,7 +316,7 @@ import numpy, pandas, PIL.Image, docx, pptx, openpyxl, xlsxwriter, pypdf`,
           pythonPackages: lock.pythonPackages,
           platform: process.platform,
           arch: process.arch,
-          python: { version: lock.pythonVersion, path: python },
+          python: portalPython,
           node: { version: lock.nodeVersion, path: node },
         },
         null,

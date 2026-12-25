@@ -78,7 +78,9 @@ export async function loadAppearance(
           changed(nextScheme);
         }
         // The Windows shell uses an opaque background, including on Windows 11.
-        if (process.platform !== 'darwin') getWindow()?.setBackgroundColor(theme.surface);
+        const window = getWindow();
+        if (process.platform !== 'darwin') window?.setBackgroundColor(theme.surface);
+        if (process.platform === 'win32') window?.setTitleBarOverlay({ symbolColor: theme.ink });
       };
       nativeTheme.on('updated', update);
       const save = async (next: ThemePreferences) => {

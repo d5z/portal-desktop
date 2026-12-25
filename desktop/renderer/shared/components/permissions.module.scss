@@ -242,8 +242,14 @@
   cursor: default;
 }
 
-.dialog button:focus {
-  @include mixins.focus-ring(var(--secondary), 3px);
+// Identify which action Enter will activate without changing the button edge.
+.dialog button[data-approval-action]:focus {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+
+  @media (forced-colors: active) {
+    @include mixins.focus-ring(Highlight, 3px);
+  }
 }
 
 .action {

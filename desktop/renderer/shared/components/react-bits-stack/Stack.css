@@ -6,7 +6,7 @@
 }
 
 .stack:focus-visible .stack-card[data-top] .stack-card-face {
-  outline: 2px solid currentColor;
+  outline: var(--focus-outline, 2px solid currentColor);
   outline-offset: 4px;
 }
 

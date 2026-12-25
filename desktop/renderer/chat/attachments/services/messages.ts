@@ -1,6 +1,7 @@
 import {
   attachmentContextHeading,
   attachmentMessageId as messageID,
+  localAttachmentMessageId,
 } from '../../../../shared/chat/guide';
 import { t } from '../../../shared/locales/attachments';
 import { marked } from 'marked';
@@ -59,6 +60,7 @@ export function messageMarker(id: string) {
 }
 export function messageReferences(text: string, ref?: string): string[] {
   if (ref && messageID.test(ref)) return [ref];
+  if (ref && localAttachmentMessageId.test(ref)) return [];
   const footer =
     /(?:^|\n)\[attachment-message:v1:(msg_[a-f0-9]{64}(?:,msg_[a-f0-9]{64})*)\][ \t\r\n]*$/.exec(
       text,

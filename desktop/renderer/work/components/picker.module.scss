@@ -185,7 +185,8 @@
   cursor: pointer;
 
   .choices:not(:has(input:focus)) &:not([aria-disabled='true']):hover,
-  .choices:has(input:focus) &[data-active] {
+  .choices:has(input:focus) &[data-active],
+  .list:focus-visible &[data-active]:not([aria-disabled='true']) {
     background: var(--hover);
   }
 
@@ -231,11 +232,11 @@
   }
 }
 
-:global(:root:not([data-pointer-focus]))
-  .choices:has(:focus-visible)
-  .option[data-active]:not([aria-disabled='true']) {
-  outline: 2px solid var(--work-focus);
-  outline-offset: -2px;
+@media (forced-colors: active) {
+  .choices:has(:focus-visible) .option[data-active]:not([aria-disabled='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .optionIcon {

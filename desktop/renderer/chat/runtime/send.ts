@@ -39,7 +39,10 @@ type StreamSendOptions = ChatSendOptions & {
   attachmentContext?: AttachmentContext;
   queuedMessage?: Message;
   isManualRetry?: boolean;
-  attachmentDelivery?(status: 'sending' | 'accepted' | 'failed' | 'unknown'): Promise<void>;
+  attachmentDelivery?(
+    status: 'sending' | 'accepted' | 'failed' | 'unknown',
+    rejection?: { status: number; reason: string },
+  ): Promise<void>;
 };
 
 export function createMessageSender(
@@ -222,7 +225,7 @@ export function createMessageSender(
     const cache = (options.historyOwner() ?? history).historySearchCache();
     return () => {
       void cache
-        .saveImages(message.sceneId ?? '', ref, images)
+        .savePreviews(message.sceneId ?? '', ref, { images })
         .catch(() => false)
         .then((stored) => {
           if (lifetime.aborted) return;
@@ -234,6 +237,30 @@ export function createMessageSender(
           }
         });
     };
+  }
+
+  async function recordAttachmentResponse(
+    response: Response,
+    failure: ReturnType<typeof chatResponseFailure>,
+    deliver: NonNullable<StreamSendOptions['attachmentDelivery']>,
+  ) {
+    if (response.ok) return deliver('accepted');
+    if (response.status >= 500 || response.status === 408 || failure === 'cancelled') {
+      response.body?.cancel().catch(() => {});
+      return deliver('unknown');
+    }
+    // Keep arbitrary response bodies and credentials out of the durable outbox.
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code ?? body?.code;
+    const hint = sendFailureHint(failure, response.status);
+    const reason = [
+      t('attachmentDeclined', { status: response.status }),
+      hint,
+      typeof code === 'string' && /^[a-z][a-z0-9_-]{1,63}$/i.test(code) && code,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return deliver('failed', { status: response.status, reason });
   }
 
   async function spliceSend(
@@ -289,9 +316,7 @@ export function createMessageSender(
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
-      );
+      await recordAttachmentResponse(res, failure, sendOptions.attachmentDelivery);
     if (res.status === 202 || (res.ok && res.body)) {
       // Follow-ups may be admitted out of order. Only a newer accepted send
       // replaces the reader or the reply being tracked for this scene.
@@ -596,12 +621,13 @@ export function createMessageSender(
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
-      await sendOptions.attachmentDelivery(
-        res.ok ? 'accepted' : res.status >= 500 || failure === 'cancelled' ? 'unknown' : 'failed',
-      );
+      await recordAttachmentResponse(res, failure, sendOptions.attachmentDelivery);
     // Both recording delivery and reading an error body can outlive this POST.
     const error =
-      !res.ok && request === admitted && !(homeChat && res.status >= 500)
+      !res.ok &&
+      !sendOptions.attachmentDelivery &&
+      request === admitted &&
+      !(homeChat && res.status >= 500)
         ? await res.text().catch(() => '')
         : '';
     if (turn.reader !== sendController) {

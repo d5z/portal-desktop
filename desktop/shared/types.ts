@@ -48,6 +48,7 @@ export interface SaveSettings {
 
 export interface Snapshot {
   settings: Settings;
+  deliveryScope?: string;
   portal: PortalState;
   background?: BackgroundState;
   chatScene?: ChatScene;

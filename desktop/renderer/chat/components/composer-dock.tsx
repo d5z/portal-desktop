@@ -41,6 +41,7 @@ import {
 } from './floating-composer';
 import type { ChatViewProps } from './messages';
 import { JumpToLatest } from './navigation';
+import styles from './composer-dock.module.scss';
 
 // Both input windows edit the same draft, queue and attachment selection.
 export function ComposerDock({
@@ -119,6 +120,20 @@ export function ComposerDock({
             : t('sendMessage');
   const feedback = state.isMainChat ? state.host?.actions.requestFeedbackDraft : undefined;
   const activeFeedback = useContext(ChatFeedback).replyId;
+  async function openSkydive() {
+    const sceneId = state.currentScene.sceneId;
+    const area = composerArea.current;
+    const text = await state.host?.actions.openSkydive?.(sceneId);
+    if (!text || state.currentScene.sceneId !== sceneId || composerArea.current !== area) return;
+    releaseAnchor();
+    scrollLock.current = true;
+    void runtime.send(text, [], {
+      preserveComposer: true,
+      intelligentUI: false,
+      uiSnapshot: '',
+      themeDraftPrompt: '',
+    });
+  }
   function requestFeedback(text: string, inPopup: boolean) {
     releaseAnchor();
     scrollLock.current = true;
@@ -371,6 +386,17 @@ export function ComposerDock({
                   compositionEnd.current = Date.now();
                 }}
               />
+              {!editingQueued && state.host?.actions.openSkydive && (
+                <button
+                  type="button"
+                  className={styles.skydive}
+                  aria-label={t('openSkydive')}
+                  data-warm-tooltip={t('openSkydive')}
+                  onClick={openSkydive}
+                >
+                  <Icon name="chat-skydive" />
+                </button>
+              )}
               {!canChooseFollowUp &&
                 !inPopup &&
                 !editingQueued &&

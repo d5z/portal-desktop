@@ -161,6 +161,60 @@ export const messages = {
   },
   invalidAppEntry: { en: 'Invalid app entry.', zh: 'App 条目无效。' },
   selectALocalApplication: { en: 'Select a local application.', zh: '请选择本机程序。' },
+  skydiveUnsupported: {
+    en: 'being-skydive is available on macOS and Windows.',
+    zh: 'being-skydive 仅支持 macOS 和 Windows。',
+  },
+  skydiveMissing: {
+    en: 'The built-in being-skydive app is missing or incomplete. Reinstall Being and try again.',
+    zh: '内置的 being-skydive 缺失或不完整，请重新安装 Being 后再试。',
+  },
+  skydiveLoginRequired: {
+    en: 'Connect to a Being before opening being-skydive.',
+    zh: '请先连接 Being，再打开 being-skydive。',
+  },
+  skydiveLoginUnsupported: {
+    en: 'This connection cannot sign in to being-skydive. Use a Being connection with a valid Loom token.',
+    zh: '当前连接无法登录 being-skydive，请使用带有效 Loom Token 的 Being 连接。',
+  },
+  skydiveLaunchFailed: {
+    en: "Couldn't open being-skydive. Check the client logs for details.",
+    zh: '无法打开 being-skydive，请查看客户端日志。',
+  },
+  skydivePermissions: {
+    en: 'Allow Being to use {permissions} in System Settings → Privacy & Security. Then reopen Being.',
+    zh: '请在「系统设置 → 隐私与安全性」中为 Being 开启{permissions}，然后重新打开 Being。',
+  },
+  skydiveAccessibility: { en: 'Accessibility', zh: '辅助功能' },
+  skydiveScreen: { en: 'Screen Recording', zh: '屏幕录制' },
+  skydiveMonitoring: { en: 'Input Monitoring', zh: '输入监控' },
+  skydiveDeviceError: {
+    en: 'Being could not complete the desktop action. Check your Mac permissions.',
+    zh: 'Being 无法完成桌面操作，请检查系统权限。',
+  },
+  skydiveDisabled: {
+    en: 'Enable desktop control for this Being first.',
+    zh: '当前 Being 尚未开启桌面控制。',
+  },
+  skydiveBusy: { en: 'Stop the current task first.', zh: '请先停止当前任务。' },
+  skydiveStopped: { en: 'Desktop control has ended.', zh: '本次桌面控制已结束。' },
+  skydiveBlocked: { en: 'This desktop action is unavailable.', zh: '当前不能执行此桌面操作。' },
+  skydiveFocus: { en: 'Switch to the target app first.', zh: '请先将焦点切换到目标应用。' },
+  skydiveShortcut: { en: 'This system shortcut is protected.', zh: '已阻止受保护的系统快捷键。' },
+  skydiveSyncTitle: { en: 'Sync with Being?', zh: '同步到 Being？' },
+  skydiveSyncMessage: {
+    en: 'Review the tasks below ({count}) before sending this summary to {being}.',
+    zh: '仅将以下 {count} 项任务的摘要发送给 {being}。',
+  },
+  skydiveSkip: { en: 'Skip', zh: '不同步' },
+  skydiveSync: { en: 'Sync with Being', zh: '同步到 Being' },
+  skydiveSummary: {
+    en: 'being-skydive task summary for reference only. Please do not repeat these actions.',
+    zh: 'being-skydive 任务摘要，仅供记录，请勿重复执行。',
+  },
+  skydiveTask: { en: 'Task · {goal}', zh: '任务 · {goal}' },
+  skydiveResult: { en: 'Result · {result}', zh: '结果 · {result}' },
+  skydiveUnverified: { en: 'Completion unconfirmed', zh: '未确认完成' },
   selectAFileFoldersCannotBe: {
     en: 'Select a file. Folders cannot be previewed.',
     zh: '请选择文件，不能预览文件夹。',

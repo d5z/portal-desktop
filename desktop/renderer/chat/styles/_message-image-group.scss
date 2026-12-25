@@ -205,7 +205,7 @@
     // Inset rings stay visible in cropped tiles and across light or dark images.
     outline: 2px solid white;
     outline-offset: -4px;
-    box-shadow: inset 0 0 0 4px var(--neutral-850);
+    box-shadow: var(--focus-shadow, inset 0 0 0 4px var(--neutral-850));
   }
 
   @media (forced-colors: active) {

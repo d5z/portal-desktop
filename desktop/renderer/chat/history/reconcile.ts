@@ -6,6 +6,7 @@ import { messageScene, stripSceneTransition } from '../models/scenes';
 import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
+import { localAttachmentMessageId } from '../../../shared/chat/guide';
 import { messageReferences } from '../attachments/services/messages';
 import { stripClientMessageContext } from '../services/local-file-context';
 import { cleanContent } from '../../shared/lib/clean-content';
@@ -447,8 +448,20 @@ export function createHistoryReconciler(
     return true;
   }
 
-  // The same caption (including an empty one) can belong to unrelated images.
+  // The same caption can belong to unrelated attachments.
   function matchesEcho(message: Message, history: Partial<Message>, texts: string[], text: string) {
+    if (
+      message.role === 'user' &&
+      (localAttachmentMessageId.test(message.attachmentRef ?? '') ||
+        localAttachmentMessageId.test(history.attachmentRef ?? ''))
+    )
+      // The outbox removes an uncertain queued copy after checking the history row.
+      return (
+        !message.queued &&
+        message.attachmentRef === history.attachmentRef &&
+        message.sceneId === history.sceneId &&
+        texts.includes(text)
+      );
     if (
       message.role === 'user' &&
       (imageMessageId.test(message.attachmentRef ?? '') ||

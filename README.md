@@ -34,6 +34,32 @@ Keep the originating conversation open. Portal’s Ask every time setting prompt
 
 With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
 
+### Open the being-skydive floating bar
+
+In desktop chat on macOS or Windows, click **Open being-skydive** next to the send button. The client hides when the bar is ready and keeps your draft and attachments. The bar, permission settings and status messages follow the client theme as it changes. Clicking the Skydive icon again brings the bar back into focus.
+
+The bar opens at the top center of the screen with the microphone off. Click the microphone to talk while typing. Each recognized sentence runs immediately and appears below the input without changing your draft. Press Enter or click the send arrow to submit your text separately. A new instruction interrupts an unfinished turn. Both inputs use your current Being login.
+
+When the microphone is on, the bar uses the bundled Silero VAD model to detect speech locally. The transcription service receives speech and up to eight recent messages from this bar session, capped at 800 characters in total. Your main chat history and unsent draft stay out of transcription requests. Click the square stop button to turn off the microphone and bring the settings gear back.
+
+Click the gear to choose between `qwen4-35b-a3b` and `deepseek-v4.1-flash` separately for execution and planning. Execution defaults to Qwen and planning to DeepSeek. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
+
+Task status and replies move with the bar. They appear below the input, or above it if space is tight. Click a reply or its **×** to dismiss just that reply. The bar stays open so you can keep talking or start another task.
+
+Click **×** at the far right of the input bar to exit being-skydive and return to the client. If the bar took control of the desktop, the client prompts you once to review all task goals and results from this session. Interrupted or unverified tasks show **Completion unconfirmed**.
+
+**Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
+
+This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/1173d8537fa48aaa94254ef982b923e33b217182/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+
+Desktop control starts off. Click the gear, turn on desktop control and save. This device remembers the setting for the current client profile, Home account and Being across restarts. To revoke access for this Being, turn the switch off and save.
+
+On macOS, Skydive uses the Accessibility and Screen Recording permissions already granted to **Being**. Being uses Input Monitoring only to detect Esc. When you enable desktop control and save, Being lists any missing permissions. Grant them to **Being** in **System Settings → Privacy & Security**, reopen Being and enable desktop control again if needed.
+
+Being checks these permissions without requesting access when you open the bar or run a task. Official releases with the same signing identity usually retain access. Skydive still handles the microphone and voice input separately. On Windows, Skydive continues to handle desktop control directly.
+
+With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same.
+
 ## Other features
 
 Choose **Settings → Appearance & reading → Message layout → Flow** to give code, charts and long replies the full width of chats and Work sessions. The default is **Bubbles**. Switching layouts preserves your draft.
