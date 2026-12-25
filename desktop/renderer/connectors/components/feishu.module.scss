@@ -359,7 +359,8 @@
     min-height: 44px;
     flex: 1 1 auto;
   }
-  .header .actions > .primary {
+  .header .actions > .primary,
+  .setup .actions > .primary:first-child:nth-last-child(3) {
     flex-basis: 100%;
   }
   .header {

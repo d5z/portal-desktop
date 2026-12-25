@@ -43,6 +43,29 @@ describe('Feishu bot resource', () => {
       false,
     );
   });
+  it('accepts only targeted registration commands with a single UUID', () => {
+    for (const name of ['reopen', 'cancel']) {
+      expect(command({ [name]: { registration_id: channel_id } })).toBe(true);
+      expect(command(name)).toBe(false);
+      expect(command({ [name]: { registration_id: 'bad' } })).toBe(false);
+      expect(command({ [name]: { registration_id: channel_id, extra: true } })).toBe(false);
+    }
+    const registration = { registration_id: channel_id };
+    expect(command({ reopen: registration, cancel: registration })).toBe(false);
+  });
+  it('distinguishes a resumable request from actual bot startup and validates reopened links', () => {
+    const read = { being_id: 'bot', state: 'starting', registration_id: channel_id };
+    expect(parseFeishuBot(read)).toEqual({ ...read, state: 'pending' });
+    expect(parseFeishuBot({ ...read, registration_id: undefined })?.state).toBe('starting');
+    expect(parseFeishuBot({ ...read, registration_id: 'bad' })).toBeUndefined();
+    expect(parseFeishuBot({ ...read, app_id: 'cli_example' })).toBeUndefined();
+    expect(parseFeishuBot({ ...bot, registration_id: channel_id })).toBeUndefined();
+    const verification_url = 'https://open.feishu.cn/confirm';
+    const pending = { ...read, state: 'pending', verification_url };
+    expect(parseFeishuBot(pending)).toEqual(pending);
+    expect(parseFeishuBot({ ...read, verification_url })).toBeUndefined();
+    expect(parseFeishuBot({ ...pending, verification_url: 'https://example.org' })).toBeUndefined();
+  });
   it('restricts tool commands to installation and scoped reads', () => {
     const tool = (command: unknown) => ({ tool: { channel_id, command } });
     expect(command(tool({ install: {} }))).toBe(true);
