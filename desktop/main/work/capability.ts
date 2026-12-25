@@ -1,6 +1,7 @@
 import type { Capability, Effect } from '../capabilities/runtime';
 import { t } from '../locales/work';
 import { workCliCommand, workCommandPayload, workCommands } from './commands';
+import { isChoiceGrant } from './delegation';
 
 type WorkHandler = (
   command: string,
@@ -53,6 +54,12 @@ export function workCapability(run: WorkHandler): Capability {
       if (raw === undefined) parsed = workCliCommand(call, true);
       else if (raw === 'cli' || raw.startsWith('cli ')) parsed = workCliCommand(raw.slice(3));
       else if (raw.startsWith('tool ')) parsed = workCliCommand(raw.slice(5), true);
+      else if (raw.startsWith('answer '))
+        parsed = {
+          command: 'answer',
+          operation: undefined,
+          workInput: workCommandPayload(raw.slice(7)),
+        };
       else if (raw.startsWith('add-project ')) {
         const input = workCommandPayload(raw.slice('add-project '.length));
         parsed = workCliCommand({ operation: 'project.add', input }, true);
@@ -64,7 +71,7 @@ export function workCapability(run: WorkHandler): Capability {
       const action = Object.hasOwn(local, key) ? local[key] : undefined;
       const effect =
         action?.effect ??
-        (method?.execute
+        (method?.execute || (key === 'answer' && isChoiceGrant(workInput?.id))
           ? 'execute'
           : method?.method === 'DELETE'
             ? 'destructive'

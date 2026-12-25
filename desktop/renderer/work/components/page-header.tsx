@@ -87,7 +87,9 @@ export function WorkPageHeader({
     (work.projectId === 'unassigned'
       ? t('unassigned')
       : sessionFilters().find(([key]) => key === work.filter)?.[1] || t('allWork'));
-  const headingExecutor = latest ? latest.executor || 'internal' : undefined;
+  const headingExecutor = latest
+    ? latest.runtimeExecutor || latest.executor || 'internal'
+    : undefined;
   const parentItem = selectedItem?.parentId
     ? work.snapshot?.items?.find((row) => row.id === selectedItem.parentId)
     : undefined;
@@ -128,6 +130,7 @@ export function WorkPageHeader({
     if (selectedTask || selected) return title;
     if (work.creating) return t('newRunSession');
     if (attentionView) return t('needsYou');
+    if (work.panel === 'running') return t('runningTasks');
     if (goalView) return work.goal?.title || commonText('goal');
     if (projectPage) return projectPage.name;
     if (resultsView) return t('results');
@@ -139,11 +142,15 @@ export function WorkPageHeader({
   const paneTitle = activeView?.name || (peeking ? collectionTitle : pageTitle());
   const sessionListMenu = overview
     ? workActions.menuProps(t('runHistoryActions'), t('runHistory'), () => [
-        {
-          label: t('newRunSession'),
-          icon: 'add' as const,
-          run: () => work.startNew(project?.id ?? ''),
-        },
+        ...(work.executorChoices.length
+          ? [
+              {
+                label: t('newRunSession'),
+                icon: 'add' as const,
+                run: () => work.startNew(project?.id ?? ''),
+              },
+            ]
+          : []),
         {
           label: work.views.pinned.includes('sessions')
             ? t('unpinSessions', { sessions: auxiliaryViewLabels().sessions })

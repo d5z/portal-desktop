@@ -24,11 +24,11 @@ const task: WorkTaskOverview = {
   },
 };
 
-function preview(fields: Partial<WorkTaskOverview> = {}) {
+function preview(fields: Partial<WorkTaskOverview> = {}, unavailable = false) {
   return renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: vi.fn() },
     createElement(WorkTaskPreview, {
-      task: { ...task, ...fields }, close: vi.fn(), openWork: vi.fn(), send: vi.fn(),
-      answerQuestion: vi.fn(), acceptDelivery: vi.fn(), openDelivery: vi.fn(),
+      task: { ...task, ...fields }, unavailable, close: vi.fn(), openWork: vi.fn(), send: vi.fn(),
+      answerInput: vi.fn(), answerQuestion: vi.fn(), delegateChoice: vi.fn(), acceptDelivery: vi.fn(), openDelivery: vi.fn(),
     })));
 }
 
@@ -38,6 +38,36 @@ it('previews only the archived files even when the run summary links to mutable 
     .toEqual(task.result!.files.map(file => file.path));
   expect(html).toContain('href="https://example.com/help"');
   expect(preview({ result: { ...task.result!, files: [] } })).not.toContain('data-preview=');
+});
+
+it('presents executor choices before existing questions without a second blocker prompt', () => {
+  const html = preview({
+    stage: 'blocked',
+    decision: '执行器已阻塞',
+    inputRequest: { id: 'request', questions: [
+      { prompt: '输出什么格式？', options: ['表格', '文档'], descriptions: ['方便筛选', '便于阅读'] },
+      { prompt: '收件人是谁？', options: [] },
+    ] },
+    questions: [{ id: 'ask', prompt: '另一个问题', status: 'open', options: ['甲', '乙'] }],
+  });
+  expect(html).toContain('待答复');
+  expect(html).toContain('输出什么格式？');
+  expect(html).toContain('方便筛选');
+  expect(html).toContain('收件人是谁？');
+  expect(html).toContain('答复并继续');
+  expect(html).toContain('另一个问题');
+  expect(html).not.toContain('让 Being 选');
+  expect(html).not.toContain('执行器已阻塞');
+  expect(html).not.toContain('>验收通过<');
+});
+
+it('keeps a cached question visible and disables answering until progress refreshes', () => {
+  const inputRequest = { id: 'request', questions: [{ prompt: '选择规格', options: ['普通', '高清'] }] };
+  const html = preview({ stage: 'blocked', inputRequest }, true);
+  expect(html).toContain('选择规格');
+  expect(html).not.toContain('让 Being 选');
+  expect(html).toMatch(/<button(?=[^>]*aria-label="普通")[^>]*disabled/);
+  expect(html).toMatch(/<textarea[^>]*readOnly/i);
 });
 
 it('keeps a delivery read-only in chat when requirements change or the task has been accepted', () => {

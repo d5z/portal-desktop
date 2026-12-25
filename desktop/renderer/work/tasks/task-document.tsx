@@ -174,7 +174,10 @@ export function WorkSessionTaskDocument({
               <WorkStageMark stage={item.stage} />
               {workStages[item.stage]}
             </span>
-            <WorkExecutorMark executor={run.executor || 'internal'} showName />
+            <WorkExecutorMark
+              executor={run.runtimeExecutor || run.executor || 'internal'}
+              showName
+            />
             <WorkButton
               compact
               variant="secondary"

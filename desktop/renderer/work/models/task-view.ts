@@ -1,8 +1,10 @@
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { localizedLabels, localized, localeTag } from '../../../shared/i18n';
+import type { SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkProject } from '../../../shared/work/types';
 import {
+  workBlockingQuestion,
   workDependencyIds,
   workPriorities,
   workStages,
@@ -356,6 +358,23 @@ export function taskFilterOptions(
 
 export function taskStageMatches(stage: WorkStage, filters: TaskFilters) {
   return includes(filters.stage, stage) && includes(filters.lifecycle, lifecycle(stage));
+}
+
+// A task can be moved to In progress by hand. Only a live turn confirms execution.
+export function runningTaskRows(items: readonly WorkItem[], runs: ReadonlyMap<string, SceneTask>) {
+  const rows: { item: WorkItem; run: SceneTask }[] = [];
+  for (const item of items) {
+    if (item.stage !== 'in_progress') continue;
+    const run = runs.get(item.activeRun?.taskId || item.runIds.at(-1) || '');
+    if (run?.status !== 'running') continue;
+    const check = item.activeRun?.check?.kind;
+    if (check === 'input' || check === 'approval' || check === 'offline') continue;
+    if (run.waiting && run.waiting.turnId === run.activeTurnId && run.waiting.kind !== 'child')
+      continue;
+    if (workBlockingQuestion(item) || item.questions?.some((q) => q.status === 'open')) continue;
+    rows.push({ item, run });
+  }
+  return rows.sort((a, b) => b.run.createdAt - a.run.createdAt);
 }
 
 export function matchTaskView(

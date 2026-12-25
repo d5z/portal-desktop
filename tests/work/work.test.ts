@@ -1412,7 +1412,7 @@ it('lists chat dispatches under unassigned once using the latest turn, while res
   const owned = { ...direct, id: 'work_owned', projectId: 'project', runIds: ['sub_owned'] };
   work.snapshot = { ...work.snapshot, items: [owned] };
   expect(workTaskList(work.snapshot, work.threads).map(row => row.id)).toEqual([owned.id, root.id]);
-  expect(workTaskList(work.snapshot, work.threads, true)).toEqual(expect.arrayContaining([
+  expect(workTaskList(work.snapshot, work.threads, 'project')).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: 'agent_codex_native', executor: 'codex', projectId: 'project', stage: 'blocked' }),
   ]));
   vi.spyOn(work, 'loadDetails').mockResolvedValue();

@@ -4,7 +4,7 @@ import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import {
   workDependencyIds,
   workFailureReason,
-  workPendingDependency,
+  workDependencyWait,
   workQueuedLaunch,
   workRunQuestions,
   type WorkItem,
@@ -217,7 +217,7 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
       if (
         recovery.automatic
           ? !eligibleRule(item, state.items, state.results, recovery.automatic)
-          : workPendingDependency(item, state.items)
+          : workDependencyWait(item, state.items)
       )
         continue;
       if (!recovery.automatic) {

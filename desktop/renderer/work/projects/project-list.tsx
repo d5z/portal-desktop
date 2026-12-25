@@ -337,7 +337,11 @@ export function WorkProjectList({
             }}
           >
             {!expanded &&
-              [...new Set(sessions.map(({ run }) => run.executor || 'internal'))]
+              [
+                ...new Set(
+                  sessions.map(({ run }) => run.runtimeExecutor || run.executor || 'internal'),
+                ),
+              ]
                 .slice(0, 3)
                 .map((executor) => <WorkExecutorMark key={executor} executor={executor} />)}
             <span>{t('sessionCount', { sessions: sessions.length })}</span>
@@ -373,7 +377,7 @@ export function WorkProjectList({
                   onClick={() => selectSession(id)}
                 >
                   {display.status && <WorkRunStatusIcon status={run.status} />}
-                  <WorkExecutorMark executor={run.executor || 'internal'} />
+                  <WorkExecutorMark executor={run.runtimeExecutor || run.executor || 'internal'} />
                   <span className={sessionStyles.title}>{title}</span>
                   {display.model && run.modelSelection?.model && (
                     <span className={sessionStyles.model} aria-hidden="true" translate="no">

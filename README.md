@@ -24,6 +24,8 @@ Try `/work Group this week's feedback by topic and write a short summary. Show m
 
 In **Settings → Models → subagent**, add and verify self-hosted models or custom APIs. In a chat plan or Work task, choose the built-in Subagent and a model for each task. Parallel tasks can use different models. A change during a run applies to the next follow-up or retry.
 
+In **Settings → Agents**, manage agents that can handle Work tasks, choose a default for new chats and review permissions. See the [agent guide](docs/work.md#agents-in-work) for installation, sign-in and updates.
+
 See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questions, revisions and troubleshooting. For a one-off delegation, use `/subagent` in chat. Check the workspace and permissions before enabling local tools. Commands run with your operating system account's privileges.
 
 ## Local apps and browsers

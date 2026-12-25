@@ -2,6 +2,16 @@ import { localized } from '../i18n';
 import { t } from '../locales/work';
 export const workRunGroupLimit = 12;
 export const agvExecutor = { id: 'agv', name: 'Antigravity CLI' } as const;
+export const geminiExecutor = { id: 'gemini', name: 'Gemini CLI' } as const;
+export const claudeExecutor = { id: 'claude', name: 'Claude Code' } as const;
+
+export const externalExecutorNames = {
+  codex: 'Codex',
+  deepseek: 'DeepSeek Harness',
+  [agvExecutor.id]: agvExecutor.name,
+  [geminiExecutor.id]: geminiExecutor.name,
+  [claudeExecutor.id]: claudeExecutor.name,
+} as const;
 
 export type WorkExecutorCapabilities = {
   attachments?: 'image' | 'file';
@@ -17,8 +27,10 @@ export type WorkAgentDescriptor = {
   name: string;
   available: boolean;
   canExecute?: boolean;
+  historyAvailable?: true;
   message?: string;
   capabilities?: WorkExecutorCapabilities;
+  defaultAgent?: true;
 };
 
 // Display-only receipt. Native permission negotiation stays in the adapter.
@@ -51,15 +63,38 @@ export function runPolicyLabel(policy: WorkRunPolicy) {
 export type ExecutorPermission =
   'follow' | 'supervised' | 'ask' | 'workspace-write' | 'auto-review' | 'full-access';
 
+export type WorkCLISource = 'managed' | 'external';
+export type WorkCLIUpdateMode = 'off' | 'remind' | 'auto';
+
 export type WorkAgentConnection = WorkAgentDescriptor & {
   permission?: ExecutorPermission;
   permissionOptions?: readonly ExecutorPermission[];
   enabled?: boolean;
   diagnostic?: 'unavailable' | 'error';
   runtime?: WorkAgentRuntime;
+  source?: WorkCLISource;
+  canSwitchSource?: boolean;
   canInstall?: boolean;
+  canUpgrade?: boolean;
+  cliBusy?: boolean;
   installing?: boolean;
+  command?: string;
+  executable?: string;
+  canLogin?: boolean;
+  signedIn?: boolean;
+  latestVersion?: string;
+  updateMode?: WorkCLIUpdateMode;
+  checkingUpdates?: boolean;
 };
+
+export function canRunWork(agent: WorkAgentConnection) {
+  return (
+    agent.available &&
+    agent.canExecute !== false &&
+    agent.enabled !== false &&
+    agent.signedIn !== false
+  );
+}
 
 export type WorkAgentRuntime = {
   name: string;
@@ -73,14 +108,20 @@ export const workAgentGuides = localized(
     string,
     {
       url: string;
-      commands?: { label: string; command: string }[];
       setup: string;
     }
   > => ({
     codex: {
       url: 'https://developers.openai.com/codex/cli/',
-      commands: [{ label: t('terminalPnpm'), command: 'pnpm add -g @openai/codex' }],
       setup: t('codexSetup'),
+    },
+    claude: {
+      url: 'https://code.claude.com/docs/en/setup',
+      setup: t('claudeSetup'),
+    },
+    gemini: {
+      url: 'https://geminicli.com/docs/get-started/authentication/',
+      setup: t('geminiSetup'),
     },
     deepseek: {
       url: 'https://www.deepseek.com/download/',
@@ -88,16 +129,6 @@ export const workAgentGuides = localized(
     },
     agv: {
       url: 'https://antigravity.google/docs/cli/tutorial/',
-      commands: [
-        {
-          label: t('macosLinuxTerminal'),
-          command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
-        },
-        {
-          label: 'Windows · PowerShell',
-          command: 'irm https://antigravity.google/cli/install.ps1 | iex',
-        },
-      ],
       setup: t('agySetup'),
     },
   }),

@@ -33,12 +33,21 @@
 }
 .importToolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   flex-shrink: 0;
   gap: 8px;
   margin-bottom: 8px;
 
   select {
     max-width: 45%;
+  }
+  small {
+    color: var(--secondary);
+    font-size: var(--font-caption);
+  }
+  button {
+    margin-inline-start: auto;
   }
 }
 .importNotice {
@@ -163,6 +172,7 @@
   min-height: 40px;
   margin-inline-start: 20px;
 
+  small,
   time {
     color: var(--secondary);
     font-size: var(--font-caption);

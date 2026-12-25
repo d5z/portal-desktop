@@ -35,9 +35,10 @@ export function BeingNotification({
   onChange: (enabled: boolean) => void;
 }) {
   return (
-    <label className={styles.orchestrationToggle}>
+    <label className={styles.orchestrationToggle} title={t('notifyBeingHint')}>
       <input
         type="checkbox"
+        aria-description={t('notifyBeingHint')}
         checked={enabled}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}

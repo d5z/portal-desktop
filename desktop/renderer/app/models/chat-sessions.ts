@@ -64,6 +64,7 @@ export class ChatSessions {
     operation: Parameters<DesktopAPI['changeChatSession']>[0],
     value: string,
     historySeq?: number,
+    options?: { keepView: boolean },
   ) => {
     const app = this.app;
     if (operation === 'create' && !app.sceneCreationEnabled)
@@ -76,10 +77,10 @@ export class ChatSessions {
     const keepCurrent =
       operation === 'delete' && next.chatScene?.scene_id === app.snapshot.chatScene?.scene_id;
     app.applySnapshot(next);
-    if (!keepCurrent) this.openCurrentSession(historySeq);
+    if (!keepCurrent) this.openCurrentSession(historySeq, options?.keepView);
     this.postCurrentSession();
   };
-  private openCurrentSession(historySeq?: number) {
+  private openCurrentSession(historySeq?: number, keepView = false) {
     const app = this.app;
     const { chatScene, chatSessions, settings } = app.snapshot!;
     this.historyTarget =
@@ -90,7 +91,7 @@ export class ChatSessions {
       !this.historyTarget && chatScene && chatScene.scene_id === chatSessions?.[0]?.scene_id
         ? 'all'
         : 'current';
-    app.navigate('chat');
+    if (!keepView) app.navigate('chat');
   }
   postCurrentSession() {
     const app = this.app;

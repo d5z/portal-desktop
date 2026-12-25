@@ -1,5 +1,4 @@
 import { t } from '../locales/work';
-import { t as sharedText } from '../../shared/locales/work';
 import { pluginWorkGoals, pluginWorkTasks } from './plugin-views';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../shared/subagent/tasks';
@@ -57,7 +56,7 @@ const workSessionPath =
 const workGoalPath = /^\/api\/work\/goals(?:\/(goal_[0-9a-f-]{36}))?$/;
 const workProjectPath = /^\/api\/subagent\/projects(?:\/[a-zA-Z0-9_-]{1,160})?$/;
 const workAgentPath =
-  /^\/api\/work\/agents(?:\/([a-z][a-z0-9-]*)(?:\/(connect|install|models))?)?$/;
+  /^\/api\/work\/agents(?:\/([a-z][a-z0-9-]*)(?:\/(connect|install|upgrade|source|models|login|choose-executable|reset-executable))?)?$/;
 
 const workPaths = new Set([
   subagentUploadPath,
@@ -79,7 +78,35 @@ const workResources = [
 
 /** Work reads the existing ledger; writes go to the selected Portal's bounded HTTP API. */
 export class WorkNetwork {
-  bridge?: AgentBridge;
+  private agents?: AgentBridge;
+  get bridge() {
+    return this.agents;
+  }
+  set bridge(bridge: AgentBridge | undefined) {
+    if (this.agents?.nativeRequests) this.agents.nativeRequests.owner = undefined;
+    this.agents = bridge;
+    if (!bridge?.nativeRequests) return;
+    bridge.nativeRequests.owner = async (taskId) => {
+      const { endpoint } = this.state.current();
+      if (!endpoint) return;
+      const { items } = await this.state.items.read(endpoint);
+      if (this.state.current().endpoint !== endpoint) return;
+      // A native process can ask before start() has returned its first turn receipt.
+      const owner = items.find(
+        (item) =>
+          item.stage !== 'done' &&
+          item.stage !== 'cancelled' &&
+          (item.activeRun?.taskId === taskId ||
+            item.launches?.some(
+              ({ status, recovery }) =>
+                status === 'starting' &&
+                recovery?.nativeId &&
+                agentTaskId(recovery.executor, recovery.nativeId) === taskId,
+            )),
+      );
+      if (owner) return { endpoint, itemId: owner.id };
+    };
+  }
   subagentModels?: () => Promise<WorkModelGroup[]>;
   resolveChatSource?: (
     endpoint: string,
@@ -104,6 +131,7 @@ export class WorkNetwork {
     sceneId?: string,
   ) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;
+  chooseAgentExecutable?: (name: string) => Promise<string | null>;
   sceneIds: () => string[] = () => [];
   chatSending: () => boolean = () => false;
   private readonly state: WorkState;
@@ -367,7 +395,7 @@ export class WorkNetwork {
     }
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, source?: 'desktop'): Promise<Response> {
     const ctx = this.state;
     const headers = this.responseHeaders(request);
     if (!headers) return new Response(null, { status: 403 });
@@ -470,19 +498,16 @@ export class WorkNetwork {
           ctx.projects.list(runtime.endpoint),
         ]);
         const byProject = new Map(projects.map((project) => [project.id, project]));
-        const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row.reason]));
-        for (const item of data.items) {
-          if (
-            !blockers.has(item.id) &&
-            withCurrentLaunch(ctx, runtime.endpoint, item).launches?.at(-1)?.status ===
-              'unconfirmed'
-          )
-            blockers.set(item.id, sharedText('checkOriginalReceipt'));
-        }
+        const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
         const entries = workAttentionItems(
-          data.items.map((item) =>
-            blockers.has(item.id) ? { ...item, reason: blockers.get(item.id) } : item,
-          ),
+          data.items.map((item) => {
+            const row = withCurrentLaunch(ctx, runtime.endpoint, item);
+            const issue = blockers.get(item.id);
+            if (!issue) return row;
+            return issue.checkOnly
+              ? { ...row, check: { reason: issue.reason } }
+              : { ...row, reason: issue.reason, inputRequest: issue.inputRequest };
+          }),
         ).map((item) => {
           const delivery = workReviewExecution(item);
           return {
@@ -490,10 +515,13 @@ export class WorkNetwork {
             project: byProject.get(item.projectId)?.name,
             sourceSceneId: workRunScene(item),
             latestResultId: delivery?.resultId,
-            reviewing: workReviewing(item) || undefined,
-            reason: blockers.get(item.id),
+            reviewing: workReviewing(item, data.items) || undefined,
+            reason: item.reason,
+            inputRequest: item.inputRequest,
+            check: item.check,
             questions: item.questions?.filter(
-              (q): q is typeof q & { status: 'open' | 'deferred' } => q.status !== 'answered',
+              (q): q is typeof q & { status: 'open' | 'deferred' } =>
+                q.status !== 'answered' && !q.resume?.native?.expired,
             ),
             deliveryVersion: delivery?.deliveryVersion,
           };
@@ -509,6 +537,7 @@ export class WorkNetwork {
                 goalIds,
                 project,
                 reason,
+                check,
                 deliveryVersion,
                 questions,
               }): PluginWorkAttention => ({
@@ -518,7 +547,7 @@ export class WorkNetwork {
                 projectId,
                 goalIds,
                 project,
-                reason,
+                reason: reason ?? check?.reason,
                 deliveryVersion,
                 questions: questions?.map(({ id, prompt, options, status }) => ({
                   id,
@@ -544,11 +573,16 @@ export class WorkNetwork {
           return await answerBlocker(ctx, runtime.endpoint, request, headers);
         return new Response(null, { status: 405, headers });
       }
-      if (agent) return await agentRequest(ctx, request, runtime, headers, agent);
+      const local =
+        source === 'desktop' ||
+        request.headers.get('Origin') === headers['Access-Control-Allow-Origin'];
+      if (agent) {
+        return await agentRequest(ctx, request, runtime, headers, agent, local);
+      }
       const goal = workGoalPath.exec(url.pathname);
       if (goal) return await goalRequest(ctx, request, runtime.endpoint, goal[1], headers);
       if (url.pathname.startsWith('/api/work/items'))
-        return await itemRequest(ctx, request, url.pathname, runtime.endpoint, headers);
+        return await itemRequest(ctx, request, url.pathname, runtime.endpoint, headers, local);
       const session = workSessionPath.exec(url.pathname);
       if (session) return await sessionRequest(ctx, request, runtime, headers, session);
       if (url.pathname.startsWith('/api/subagent/projects/'))

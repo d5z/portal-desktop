@@ -246,6 +246,7 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect((await command('cli project delete --input ' + JSON.stringify({ project_id: projects[1].id }))).error).toContain('再删除');
     expect((await network.snapshot()).items?.some(row => row.id === planned[0].id)).toBe(true);
     expect((await command(`send ${JSON.stringify({ task_id: ids[0], message: 'Premature continuation' })}`)).error).toContain('请等待上一轮结束');
+    histories.get(ids[0])!.steps.push({ at: 3, kind: 'message', output: '欢迎页已生成，支持按分类筛选。' });
     tasks.find(task => task.id === ids[0])!.status = 'done'; network.bridge.invalidate();
     await network.collectResults();
     const [delivery] = JSON.parse((await command('cli delivery for-task ' + planned[0].id)).text!).entries;
@@ -330,9 +331,17 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     const closedGroup = async () => JSON.parse((await command('cli run group --input ' + JSON.stringify({
       item_id: parent.id, request_id: closedBatch.request_id,
     }))).text!);
+    const downstream = async () => JSON.parse((await command('cli task get ' + closed[0].id)).text!);
+    expect(await downstream()).toMatchObject({
+      stage: 'todo',
+      attention: {kind:'check_dependency', id:closed[1].id, reason:expect.stringContaining('已取消')},
+    });
+    const attention = async () => JSON.parse((await command('attention')).text!).find((row: {id:string}) => row.id === closed[0].id);
+    expect(await attention()).toMatchObject({check:{prerequisiteId:closed[1].id,reason:expect.stringContaining('已取消')}});
     await parallel(closedBatch);
-    await vi.waitFor(async () => expect((await closedGroup()).runs[0].error).toContain('验收完成'));
+    await vi.waitFor(async () => expect((await closedGroup()).runs[0].error).toContain('前置任务「cancelled」已取消'));
     expect((await setDependency(null)).error).toBeUndefined();
+    expect(await attention()).toBeUndefined();
     await Promise.all([parallel(closedBatch), parallel(closedBatch)]);
     await vi.waitFor(async () => expect((await closedGroup()).runs).toMatchObject([
       { status: 'running', run_id: expect.stringMatching(/^agent_codex_/) }, { status: 'failed', error: '子任务已结束。' },

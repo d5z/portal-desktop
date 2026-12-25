@@ -305,7 +305,11 @@ export const toolInputs: Record<string, ReturnType<typeof object> & SchemaObject
     ...object(
       {
         item_id,
-        id: { ...nonblank, description: 'Question ID from task.detail.' },
+        id: {
+          ...nonblank,
+          description:
+            'Question ID from task.detail or the delegate_ ID explicitly provided by the user for this choice.',
+        },
         action: choice('answer', 'defer', 'reopen'),
         answer: { ...nonblank, maxLength: 2000 },
       },

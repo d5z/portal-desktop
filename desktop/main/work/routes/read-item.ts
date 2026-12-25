@@ -176,7 +176,7 @@ export async function readItem(
           id: id === activeId ? 'active:' + id : id,
           run_id: id,
           status: task?.status || (activeId === id ? 'submitted' : 'unknown'),
-          executor: task?.executor || item.executor || undefined,
+          executor: task?.runtimeExecutor || task?.executor || item.executor || undefined,
           reason: workReadExcerpt(task?.error, 200),
         };
       }),
@@ -190,6 +190,9 @@ export async function readItem(
           executor: run.executor,
           at: run.at,
           result_id: run.resultId,
+          progress_only: run.progressOnly,
+          needs_input: run.needsInput,
+          no_output: run.noOutput,
           delivery_version: run.deliveryVersion,
           ...(run.resultId !== run.taskId && { turn_id: run.resultId }),
           ...(run.status !== 'done' && {

@@ -86,6 +86,7 @@ export function Work({ app }: { app: AppModel }) {
     projectEntries,
     scopedTasks,
     matchingTasks,
+    runningTasks,
     rowRuns,
     threads,
     projectGroups,
@@ -129,7 +130,7 @@ export function Work({ app }: { app: AppModel }) {
     setProjectEditor(undefined);
     setProjectSettings(undefined);
     setStopConfirm(undefined);
-    void work.refresh();
+    void work.refresh({ revalidateNative: true });
     return work.watch(app.api);
   }, [work, app.api, endpoint]);
   const navigationError =
@@ -150,6 +151,7 @@ export function Work({ app }: { app: AppModel }) {
   const sidebarControls = useWorkSidebar(app, navigation, workActions, {
     projectGroups,
     attentionCount,
+    runningCount: runningTasks.length,
     collectionHeading,
     openSidebarTask,
     openProjectEditor,
@@ -158,7 +160,7 @@ export function Work({ app }: { app: AppModel }) {
   const scroll = useWorkScroll(work, peeking);
   const sceneId = app.snapshot?.chatScene?.scene_id || '';
   useWorkContext(app, view, {
-    taskCount: matchingTasks.length,
+    taskCount: work.panel === 'running' ? runningTasks.length : matchingTasks.length,
     threadCount: threads.length,
     attentionCount: attentionQueue.groups?.all.length,
     failed: !!(workError || attentionQueue.offline),
@@ -279,7 +281,7 @@ export function Work({ app }: { app: AppModel }) {
             <WorkButton
               onClick={() => {
                 work.error = '';
-                void work.refresh();
+                void work.refresh({ revalidateNative: true });
               }}
             >
               {commonText('retry')}
@@ -398,8 +400,9 @@ export function Work({ app }: { app: AppModel }) {
                 work={work}
                 scopedTasks={scopedTasks}
                 matchingTasks={matchingTasks}
+                runningTasks={runningTasks}
                 sceneId={sceneId}
-                copyDirectory={(directory) => workActions.copy(directory, t('worktreeFolder'))}
+                copyDirectory={(directory) => workActions.copy(directory, t('folderPath'))}
                 viewingConversation={managedChat}
                 sessionTask={sessionTask}
                 beingAction={

@@ -16,7 +16,11 @@ export class SnapshotSync {
       | 'request'
       | 'changed'
     >,
-    private readonly apply: (snapshot: WorkSnapshot, session: boolean) => Promise<void>,
+    private readonly apply: (
+      snapshot: WorkSnapshot,
+      session: boolean,
+      revalidateNative: boolean,
+    ) => Promise<void>,
   ) {}
   private snapshotRequest?: Promise<void>;
   private snapshotChanged = false;
@@ -24,12 +28,14 @@ export class SnapshotSync {
 
   configure() {
     this.snapshotRequest = undefined;
+    this.snapshotChanged = false;
     this.requestRevision++;
   }
   readonly refresh = ({
     session = false,
     afterImport = false,
     changed = false,
+    revalidateNative = false,
   } = {}): Promise<void> => {
     if (!this.work.endpoint || (this.work.importSaving && !afterImport)) return Promise.resolve();
     if (this.snapshotRequest && !afterImport && (!session || this.work.refreshingSession)) {
@@ -44,15 +50,26 @@ export class SnapshotSync {
       this.work.syncError = '';
     }
     this.work.loading = !this.work.snapshot;
-    const request = this.readSnapshot(++this.requestRevision, session, afterImport);
+    const request = this.readSnapshot(
+      ++this.requestRevision,
+      session,
+      afterImport,
+      revalidateNative || changed || afterImport,
+    );
     this.snapshotRequest = request;
     this.work.changed();
     return request;
   };
-  private async readSnapshot(revision: number, session: boolean, afterImport: boolean) {
+  private async readSnapshot(
+    revision: number,
+    session: boolean,
+    afterImport: boolean,
+    revalidateNative: boolean,
+  ) {
     try {
       // A write during a pending GET invalidates that response for every reader.
       do {
+        revalidateNative ||= this.snapshotChanged;
         this.snapshotChanged = false;
         try {
           const snapshot = await this.work.request<WorkSnapshot>(
@@ -61,12 +78,12 @@ export class SnapshotSync {
             'tasks',
             undefined,
             {
-              fresh: session,
+              fresh: session || afterImport,
             },
           );
           if (revision !== this.requestRevision || snapshot.endpoint !== this.work.endpoint) return;
           if (this.snapshotChanged) continue;
-          await this.apply(snapshot, session);
+          await this.apply(snapshot, session, revalidateNative);
         } catch (error) {
           if (revision !== this.requestRevision) return;
           if (this.snapshotChanged) continue;
@@ -85,21 +102,29 @@ export class SnapshotSync {
   }
   readonly watch = (api: Pick<DesktopAPI, 'onSceneTasks' | 'onWorkChanged'>) => {
     let pending: ReturnType<typeof setTimeout> | undefined;
-    const invalidate = (endpoint: string) => {
+    let disposed = false;
+    let revalidate = false;
+    const invalidate = (endpoint: string, native = true) => {
       if (endpoint !== this.work.endpoint) return;
-      if (this.snapshotRequest) {
-        this.snapshotChanged = true;
-        return;
-      }
+      revalidate ||= native;
       if (pending) return;
-      pending = setTimeout(() => {
+      pending = setTimeout(async () => {
+        // Streaming updates can arrive faster than a list read. Publish the current read
+        // and queue one more, reserving invalidation for writes made by this client.
+        await this.snapshotRequest?.catch(() => {});
         pending = undefined;
-        if (endpoint === this.work.endpoint && !this.snapshotRequest) void this.refresh();
+        if (disposed || endpoint !== this.work.endpoint) return;
+        void this.refresh({ revalidateNative: revalidate });
+        revalidate = false;
       }, 40);
     };
-    const unsubscribe = api.onSceneTasks((snapshot) => invalidate(snapshot.endpoint));
+    const unsubscribe = api.onSceneTasks((snapshot) => invalidate(snapshot.endpoint, false));
     const unwatch = api.onWorkChanged?.(invalidate);
-    let disposed = false;
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') invalidate(this.work.endpoint);
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
     const poll = async () => {
       if (disposed) return;
       if (document.visibilityState === 'visible' && !this.snapshotRequest) await this.refresh();
@@ -110,6 +135,8 @@ export class SnapshotSync {
       disposed = true;
       clearTimeout(timer);
       clearTimeout(pending);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
       unwatch?.();
       unsubscribe();
     };

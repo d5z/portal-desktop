@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState, type ChatItem } from "../../desktop/renderer/chat/models/chat";
 import { ChatHost } from "../../desktop/renderer/shared/services/chat-host";
+import { createChatBridge } from "../../desktop/renderer/chat/services/bridge";
 import { inCurrentScene, messageScene, sceneItems, sceneName, sceneTransitionNotice, stripSceneTransition } from "../../desktop/renderer/chat/models/scenes";
 import { createChatRuntime } from "../support/scene-runtime";
 
@@ -112,6 +113,55 @@ describe("scene history refresh", () => {
       await runtime.selectScene(current);
       expect(state.files).toMatchObject([{name: "draft.txt", sourceToken: "registered"}]);
     } finally { finish("registered"); runtime.dispose(); }
+  });
+
+  it.each([202, 403])("awaits admission of a Work choice without sending the draft or attachments (%d)", async status => {
+    const requests: Record<string, unknown>[] = [];
+    let respond!: (response: Response) => void;
+    const admission = new Promise<Response>(resolve => { respond = resolve; });
+    Object.assign(window, {beings: {registerAttachmentSource: async () => 'registered'}});
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (new URL(input).pathname === "/api/chat/stream") {
+        const headers = new Headers(init?.headers);
+        requests.push({
+          scene: headers.get("X-Portal-Scene-Id"),
+          endpoint: headers.get("X-Portal-Being-Endpoint"),
+          body: JSON.parse(String(init?.body)),
+        });
+        return admission;
+      }
+      return Response.json({ messages: [] });
+    }));
+    const host = new ChatHost("beings://chat/?scene_id=desktop-test&history_scope=https://fixture.test&revision=fixture", {
+      ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+    });
+    const state = new ChatState(undefined, host), runtime = createChatRuntime(state);
+    const bridge = createChatBridge(state);
+    bridge.start(runtime, { panel() {}, theme() {}, reading() {}, search() {}, jump() {}, reveal() {}, focus() {}, scope() {} });
+    try {
+      state.draft = "Private draft";
+      runtime.handleFiles([new File(["a"], "private.txt", { type: "text/plain" })]);
+      await vi.advanceTimersByTimeAsync(0);
+      const guide = "Private choice instructions";
+      await expect(host.sendWorkChoice!("other", "Wrong scene", guide)).rejects.toThrow();
+      const text = "Choose for me";
+      const settled = vi.fn();
+      const choice = host.sendWorkChoice!(current.sceneId, text, guide).then(() => settled(true), () => settled(false));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).not.toHaveBeenCalled();
+      expect(requests).toMatchObject([{
+        scene: current.sceneId,
+        endpoint: "https://fixture.test",
+        body: { message: text, scene_meta: { guide: expect.stringContaining(guide) } },
+      }]);
+      expect(JSON.stringify(requests)).not.toContain("private.txt");
+      respond(new Response(null, { status }));
+      await choice;
+      expect(settled).toHaveBeenCalledExactlyOnceWith(status === 202);
+      expect(state.draft).toBe("Private draft");
+      expect(state.files).toMatchObject([{ name: "private.txt" }]);
+    } finally { bridge.dispose(); runtime.dispose(); }
+    expect(host.sendWorkChoice).toBeUndefined();
   });
 
   it("does not clear edits made while a previous submission is awaiting dispatch", async () => {
@@ -523,6 +573,38 @@ describe("scene history refresh", () => {
     expect(state.draft).toBe("B 草稿");
     expect(inCurrentScene({}, state.currentScene)).toBe(false);
     stream.close(); await sending; runtime.dispose();
+  });
+
+  it.each([true, false])("only keeps a queued choice guide on the original request (edited=%s)", async edited => {
+    const requests: { message: string; scene_meta?: { guide?: string } }[] = [];
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path === "/api/stream/active") return new Response(null, { status: 204 });
+      if (path === "/health") return new Response("OK fixture");
+      if (path !== "/api/chat/stream") return Response.json({ messages: [], sbs_enabled: false });
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length > 1) return new Response(null, {status:202});
+      return new Response(new ReadableStream({ start(c) { stream = c; } }));
+    }));
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    try {
+      await runtime.start();
+      await runtime.send("In progress");
+      await vi.advanceTimersByTimeAsync(20);
+      const admitted = vi.fn();
+      await runtime.send("Please choose", [], {workChoice:"Private options",preserveComposer:true,onAdmission:admitted});
+      expect(admitted).toHaveBeenCalledExactlyOnceWith(true);
+      expect(requests).toHaveLength(1);
+      const queued = state.items.find(i => i.kind === "message" && i.queued);
+      if (queued?.kind !== "message") throw new Error("Missing queued choice");
+      if (edited) expect(await queued.editQueued!("Show progress only")).toBe(true);
+      stream.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"scene_id":"desktop-test","delta":{"text":"Done"}}\n\nevent: message_stop\ndata: {"scene_id":"desktop-test"}\n\n'));
+      stream.close();
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(requests[1].message).toBe(edited ? "Show progress only" : "Please choose");
+      expect(requests[1].scene_meta?.guide?.includes("Private options") ?? false).toBe(!edited);
+    } finally { runtime.dispose(); }
   });
 
   it("cancels a locally queued B message without interrupting A's stream", async () => {

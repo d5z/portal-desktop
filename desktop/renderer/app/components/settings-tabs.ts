@@ -8,7 +8,7 @@ export const baseSettingsTabs = localized(() => [
     id: 'work-agents',
     label: t('executors'),
     group: 'connection',
-    icon: 'lucide-sliders-horizontal' as const,
+    icon: 'settings-agents' as const,
   },
   { id: 'models', label: t('models'), group: 'workspace', icon: 'settings-models' as const },
   {

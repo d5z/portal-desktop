@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { AppModel } from '../../desktop/renderer/app/models/app';
+import { ChatHost } from '../../desktop/renderer/shared/services/chat-host';
 import type { DesktopAPI, Snapshot } from '../../desktop/shared/types';
 
 function snapshot(being: string): Snapshot {
@@ -64,6 +65,41 @@ it('ignores a pending session choice after reconnecting to the same endpoint', a
     expect.objectContaining({ type: 'beings:session-select' }),
   );
 });
+
+it.each(['original', 'other', 'reconnected'] as const)(
+  'keeps Work visible and sends the choice only to the original chat (%s)',
+  async (outcome) => {
+    const pending = pendingResult<Snapshot>();
+    const changeChatSession = vi.fn(() => pending.promise);
+    const app = new AppModel({ changeChatSession } as unknown as DesktopAPI);
+    app.applySnapshot(snapshot('first'));
+    app.frameLoaded();
+    app.view = 'work';
+    const host = new ChatHost(app.chatSource, {
+      ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+    });
+    app.chatHost = host;
+    host.sendWorkChoice = vi.fn(async () => {});
+    host.receive = vi.fn();
+    const sending = app.sendWorkChoice('original', 'Choose for me', 'choice guide');
+    expect(changeChatSession).toHaveBeenCalledWith('select', 'original', 'https://fixture.test/first');
+    expect(host.sendWorkChoice).not.toHaveBeenCalled();
+    if (outcome === 'reconnected') app.applySnapshot(snapshot('first'), true);
+    const chatScene = snapshot(outcome === 'other' ? 'other' : 'original').chatScene;
+    pending.resolve({ ...snapshot('first'), chatScene });
+    if (outcome === 'original') {
+      await sending;
+      expect(host.receive).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ type: 'beings:session-select', scene: chatScene, revision: host.revision }),
+      }));
+      expect(host.sendWorkChoice).toHaveBeenCalledExactlyOnceWith('original', 'Choose for me', 'choice guide');
+    } else {
+      await expect(sending).rejects.toThrow();
+      expect(host.sendWorkChoice).not.toHaveBeenCalled();
+    }
+    expect(app.view).toBe('work');
+  },
+);
 
 it('does not apply a Portal reply from the previous Being', async () => {
   let finish!: (portal: Snapshot['portal']) => void;

@@ -180,7 +180,14 @@ export function createLocalRequestHandler(
       });
     }
     if (work?.nativeHost(url.hostname)) return work.native(request);
-    if (url.hostname === 'desktop' && work?.matches(url.pathname)) return work.handle(request);
+    if (url.hostname === 'desktop' && work?.matches(url.pathname)) {
+      // Electron can omit Origin even when the development shell uses HTTP.
+      // Match its exact document URL on this direct route, never a forwarded header.
+      const direct =
+        shellOrigin() === 'beings://desktop' ||
+        (!request.headers.has('Origin') && request.referrer === services.shellURL?.());
+      return work.handle(request, direct ? 'desktop' : undefined);
+    }
     if (
       url.hostname === 'desktop' &&
       url.pathname.startsWith(officialPluginPathPrefix) &&

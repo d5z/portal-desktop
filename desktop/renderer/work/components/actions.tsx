@@ -317,7 +317,9 @@ export function useWorkActions(
       const rows: WorkMenuAction[] = [
         {
           label:
-            item.stage === 'blocked' ? beingTaskActions().blocked.label : t('discussWithBeing'),
+            item.stage === 'blocked' && !item.inputRequest
+              ? beingTaskActions().blocked.label
+              : t('discussWithBeing'),
           icon: 'conversation',
           group: 'open',
           run: () => void app.run(() => discussItem(item)),
@@ -417,6 +419,7 @@ export function useWorkActions(
     const latest = rowRuns.get(id);
     if (
       latest?.status !== 'done' ||
+      latest.historyOnly ||
       work.snapshot?.items?.some((item) => item.runIds.includes(id)) ||
       work.snapshot?.removedItemRunIds?.includes(id) ||
       work.snapshot?.hiddenProjectSessionIds?.includes(id)
@@ -438,9 +441,9 @@ export function useWorkActions(
       title,
       () => {
         const run = rowRuns.get(id);
-        const executor = run?.executor || 'internal';
+        const executor = run?.runtimeExecutor || run?.executor || 'internal';
         const agent =
-          fromProject && run && work.canExecute(executor)
+          fromProject && run && !run.historyOnly && work.canExecute(executor)
             ? work.agents.find((entry) => entry.id === executor)
             : undefined;
         const actions: WorkMenuAction[] = [
@@ -526,6 +529,17 @@ export function useWorkActions(
       work.snapshot?.results?.entries.find((result) => result.id === execution?.resultId)
         ?.sceneId ||
       workRunScene(item, runId);
+    if (item.inputRequest) {
+      return app.draftWorkMessage(
+        [
+          t('discussInput', { task: workDraftLink(item.title, item.id) }),
+          ...item.inputRequest.questions.map(({ prompt, options }) =>
+            [prompt, ...options].join('\n'),
+          ),
+        ].join('\n\n'),
+        origin,
+      );
+    }
     if (stage === 'todo') {
       const previous = item.runIds.at(-1);
       const requestId = previous

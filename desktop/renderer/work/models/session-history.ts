@@ -53,8 +53,11 @@ export function projectSessions(threads: ReturnType<typeof workThreads>, entries
 
 /** One Being's session history. WorkModel owns selection and decides which reads can commit. */
 export class SessionHistory {
-  private detailCache = new Map<string, { signature: string; detail: SubagentTaskDetail }>();
-  private detailRequests = new Map<string, Promise<SubagentTaskDetail>>();
+  private detailCache = new Map<string, { signature?: string; detail: SubagentTaskDetail }>();
+  private detailRequests = new Map<
+    string,
+    { signature: string; fresh: boolean; request: Promise<SubagentTaskDetail> }
+  >();
   private threadSource?: SceneTask[];
   private threadPending?: SceneTask;
   private threadCache: ReturnType<typeof workThreads> = [];
@@ -63,7 +66,7 @@ export class SessionHistory {
   private conversationCache: { task: SceneTask; steps: SubagentTaskDetail['steps'] }[] = [];
 
   constructor(
-    private readonly fetchDetail: (id: string, fresh: boolean) => Promise<SubagentTaskDetail>,
+    private readonly fetchDetail: (task: SceneTask, fresh: boolean) => Promise<SubagentTaskDetail>,
   ) {}
 
   threads(tasks?: SceneTask[], pending?: SceneTask) {
@@ -106,8 +109,15 @@ export class SessionHistory {
     return tasks.flatMap((task) => this.detailCache.get(task.id)?.detail || []);
   }
 
-  matches(task: SceneTask) {
-    return this.detailCache.get(task.id)?.signature === JSON.stringify(task);
+  matches(task: SceneTask, signature = JSON.stringify(task)) {
+    const cached = this.detailCache.get(task.id);
+    if (cached?.signature !== signature) return false;
+    // The native list can announce a finished turn before its transcript is readable.
+    const turns = cached.detail.turns;
+    if (!turns) return true;
+    const latest = turns.at(-1)?.task;
+    if (latest && (isActiveTaskStatus(latest.status) || latest.status === 'unknown')) return false;
+    return !task.latestTurnId || turns.some((turn) => turn.task.id === task.latestTurnId);
   }
 
   remember(task: SceneTask, detail: SubagentTaskDetail, signature = JSON.stringify(task)) {
@@ -117,43 +127,45 @@ export class SessionHistory {
     if (this.detailCache.size > 24) this.detailCache.delete(this.detailCache.keys().next().value!);
   }
 
-  private requestRunDetail(taskId: string, signature: string, fresh: boolean) {
-    const requestKey = `${taskId}:${signature}:${fresh}`;
-    let request = this.detailRequests.get(requestKey);
-    if (!request) {
-      request = this.fetchDetail(taskId, fresh);
-      this.detailRequests.set(requestKey, request);
-      void request
-        .finally(() => {
-          if (this.detailRequests.get(requestKey) === request)
-            this.detailRequests.delete(requestKey);
-        })
-        .catch(() => {});
-    }
+  private requestRunDetail(task: SceneTask, signature: string, fresh: boolean) {
+    const taskId = task.id;
+    // A forced read supersedes an older ordinary read, including for later subscribers.
+    const pending = this.detailRequests.get(taskId);
+    if (pending?.signature === signature && (!fresh || pending.fresh)) return pending.request;
+    const request = this.fetchDetail(task, fresh).finally(() => {
+      if (this.detailRequests.get(taskId)?.request === request) this.detailRequests.delete(taskId);
+    });
+    this.detailRequests.set(taskId, { signature, fresh, request });
     return request;
   }
 
   async preview(task: SceneTask) {
     const signature = JSON.stringify(task);
     const cached = this.detailCache.get(task.id);
-    return cached?.signature === signature
+    return cached && this.matches(task, signature)
       ? cached.detail
-      : this.requestRunDetail(task.id, signature, false);
+      : this.requestRunDetail(task, signature, false);
   }
 
-  load(tasks: SceneTask[], fresh: boolean, isCurrent: () => boolean) {
+  load(tasks: SceneTask[], fresh: boolean, isCurrent: () => boolean, revalidateNative: boolean) {
     return Promise.all(
       tasks.map(async (task) => {
         const signature = JSON.stringify(task);
         const cached = this.detailCache.get(task.id);
+        // A native history opened explicitly can contain more than the ordinary archived GET.
         if (
           !fresh &&
-          cached?.signature === signature &&
+          !(revalidateNative && task.nativeId && task.nativeOpen?.target !== 'history') &&
+          !this.detailRequests.has(task.id) &&
+          cached &&
+          this.matches(task, signature) &&
           !isActiveTaskStatus(task.status) &&
           task.status !== 'unknown'
         )
           return cached.detail;
-        let detail = await this.requestRunDetail(task.id, signature, fresh);
+        // Keep the last transcript on screen, but retry on the next poll if this read fails.
+        if (cached && task.nativeOpen?.target !== 'history') delete cached.signature;
+        let detail = await this.requestRunDetail(task, signature, fresh);
         if (!isCurrent()) return detail;
         // Preserve unchanged turn identities so streaming only rerenders the active turn.
         if (detail.turns && cached?.detail.turns) {

@@ -20,6 +20,7 @@ import type { FeedbackEntry } from '../../home/services/feedback';
 import { WorkModel } from '../../work/models/work';
 import { BeingModel } from '../../chat/models/being-model';
 import { beingModelRequest } from '../../shared/services/being-model';
+import type { ChatHost } from '../../shared/services/chat-host';
 import type { DesktopAPI, Snapshot, SaveSettings } from '../../../shared/types';
 import type { ClientStartup, NotificationSettings } from '../../../shared/host/system';
 import type { ChatSceneActivity } from '../../../shared/chat/activity';
@@ -226,7 +227,9 @@ export class AppModel extends Store {
   readonly setTheme = this.themes.setTheme;
   startup: 'loading' | 'ready' | 'error' = 'loading';
   view = 'chat';
-  readonly work = new WorkModel();
+  readonly work = new WorkModel((sceneId, text, guide) =>
+    this.sendWorkChoice(sceneId, text, guide),
+  );
   workLocation: PluginWorkLocation = { page: 'goals' };
   openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
     if (
@@ -325,6 +328,7 @@ export class AppModel extends Store {
   };
 
   chatSource = '';
+  chatHost?: ChatHost;
   localHistory = new LocalHistoryReader(
     () => this.chatSource,
     (data) => this.post(data),
@@ -475,7 +479,11 @@ export class AppModel extends Store {
   }
   private initializeRevision = 0;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  post: (data: unknown) => void = () => {};
+  post = (data: unknown) => {
+    const host = this.chatHost;
+    if (host && this.chatSource === host.source && data && typeof data === 'object')
+      host.send(data);
+  };
   defineThemeWithBeing() {
     if (!this.chatSource || this.chatLoading) return;
     const source = this.chatSource;
@@ -499,6 +507,21 @@ export class AppModel extends Store {
       throw new Error(t('beingChatChangedAddTheDraft'));
     this.navigate('chat');
     this.workspace.compose({ text, sceneId, append: true });
+  }
+  async sendWorkChoice(sceneId: string, text: string, guide: string) {
+    const host = this.chatHost;
+    if (!host?.revision || host.source !== this.chatSource || this.chatLoading)
+      throw new Error(t('beingChatIsConnectingTryAgain'));
+    if (sceneId !== this.snapshot?.chatScene?.scene_id)
+      await this.changeChatSession('select', sceneId, undefined, { keepView: true });
+    if (
+      host !== this.chatHost ||
+      host.source !== this.chatSource ||
+      sceneId !== this.snapshot?.chatScene?.scene_id ||
+      !host.sendWorkChoice
+    )
+      throw new Error(t('workChoiceChatUnavailable'));
+    await host.sendWorkChoice(sceneId, text, guide);
   }
   readonly workspace = new WorkspaceModel(
     (view) => this.navigate(view),

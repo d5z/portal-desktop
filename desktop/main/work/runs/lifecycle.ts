@@ -3,6 +3,7 @@ import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tas
 import {
   workAwaitingContinuation,
   workDependencyWait,
+  workInputConfirmation,
   workPendingDependency,
   workQueuedLaunch,
   workLatestDelivery,
@@ -57,9 +58,8 @@ export function awaitingResult(item: WorkItem, data: WorkData) {
   );
 }
 
-// Closed tasks hide dependency notices, but moving one back into execution still requires its inputs.
+// A fresh dispatch needs current inputs even if the task has run before.
 export function requireWorkPrerequisites(item: WorkItem, rows: WorkItem[]) {
-  if (item.runIds.length) return;
   const waiting = workDependencyWait(item, rows);
   if (waiting) throw new AgentError(waiting, 409);
 }
@@ -70,25 +70,36 @@ export async function checkClose(
   items: WorkItem[],
   stage: WorkStage,
   data: WorkData,
-  accepting = false,
+  acceptance?: { acceptChangedInputs?: string },
 ) {
+  if (
+    (stage === 'review' || stage === 'done') &&
+    items.some((item) => item.stage !== stage && workAwaitingContinuation(item.executions?.at(-1)))
+  )
+    throw new AgentError(t('waitForNewDelivery'), 409);
   if (stage !== 'done' && stage !== 'cancelled') return;
   const closing = items.filter((item) => item.stage !== stage);
   for (const item of closing) {
     if (stage === 'done') {
-      requireWorkPrerequisites(item, data.items);
+      // A finished run is checked against its actual input snapshot below.
+      if (!item.runIds.length) requireWorkPrerequisites(item, data.items);
       if (workQueuedLaunch(item)) throw new AgentError(t('queuedTask'), 409);
       if (workRunQuestions(item).length) throw new AgentError(t('waitForResolution'), 409);
       const delivery = workLatestDelivery(item);
+      const legacy = delivery
+        ? undefined
+        : data.results.findLast((row) => row.workItemId === item.id && row.status === 'done');
+      if (
+        workInputConfirmation(item, delivery?.taskId ?? legacy?.taskId, data.items) !==
+        acceptance?.acceptChangedInputs
+      )
+        throw new AgentError(t('acceptanceInputsChanged'), 409);
       if (delivery?.reviews?.some((row) => row.verdict !== 'pass'))
         throw new AgentError(t('reviewOutstanding'), 409);
-      const resultId =
-        delivery?.resultId ??
-        data.results.filter((row) => row.workItemId === item.id && row.status === 'done').at(-1)
-          ?.id;
+      const resultId = delivery?.resultId ?? legacy?.id;
       const acceptedVersion = item.acceptedPlanVersion ?? delivery?.planVersion ?? 1;
       if (
-        !accepting &&
+        !acceptance &&
         resultId &&
         (item.acceptedResultId !== resultId ||
           acceptedVersion !== (item.planHistory?.at(-1)?.version || 1))

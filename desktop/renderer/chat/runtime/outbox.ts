@@ -234,10 +234,12 @@ export function createSceneOutbox(
           return false;
         }
         // Removing /feed must also remove the reply schema when the queue drains or reloads.
-        const sendOptions =
-          entry.sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined
-            ? { ...entry.sendOptions, feedbackDraftId: undefined }
-            : entry.sendOptions;
+        let sendOptions = entry.sendOptions;
+        if (sendOptions?.feedbackDraftId && feedbackCommandDraft(text) === undefined)
+          sendOptions = { ...sendOptions, feedbackDraftId: undefined };
+        // An edited message is no longer the user's original choice request.
+        if (sendOptions?.workChoice && text !== saved.text)
+          sendOptions = { ...sendOptions, workChoice: undefined };
         await queueStore.write({ ...saved, text, sendOptions, editText: undefined });
         if (disposed || queued.cancelled) return false;
         entry.message.queuedDraft = saved.editText = undefined;

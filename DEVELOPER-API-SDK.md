@@ -528,7 +528,7 @@ await showTasks();
 
 ### 写入和执行事项
 
-在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。目录选择和执行器连接由客户端宿主处理。
+在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。客户端宿主负责选择目录和连接执行器。
 
 | SDK 方法 | DevTools Network 中的资源 | 用法 |
 | --- | --- | --- |
@@ -540,6 +540,8 @@ await showTasks();
 | `work.runs.status(id, requestId?)` | `GET /api/work/items/{id}/dispatch` | 用原 `requestId` 查询超时或未确认的派发 |
 | `work.automation.setWakeup(id, wakeup)` | `POST /api/work/items/{id}/automation` | 提交 `{ kind: 'task_done', itemId, executor, instruction }`，等前置任务验收后由宿主派发。传 `null` 清除规则。任务详情的 `dependsOn` 是独立的前置任务 ID 列表，清除自动启动规则会保留该列表。已有独立依赖时请在客户端编辑，插件的单任务规则不能覆盖它 |
 | `work.deliveries.accept(id, { resultId, expectedVersion })` | `POST /api/work/items/{id}/acceptance` | 提交用户实际核对的交付回执和任务要求版本 |
+
+前置交付或其验收状态变化时，`work.deliveries.accept` 返回 409。请引导用户在桌面任务详情核对输入。沿用派发版本需要在该页面明确确认，插件没有代为确认的参数。待处理列表的 `reason` 也可能提示核查正在运行的任务，实际阶段以 `stage` 为准。
 
 依赖前置任务信息的插件请将 `minSdkVersion` 设为 `1.11.0`。通过 `work.items.get(id)` 读取 `dependsOn` 列表。若任务设置了全部前置任务验收后自动启动，`dependencyWakeupStatus` 会返回规则状态。原有 `wakeup.kind` 仍只含 `task_done`、`children_done` 和 `at`，旧插件无需新增分支。
 
@@ -567,6 +569,8 @@ async function submitAnswer(itemId, questionId, answer) {
   });
 }
 ```
+
+智能体的现场问题仍使用同一答复接口。请保留原问题 ID 和选项，选择题使用原选项文本。若请求失效或原连接断开，重新读取任务后提示用户核查原会话。普通答复不授予工具权限，无需额外续跑仍在等待的轮次。
 
 在用户确认后调用 `submitAnswer`。暂缓和重新打开分别传 `{ id, action: 'defer' }` 和 `{ id, action: 'reopen' }`。收到变更事件后重新读取任务详情，保留其他未回答的问题。
 

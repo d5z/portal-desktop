@@ -4,11 +4,15 @@ import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import type { SceneTask } from '../../../shared/subagent/tasks';
-import type {
-  WorkExecutionVersion,
-  WorkStage,
-  WorkItem,
-  WorkRunGroupView,
+import {
+  workDirectoryKey,
+  workAcceptedDelivery,
+  workAwaitingContinuation,
+  workLatestDelivery,
+  type WorkExecutionVersion,
+  type WorkStage,
+  type WorkItem,
+  type WorkRunGroupView,
 } from '../../../shared/work/domain';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { markdownText } from '../../shared/components/markdown';
@@ -82,8 +86,9 @@ export function WorkTaskExecution({
       : '');
   const delivered =
     visibleResultId && primary?.result?.resultId === visibleResultId && status === 'done';
+  const awaitingContinuation = status === 'done' && workAwaitingContinuation(primary?.result);
   const state =
-    status && workSessionStages[status] !== stage
+    status && !awaitingContinuation && workSessionStages[status] !== stage
       ? workStatus[status]
       : primary && !status
         ? t('sessionAwaitingSync')
@@ -142,11 +147,13 @@ export function WorkTaskExecutionDetails({
   activeId,
   work,
   copyDirectory,
+  taskFolder,
 }: {
   sessions: TaskExecutionSession[];
   activeId?: string;
   work: WorkModel;
   copyDirectory: (directory: string) => void;
+  taskFolder?: string;
 }) {
   if (!sessions.length) return null;
   const primary = sessions.find((session) => session.id === activeId) || sessions[0];
@@ -154,11 +161,15 @@ export function WorkTaskExecutionDetails({
 
   const renderSession = (session: TaskExecutionSession) => {
     const { id, task, result, directory } = session;
-    const executor = task?.executor || result?.executor || (task ? 'internal' : undefined);
+    const executor =
+      task?.runtimeExecutor ||
+      task?.executor ||
+      result?.executor ||
+      (task ? 'internal' : undefined);
     const policy = task?.runPolicy ?? (!task ? result?.runPolicy : undefined);
     const name =
       executor === 'internal'
-        ? t('builtInExecutor')
+        ? t('builtInSubagent')
         : work.agents.find((agent) => agent.id === executor)?.name || executor;
     const status = task?.status || result?.status;
     const at = task ? new Date(task.endedAt ?? task.createdAt) : result && new Date(result.at);
@@ -189,25 +200,26 @@ export function WorkTaskExecutionDetails({
         </div>
         {policy && <WorkRunPolicyDetails policy={policy} />}
         {task?.error && <p className={detail.executionPreview}>{task.error}</p>}
-        {directory && (
-          <details className={detail.sessionDirectory}>
-            <summary className={styles.detailDisclosure}>
-              <WorkIcon name="folder" width="14" height="14" />
-              <span>{t('sessionWorkingFolder')}</span>
-              <WorkIcon name="chevron-right" width="14" height="14" />
-            </summary>
-            <div>
-              <span>{directory}</span>
-              <button
-                type="button"
-                className={detail.textAction}
-                onClick={() => copyDirectory(directory)}
-              >
-                {t('copyFolder')}
-              </button>
-            </div>
-          </details>
-        )}
+        {directory &&
+          (!taskFolder || workDirectoryKey(directory) !== workDirectoryKey(taskFolder)) && (
+            <details className={detail.sessionDirectory}>
+              <summary className={styles.detailDisclosure}>
+                <WorkIcon name="folder" width="14" height="14" />
+                <span>{t('sessionWorkingFolder')}</span>
+                <WorkIcon name="chevron-right" width="14" height="14" />
+              </summary>
+              <div>
+                <span>{directory}</span>
+                <button
+                  type="button"
+                  className={detail.textAction}
+                  onClick={() => copyDirectory(directory)}
+                >
+                  {t('copyFolder')}
+                </button>
+              </div>
+            </details>
+          )}
       </div>
     );
   };
@@ -240,6 +252,60 @@ const groupRunStatus = localized((): Record<string, string> => ({
   unconfirmed: t('awaitingDispatchConfirmation'),
   removed: t('removed'),
 }));
+
+type GroupMember = WorkRunGroupView['runs'][number];
+
+function groupMemberStatus(run: GroupMember, child?: WorkItem) {
+  if (run.question || run.attention?.kind === 'answer_executor') return t('awaitingReply');
+  if (run.attention?.kind === 'check_run') return t('verifyRunStatus');
+  if (run.progress_only) return t('parallelAwaitingContinuation');
+  if (run.needs_input) return t('requestedDetails');
+  if (run.no_output) return t('noFinalOutput');
+  if (run.status === 'done' && !run.delivery_version) return t('verifyRunStatus');
+  if (run.delivery_version && run.result_id) {
+    const version = t('deliverySuffix', { delivery_version: run.delivery_version });
+    if (workAcceptedDelivery(child)?.resultId === run.result_id) return t('accepted') + version;
+    if (child?.stage === 'review' && workLatestDelivery(child)?.resultId === run.result_id)
+      return t('inReview') + version;
+    return t('deliveredVersion', { deliveryVersion: run.delivery_version });
+  }
+  return groupRunStatus()[run.status] || run.status;
+}
+
+export function WorkGroupMember({
+  run,
+  work,
+}: {
+  run: GroupMember;
+  work: Pick<WorkModel, 'snapshot' | 'select'>;
+}) {
+  const child = work.snapshot?.items?.find((row) => row.id === run.item_id);
+  return (
+    <div className={styles.resultRow}>
+      <button
+        type="button"
+        disabled={run.status === 'removed'}
+        onClick={() => {
+          if (!run.run_id || run.question || run.attention?.kind === 'answer_executor')
+            return work.select(run.item_id);
+          const turn =
+            run.result_id ||
+            run.expected_turn_id ||
+            (run.current_run_id !== run.run_id ? run.current_run_id : undefined);
+          work.select(run.run_id, turn);
+        }}
+      >
+        <span className={styles.executorTitle}>
+          {run.executor && <WorkExecutorMark executor={run.executor} />}
+          {run.title || t('removedSubtask')}
+        </span>
+      </button>
+      <span title={run.attention?.reason || run.error || run.question?.prompt}>
+        {groupMemberStatus(run, child)}
+      </span>
+    </div>
+  );
+}
 
 export function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem }) {
   const groups = item.runGroups || [];
@@ -276,7 +342,9 @@ export function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem 
         {view && (
           <span>
             {view.attention
-              ? t('tasksNeedAttention')
+              ? view.status === 'running'
+                ? t('parallelRunningAttention')
+                : t('tasksNeedAttention')
               : view.status === 'done'
                 ? t('allRunsCompleted')
                 : t('running')}
@@ -328,28 +396,7 @@ export function WorkGroupRuns({ work, item }: { work: WorkModel; item: WorkItem 
           {t('loadingSubtaskRuns')}
         </p>
       ) : (
-        view.runs.map((run) => (
-          <div key={run.item_id} className={styles.resultRow}>
-            <button
-              type="button"
-              disabled={run.status === 'removed'}
-              onClick={() => {
-                if (run.run_id && run.result_id) work.select(run.run_id, run.result_id);
-                else work.select(run.item_id);
-              }}
-            >
-              <span className={styles.executorTitle}>
-                {run.executor && <WorkExecutorMark executor={run.executor} />}
-                {run.title || t('removedSubtask')}
-              </span>
-            </button>
-            <span title={run.error || run.question?.prompt}>
-              {groupRunStatus()[run.status] || run.status}
-              {run.delivery_version !== undefined &&
-                t('deliverySuffix', { delivery_version: run.delivery_version })}
-            </span>
-          </div>
-        ))
+        view.runs.map((run) => <WorkGroupMember key={run.item_id} work={work} run={run} />)
       )}
     </section>
   );

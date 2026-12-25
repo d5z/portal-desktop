@@ -1,0 +1,18 @@
+.form[data-inline] {
+  gap: var(--space-lg);
+
+  section + section {
+    margin-top: var(--space-xs);
+  }
+}
+
+.heading {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+
+  small {
+    flex: none;
+  }
+}

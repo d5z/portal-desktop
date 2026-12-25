@@ -5,11 +5,14 @@ import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkBlocker } from '../../../shared/work/domain';
-import { agvExecutor } from '../../../shared/work/executor';
+import { externalExecutorNames } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
 import { workDraftLink } from '../../shared/lib/navigation';
 import { beingTaskActions } from '../../../shared/work/view';
 import { Dialog } from '../../shared/components/dialog';
+import { WorkInputForm } from '../../shared/components/work-input-form';
+import { WorkExecutorMark } from '../sessions/executor-mark';
+import { WorkIcon } from '../../shared/icons/work-icon';
 import type { AppModel } from '../../app/models/app';
 import styles from '../../shared/components/permissions.module.scss';
 
@@ -19,7 +22,7 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
   const dismissed = useRef(new Set<string>());
   const request =
     requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ??
-    requests.find((row) => !dismissed.current.has(row.id));
+    requests.find((row) => !row.progressOnly && !dismissed.current.has(row.id));
   useEffect(() => {
     let revision = 0;
     const refresh = () => {
@@ -148,13 +151,54 @@ function Decision({
     (
       {
         internal: t('builtInSubagent'),
-        codex: 'Codex',
+        ...externalExecutorNames,
         deepseek: 'DeepSeek',
-        [agvExecutor.id]: agvExecutor.name,
       } as Record<string, string>
     )[request.executor] ||
     request.executor ||
     commonText('executor');
+  const input = request.inputRequest;
+  if (input) {
+    return (
+      <Dialog
+        open
+        busy={busy}
+        dismissOnBackdrop={false}
+        className={local.replyDialog}
+        aria-labelledby="work-input-title"
+        onClose={close}
+      >
+        <header className={local.replyHeader}>
+          <WorkExecutorMark executor={request.executor} showName />
+          <WorkIcon name="chevron-right" width="13" aria-hidden="true" />
+          <h2 id="work-input-title" ref={title} tabIndex={-1} title={request.title}>
+            {request.title}
+          </h2>
+          <button type="button" aria-label={commonText('close')} disabled={busy} onClick={close}>
+            <WorkIcon name="close" width="16" />
+          </button>
+        </header>
+        <div className={local.replyBody}>
+          <WorkInputForm
+            key={input.id}
+            request={input}
+            {...(request.itemId && app.work.choiceProps(request.itemId, input.id))}
+            drafts={app.work.items.answerDrafts}
+            later={close}
+            submit={async (answers) => {
+              setBusy(true);
+              try {
+                await app.work.answerInput(input.id, answers);
+                close();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       open
@@ -169,13 +213,19 @@ function Decision({
           <h2 id="work-blocker-title" ref={title} tabIndex={-1}>
             {request.title}
           </h2>
-          <p>{t('executorTaskBlocked', { executor })}</p>
+          <p>{request.progressOnly ? t('progressOnly') : t('executorTaskBlocked', { executor })}</p>
         </div>
       </header>
       <div className={styles.body}>
         <div className={styles.blockReason}>
           <div>
-            <strong>{request.needsInput ? t('requestedDetails') : t('reasonForBlocker')}</strong>
+            <strong>
+              {request.progressOnly
+                ? t('runDetails')
+                : request.needsInput
+                  ? t('requestedDetails')
+                  : t('reasonForBlocker')}
+            </strong>
             <button
               type="button"
               disabled={busy}
@@ -203,7 +253,11 @@ function Decision({
               <span className={styles.decisionMark}>
                 <RadioGroup.Indicator />
               </span>
-              {request.needsInput ? t('provideDetailsAndContinue') : t('retryThisTask')}
+              {request.progressOnly
+                ? t('continueOriginalRun')
+                : request.needsInput
+                  ? t('provideDetailsAndContinue')
+                  : t('retryThisTask')}
             </RadioGroup.Item>
             <RadioGroup.Item value="abandon">
               <span className={styles.decisionMark}>

@@ -1,7 +1,9 @@
 import { t } from '../../locales/work';
 import { t as workText } from '../../../shared/locales/work';
+import { workLatestDelivery } from '../../../shared/work/domain';
 import { AgentError } from '../../agent-bridge/protocol';
-import { setWorkStage } from '../execution';
+import { isReviewRun, setWorkStage } from '../execution';
+import { executorPrompt } from '../prompts';
 import { openBlockers } from '../queries/tasks';
 import { startItem } from '../runs/dispatch';
 import { checkClose } from '../runs/lifecycle';
@@ -12,8 +14,9 @@ export async function answerBlocker(
   endpoint: string,
   request: Request,
   headers: Record<string, string>,
+  delegated?: { id: string; action: 'retry'; answers: string[] },
 ) {
-  const { id, action, note = '' } = await request.json();
+  const { id, action, note = '', answers } = delegated ?? (await request.json());
   if (
     !['retry', 'abandon', 'ignore'].includes(action) ||
     typeof note !== 'string' ||
@@ -26,12 +29,31 @@ export async function answerBlocker(
     const data = await ctx.items.read(endpoint);
     const row = openBlockers(data).find((row) => row.id === id);
     if (!row || ctx.current().endpoint !== endpoint)
-      throw new AgentError(t('approvalExpired'), 409);
+      throw new AgentError(t(answers === undefined ? 'approvalExpired' : 'answerChanged'), 409);
     if (row.checkOnly && action !== 'ignore')
       throw new AgentError(t('checkExecutorStatusFirst'), 409);
+    let reply = note.trim();
+    if (answers !== undefined) {
+      const questions = row.inputRequest?.questions;
+      if (!questions || action !== 'retry' || reply) throw new AgentError(t('answerChanged'), 409);
+      if (
+        !Array.isArray(answers) ||
+        answers.length !== questions.length ||
+        answers.some((value) => typeof value !== 'string' || !value.trim() || value.length > 2000)
+      )
+        throw new AgentError(t('answerLength'), 400);
+      reply =
+        questions.length === 1
+          ? answers[0].trim()
+          : questions
+              .map(({ prompt }, index) =>
+                t('executorAnswer', { prompt, answer: answers[index].trim() }),
+              )
+              .join('\n\n');
+    }
     const item = data.items.find((item) => item.id === row.itemId);
     if (action === 'retry' && !row.rule) {
-      if (row.needsInput && !note.trim()) throw new AgentError(t('enterAFollowUpMessage'), 400);
+      if (row.needsInput && !reply) throw new AgentError(t('enterAFollowUpMessage'), 400);
       let response: Response;
       if (row.launchId && item) {
         response = await startItem(
@@ -60,12 +82,23 @@ export async function answerBlocker(
             throw new AgentError(t('blockerStatusChanged'), 409);
         }
         const previous = data.results.findLast((result) => result.taskId === row.taskId);
+        // Native clients may have advanced the same session outside Work.
+        const inputTurn =
+          row.inputRequest && row.taskId?.startsWith('agent_')
+            ? (item?.executions?.at(-1)?.resultId ?? previous?.id)
+            : undefined;
         const rework = previous?.status === 'done';
-        // i18n-ignore: Continue after a progress-only receipt in the original session.
-        const message = previous?.progressOnly
-          ? [note.trim() || '请继续原任务。', workText('reworkReceipt')].join('\n\n')
-          : row.needsInput
-            ? note.trim() + '\n\n' + workText('reworkReceipt')
+        const reviewTarget =
+          item && row.taskId && isReviewRun(item, row.taskId)
+            ? workLatestDelivery(item)
+            : undefined;
+        // i18n-ignore: Continue an unfinished turn in the original session.
+        const message = reviewTarget
+          ? [reply, executorPrompt.review(reviewTarget, item?.handoff?.requireHumanAcceptance)]
+              .filter(Boolean)
+              .join('\n\n')
+          : row.needsInput || previous?.progressOnly || previous?.noOutput
+            ? [reply || '请继续原任务。', workText('reworkReceipt')].join('\n\n')
             : [
                 // i18n-ignore: Retry instruction sent to the original executor.
                 rework
@@ -86,7 +119,7 @@ export async function answerBlocker(
                 'X-Work-Scene': row.sceneId,
                 'Content-Type': 'application/json',
               },
-              body: JSON.stringify(message ? { message } : {}),
+              body: JSON.stringify(message ? { message, input_turn_id: inputTurn } : {}),
               signal: request.signal,
             },
           ),
@@ -119,10 +152,10 @@ export async function answerBlocker(
           if (owner.workflow) delete owner.workflow.reviewError;
         }
       }
-      if (owner && note.trim()) owner.notes.push({ text: note.trim(), at: Date.now() });
+      if (owner && reply) owner.notes.push({ text: reply, at: Date.now() });
       current.blockers = current.blockers?.filter((entry) => entry.id !== id);
     });
-    return Response.json({ id, action }, { headers });
+    return Response.json(delegated ? { status: 'answered' } : { id, action }, { headers });
   } finally {
     ctx.answeringBlockers.delete(id);
   }

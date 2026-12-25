@@ -1,10 +1,13 @@
 import { t } from '../../locales/work';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { WorkItem } from '../../../shared/work/domain';
+import { EmptyResults } from '../../shared/components/empty-results';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkIconButton } from '../components/controls';
+import type { runningTaskRows } from '../models/task-view';
 import { WorkTaskCollection } from './task-collection';
+import { WorkTaskRow } from './task-row';
 import { WorkTaskDetail } from './task-detail';
 import { WorkTaskEditor } from './task-editor';
 import { WorkSessionTaskDocument } from './task-document';
@@ -16,6 +19,7 @@ export function WorkTaskPanel({
   openSource,
   scopedTasks,
   matchingTasks,
+  runningTasks,
   plan,
   beingAction,
   viewingConversation,
@@ -34,6 +38,7 @@ export function WorkTaskPanel({
   openSource: (scene: string, seq?: number) => void;
   scopedTasks: WorkItem[];
   matchingTasks: WorkItem[];
+  runningTasks: ReturnType<typeof runningTaskRows>;
   plan: (item: WorkItem) => void;
   beingAction?: { label: string; open: () => Promise<void> };
   viewingConversation: boolean;
@@ -65,7 +70,7 @@ export function WorkTaskPanel({
   const project = work.views.scopeId;
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel || work.panel !== 'items') return;
+    if (!panel || (work.panel !== 'items' && work.panel !== 'running')) return;
     if (work.itemId) {
       if (peek) peekTitle.current?.focus({ preventScroll: true });
       const returned = subtaskOrigins.current.get(work.itemId);
@@ -126,7 +131,8 @@ export function WorkTaskPanel({
   const openFromList = (row: WorkItem, groupId?: string, opener?: HTMLButtonElement) => {
     listOrigin.current = { id: row.id, project, groupId, opener };
     setError('');
-    onPeek(row.id);
+    if (work.panel === 'running') work.select(row.id);
+    else onPeek(row.id);
   };
   if (viewingConversation) return null;
   const itemProject =
@@ -165,6 +171,27 @@ export function WorkTaskPanel({
           {t('taskNotFound')}
         </p>
       )}
+      {work.panel === 'running' &&
+        (runningTasks.length ? (
+          <ul className={styles.taskList} aria-label={t('runningTasks')}>
+            {runningTasks.map(({ item, run }) => (
+              <WorkTaskRow
+                key={item.id}
+                item={item}
+                run={run}
+                work={work}
+                sceneId={sceneId}
+                projectName={work.projects.find((project) => project.id === item.projectId)?.name}
+                attention={view.attentionById.get(item.id)}
+                menu={taskMenuProps(item)}
+                open={() => openFromList(item)}
+                reportError={view.reportError}
+              />
+            ))}
+          </ul>
+        ) : (
+          <EmptyResults quiet title={t('noRunningTasks')} />
+        ))}
       {showList && (
         <WorkTaskCollection
           {...view}

@@ -54,7 +54,7 @@ export async function runWorkNavigationOverview({ page, root, baseline, reopen }
     await openActions();
     await actions.waitFor();
     assert.deepEqual((await actions.getByRole('button').allTextContents()).map(text => text.trim()),
-      ['执行记录', '导入 / 同步', '执行器连接']);
+      ['执行记录', '导入 / 同步', '智能体']);
   };
   const searchButton = sidebar.getByRole('button', { name: '搜索', exact: true });
   const openGoal = goal => page.getByRole('region', { name: '目标列表' }).locator('[data-work-goal="' + goal.id + '"]')

@@ -130,11 +130,7 @@ export function StepFields({
             const rule = {
               enabled: true,
               instruction: wakeup?.instruction || t('stepInstruction'),
-              executor:
-                executor ||
-                project?.rules?.executor ||
-                agents.find((a) => work.canExecute(a.id))?.id ||
-                '',
+              executor: executor || project?.rules?.executor || agents[0]?.id || '',
             };
             patch({
               executor: kind ? rule.executor : executor,

@@ -34,7 +34,9 @@
 | `work-projects/workspaces.json` | [Workspaces](../desktop/main/work/workspaces.ts) 按 Being 记录历史根目录 `roots` | 只用于校验已有执行目录。忽略旧版的 `selected` 和 `selectedByOwner` |
 | `work-projects/deliveries/<内容 SHA-256>/<文件名>` | [归档器](../desktop/main/work/deliveries.ts) 保存交付时的字节 | 多个版本可能共用同一个快照。不能按单条任务删除目录 |
 | `work-projects/execution/<B>/` | 旧版分配过的执行目录 | 旧记录仍可引用，保留到确认无依赖 |
-| `work-agent-connections.json`、`work-executors/`、`work-agv-sessions/` | [执行器适配层](../desktop/main/app/bootstrap.ts) 管理连接偏好、工具和本地会话记录 | 原生执行器还可能有各自的历史存储 |
+| `work-agent-connections.json` | [智能体注册表](../desktop/main/agent-bridge/registry.ts) 保存默认智能体、停用列表、权限和托管更新偏好 | 当前客户端共用。停用默认智能体会清除默认选择。旧版的 `cliFirst` 和 `terminalOptions` 不再生效 |
+| `work-executors/<智能体>/` | [CLI 管理器](../desktop/main/agent-bridge/managed-cli.ts) 保存托管版本和 `current.json` 中的来源、版本目录与自选程序路径 | 校验并切换后生效。系统安装由用户管理 |
+| `work-claude-sessions/`、`work-agv-sessions/`、`work-gemini-sessions/` | [执行器适配层](../desktop/main/app/bootstrap.ts) 保存 Work 发起的轮次、工具结果和附件引用 | 原生工具可能另存历史。早期通过 Antigravity 入口运行的 Gemini 会话仍使用原记录 |
 | `chat-sessions.json`、`chat-scene.json` | [对话模块](../desktop/main/chat/scene.ts) 保存会话索引和选中位置 | 完整对话和事项状态各有自己的来源 |
 
 ## 一条事项从创建到验收
@@ -56,7 +58,7 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
 
 1. **登记**。任务和创建回执 `creations` 一起提交。相同请求重试复用回执。登记无需提前创建执行目录。
 2. **派发**。[派发器](../desktop/main/work/runs/dispatch.ts) 在实际启动时确定目录。启动回执保存该轮选择，任务的 `executionDirectory` 保留最近确认的目录及来源。排队中的首次执行仍按启动时的设置分配。创建页、编辑器和派发器共用[目录选择规则](../desktop/shared/work/domain.ts)。独立任务已有执行目录时，再归入带文件夹的项目只改变归类，重跑继续使用原目录。独立会话及续发用 `runRequests` 核对请求，`runRoots` 关联续发轮次与原执行。
-3. **执行**。内置 Portal 在 `S/ledger.json` 记录任务状态，在 `S/task-<taskId>.jsonl` 保存活动。外部执行器由各自适配器读取历史。`pending` 记录待收集的执行，`blockers` 保存待处理问题。执行器返回 `done` 只说明本轮结束。
+3. **执行**。内置 Portal 在 `S/ledger.json` 记录任务状态，在 `S/task-<taskId>.jsonl` 保存活动。外部执行器由各自适配器读取历史。`pending` 记录待收集的执行，`blockers` 保存待处理问题。执行器返回 `done` 只说明本轮结束。轮末提问保存在 `results[].inputQuestions`。待答复期间，`blockers[].inputRequest` 将这组题目和选项绑定到本次请求 ID。提交成功后清除请求并保留答复记录。未提交的选项只在界面内存中保留。
 4. **交付**。[结果收集](../desktop/main/work/runs/collection.ts) 按本轮目录解析声明文件、链接和单独成行的路径。先确定交付清单，明确声明的文件无法归档时保留阻塞原因，不再从正文找替代文件。单次交付最多 20 项，单文件上限 32 MiB，真实路径须在该轮目录内。超限时列出漏收文件，整轮暂不进入验收。未列出的工作文件仍可能只在执行目录中。结果数量、文件引用数量和独立快照数量通常不同。
 5. **预览与验收**。当前文件优先打开原件。缺失时可选快照。消息、成果、历史和回退预览使用[成果接口](../desktop/main/work/routes/results.ts)按结果 ID 和原清单下标读取快照。归档 Markdown 的链接和行内代码中的文件路径只在同版清单中查找，支持相对路径、绝对路径及已记录的迁移前路径。未归档的本地路径只显示为文本。同名且字节相同的报告可以共用快照，列表按来源区分，点击时仍使用各自在清单中的位置。预览不会派发、验收或标记已读。待验收时补件会沿用执行 ID，另存结果 ID、清单和版本号，原分项判定保留在旧版。验收后新增的任务资料不改变已验收清单。自动审核和下游读取对应版本的归档快照。
 

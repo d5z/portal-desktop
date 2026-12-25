@@ -253,11 +253,13 @@ export function WorkDeliveryRow({
     ? t('deliveryVersion', { deliveryVersion: run.deliveryVersion })
     : run.progressOnly
       ? t('progressOnly')
-      : run.needsInput
-        ? t('requestedDetails')
-        : review
-          ? t('reviewResult')
-          : t('runResult');
+      : run.noOutput
+        ? t('noFinalOutput')
+        : run.needsInput
+          ? t('requestedDetails')
+          : review
+            ? t('reviewResult')
+            : t('runResult');
   const versions = [
     run.goalRevision && t('goalVVersion', { version: run.goalRevision.version }),
     run.planVersion && t('requirementsVersion', { planVersion: run.planVersion }),

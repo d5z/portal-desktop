@@ -2,6 +2,7 @@ import type { FeedbackDraft } from '../../../shared/chat/feedback';
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
+  workChoiceSent?(id: string): boolean;
   ready(): void;
   openSkydive?(sceneId?: string): Promise<string | null>;
   feedback?(text: string): void;
@@ -23,6 +24,7 @@ export class ChatHost {
   readonly revision: string | null;
   private readonly observers = new Set<(event: MessageEvent) => void>();
   receive?: (event: MessageEvent) => void;
+  sendWorkChoice?: (sceneId: string, text: string, guide: string) => Promise<void>;
 
   constructor(
     readonly source: string,

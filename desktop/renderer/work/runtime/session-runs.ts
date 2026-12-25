@@ -253,7 +253,7 @@ export class SessionRuns {
     const submission = this.beginSubmission();
     try {
       await workSessionTransport(
-        task.executor || 'internal',
+        task.runtimeExecutor || task.executor || 'internal',
         endpoint,
         task.sceneId || sceneId,
       ).send(task, draft, {
@@ -280,7 +280,7 @@ export class SessionRuns {
       }
       this.work.submissionIssue = {
         id: crypto.randomUUID(),
-        executor: task.executor || 'internal',
+        executor: task.runtimeExecutor || task.executor || 'internal',
         title: this.work.item?.title || task.brief || t('runSessions'),
         taskId: task.id,
         reason: (error as Error).message,
@@ -330,7 +330,7 @@ export class SessionRuns {
                 await this.retry(task, sceneId);
               }
             : undefined,
-        executor: task.executor || 'internal',
+        executor: task.runtimeExecutor || task.executor || 'internal',
         title: this.work.item?.title || task.brief || t('runSessions'),
         taskId: task.id,
         reason: (error as Error).message,

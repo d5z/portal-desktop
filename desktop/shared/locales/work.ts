@@ -1,6 +1,24 @@
 import { translator } from '../i18n';
 
 export const messages = {
+  runNeedsCheck: { en: 'Check run', zh: '执行待核查' },
+  runWaitingApproval: {
+    en: 'Waiting for approval in the original permission dialog.',
+    zh: '正在等待审批，请在原权限窗口处理。',
+  },
+  runWaitingInput: { en: 'The executor is waiting for input.', zh: '执行器正在等待输入。' },
+  runWaitingChild: {
+    en: 'No recent activity from the awaited subtask. Check its status.',
+    zh: '等待中的子任务近期没有新进展，请核查状态。',
+  },
+  runQuiet: {
+    en: 'No recent activity observed. Check the original run before taking action.',
+    zh: '近期未观察到新进展，请先核查原执行状态。',
+  },
+  runTurnMissing: {
+    en: 'The expected turn could not be confirmed. Check the original session.',
+    zh: '暂时无法确认本轮状态，请核查原会话。',
+  },
   runPolicy: {
     en: 'Approval {policy} · {reviewer} · Sandbox {sandbox} · Network {network}',
     zh: '审批 {policy} · {reviewer} · 沙箱 {sandbox} · 网络{network}',
@@ -43,10 +61,11 @@ export const messages = {
   unverified: { en: 'Unverified', zh: '未核实' },
   queued: { en: 'Queued', zh: '排队中' },
   reworkReceipt: {
-    en: 'Use Markdown links to list only the files changed in this turn. For a text delivery or changes outside the workspace, write `WORK_DELIVERED` on the last line. If you need more information, ask only the necessary questions and write `WORK_NEEDS_INPUT` on the last line.',
-    zh: '请用 Markdown 链接列出本轮实际修改的文件。交付文本或完成工作区外的修改时，末行写 `WORK_DELIVERED`。缺少信息时只提出问题，末行写 `WORK_NEEDS_INPUT`。',
+    en: 'Use Markdown links to list only the files changed in this turn. For a text delivery or changes outside the workspace, write `WORK_DELIVERED` on the last line. If you need more information, ask a short question, list any choices on separate lines starting with A. and B., and write `WORK_NEEDS_INPUT` on the last line.',
+    zh: '请用 Markdown 链接列出本轮实际修改的文件。交付文本或完成工作区外的修改时，末行写 `WORK_DELIVERED`。缺少信息时提出简短问题，有选项时在问题下方逐行用 A.、B. 列出，末行写 `WORK_NEEDS_INPUT`。',
   },
   awaitingReply: { en: 'Awaiting reply', zh: '待答复' },
+  awaitingContinuation: { en: 'Awaiting continuation', zh: '待续接' },
   checkDispatch: { en: 'Check dispatch', zh: '派发待核对' },
   checkOriginalReceipt: {
     en: 'Check the original dispatch receipt first.',
@@ -63,6 +82,10 @@ export const messages = {
   sendingBeingReview: { en: 'Sending review request', zh: '等待发送审核请求' },
   automaticReviewInProgress: { en: 'Automatic review in progress', zh: '自动审核中' },
   waitingOnDependencies: { en: 'Waiting on dependencies', zh: '等待前置' },
+  dependencyCancelled: {
+    en: 'Prerequisite “{title}” was cancelled. Reopen it, change the dependency, or cancel this task.',
+    zh: '前置任务「{title}」已取消。可重开前置任务、调整依赖，或取消本任务。',
+  },
   dependencyRemoved: {
     en: 'A prerequisite task was removed. Update the dependencies.',
     zh: '前置任务已移除，请调整执行依赖。',
@@ -123,8 +146,8 @@ export const messages = {
   untitledSession: { en: 'Untitled session', zh: '未命名会话' },
   subagentTask: { en: 'Subagent task', zh: '子智能体任务' },
   connectionRequestFailed: {
-    en: 'Executor connection failed ({status})',
-    zh: '执行器连接请求失败（{status}）',
+    en: 'Agent request failed ({status})',
+    zh: '智能体请求失败（{status}）',
   },
   couldNotReadAttachmentName: {
     en: 'Could not read attachment {name}.',
@@ -164,7 +187,14 @@ export const messages = {
   },
   pleaseReviewTheAttachments: { en: 'Please review the attachments.', zh: '请查看附件。' },
   pleaseReviewTheAttachedImages: { en: 'Please review the attached images.', zh: '请查看附图。' },
-  terminalPnpm: { en: 'Terminal · pnpm', zh: '终端 · pnpm' },
+  claudeSetup: {
+    en: 'Sign in through Claude Code, then return here to refresh your connection.',
+    zh: '在 Claude Code 中完成登录后，返回这里刷新连接。',
+  },
+  geminiSetup: {
+    en: 'Choose an authentication method when Gemini CLI opens. Use /auth to change accounts.',
+    zh: '启动 Gemini CLI 后选择登录方式。切换账号时可输入 /auth。',
+  },
   codexSetup: {
     en: 'After installing, run codex in a terminal to sign in, then check again. You can also use the installed ChatGPT app.',
     zh: '安装后在终端运行 codex 完成登录，再重新检测。也可使用已安装的 ChatGPT 客户端。',
@@ -173,7 +203,6 @@ export const messages = {
     en: 'Install DeepSeek Harness for desktop and sign in. Configure the local connection, restart DeepSeek Harness, and check again.',
     zh: '下载并登录 DeepSeek Harness 桌面版，配置本机连接后重启 DeepSeek Harness，再重新检测。',
   },
-  macosLinuxTerminal: { en: 'macOS / Linux · Terminal', zh: 'macOS / Linux · 终端' },
   agySetup: {
     en: 'After installing, run agy in a terminal to sign in, then check again. You can also use the CLI included with Gemini if you’re signed in.',
     zh: '安装后在终端运行 agy 完成登录，再重新检测。也可使用已登录的 Gemini 客户端自带的 CLI。',

@@ -46,7 +46,9 @@ export async function recordContinuation(
     const item = data.items.find((row) => row.runIds.includes(root));
     if (data.blockers)
       data.blockers = data.blockers.filter(
-        (row) => !(item && row.itemId === item.id) && row.taskId !== root && row.taskId !== taskId,
+        (row) =>
+          row.checkSubmittedAt !== undefined ||
+          (!(item && row.itemId === item.id) && row.taskId !== root && row.taskId !== taskId),
       );
     if (pending)
       data.pending.push({
@@ -173,7 +175,7 @@ export async function continueNative(
       const turn = await ctx.uploads.submit(
         endpoint,
         sceneId,
-        task.executor!,
+        task.runtimeExecutor || task.executor!,
         fileReceipts,
         async (files) => {
           await submission?.admit();

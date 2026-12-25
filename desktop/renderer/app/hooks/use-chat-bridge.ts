@@ -8,7 +8,7 @@ import { isChatSceneActivityMap } from '../../../shared/chat/activity';
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { sceneProgressReader } from '../../work/runtime/scene-progress';
-import type { WorkGoal, WorkItem } from '../../../shared/work/domain';
+import { canDelegateWorkChoice, type WorkGoal, type WorkItem } from '../../../shared/work/domain';
 import { readBeingThemeProposal, activeDesktopTheme } from '../../../shared/theme';
 import { chatConnectorAction, chatConnectorOperation } from '../../../shared/chat/connectors';
 import {
@@ -25,6 +25,7 @@ export function createChatHost(app: AppModel, source: string) {
   const { openSkydive } = app.api;
   const scope = new URL(source).searchParams.get('delivery_scope');
   return new ChatHost(source, {
+    workChoiceSent: (id) => app.work.workChoiceSent(id),
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
@@ -111,12 +112,9 @@ export function useChatBridge(
     };
   }, [app]);
   useLayoutEffect(() => {
-    app.post = (data) => {
-      if (host && app.chatSource === host.source && data && typeof data === 'object')
-        host.send(data);
-    };
+    app.chatHost = host;
     return () => {
-      app.post = () => {};
+      app.chatHost = undefined;
     };
   }, [app, host]);
   useLayoutEffect(() => {
@@ -474,21 +472,58 @@ export function useChatBridge(
       }
       if (
         message.type === 'beings:work-decision' &&
+        typeof message.id === 'string' &&
+        typeof message.itemId === 'string' &&
+        typeof message.sceneId === 'string' &&
         message.sceneId === app.snapshot?.chatScene?.scene_id
       ) {
         const task = visibleTasks.current.get(message.itemId);
-        const finish = (error?: string) =>
+        const finish = (error?: string) => {
+          if (
+            host.source !== app.chatSource ||
+            (message.kind !== 'delegate' && message.sceneId !== app.snapshot?.chatScene?.scene_id)
+          )
+            return;
           app.post({
             type: 'beings:work-decision-result',
             id: message.id,
             revision: message.revision,
             error,
           });
+        };
         const fail = (failure: Error) => {
           refreshWorkProgress.current?.();
           finish(failure.message);
         };
-        if (message.kind === 'accept') {
+        if (message.kind === 'delegate') {
+          const id = message.requestId;
+          const question =
+            task?.stage === 'blocked' && task.inputRequest?.id === id
+              ? task.inputRequest
+              : task?.questions?.find((row) => row.id === id);
+          if (!task || typeof id !== 'string' || !question || !canDelegateWorkChoice(question)) {
+            finish(t('theQuestionChangedReviewItAgain'));
+            return;
+          }
+          void app.work.delegateChoice(task.id, id).then(() => finish(), fail);
+        } else if (message.kind === 'input') {
+          const request = task?.inputRequest;
+          if (
+            !request ||
+            task?.stage !== 'blocked' ||
+            request.id !== message.requestId ||
+            !Array.isArray(message.answers) ||
+            message.answers.length !== request.questions.length ||
+            !request.questions.every((_, index) => {
+              const answer = message.answers[index];
+              return typeof answer === 'string' && answer.trim() && answer.length <= 2000;
+            })
+          ) {
+            finish(t('theQuestionChangedReviewItAgain'));
+            return;
+          }
+          void app.work.answerInput(request.id, message.answers).then(() => finish(), fail);
+        } else if (message.kind === 'accept') {
           if (!task?.result || task.result.id !== message.resultId || task.upstreamChanged) {
             finish(t('theDeliveryChangedCheckTheLatest'));
             return;
@@ -497,16 +532,15 @@ export function useChatBridge(
             .acceptDelivery(task.id, task.result.id, message.expectedVersion)
             .then(() => finish(), fail);
         } else if (message.kind === 'answer') {
-          if (!task?.questions?.some((question) => question.id === message.questionId)) {
+          if (
+            !['answer', 'defer', 'reopen'].includes(message.action) ||
+            !task?.questions?.some((question) => question.id === message.questionId)
+          ) {
             finish(t('theQuestionChangedReviewItAgain'));
             return;
           }
           void app.work
-            .workRequest(`items/${task.id}/questions`, 'POST', {
-              id: message.questionId,
-              action: message.action,
-              answer: message.answer,
-            })
+            .answerQuestion(task.id, message.questionId, message.action, message.answer)
             .then(() => finish(), fail);
         }
         return;

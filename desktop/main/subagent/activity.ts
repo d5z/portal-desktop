@@ -32,6 +32,7 @@ export async function readSubagentActivity(
   if (text === null) return { taskId, steps: [] };
   const clean = (value: string) => redactSubagentText(value, secrets);
   const steps: SubagentStep[] = [];
+  let lastActivityAt: number | undefined;
   let streaming: SubagentStep | undefined;
   let streamingParts: string[] = [];
   // A writer's last partial line is picked up by the next directory notification.
@@ -76,10 +77,12 @@ export async function readSubagentActivity(
         streamingParts = [];
         steps.push(streaming);
       }
+      if (row.output) lastActivityAt = row.at;
       streamingParts.push(row.output);
       continue;
     }
     if (row.kind === 'message' && streaming) {
+      lastActivityAt = row.at;
       streaming.output = clean(
         typeof row.output === 'string' ? row.output : streamingParts.join(''),
       );
@@ -115,5 +118,5 @@ export async function readSubagentActivity(
     steps.push(step);
   }
   if (streaming) streaming.output = clean(streamingParts.join(''));
-  return { taskId, steps };
+  return { taskId, steps, lastActivityAt };
 }

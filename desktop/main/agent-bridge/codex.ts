@@ -16,7 +16,14 @@ import {
 import { access, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
+import type {
+  NativeQuestion,
+  NativeWait,
+  SceneTask,
+  SubagentStep,
+  SubagentTaskDetail,
+} from '../../shared/subagent/tasks';
+import type { NativeRequests } from './native-requests';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
 import type { WorkAttachment } from '../../shared/work/attachments';
@@ -26,24 +33,30 @@ import { JsonRpcError, JsonRpcProcess } from './json-rpc';
 import { AgentError, agentTaskId } from './protocol';
 import type { AgentAdapter, AgentNativeLifecycle } from './types';
 import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
+import { ManagedCLI } from './managed-cli';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 
 type Item = {
   id: string;
   type: string;
   text?: string;
+  delivery?: string | null;
+  questions?: unknown;
   phase?: SubagentStep['phase'];
   content?: { type: string; text?: string; path?: string; url?: string }[];
   summary?: string[];
   command?: string;
   query?: string;
   aggregatedOutput?: string;
+  exitCode?: number | null;
+  success?: boolean | null;
   status?: string;
   tool?: string;
   arguments?: unknown;
   result?: unknown;
   changes?: unknown;
   startedAtMs?: number;
+  completedAtMs?: number | null;
 };
 type Turn = {
   id: string;
@@ -61,10 +74,65 @@ type Thread = {
   projectId?: string | null;
   createdAt: number;
   updatedAt: number;
-  status: { type: string };
+  status: { type: string; activeFlags?: string[] };
   turns: Turn[];
 };
 type Project = { id: string; name: string; roots: { path: string }[]; createdAt: number };
+
+function codexQuestions(input: unknown): NativeQuestion[] {
+  if (!Array.isArray(input)) return [];
+  const questions: NativeQuestion[] = [];
+  for (const q of input) {
+    // Never route password requests through a persisted Work question.
+    if (
+      q?.isSecret ||
+      typeof q?.id !== 'string' ||
+      !q.id ||
+      typeof q.question !== 'string' ||
+      !q.question.trim()
+    )
+      return [];
+    const choices = q.options ?? [];
+    if (
+      !Array.isArray(choices) ||
+      choices.some((o) => typeof o?.label !== 'string' || !o.label.trim())
+    )
+      return [];
+    const options = choices.map((o) => o.label.trim());
+    questions.push({
+      id: q.id,
+      prompt: q.question.trim(),
+      options,
+      descriptions: choices.map((o) => (typeof o.description === 'string' ? o.description : '')),
+      ...(options.length && q.isOther === false ? { optionsOnly: true } : {}),
+    });
+  }
+  return questions;
+}
+
+// request_user_input_async is delivered as a completed agent message, not an RPC request.
+function asyncQuestions(item: Item): NativeQuestion[] {
+  if (item.type !== 'agentMessage' || item.delivery !== 'async' || !Array.isArray(item.questions))
+    return [];
+  const questions: NativeQuestion[] = [];
+  for (const [index, field] of item.questions.entries()) {
+    const options = field?.options ?? [];
+    if (
+      field?.isSecret ||
+      typeof field?.title !== 'string' ||
+      !field.title.trim() ||
+      !Array.isArray(options) ||
+      options.some((option) => typeof option !== 'string' || !option.trim())
+    )
+      return [];
+    questions.push({
+      id: String(index),
+      prompt: field.title.trim(),
+      options: options.map((option) => option.trim()),
+    });
+  }
+  return questions;
+}
 
 function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'] {
   if (turn?.status === 'inProgress') return 'running';
@@ -89,6 +157,18 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
     steps: [],
     turns: thread.turns.map((turn) => {
       const at = (turn.startedAt || thread.createdAt) * 1000;
+      // A steer appears as another userMessage in the same turn. If the turn closed
+      // first, keep the unanswered form for Work's normal same-thread follow-up.
+      const lastInput =
+        turn.status === 'completed' &&
+        turn.items.findLast(
+          (item) =>
+            item.type === 'userMessage' ||
+            (item.type === 'agentMessage' &&
+              item.delivery === 'async' &&
+              Array.isArray(item.questions) &&
+              item.questions.length > 0),
+        );
       const steps: SubagentStep[] = turn.items.flatMap<SubagentStep>((item) => {
         const time = item.startedAtMs || at;
         const itemId = item.id;
@@ -129,6 +209,19 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
           ];
         }
         if (item.type === 'agentMessage') {
+          if (item === lastInput) {
+            const questions = asyncQuestions(item);
+            if (questions.length)
+              return [
+                {
+                  at: time,
+                  kind: 'tool',
+                  callId: item.id,
+                  name: 'request_user_input_async',
+                  input: JSON.stringify({ questions }),
+                },
+              ];
+          }
           // Codex consumes this standalone Computer Use commentary as activity metadata.
           if (
             item.phase === 'commentary' &&
@@ -172,11 +265,15 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
           ];
           if (item.status !== 'inProgress')
             result.push({
-              at: time,
+              at: item.completedAtMs ?? time,
               kind: 'tool-result',
               callId: item.id,
               output: item.aggregatedOutput || JSON.stringify(item.result || item.changes || ''),
-              failed: item.status === 'failed',
+              failed:
+                item.status !== 'completed' ||
+                item.success === false ||
+                (item.exitCode != null && item.exitCode !== 0),
+              ...(item.status === 'declined' && { denied: true }),
             });
           return result;
         }
@@ -203,6 +300,14 @@ export function codexDetail(thread: Thread): SubagentTaskDetail {
   };
 }
 
+async function initializeCodex(rpc: JsonRpcProcess) {
+  await rpc.request('initialize', {
+    clientInfo: { name: 'town_work', title: 'Town Work', version: '1.0.0' },
+    capabilities: { experimentalApi: true },
+  });
+  rpc.notify('initialized');
+}
+
 export class CodexAdapter implements AgentAdapter {
   // Only renderer submissions split thread preparation and turn submission across requests.
   readonly permissionOptions = ['follow', 'ask', 'auto-review', 'full-access'] as const;
@@ -212,13 +317,20 @@ export class CodexAdapter implements AgentAdapter {
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
   confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  nativeRequests?: NativeRequests;
   readonly id = 'codex';
   readonly name = 'Codex';
   private rpc = new JsonRpcProcess();
   private connecting?: Promise<void>;
-  private active = new Map<string, Turn & { runPolicy: WorkRunPolicy }>();
+  private active = new Map<
+    string,
+    Turn & { runPolicy: WorkRunPolicy; lastActivityAt?: number; child?: NativeWait }
+  >();
+  private submitting = new Map<string, Promise<{ turn: Turn }>>();
   private starting = new Set<string>();
+  readonly cli: ManagedCLI;
   private binary = '';
+  private standalone = false;
   private projectAPI?: boolean;
   private summaries = new Map<
     string,
@@ -241,25 +353,35 @@ export class CodexAdapter implements AgentAdapter {
     managedDirectory?: string,
     nodeDirectory?: string,
   ) {
-    if (managedDirectory)
-      this.candidates = [
-        ...this.candidates,
-        path.join(
-          managedDirectory,
-          'node_modules/.bin',
-          process.platform === 'win32' ? 'codex.cmd' : 'codex',
-        ),
-        // Keep managed installations made by older desktop versions discoverable.
-        path.join(managedDirectory, process.platform === 'win32' ? 'codex.cmd' : 'bin/codex'),
-      ];
     this.env = managedRuntimeEnvironment({
       ...process.env,
       PATH: workCLIPath(nodeDirectory).join(path.delimiter),
     });
+    this.cli = new ManagedCLI(
+      managedDirectory,
+      (directory) => this.findBinary(directory),
+      () => !!(this.active.size || this.starting.size || this.prepared.size),
+      {
+        command: 'app-server',
+        initialize: initializeCodex,
+        changed: () => {
+          this.close();
+          this.binary = '';
+          this.summaries.clear();
+        },
+      },
+      this.env,
+    );
     const fileChanges = new Map<string, unknown>();
-    const pending = new Map<string | number, { turn: string; controller: AbortController }>();
+    const pending = new Map<
+      string | number,
+      { thread: string; turn: string; controller: AbortController }
+    >();
+    const check = () =>
+      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     this.rpc.closed = () => {
       for (const request of pending.values()) request.controller.abort();
+      pending.clear();
       fileChanges.clear();
       this.connecting = undefined;
       this.projectAPI = undefined;
@@ -267,6 +389,63 @@ export class CodexAdapter implements AgentAdapter {
       this.active.clear();
     };
     this.rpc.notification = (method, params) => {
+      const threadId = params?.threadId;
+      const active = this.active.get(threadId);
+      if (threadId && method.startsWith('item/')) {
+        const now = Date.now();
+        if (active && active.id === params.turnId) {
+          active.lastActivityAt = now;
+          const item = params.item;
+          if (method === 'item/completed' && item?.id && this.nativeRequests) {
+            const questions = asyncQuestions(item);
+            const key = 'async:' + item.id;
+            if (questions.length && !pending.has(key)) {
+              const controller = new AbortController();
+              pending.set(key, { thread: threadId, turn: active.id, controller });
+              const taskId = agentTaskId(this.id, threadId);
+              void this.nativeRequests
+                .ask(
+                  taskId,
+                  taskId + ':' + active.id,
+                  key,
+                  questions,
+                  controller.signal,
+                  check,
+                  async (answers) => {
+                    if (this.active.get(threadId) !== active)
+                      throw new AgentError(t('runChanged'), 409);
+                    await this.steer(
+                      threadId,
+                      questions.map((q) => q.prompt + '\n' + answers.get(q.id)).join('\n\n'),
+                    );
+                  },
+                )
+                .finally(() => pending.delete(key))
+                .catch(() => controller.abort());
+            }
+          }
+          if (
+            method === 'item/started' &&
+            item?.type === 'collabAgentToolCall' &&
+            item.tool === 'wait' &&
+            item.senderThreadId === threadId &&
+            Array.isArray(item.receiverThreadIds)
+          ) {
+            active.child = {
+              kind: 'child',
+              turnId: `${agentTaskId(this.id, threadId)}:${active.id}`,
+              requestId: item.id,
+              since: now,
+              childIds: item.receiverThreadIds.map((id: string) => agentTaskId(this.id, id)),
+            };
+          }
+          if (method === 'item/completed' && item?.id === active.child?.requestId)
+            delete active.child;
+        }
+        for (const parent of this.active.values())
+          if (parent.child?.childIds?.includes(agentTaskId(this.id, threadId)))
+            parent.lastActivityAt = now;
+      }
       if (
         method === 'item/started' &&
         params.item.type === 'fileChange' &&
@@ -275,10 +454,14 @@ export class CodexAdapter implements AgentAdapter {
       )
         fileChanges.set(params.item.id, params.item.changes);
       if (method === 'item/completed') fileChanges.delete(params.item.id);
-      if (method === 'serverRequest/resolved') pending.get(params.requestId)?.controller.abort();
+      if (method === 'serverRequest/resolved') {
+        const request = pending.get(params.requestId);
+        if (request && (!threadId || request.thread === threadId)) request.controller.abort();
+      }
       if (method === 'turn/completed') {
         for (const request of pending.values())
-          if (request.turn === params.turn.id) request.controller.abort();
+          if (request.thread === threadId && request.turn === params.turn.id)
+            request.controller.abort();
       }
       if (method === 'turn/completed' && this.active.get(params.threadId)?.id === params.turn.id) {
         this.active.delete(params.threadId);
@@ -288,31 +471,53 @@ export class CodexAdapter implements AgentAdapter {
       }
     };
     this.rpc.serverRequest = async (method, params, id) => {
+      const input = method === 'item/tool/requestUserInput';
       const permissions = method === 'item/permissions/requestApproval';
       const fileChange = method === 'item/fileChange/requestApproval';
-      if (!permissions && !fileChange && method !== 'item/commandExecution/requestApproval')
+      if (
+        !input &&
+        !permissions &&
+        !fileChange &&
+        method !== 'item/commandExecution/requestApproval'
+      )
         throw new AgentError(t('respondInCodex', { method }), 409);
       const denied = permissions ? { permissions: {}, scope: 'turn' } : { decision: 'decline' };
       // Other clients can own a turn on the shared socket. Leave their decisions to them.
-      if (
-        !params?.turnId ||
-        !params.threadId ||
-        !(
-          this.active.get(params.threadId)?.id === params.turnId ||
-          this.starting.has(params.threadId)
-        )
-      )
-        return;
-      if (!this.confirmApproval) return denied;
-      if (params.availableDecisions && !params.availableDecisions.includes('accept'))
-        return { decision: 'cancel' };
-      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+      if (!params?.turnId || !params.threadId || pending.has(id)) return;
+      const taskId = agentTaskId(this.id, params.threadId);
+      const turnId = `${taskId}:${params.turnId}`;
       const controller = new AbortController();
-      pending.set(id, { turn: params.turnId, controller });
+      pending.set(id, { thread: params.threadId, turn: params.turnId, controller });
+      let release: (() => void) | undefined;
       try {
+        const starting = this.submitting.get(params.threadId);
+        if (starting) await starting.catch(() => undefined);
+        if (controller.signal.aborted || this.active.get(params.threadId)?.id !== params.turnId)
+          return;
+        check();
+        if (input) {
+          const answers = await this.nativeRequests?.ask(
+            taskId,
+            turnId,
+            id,
+            codexQuestions(params.questions),
+            controller.signal,
+            check,
+          );
+          if (controller.signal.aborted) return;
+          return {
+            answers: Object.fromEntries(
+              Array.from(answers ?? [], ([key, answer]) => [key, { answers: [answer] }]),
+            ),
+          };
+        }
+        if (!this.confirmApproval) return denied;
+        if (params.availableDecisions && !params.availableDecisions.includes('accept'))
+          return { decision: 'cancel' };
+        release = this.nativeRequests?.approval(taskId, turnId, id, controller.signal);
         const allowed = await this.confirmApproval({
-          taskId: agentTaskId(this.id, params.threadId),
-          turnId: `${agentTaskId(this.id, params.threadId)}:${params.turnId}`,
+          taskId,
+          turnId,
           reason: typeof params.reason === 'string' ? params.reason : undefined,
           title: t('codexExecutor'),
           message: permissions
@@ -340,64 +545,81 @@ export class CodexAdapter implements AgentAdapter {
             }
           : { decision: 'accept' };
       } catch {
+        if (input) return controller.signal.aborted ? undefined : { answers: {} };
         return controller.signal.aborted
           ? undefined
           : permissions
             ? { permissions: {}, scope: 'turn' }
             : { decision: 'cancel' };
       } finally {
-        pending.delete(id);
+        release?.();
+        if (pending.get(id)?.controller === controller) pending.delete(id);
       }
     };
   }
   private env: NodeJS.ProcessEnv;
-  async status() {
-    if (!this.binary)
-      for (const candidate of this.candidates) {
-        if (
-          !(await access(candidate).then(
-            () => true,
-            () => false,
-          ))
-        )
-          continue;
-        if (process.platform === 'win32' && path.extname(candidate).toLowerCase() === '.cmd') {
-          // pnpm puts project shims in node_modules/.bin, older global shims sit beside node_modules.
-          const bin = path.dirname(candidate);
-          const npmModules =
-            path.basename(bin) === '.bin' ? path.dirname(bin) : path.join(bin, 'node_modules');
-          const launcher = path.join(npmModules, '@openai', 'codex');
-          const platformPackage = `codex-win32-${process.arch}`;
-          const target =
-            process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
-          for (const binary of [
-            path.join(launcher, 'node_modules', '@openai', platformPackage),
-            path.join(npmModules, '@openai', platformPackage),
-            launcher,
-          ].flatMap((packageRoot) =>
-            ['bin', 'codex'].map((layout) =>
-              path.join(packageRoot, 'vendor', target, layout, 'codex.exe'),
-            ),
-          )) {
-            if (
-              await access(binary).then(
-                () => true,
-                () => false,
-              )
-            ) {
-              this.binary = binary;
-              break;
-            }
+  private async findBinary(directory?: string) {
+    const candidates = directory
+      ? [
+          path.join(
+            directory,
+            'node_modules/.bin',
+            process.platform === 'win32' ? 'codex.cmd' : 'codex',
+          ),
+          // Older desktop releases installed a standalone launcher.
+          path.join(directory, process.platform === 'win32' ? 'codex.cmd' : 'bin/codex'),
+        ]
+      : this.candidates;
+    for (const candidate of candidates) {
+      if (
+        !(await access(candidate).then(
+          () => true,
+          () => false,
+        ))
+      )
+        continue;
+      if (process.platform === 'win32' && path.extname(candidate).toLowerCase() === '.cmd') {
+        // pnpm puts project shims in node_modules/.bin, older global shims sit beside node_modules.
+        const bin = path.dirname(candidate);
+        const npmModules =
+          path.basename(bin) === '.bin' ? path.dirname(bin) : path.join(bin, 'node_modules');
+        const launcher = path.join(npmModules, '@openai', 'codex');
+        const platformPackage = `codex-win32-${process.arch}`;
+        const target =
+          process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+        for (const binary of [
+          path.join(launcher, 'node_modules', '@openai', platformPackage),
+          path.join(npmModules, '@openai', platformPackage),
+          launcher,
+        ].flatMap((packageRoot) =>
+          ['bin', 'codex'].map((layout) =>
+            path.join(packageRoot, 'vendor', target, layout, 'codex.exe'),
+          ),
+        )) {
+          if (
+            await access(binary).then(
+              () => true,
+              () => false,
+            )
+          ) {
+            return { program: binary, args: [], env: this.env };
           }
-          if (!this.binary) continue;
-        } else this.binary = candidate;
-        break;
-      }
+        }
+      } else return { program: candidate, args: [], env: this.env };
+    }
+  }
+  async status() {
+    if (!this.binary || this.standalone) {
+      const { command, source, executable } = await this.cli.lookup();
+      this.binary = command?.program ?? '';
+      // A user-selected binary must not silently connect to a different running CLI.
+      this.standalone = source === 'managed' || !!executable;
+    }
     return {
       id: this.id,
       name: this.name,
       available: !!this.binary,
-      canExecute: this.allowExec() && this.permissionMode() === 'full-access',
+      canExecute: !!this.binary && this.allowExec() && this.permissionMode() === 'full-access',
       capabilities: {
         attachments: 'image' as const,
         models: true,
@@ -438,7 +660,9 @@ export class CodexAdapter implements AgentAdapter {
       );
       const owner = process.getuid?.();
       const resolved =
-        owner === undefined ? undefined : await realpath(socket).catch(() => undefined);
+        this.standalone || owner === undefined
+          ? undefined
+          : await realpath(socket).catch(() => undefined);
       const file = resolved ? await stat(resolved).catch(() => undefined) : undefined;
       const shared =
         resolved &&
@@ -450,11 +674,7 @@ export class CodexAdapter implements AgentAdapter {
           () => false,
         ));
       if (!shared) this.rpc.start(this.binary, ['app-server'], this.env);
-      await this.rpc.request('initialize', {
-        clientInfo: { name: 'town_work', title: 'Town Work', version: '1.0.0' },
-        capabilities: { experimentalApi: true },
-      });
-      this.rpc.notify('initialized');
+      await initializeCodex(this.rpc);
     })().catch((error) => {
       this.connecting = undefined;
       this.rpc.close();
@@ -656,7 +876,11 @@ export class CodexAdapter implements AgentAdapter {
           directories.set(key, project);
           projects.push(project);
         }
-        return this.threadTask(thread, selectedIds.has(thread.id), projectId);
+        return this.threadTask(
+          thread,
+          selectedIds.has(thread.id) ? 'summary' : 'listed',
+          projectId,
+        );
       }),
     );
     return { projects, tasks };
@@ -666,31 +890,31 @@ export class CodexAdapter implements AgentAdapter {
     const tasks = await Promise.allSettled(
       [...ids].map(async (threadId) => {
         const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId });
-        if (thread.id === threadId) return this.threadTask(thread, true);
+        if (thread.id === threadId) return this.threadTask(thread, 'direct');
       }),
     );
     return tasks.flatMap((task) => (task.status === 'fulfilled' && task.value ? [task.value] : []));
   }
   private async threadTask(
     thread: Thread,
-    selected: boolean,
+    mode: 'listed' | 'summary' | 'direct',
     projectId?: string,
   ): Promise<SceneTask> {
     const previous = this.summaries.get(thread.id);
     if (
-      selected &&
+      mode !== 'listed' &&
       !this.active.has(thread.id) &&
-      (previous?.updatedAt !== thread.updatedAt ||
+      (!previous ||
+        previous.updatedAt !== thread.updatedAt ||
         previous.status === 'running' ||
         previous.status === 'unknown')
     ) {
-      const page = await this.rpc.request<{ data: Turn[] }>('thread/turns/list', {
-        threadId: thread.id,
-        limit: 1,
-        sortDirection: 'desc',
-        ...(this.projectAPI !== false && { itemsView: 'notLoaded' }),
+      const turns = await this.readTurns(thread, true).catch((error) => {
+        // An unreadable journal affects one row. Direct checks must still report failure.
+        if (mode === 'direct') throw error;
+        return [];
       });
-      const turn = page.data[0];
+      const turn = turns.at(-1);
       this.summaries.set(thread.id, {
         updatedAt: thread.updatedAt,
         status: codexTurnStatus(turn, thread.status.type),
@@ -703,6 +927,22 @@ export class CodexAdapter implements AgentAdapter {
       this.active.get(thread.id)?.id ||
       (summary?.status === 'running' ? summary.turnId : undefined);
     const latest = active ?? summary?.turnId;
+    const local = this.active.get(thread.id);
+    const activeTurnId = active ? `${id}:${active}` : undefined;
+    let waiting = activeTurnId
+      ? (this.nativeRequests?.waiting(id, activeTurnId) ?? local?.child)
+      : undefined;
+    // A request owned by another client is observable, but has no local answer channel.
+    const flag = thread.status.activeFlags?.find(
+      (flag) => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput',
+    );
+    if (!waiting && activeTurnId && flag)
+      waiting = {
+        kind: flag === 'waitingOnApproval' ? 'approval' : 'input',
+        turnId: activeTurnId,
+        requestId: flag,
+        since: thread.updatedAt * 1000,
+      };
     return {
       id,
       executor: this.id,
@@ -714,8 +954,10 @@ export class CodexAdapter implements AgentAdapter {
       nativeOpen: { label: t('openInCodex') },
       brief: thread.name || thread.preview || t('newCodexChat'),
       createdAt: thread.updatedAt * 1000,
-      activeTurnId: active ? `${id}:${active}` : undefined,
-      runPolicy: this.active.get(thread.id)?.runPolicy,
+      activeTurnId,
+      waiting,
+      lastActivityAt: local?.lastActivityAt,
+      runPolicy: local?.runPolicy,
       latestTurnId: latest ? `${id}:${latest}` : undefined,
       status:
         this.active.has(thread.id) || thread.status.type === 'active'
@@ -728,19 +970,18 @@ export class CodexAdapter implements AgentAdapter {
   async nativeSessionLaunch(threadId: string) {
     return { kind: 'codex' as const, threadId };
   }
-  async read(id: string) {
-    await this.connectRPC();
-    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
+  private async readTurns(thread: Thread, latestOnly: boolean) {
+    const id = thread.id;
     const turns: Turn[] = [];
     let cursor: string | null = null;
     do {
       const page: { data: Turn[]; nextCursor: string | null } = await this.rpc
         .request<{ data: Turn[]; nextCursor: string | null }>('thread/turns/list', {
           threadId: id,
-          limit: 100,
-          sortDirection: 'asc',
-          cursor,
-          ...(this.projectAPI !== false && { itemsView: 'full' }),
+          limit: latestOnly ? 1 : 100,
+          sortDirection: latestOnly ? 'desc' : 'asc',
+          ...(!latestOnly && { cursor }),
+          ...(this.projectAPI !== false && { itemsView: latestOnly ? 'notLoaded' : 'full' }),
         })
         .catch(async (error) => {
           if (
@@ -766,8 +1007,23 @@ export class CodexAdapter implements AgentAdapter {
         });
       turns.push(...page.data);
       cursor = page.nextCursor;
-    } while (cursor);
+    } while (!latestOnly && cursor);
+    return turns;
+  }
+  async read(id: string) {
+    await this.connectRPC();
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
+    const turns = await this.readTurns(thread, false);
     const active = this.active.get(id);
+    const summary = this.summaries.get(id);
+    // Two external turns may share updatedAt. Recheck a stale list entry on the next scan.
+    if (
+      !active &&
+      summary &&
+      summary.updatedAt === thread.updatedAt &&
+      summary.turnId !== turns.at(-1)?.id
+    )
+      this.summaries.delete(id);
     if (active) {
       const latest = turns.at(-1);
       if (latest?.id !== active.id) turns.push(active);
@@ -775,7 +1031,12 @@ export class CodexAdapter implements AgentAdapter {
         latest.status = 'inProgress';
     }
     const detail = codexDetail({ ...thread, turns });
-    if (active) detail.turns!.at(-1)!.task.runPolicy = active.runPolicy;
+    if (active) {
+      const task = detail.turns!.at(-1)!.task;
+      task.runPolicy = active.runPolicy;
+      task.waiting = this.nativeRequests?.waiting(detail.taskId, task.id) ?? active.child;
+      task.lastActivityAt = active.lastActivityAt;
+    }
     return detail;
   }
   async reconcileDetached(id: string) {
@@ -890,16 +1151,22 @@ export class CodexAdapter implements AgentAdapter {
     if (permission !== this.permission()) throw new AgentError(t('codexApprovalUnavailable'), 409);
     const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = codexPolicy(permission);
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const result = await this.rpc.request<{ turn: Turn }>('turn/start', {
+    const submission = this.rpc.request<{ turn: Turn }>('turn/start', {
       threadId,
       input,
       approvalPolicy,
       approvalsReviewer,
       sandboxPolicy,
     });
-    if (result.turn?.status === 'inProgress')
-      this.active.set(threadId, { ...result.turn, runPolicy });
-    return { result, runPolicy };
+    this.submitting.set(threadId, submission);
+    try {
+      const result = await submission;
+      if (result.turn?.status === 'inProgress')
+        this.active.set(threadId, { ...result.turn, runPolicy });
+      return { result, runPolicy };
+    } finally {
+      this.submitting.delete(threadId);
+    }
   }
   async cancel(id: string) {
     await this.connectRPC();

@@ -4,6 +4,7 @@ import type { SceneTask } from '../subagent/tasks';
 import type { WorkSnapshot } from './types';
 import {
   workInputReceipt,
+  previousWorkInputReceipt,
   legacyWorkInputReceipt,
   legacyWorkPlanPrompt,
   workContinuationContext,
@@ -68,7 +69,7 @@ export function workTurnRequest(
 ) {
   if (!request || !item) return request;
   if (firstRunId && item.runIds.includes(firstRunId)) {
-    for (const receipt of [workInputReceipt, legacyWorkInputReceipt]) {
+    for (const receipt of [workInputReceipt, previousWorkInputReceipt, legacyWorkInputReceipt]) {
       if (request.endsWith('\n' + receipt)) {
         request = request.slice(0, -receipt.length - 1);
         break;
@@ -130,9 +131,13 @@ export function workThreads(tasks: SceneTask[]) {
 
 export function workTaskList(
   snapshot:
-    Pick<WorkSnapshot, 'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds'> | undefined,
+    | Pick<
+        WorkSnapshot,
+        'items' | 'hiddenProjectSessionIds' | 'removedItemRunIds' | 'importedTaskIds'
+      >
+    | undefined,
   threads: ReturnType<typeof workThreads>,
-  includeNativeSessions = false,
+  scope: 'tasks' | 'project' | 'running' = 'tasks',
 ): WorkItem[] {
   const items = snapshot?.items || [];
   const hidden = new Set([
@@ -140,17 +145,32 @@ export function workTaskList(
     ...(snapshot?.hiddenProjectSessionIds || []),
     ...(snapshot?.removedItemRunIds || []),
   ]);
+  // Portal names both standalone sessions and reserved task launches work-<uuid>.
+  // Keep a launch out of the live list until its owner has received the run ID.
+  const reserved = new Set<string>();
+  if (scope === 'running') {
+    for (const id of snapshot?.importedTaskIds ?? []) hidden.add(id);
+    for (const item of items) {
+      const launch = item.launches?.at(-1);
+      if (launch?.recovery && (launch.status === 'starting' || launch.status === 'unconfirmed'))
+        reserved.add('work-' + launch.recovery.key);
+    }
+  }
   const directTasks: WorkItem[] = [];
   for (const thread of threads) {
-    const native = includeNativeSessions && thread.id.startsWith('agent_');
+    const latest = thread.tasks.at(-1)!;
+    if (scope === 'running' && latest.status !== 'running') continue;
+    const native = scope !== 'tasks' && thread.id.startsWith('agent_');
     if (
       (!native && !thread.id.startsWith('sub_')) ||
       thread.tasks.some((task) => hidden.has(task.id))
     )
       continue;
     const root = thread.tasks.find((task) => task.id === thread.id)!;
-    if (!native && (!root.sceneId || workLaunchSession.test(root.session || ''))) continue;
-    const latest = thread.tasks.at(-1)!;
+    const session = root.session || '';
+    if (scope === 'running') {
+      if (!root.sceneId || reserved.has(session)) continue;
+    } else if (!native && (!root.sceneId || workLaunchSession.test(session))) continue;
     const description = root.userMessage || root.brief || '';
     directTasks.push({
       id: root.id,
@@ -159,7 +179,7 @@ export function workTaskList(
       description,
       stage: workSessionStages[latest.status],
       projectId: root.projectId || '',
-      executor: root.executor || 'internal',
+      executor: root.runtimeExecutor || root.executor || 'internal',
       sourceSceneId: root.sceneId,
       createdAt: root.createdAt,
       updatedAt: latest.endedAt || latest.createdAt,

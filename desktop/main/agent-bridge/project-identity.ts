@@ -3,6 +3,22 @@ import path from 'node:path';
 import { workDirectoryKey } from '../../shared/work/domain';
 import type { WorkProject } from '../../shared/work/types';
 
+/** Keep selection independent for each agent. Work merges equal directories after import. */
+export function historyProject(
+  executor: string,
+  directory: string,
+  createdAt: number,
+): WorkProject {
+  const key = createHash('sha256').update(workDirectoryKey(directory)).digest('hex').slice(0, 32);
+  return {
+    id: executor + '_project_' + key,
+    executor,
+    directory,
+    name: path.basename(directory) || directory,
+    createdAt,
+  };
+}
+
 export function codexDirectoryProjectId(directory: string) {
   return (
     'codex_project_cwd_' +

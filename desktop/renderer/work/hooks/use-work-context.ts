@@ -43,7 +43,7 @@ export function useWorkContext(
   );
   const contextCount = !work.snapshot
     ? undefined
-    : taskOverview
+    : taskOverview || work.panel === 'running'
       ? taskCount
       : goalView
         ? goalDetails

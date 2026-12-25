@@ -4,7 +4,9 @@ import { workPageLimit } from '../../shared/work/location';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import {
   beingReviewState,
+  workReviewFollowUpAt,
   workItemSignal,
+  workAttentionCheck,
   workInputs,
   workDispatchStatus,
   workRunExecution,
@@ -12,6 +14,7 @@ import {
   workAcceptedDelivery,
   workLatestDelivery,
   type WorkBlocker,
+  type WorkInputRequest,
   type WorkItem,
   type WorkResult,
 } from '../../shared/work/domain';
@@ -88,6 +91,15 @@ export function workReadLog(steps: SubagentStep[]) {
   });
 }
 
+export function executorAttention(input: WorkInputRequest) {
+  const { prompt, options } = input.questions[0];
+  return {
+    kind: 'answer_executor' as const,
+    id: input.id,
+    reason: workReadExcerpt([prompt, ...options].join('\n'), 200),
+  };
+}
+
 export function workReadTask(
   item: WorkItem,
   tasks: Map<string, SceneTask>,
@@ -100,24 +112,35 @@ export function workReadTask(
   const active = item.stage === 'in_progress' && item.activeRun;
   const dispatch = workDispatchStatus(item);
   const queued = dispatch === 'queued';
-  const signal = workItemSignal(blocker ? { ...item, reason: blocker.reason } : item, items);
-  const review = beingReviewState(item);
+  const signal = workItemSignal(
+    blocker ? { ...item, reason: blocker.reason, inputRequest: blocker.inputRequest } : item,
+    items,
+  );
+  const review = beingReviewState(item, items);
   const answered = workRunQuestions(item).find((q) => q.status === 'answered');
   const awaitingDispatch = dispatch && dispatch !== 'failed';
   const latestStatus = awaitingDispatch
     ? dispatch
     : active
-      ? session?.status || 'submitted'
+      ? active.check?.kind === 'offline'
+        ? 'unknown'
+        : session?.status || 'submitted'
       : recorded?.status || session?.status || (runId ? 'unknown' : 'not_started');
   const accepted = workAcceptedDelivery(item);
   const delivery = accepted ?? workLatestDelivery(item);
-  const inputs = workInputs(item, active ? runId : (delivery?.taskId ?? runId), items);
+  const inputs = workInputs(
+    item,
+    active && item.handoff?.runId !== runId ? runId : (delivery?.taskId ?? runId),
+    items,
+  );
   const collecting =
     item.stage === 'in_progress' && latestStatus === 'done' && !recorded && !!session;
   const pendingDelivery =
     collecting || (latestStatus === 'done' && !delivery && item.stage === 'review');
   const question = item.questions?.find((question) => question.status === 'open');
   const closed = item.stage === 'done' || item.stage === 'cancelled';
+  const dependency =
+    signal?.kind === 'waiting' && !active ? workAttentionCheck(item, items) : undefined;
   const attention =
     closed || queued
       ? null
@@ -127,25 +150,47 @@ export function workReadTask(
             id: question.id,
             reason: workReadExcerpt(question.prompt, 200),
           }
-        : signal?.kind === 'check'
-          ? {
-              kind: 'check_dispatch' as const,
-              id: item.launches?.at(-1)?.id,
-              reason: workReadExcerpt(signal.detail, 200),
-            }
-          : blocker || item.stage === 'blocked'
+        : blocker?.inputRequest
+          ? executorAttention(blocker.inputRequest)
+          : active && active.check
             ? {
-                kind: 'inspect_blocker' as const,
-                id: blocker?.id,
-                reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+                kind: 'check_run' as const,
+                id: active.taskId,
+                reason: workReadExcerpt(signal?.detail, 200),
               }
-            : signal?.kind === 'reviewing'
-              ? null
-              : item.stage === 'review' && delivery
-                ? { kind: 'review_delivery' as const, id: delivery.resultId }
-                : pendingDelivery
-                  ? { kind: 'check_delivery' as const, id: runId }
-                  : null;
+            : signal?.kind === 'check'
+              ? {
+                  kind: 'check_dispatch' as const,
+                  id: item.launches?.at(-1)?.id,
+                  reason: workReadExcerpt(signal.detail, 200),
+                }
+              : signal?.kind === 'waiting' && recorded?.progressOnly && item.stage === 'blocked'
+                ? {
+                    kind: 'continue_run' as const,
+                    id: recorded.taskId,
+                    reason: workReadExcerpt(signal.detail, 200),
+                  }
+                : blocker || item.stage === 'blocked'
+                  ? {
+                      kind: 'inspect_blocker' as const,
+                      id: blocker?.id,
+                      reason: workReadExcerpt(blocker?.reason || session?.error, 200),
+                    }
+                  : dependency?.prerequisiteId
+                    ? {
+                        kind: 'check_dependency' as const,
+                        id: dependency.prerequisiteId,
+                        reason: workReadExcerpt(dependency.reason, 200),
+                      }
+                    : review === 'sent' && delivery
+                      ? { kind: 'start_review' as const, id: delivery.resultId }
+                      : signal?.kind === 'reviewing'
+                        ? null
+                        : item.stage === 'review' && delivery
+                          ? { kind: 'review_delivery' as const, id: delivery.resultId }
+                          : pendingDelivery
+                            ? { kind: 'check_delivery' as const, id: runId }
+                            : null;
   return {
     id: item.id,
     title: workReadExcerpt(item.title, 120),
@@ -161,6 +206,8 @@ export function workReadTask(
       ...(review !== 'pending' && {
         delivered_at: item.handoff?.callback?.deliveredAt,
         started_at: item.handoff?.callback?.startedAt,
+        follow_up_at: workReviewFollowUpAt(item),
+        reminder_delivered_at: item.handoff?.callback?.followUp?.receipt?.deliveredAt,
       }),
     },
     pending_resume: answered && {
@@ -192,12 +239,26 @@ export function workReadTask(
     }),
     latest_run: {
       id: awaitingDispatch ? undefined : runId,
+      check:
+        active && active.check
+          ? {
+              kind: active.check.kind,
+              since: active.check.since,
+              turn_id: active.check.turnId,
+              child_ids: active.check.childIds,
+            }
+          : undefined,
       progress_only: !awaitingDispatch && !active ? recorded?.progressOnly : undefined,
+      no_output: !awaitingDispatch && !active ? recorded?.noOutput : undefined,
       needs_input: !awaitingDispatch && !active ? recorded?.needsInput : undefined,
       status: latestStatus,
       executor: queued
         ? 'internal'
-        : session?.executor || recorded?.executor || item.executor || undefined,
+        : session?.runtimeExecutor ||
+          session?.executor ||
+          recorded?.executor ||
+          item.executor ||
+          undefined,
       ...(recorded && !active && !dispatch && { result_id: recorded.resultId }),
     },
     delivery: delivery
@@ -221,7 +282,10 @@ export function workReadDelivery(result: WorkResult) {
     status: result.status,
     needs_input: result.needsInput,
     progress_only: result.progressOnly,
+    no_output: result.noOutput,
     at: result.at,
+    collected_at: result.collectedAt,
+    callback_ack_at: result.callbackAckAt,
     version: result.deliveryVersion,
     plan_version: result.planVersion,
     files: result.files?.length || 0,

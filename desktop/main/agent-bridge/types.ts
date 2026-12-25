@@ -1,3 +1,5 @@
+import type { ManagedCLI } from './managed-cli';
+import type { NativeRequests } from './native-requests';
 import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
@@ -47,6 +49,9 @@ export interface AgentNativeLifecycle {
 }
 /** Native IDs are adapter-owned; the bridge only namespaces them and routes operations. */
 export interface AgentAdapter {
+  nativeRequests?: NativeRequests;
+  readonly localHistory?: boolean;
+  readonly cli?: ManagedCLI;
   readonly permissionOptions?: readonly ExecutorPermission[];
   permission?: () => ExecutorPermission;
   permissionMode?: () => PermissionMode;
@@ -59,6 +64,8 @@ export interface AgentAdapter {
   models?(signal: AbortSignal): Promise<WorkModelGroup[]>;
   probe?(): Promise<WorkAgentRuntime | void>;
   list(selectedIds?: Set<string>): Promise<AgentSnapshot>;
+  /** Explicit import inventory for agents whose regular list reads only selected sessions. */
+  discover?(): Promise<AgentSnapshot>;
   /** Read known sessions without discovering projects or unrelated history. */
   selectedTasks?(ids: Set<string>): Promise<SceneTask[]>;
   read(id: string): Promise<SubagentTaskDetail>;

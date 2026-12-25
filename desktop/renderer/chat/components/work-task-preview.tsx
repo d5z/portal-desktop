@@ -4,15 +4,16 @@ import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useContext, useState } from 'react';
 import { LocalFileAction, LocalFilePreviewOpen } from '../../shared/components/local-file-link';
-import { workTaskProgress } from '../models/work-progress';
+import { openWorkQuestion, workTaskProgress } from '../models/work-progress';
 import { workStages, type WorkStage } from '../../../shared/work/domain';
 import { beingTaskActions } from '../../../shared/work/view';
-import { agvExecutor } from '../../../shared/work/executor';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { WorkQuestionCard, type QuestionAction } from '../../shared/components/work-question';
+import { WorkInputForm } from '../../shared/components/work-input-form';
 import { Markdown } from '../../shared/components/markdown';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { Dialog } from '../../shared/components/dialog';
+import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import styles from '../../shared/components/work-plan.module.scss';
 
@@ -28,7 +29,10 @@ const nextAction = localized((): Record<WorkStage, string> => ({
 
 export function WorkTaskPreview({
   task,
+  answerInput,
   answerQuestion,
+  delegateChoice,
+  workChoiceSent,
   acceptDelivery,
   close,
   openWork,
@@ -42,6 +46,9 @@ export function WorkTaskPreview({
   discuss?: (note: string) => void;
   openSource?: () => Promise<void>;
   unavailable?: boolean;
+  answerInput: (requestId: string, answers: string[]) => Promise<void>;
+  delegateChoice: (requestId: string) => Promise<void>;
+  workChoiceSent?: (id: string) => boolean;
   answerQuestion: (id: string, action: QuestionAction, answer?: string) => Promise<void>;
   acceptDelivery: (resultId: string) => Promise<void>;
   task: WorkTaskOverview;
@@ -53,12 +60,15 @@ export function WorkTaskPreview({
   // the file is open, then restore its dialog and any unsent review notes.
   const previewOpen = useContext(LocalFilePreviewOpen);
   const isGoal = task.id.startsWith('goal_');
-  const { result, prerequisiteId } = task;
-  const [note, setNote] = useState('');
+  const { inputRequest, result, prerequisiteId } = task;
+  const asking = !!openWorkQuestion(task);
+  const context = [task.project, task.parent].filter(Boolean).join(' / ');
+  const [note, setNote] = useState<string>();
+  const noteCollapsed = asking && note === undefined;
   const [pending, setPending] = useState<'send' | 'accept'>();
   const [error, setError] = useState('');
   const sending = !!pending;
-  const message = note.trim();
+  const message = note?.trim() ?? '';
   const progress = workTaskProgress(task);
   const { state } = progress;
   const blocked = state?.kind === 'blocked';
@@ -111,55 +121,61 @@ export function WorkTaskPreview({
     >
       <header className={styles.previewHeader}>
         <div className={styles.previewIdentity}>
-          <span className={styles.state} data-stage={task.stage}>
-            {isGoal ? workStages[task.stage] : progress.status}
-          </span>
-          <h2>{task.title}</h2>
-          {(task.project || task.parent || task.executor) && (
-            <div className={styles.previewMeta}>
-              {(task.project || task.parent) && (
-                <span>{[task.project, task.parent].filter(Boolean).join(' / ')}</span>
-              )}
-              {task.executor && (
-                <span>
-                  {commonText('executor')}{' '}
-                  {{
-                    internal: t('builtInSubagent'),
-                    codex: 'Codex',
-                    deepseek: 'DeepSeek Harness',
-                    [agvExecutor.id]: agvExecutor.name,
-                  }[task.executor] || task.executor}
-                </span>
-              )}
-            </div>
-          )}
+          <h2 title={task.title}>{task.title}</h2>
+          <div className={styles.previewMeta}>
+            <span className={styles.state} data-stage={asking ? undefined : task.stage}>
+              {isGoal ? workStages[task.stage] : progress.status}
+            </span>
+            {progress.executor && (
+              <span title={commonText('executor') + ' ' + progress.executor}>
+                {progress.executor}
+              </span>
+            )}
+            {context && <span title={context}>{context}</span>}
+          </div>
         </div>
-        <button
+        <IconButton
           className={styles.previewButton}
-          type="button"
-          aria-label={isGoal ? t('closeGoalPreview') : t('closeTaskPreview')}
+          label={isGoal ? t('closeGoalPreview') : t('closeTaskPreview')}
           disabled={sending}
           onClick={close}
         >
           <Icon name="chat-close" width="16" height="16" />
-        </button>
+        </IconButton>
       </header>
       <div className={styles.previewBody}>
         {unavailable && <p role="status">{t('cachedTasks')}</p>}
         {(state?.kind === 'queued' || (state?.kind === 'check' && !task.decision)) && (
           <p role="status">{state.detail}</p>
         )}
-        {task.execution?.runPolicy && <WorkRunPolicyDetails policy={task.execution.runPolicy} />}
+        {task.execution?.check && state?.kind === 'waiting' && (
+          <p role="status">{task.execution.check}</p>
+        )}
         {task.waitingFor && <p>{task.waitingFor}</p>}
+        {inputRequest && (
+          <WorkInputForm
+            key={inputRequest.id}
+            request={inputRequest}
+            choose={() => delegateChoice(inputRequest.id)}
+            delegated={workChoiceSent?.(inputRequest.id)}
+            readOnly={unavailable || task.stage !== 'blocked'}
+            submit={(answers) => answerInput(inputRequest.id, answers)}
+          />
+        )}
         {task.questions?.map((question) => (
           <WorkQuestionCard
             key={question.id}
             question={question}
-            closed={unavailable || task.stage === 'done' || task.stage === 'cancelled'}
+            choose={() => delegateChoice(question.id)}
+            delegated={workChoiceSent?.(question.id)}
+            inline={question.status === 'open'}
+            readOnly={unavailable}
+            closed={task.stage === 'done' || task.stage === 'cancelled'}
             submit={(action, answer) => answerQuestion(question.id, action, answer)}
           />
         ))}
-        {task.decision && (
+        {task.execution?.runPolicy && <WorkRunPolicyDetails policy={task.execution.runPolicy} />}
+        {!inputRequest && task.decision && (
           <section>
             <h3 className={styles.previewLabel}>{t('decisionNeeded')}</h3>
             <p>{task.decision}</p>
@@ -240,47 +256,66 @@ export function WorkTaskPreview({
             <p>{task.description}</p>
           </details>
         )}
-        <div className={styles.followUp}>
-          <div className={styles.previewLinks}>
+        {!noteCollapsed && (
+          <div className={styles.followUp}>
             <label htmlFor="work-preview-note">
-              {isGoal ? t('addGoalRequirements') : commonText('additionalNotes')}
+              {asking
+                ? t('notesForBeing')
+                : isGoal
+                  ? t('addGoalRequirements')
+                  : commonText('additionalNotes')}
             </label>
-            {discuss && (
-              <button
+            <textarea
+              id="work-preview-note"
+              aria-label={t('notesForBeing')}
+              autoFocus={asking && note === ''}
+              rows={2}
+              placeholder={t('tellBeingWhatToDoNext')}
+              value={note ?? ''}
+              disabled={sending}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </div>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <footer className={styles.previewActions} data-question={asking || undefined}>
+        {(noteCollapsed || discuss || openSource) && (
+          <div className={styles.previewLinks}>
+            {noteCollapsed && (
+              <IconButton
                 className={styles.previewButton}
-                type="button"
+                label={t('notesForBeing')}
+                disabled={sending}
+                onClick={() => setNote('')}
+              >
+                <Icon name="chat-edit" width="16" height="16" />
+              </IconButton>
+            )}
+            {discuss && (
+              <IconButton
+                className={styles.previewButton}
+                label={t('continueDiscussion')}
                 disabled={sending}
                 onClick={() => discuss(message)}
               >
-                {t('continueDiscussion')}
-              </button>
+                <Icon name="lucide-message-circle" width="16" height="16" />
+              </IconButton>
             )}
             {openSource && (
-              <button
+              <IconButton
                 className={styles.previewButton}
-                type="button"
+                label={t('viewOriginalMessage')}
                 disabled={sending}
                 onClick={() =>
                   void openSource().catch((reason) => setError((reason as Error).message))
                 }
               >
-                {t('viewOriginalMessage')}
-              </button>
+                <Icon name="chat-history" width="16" height="16" />
+              </IconButton>
             )}
           </div>
-          <textarea
-            id="work-preview-note"
-            aria-label={t('notesForBeing')}
-            rows={2}
-            placeholder={t('tellBeingWhatToDoNext')}
-            value={note}
-            disabled={sending}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </div>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <footer className={styles.previewActions}>
+        )}
         {review && openDelivery && !outdated ? (
           <button
             className={
@@ -310,6 +345,7 @@ export function WorkTaskPreview({
               : outdated
                 ? t('reviewAgainstCurrentRequirements')
                 : t('openInWork')}
+            {asking && <Icon name="chat-external-link" width="13" height="13" />}
           </button>
         )}
         {!message && (blocked || state?.kind === 'waiting') && prerequisiteId && (

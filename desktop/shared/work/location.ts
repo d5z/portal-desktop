@@ -23,7 +23,7 @@ export function workResultFileResource(value: unknown): string | undefined {
   if (workResultPath.exec(path)?.[2] !== undefined) return path.slice('/api/work/'.length);
 }
 
-const projectId = /^(?:proj_|codex_project_|deepseek_project_)[A-Za-z0-9_-]{1,160}$/;
+const projectId = /^(?:proj_|(?:codex|deepseek|claude|gemini|agv)_project_)[A-Za-z0-9_-]{1,160}$/;
 export const isWorkProjectId = (id: string) => projectId.test(id);
 
 export function workLocation(

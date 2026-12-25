@@ -198,7 +198,11 @@ export const messages = {
   },
   recentResults: { en: 'Latest 200', zh: '最近 200' },
   matchCount: { en: 'Matches: {value}', zh: '{value} 条匹配消息' },
-  executors: { en: 'Executors', zh: '执行器连接' },
+  executors: { en: 'Agents', zh: '智能体' },
+  agentKeywords: {
+    en: 'Executor connections CLI install update sign in permissions command',
+    zh: '执行器连接 CLI 安装 更新 升级 登录 权限 终端 命令 模型',
+  },
   models: { en: 'Models', zh: '模型' },
   appearanceReading: { en: 'Appearance & reading', zh: '外观与阅读' },
   keyboardShortcuts: { en: 'Keyboard shortcuts', zh: '键盘快捷键' },
@@ -594,6 +598,10 @@ export const messages = {
   beingChatChangedAddTheDraft: {
     en: 'Being chat changed. Add the draft again.',
     zh: 'Being 对话已切换，请重新加入草稿。',
+  },
+  workChoiceChatUnavailable: {
+    en: 'The original chat is unavailable. Your request was not sent.',
+    zh: '原对话不可用，未发送请求。',
   },
   skydiveChatChanged: {
     en: 'The conversation changed. The being-skydive summary was not sent.',

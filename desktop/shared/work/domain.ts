@@ -105,6 +105,28 @@ export interface WorkCallbackReceipt {
   retryAt?: number;
 }
 
+export interface WorkRunCheck {
+  kind: 'input' | 'approval' | 'child' | 'silent' | 'offline';
+  since: number;
+  turnId?: string;
+  requestId?: string;
+  childIds?: string[];
+  callback?: WorkCallbackReceipt;
+}
+
+/** A turn that ended by asking for input. Its answers continue the original session together. */
+export interface WorkInputQuestion {
+  prompt: string;
+  options: string[];
+  descriptions?: string[];
+  multiSelect?: boolean;
+}
+
+export interface WorkInputRequest {
+  id: string;
+  questions: WorkInputQuestion[];
+}
+
 export interface WorkQuestion {
   id: string;
   prompt: string;
@@ -117,6 +139,14 @@ export interface WorkQuestion {
     submittedAt?: number;
     callback?: WorkCallbackReceipt;
     resumedTaskId?: string;
+    native?: {
+      turnId: string;
+      requestId: string;
+      questionId: string;
+      optionsOnly?: true;
+      descriptions?: string[];
+      expired?: true;
+    };
   };
 }
 
@@ -220,6 +250,8 @@ export interface WorkRecentArtifact {
   deliveryVersion?: number;
 }
 export interface WorkExecutionVersion {
+  /** Native sessions can report an earlier turn after its successor. */
+  submittedAt?: number;
   runPolicy?: import('./executor').WorkRunPolicy;
   resultId: string;
   /** Adding a file revises the delivery without running its executor again. */
@@ -232,6 +264,7 @@ export interface WorkExecutionVersion {
   goalRevision?: WorkGoalRevision;
   needsInput?: true;
   progressOnly?: true;
+  noOutput?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
   reviews?: WorkCriterionReview[];
@@ -322,6 +355,7 @@ export interface WorkItem extends WorkItemFields {
   latestCallback?: WorkResult['portalCallback'];
   /** Derived from the open blocker when reading a snapshot. */
   reason?: string;
+  inputRequest?: WorkInputRequest;
   workspace?: { directory: string; branch: string };
   sourceSceneId?: string;
   chatSource?: WorkChatSource;
@@ -334,7 +368,7 @@ export interface WorkItem extends WorkItemFields {
   notes: { text: string; at: number }[];
   questions?: WorkQuestion[];
   assignee?: WorkAssignee;
-  stageHistory?: { from: WorkStage; to: WorkStage; at: number }[];
+  stageHistory?: { from: WorkStage; to: WorkStage; at: number; usedEarlierInputs?: boolean }[];
   planHistory?: WorkPlanVersion[];
   runPlans?: Record<string, number>;
   runGoals?: Record<string, WorkGoalRevision>;
@@ -354,11 +388,21 @@ export interface WorkItem extends WorkItemFields {
   };
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
-  activeRun?: { taskId: string; submittedAt?: number };
+  activeRun?: { taskId: string; submittedAt?: number; check?: WorkRunCheck; idleSince?: number };
   handoff?: WorkRule & {
     kind: 'review';
     requireHumanAcceptance?: boolean;
-    callback?: WorkCallbackReceipt & { resultId: string; deliveredAt?: number; startedAt?: number };
+    callback?: WorkCallbackReceipt & {
+      resultId: string;
+      deliveredAt?: number;
+      startedAt?: number;
+      followUp?: {
+        planVersion: number;
+        dueAt: number;
+        closedAt?: number;
+        receipt?: WorkCallbackReceipt & { deliveredAt?: number };
+      };
+    };
   };
   projectHandoffDisabled?: boolean;
   workflow?: {
@@ -380,6 +424,8 @@ export function workRunOwner(items: readonly WorkItem[], taskId: string) {
 }
 
 export interface WorkAttentionEntry {
+  inputRequest?: WorkInputRequest;
+  check?: { reason: string; prerequisiteId?: string };
   id: string;
   title: string;
   stage: WorkStage;
@@ -410,9 +456,9 @@ export function workRunScene(
 }
 
 export function workAwaitingContinuation(
-  run?: Pick<WorkExecutionVersion, 'needsInput' | 'progressOnly'>,
+  run?: Pick<WorkExecutionVersion, 'needsInput' | 'progressOnly' | 'noOutput'>,
 ) {
-  return !!(run?.needsInput || run?.progressOnly);
+  return !!(run?.needsInput || run?.progressOnly || run?.noOutput);
 }
 
 /** Supplements revise a delivery without running the worker or reviewer again. */
@@ -455,14 +501,17 @@ type ReviewState = Pick<
   WorkItem,
   | 'stage'
   | 'handoff'
+  | 'wakeup'
   | 'executions'
+  | 'runRoots'
+  | 'launches'
   | 'activeRun'
   | 'planHistory'
   | 'acceptedResultId'
   | 'acceptedDeliveryVersion'
 >;
 
-export function workReviewing(item: ReviewState) {
+function currentReview(item: ReviewState, items?: WorkItem[]) {
   const rule = item.handoff;
   if (!rule || rule.status === 'failed') return false;
   if (item.stage === 'in_progress') return !!item.activeRun && rule.runId === item.activeRun.taskId;
@@ -471,7 +520,10 @@ export function workReviewing(item: ReviewState) {
   if (
     !delivery ||
     delivery.reviews?.some((check) => check.verdict !== 'pass') ||
-    (delivery.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1)
+    (delivery.planVersion ?? 1) !== (item.planHistory?.at(-1)?.version ?? 1) ||
+    (rule.executor === 'being' &&
+      items &&
+      workInputs(item, delivery.taskId, items).some((input) => input.changed))
   )
     return false;
   if (rule.status === 'armed' || rule.status === 'starting') return true;
@@ -484,30 +536,54 @@ export function workReviewing(item: ReviewState) {
   return (
     rule.executor === 'being' &&
     !!rule.callback?.delivered &&
-    rule.callback.resultId === delivery.resultId
+    rule.callback.resultId === delivery.resultId &&
+    !rule.callback.followUp?.closedAt &&
+    (!rule.callback.followUp || rule.callback.followUp.planVersion === (delivery.planVersion ?? 1))
   );
 }
 
-export function beingReviewState(item: ReviewState) {
+export function workReviewFollowUpAt(item: ReviewState) {
+  const dueAt = item.handoff?.callback?.followUp?.dueAt;
+  const timer = item.wakeup;
+  return dueAt && timer?.kind === 'at' && timer.status === 'armed'
+    ? Math.max(dueAt, timer.at)
+    : dueAt;
+}
+
+export function beingReviewState(item: ReviewState, items?: WorkItem[]) {
   const rule = item.handoff;
-  if (rule?.executor !== 'being' || !workReviewing(item)) return;
+  if (rule?.executor !== 'being' || !currentReview(item, items)) return;
   const receipt = rule.callback;
   if (!receipt?.delivered || receipt.resultId !== workLatestDelivery(item)?.resultId)
     return 'pending' as const;
-  return receipt.startedAt ? ('started' as const) : ('sent' as const);
+  if (!receipt.startedAt) return 'sent' as const;
+  const dueAt = workReviewFollowUpAt(item);
+  return dueAt && dueAt <= Date.now() ? ('due' as const) : ('started' as const);
+}
+
+export function workReviewing(item: ReviewState, items?: WorkItem[]) {
+  if (item.handoff?.executor !== 'being') return currentReview(item, items);
+  const state = beingReviewState(item, items);
+  return !!state && state !== 'due';
 }
 
 export function workNeedsAttention(
-  item: ReviewState & Pick<WorkItem, 'questions' | 'reason' | 'launches'> & { reviewing?: boolean },
+  item: ReviewState &
+    Pick<WorkItem, 'questions' | 'reason'> &
+    Pick<WorkAttentionEntry, 'reviewing' | 'check'>,
   includeDeferred = false,
+  items?: WorkItem[],
 ) {
   if (item.stage === 'done' || item.stage === 'cancelled' || workQueuedLaunch(item)) return false;
   return (
-    (item.stage === 'review' && !(item.reviewing ?? workReviewing(item))) ||
+    (item.stage === 'review' && !(item.reviewing ?? workReviewing(item, items))) ||
     item.stage === 'blocked' ||
     item.reason !== undefined ||
+    !!item.check ||
     !!item.questions?.some(
-      (q) => q.status === 'open' || (includeDeferred && q.status === 'deferred'),
+      (q) =>
+        q.status === 'open' ||
+        (includeDeferred && q.status === 'deferred' && !q.resume?.native?.expired),
     )
   );
 }
@@ -530,11 +606,15 @@ export function workTaskSignal(
   reason?: string,
   waiting?: string,
   beingReview?: ReturnType<typeof beingReviewState>,
+  progressOnly?: boolean,
+  runCheck?: string,
 ) {
   if (stage === 'done' || stage === 'cancelled') return;
   if (dispatch === 'queued' && !waiting)
     return { kind: 'queued', label: t('queued'), detail: workQueueNotice() } as const;
   if (question) return { kind: 'question', label: t('awaitingReply'), detail: question } as const;
+  if (stage === 'in_progress' && runCheck)
+    return { kind: 'waiting', label: t('runNeedsCheck'), detail: runCheck } as const;
   if (dispatch === 'unconfirmed')
     return {
       kind: 'check',
@@ -547,6 +627,8 @@ export function workTaskSignal(
       label: dispatch === 'starting' ? t('starting') : t('scheduling'),
       detail: undefined,
     } as const;
+  if (stage === 'blocked' && progressOnly && !dispatch)
+    return { kind: 'waiting', label: t('awaitingContinuation'), detail: reason } as const;
   if (stage === 'blocked' || reason || dispatch === 'failed')
     return {
       kind: 'blocked',
@@ -574,13 +656,31 @@ export function workItemSignal(item: WorkItem, items: WorkItem[], attention?: Wo
   return workTaskSignal(
     item.stage,
     workDispatchStatus(item),
-    workReviewing(item),
-    (item.questions ?? attention?.questions)?.find((question) => question.status === 'open')
-      ?.prompt,
+    workReviewing(item, items),
+    (item.inputRequest ?? attention?.inputRequest)?.questions[0]?.prompt ||
+      (item.questions ?? attention?.questions)?.find((question) => question.status === 'open')
+        ?.prompt,
     item.reason ?? attention?.reason,
     workPendingDependency(item, items),
-    beingReviewState(item),
+    beingReviewState(item, items),
+    item.executions?.at(-1)?.progressOnly,
+    item.activeRun?.check && workRunCheckReason(item.activeRun.check),
   );
+}
+
+export function workRunCheckReason(check: WorkRunCheck) {
+  switch (check.kind) {
+    case 'approval':
+      return t('runWaitingApproval');
+    case 'input':
+      return t('runWaitingInput');
+    case 'child':
+      return t('runWaitingChild');
+    case 'silent':
+      return t('runQuiet');
+    case 'offline':
+      return t('runTurnMissing');
+  }
 }
 
 // A preview only. Actual dispatch still checks capacity, blockers and the saved rule.
@@ -617,14 +717,39 @@ export function workAcceptanceNotice(id: string, items: WorkItem[]) {
   return next && t('afterAcceptance', { titles: next.map((row) => row.title).join(listSeparator) });
 }
 
-export function workAttentionItems(items: WorkItem[]) {
+export function workAttentionCheck(item: WorkItem, items: WorkItem[]): WorkAttentionEntry['check'] {
+  if (item.stage === 'done' || item.stage === 'cancelled') return;
+  if (workDispatchStatus(item) === 'unconfirmed') return { reason: t('checkOriginalReceipt') };
+  const check = item.activeRun?.check;
+  if (check && item.stage === 'in_progress') {
+    if (
+      check.kind === 'input' &&
+      item.questions?.some(
+        (q) => q.resume?.native && !q.resume.native.expired && q.status !== 'answered',
+      )
+    )
+      return;
+    return { reason: workRunCheckReason(check) };
+  }
+  if (!item.runIds.length) {
+    const cancelled = workPrerequisites(item, items).find((row) => row.stage === 'cancelled');
+    if (cancelled)
+      return {
+        reason: t('dependencyCancelled', { title: cancelled.title }),
+        prerequisiteId: cancelled.id,
+      };
+  }
+}
+
+export function workAttentionItems(items: (WorkItem & Pick<WorkAttentionEntry, 'check'>)[]) {
   const effects = workAcceptanceEffects(items);
   const priority = (item: WorkItem) =>
     item.questions?.some((q) => q.status === 'open')
       ? Infinity
       : (effects.get(item.id)?.length ?? 0);
   return items
-    .filter((item) => workNeedsAttention(item, true))
+    .map((item) => ({ ...item, check: item.check ?? workAttentionCheck(item, items) }))
+    .filter((item) => workNeedsAttention(item, true, items))
     .sort((a, b) => priority(b) - priority(a) || b.updatedAt - a.updatedAt);
 }
 
@@ -648,6 +773,8 @@ export function workDependencyWait(item: WorkItem, items: WorkItem[]): string | 
   const ids = workDependencyIds(item);
   const rows = workPrerequisites(item, items);
   if (ids.some((id) => !rows.some((row) => row.id === id))) return t('dependencyRemoved');
+  const cancelled = rows.find((row) => row.stage === 'cancelled');
+  if (cancelled) return t('dependencyCancelled', { title: cancelled.title });
   const pending = rows.filter((row) => row.stage !== 'done' && ids.includes(row.id));
   if (pending.length)
     return t('waitingForApproval', {
@@ -666,12 +793,27 @@ export function workPendingDependency(item: WorkItem, items: WorkItem[]) {
   return workDependencyWait(item, items);
 }
 
+/** A live native field can be answered separately. A finished turn needs all fields. */
+export function canDelegateWorkChoice(request: WorkQuestion | WorkInputRequest) {
+  if ('questions' in request)
+    return request.questions.length > 0 && request.questions.every((row) => row.options.length > 0);
+  const resume = request.resume;
+  return (
+    request.status === 'open' &&
+    !!resume?.native &&
+    !resume.native.expired &&
+    !resume.resumedTaskId &&
+    request.options.length > 0
+  );
+}
+
 export function workQuestionMatchesRun(
   item: WorkItem,
   resume: NonNullable<WorkQuestion['resume']>,
 ) {
   return (
     !resume.resumedTaskId &&
+    !resume.native?.expired &&
     (item.activeRun?.taskId || item.runIds.at(-1)) === resume.taskId &&
     item.activeRun?.submittedAt === resume.submittedAt
   );
@@ -697,7 +839,11 @@ export interface WorkInputVersion {
   planVersion?: number;
 }
 
-export function workInputs(item: WorkItem, taskId: string | undefined, items: WorkItem[]) {
+export function workInputs(
+  item: Pick<WorkItem, 'runRoots' | 'launches'>,
+  taskId: string | undefined,
+  items: WorkItem[],
+) {
   const root = workRunRoot(item, taskId);
   if (!root) return [];
   const inputs = item.launches?.findLast((row) => row.taskId === root)?.recovery?.inputs;
@@ -709,7 +855,36 @@ export function workInputChanged(input: WorkInputVersion, items: WorkItem[]) {
   const accepted = workAcceptedDelivery(upstream);
   return (
     accepted?.resultId !== input.resultId ||
+    accepted?.deliveryVersion !== input.deliveryVersion ||
     (upstream?.acceptedPlanVersion ?? accepted?.planVersion) !== input.planVersion
+  );
+}
+
+/** Bind an explicit decision to both the inputs used and the upstream versions shown. */
+export function workInputConfirmation(
+  item: WorkItem,
+  taskId: string | undefined,
+  items: WorkItem[],
+) {
+  const changed = workInputs(item, taskId, items).filter((input) => input.changed);
+  if (!changed.length) return;
+  return JSON.stringify(
+    changed.map((input) => {
+      const upstream = items.find((row) => row.id === input.itemId);
+      return [
+        input.itemId,
+        input.resultId,
+        input.deliveryVersion,
+        input.planVersion,
+        upstream?.stage,
+        upstream?.stageHistory?.length,
+        upstream?.planHistory?.at(-1)?.version,
+        workLatestDelivery(upstream)?.resultId,
+        upstream?.acceptedResultId,
+        upstream?.acceptedDeliveryVersion,
+        upstream?.acceptedPlanVersion,
+      ];
+    }),
   );
 }
 
@@ -749,6 +924,7 @@ export function workGoalEvidence(goal: WorkGoal, tasks: WorkItem[], items: WorkI
 }
 
 interface WorkLaunchRecovery {
+  checkCallback?: WorkCallbackReceipt;
   executionDirectory?: WorkDirectory;
   inputs?: WorkInputVersion[];
   key: string;
@@ -809,10 +985,28 @@ export interface WorkRunGroupView {
     work_url: string;
     title?: string;
     executor?: string;
+    /** Raw turn/launch status. A done turn can still require attention. */
     status: string;
+    /** Dispatch root stays stable when a Pi follow-up starts another task. */
     run_id?: string;
+    current_run_id?: string;
+    expected_turn_id?: string;
     result_id?: string;
     delivery_version?: number;
+    progress_only?: true;
+    needs_input?: true;
+    no_output?: true;
+    attention?: {
+      kind:
+        | 'answer_question'
+        | 'answer_executor'
+        | 'continue_run'
+        | 'inspect_blocker'
+        | 'check_delivery'
+        | 'check_run';
+      id?: string;
+      reason?: string;
+    };
     output?: string;
     error?: string;
     question?: { id: string; prompt?: string };
@@ -909,6 +1103,7 @@ export async function workFailureReason(response: Response) {
 }
 
 export interface WorkBlocker {
+  inputRequest?: WorkInputRequest;
   id: string;
   title: string;
   executor: string;
@@ -918,12 +1113,16 @@ export interface WorkBlocker {
   taskId?: string;
   launchId?: string;
   checkOnly?: boolean;
+  /** Connect an offline warning to the original pending turn, even after a new send. */
+  checkSubmittedAt?: number;
   needsInput?: true;
+  progressOnly?: true;
   rule?: 'handoff' | 'wakeup';
   instruction?: string;
 }
 
 export interface WorkResult {
+  inputQuestions?: WorkInputQuestion[];
   runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;
   /** Original base for absolute links embedded in an immutable delivery. */
@@ -938,6 +1137,8 @@ export interface WorkResult {
   at: number;
   read?: boolean;
   delivered?: boolean;
+  collectedAt?: number;
+  callbackAckAt?: number;
   deferCallback?: boolean;
   executorFailure?: true;
   deliveryError?: string;
@@ -951,6 +1152,7 @@ export interface WorkResult {
   goalRevision?: WorkGoalRevision;
   needsInput?: true;
   progressOnly?: true;
+  noOutput?: true;
   deliveryVersion?: number;
   files?: WorkDeliveryFile[];
 }

@@ -52,8 +52,10 @@ export function workPageScope(
 
 export const legacyWorkInputReceipt =
   '需要用户补充才能继续时，说明缺少的信息并在末行写 WORK_NEEDS_INPUT。本轮仅汇报进度、尚未交付时末行写 WORK_PROGRESS。交付文件请提供 Markdown 链接。';
-export const workInputReceipt =
+export const previousWorkInputReceipt =
   '需要用户补充才能继续时，只写需要用户回答的简短问题，末行写 WORK_NEEDS_INPUT。本轮仅汇报进度、尚未交付时末行写 WORK_PROGRESS。交付文件请提供 Markdown 链接。';
+export const workInputReceipt =
+  '需要用户补充才能继续时，写出简短问题。有选项时在问题下方逐行用 A.、B. 列出，允许多选时在问题后注明（可多选）。末行写 WORK_NEEDS_INPUT。本轮仅汇报进度、尚未交付时末行写 WORK_PROGRESS。交付文件请提供 Markdown 链接。';
 export const workDeliveryInstruction =
   '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';
 export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';

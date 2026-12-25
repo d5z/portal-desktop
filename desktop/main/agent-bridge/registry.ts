@@ -1,3 +1,8 @@
+import { gt, valid } from 'semver';
+import { NativeRequests } from './native-requests';
+import { probeWorkCLI } from './cli';
+import { signInArgs, signedIn } from './catalog';
+import { openAgentTerminal } from './terminal';
 import { t } from '../locales/subagent';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { SceneTask } from '../../shared/subagent/tasks';
@@ -6,11 +11,20 @@ import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/dom
 import type {
   ExecutorPermission,
   WorkAgentConnection,
+  WorkCLIUpdateMode,
   WorkRunPolicy,
 } from '../../shared/work/executor';
 import { AgentError, agentTaskId } from './protocol';
 import type { AgentAdapter, AgentDescriptor, AgentFile, AgentSnapshot } from './types';
+import type { CLIAction, CLIInstaller } from './managed-cli';
 import { workExecutionDisabled } from './permissions';
+
+function updateMode(value: unknown): WorkCLIUpdateMode {
+  if (value === 'off' || value === 'remind' || value === 'auto') return value;
+  throw new AgentError(t('invalidConnection'), 400);
+}
+
+export const agentSnapshotCacheMs = 1500;
 
 // A live status is optional for Work summaries. Leave time for the caller to
 // return the last committed receipt within the local command deadline.
@@ -37,25 +51,39 @@ function selectedIds(adapter: AgentAdapter, taskIds: readonly string[]) {
 
 /** Add an adapter here; Work and Being need no executor-specific branches. */
 export class AgentBridge {
+  readonly nativeRequests = new NativeRequests(() => this.invalidate());
   private adapters = new Map<string, AgentAdapter>();
+  private readonly historyProjects = new Map<string, WorkProject[]>();
   private cached?: Promise<AgentSnapshot & { agents: AgentDescriptor[] }>;
   private refreshedAt = 0;
   private selectionKey = '';
   private selecting = new Map<string, Promise<SceneTask[]>>();
   private permissions = new Map<string, ExecutorPermission>();
   private disabled = new Set<string>();
-  private installing = new Map<string, Promise<void>>();
+  private signedOut = new Set<string>();
+  private diagnosticsRevision = 0;
+  private defaultAgent?: string;
+  // Preserve older clients’ settings on disk only. They never reach login or Work.
+  private legacyTerminalOptions?: unknown;
+  private installing = new Map<string, { action: CLIAction; job: Promise<{ changed: boolean }> }>();
+  private mode: WorkCLIUpdateMode = 'off';
+  private updates = new Map<string, string>();
+  private checking?: Promise<void>;
+  private closed = false;
+  private opening = new Set<string>();
   private saving: Promise<unknown> = Promise.resolve();
   constructor(
     adapters: AgentAdapter[],
     private settingsFile?: string,
-    private installers: Partial<Record<string, () => Promise<void>>> = {},
+    private installers: Partial<Record<string, CLIInstaller>> = {},
+    private latest?: (id: string) => Promise<string | undefined>,
   ) {
     for (const adapter of adapters) this.register(adapter);
   }
   register(adapter: AgentAdapter) {
     if (this.adapters.has(adapter.id)) throw new Error(t('duplicateExecutor', { id: adapter.id }));
     adapter.permission = () => this.permissions.get(adapter.id) ?? 'follow';
+    adapter.nativeRequests = this.nativeRequests;
     this.adapters.set(adapter.id, adapter);
     this.invalidate();
   }
@@ -99,6 +127,11 @@ export class AgentBridge {
       if (!selected) throw new Error(t('invalidConnection'));
       choices.set(id, selected);
     }
+    if (settings.defaultAgent !== undefined && typeof settings.defaultAgent !== 'string')
+      throw new Error(t('invalidConnection'));
+    this.mode = updateMode(settings.updateMode ?? 'off');
+    this.defaultAgent = settings.defaultAgent;
+    this.legacyTerminalOptions = settings.terminalOptions;
     this.permissions = choices;
     this.disabled = new Set(disabled);
     this.invalidate();
@@ -126,20 +159,67 @@ export class AgentBridge {
     this.adapter(id);
     return this.save(id, { enabled });
   }
-  private save(id: string, change: { enabled: boolean } | { permission: ExecutorPermission }) {
+  newSessionSettings(id: string): Pick<AgentDescriptor, 'defaultAgent'> {
+    return this.defaultAgent === id ? { defaultAgent: true } : {};
+  }
+  setDefaultAgent(value: unknown) {
+    if (
+      value !== null &&
+      (typeof value !== 'string' || (value !== 'internal' && !this.adapters.has(value)))
+    )
+      throw new AgentError(t('invalidConnection'), 400);
+    return this.save('internal', { defaultAgent: value });
+  }
+  get updateMode() {
+    return this.mode;
+  }
+  get checkingUpdates() {
+    return this.mode !== 'off' && !!this.checking;
+  }
+  setUpdateMode(value: unknown) {
+    return this.save('internal', { updateMode: updateMode(value) });
+  }
+  private save(
+    id: string,
+    change:
+      | { enabled: boolean }
+      | { permission: ExecutorPermission }
+      | { updateMode: WorkCLIUpdateMode }
+      | { defaultAgent: string | null },
+  ) {
     const save = this.saving.then(async () => {
       const disabled = new Set(this.disabled);
+      let defaultAgent = this.defaultAgent;
       const permissions = new Map(this.permissions);
+      const mode = 'updateMode' in change ? change.updateMode : this.mode;
       if ('enabled' in change) {
         if (change.enabled) disabled.delete(id);
-        else disabled.add(id);
-      } else if (change.permission === 'follow') permissions.delete(id);
-      else permissions.set(id, change.permission);
+        else {
+          disabled.add(id);
+          if (defaultAgent === id) defaultAgent = undefined;
+        }
+      } else if ('defaultAgent' in change) {
+        if (change.defaultAgent && disabled.has(change.defaultAgent))
+          throw new AgentError(workExecutionDisabled(), 403);
+        defaultAgent = change.defaultAgent ?? undefined;
+      } else if ('permission' in change) {
+        if (change.permission === 'follow') permissions.delete(id);
+        else permissions.set(id, change.permission);
+      }
       if (this.settingsFile) {
-        const data = { disabled: [...disabled], permissions: Object.fromEntries(permissions) };
+        const data = {
+          updateMode: mode,
+          defaultAgent,
+          terminalOptions: this.legacyTerminalOptions,
+          disabled: [...disabled],
+          permissions: Object.fromEntries(permissions),
+        };
         await writeFile(this.settingsFile + '.tmp', JSON.stringify(data), { mode: 0o600 });
         await rename(this.settingsFile + '.tmp', this.settingsFile);
       }
+      this.mode = mode;
+      this.defaultAgent = defaultAgent;
+      if (mode === 'off') this.updates.clear();
       this.permissions = permissions;
       this.disabled = disabled;
       this.invalidate();
@@ -148,10 +228,19 @@ export class AgentBridge {
     this.saving = save.catch(() => {});
     return save;
   }
-  private executionStatus(descriptor: AgentDescriptor) {
-    return this.executionEnabled(descriptor.id)
-      ? descriptor
-      : { ...descriptor, canExecute: false, message: workExecutionDisabled() };
+  private executionStatus(
+    descriptor: AgentDescriptor,
+    signedOut = this.signedOut.has(descriptor.id),
+  ) {
+    if (!this.executionEnabled(descriptor.id))
+      return { ...descriptor, canExecute: false, message: workExecutionDisabled() };
+    if (descriptor.available && signedOut)
+      return {
+        ...descriptor,
+        canExecute: false,
+        message: t('agentSignInRequired', { name: descriptor.name }),
+      };
+    return descriptor;
   }
   async descriptor(id: string): Promise<AgentDescriptor | undefined> {
     const adapter = this.adapters.get(id);
@@ -162,29 +251,106 @@ export class AgentBridge {
       return { id, name: adapter.name, available: false, message: (error as Error).message };
     }
   }
-  async connections(): Promise<WorkAgentConnection[]> {
-    return Promise.all(
-      [...this.adapters.values()].map(async (adapter) => {
-        let status: AgentDescriptor = { id: adapter.id, name: adapter.name, available: false };
+  async configureExecutable(
+    id: string,
+    choose: ((name: string) => Promise<string | null>) | null,
+    check: () => void,
+  ) {
+    const agent = this.adapters.get(id);
+    if (!agent?.cli || !signInArgs.has(id)) throw new AgentError(t('invalidConnection'), 400);
+    const { cli } = agent;
+    if (this.closed || this.installing.has(id) || this.opening.has(id) || cli.busy())
+      throw new AgentError(t('cliBusy'), 409);
+    this.opening.add(id);
+    try {
+      const file = choose ? await choose(agent.name) : null;
+      if (choose && !file) return { changed: false };
+      check();
+      const result = await cli.setExecutable(file, () => {
+        check();
+        return !this.closed;
+      });
+      if (result.changed) {
+        this.signedOut.delete(id);
+        this.diagnosticsRevision++;
+        this.invalidate();
+      }
+      return result;
+    } finally {
+      this.opening.delete(id);
+    }
+  }
+  async login(id: string) {
+    const cli = this.adapters.get(id)?.cli;
+    const login = signInArgs.get(id);
+    if (!cli || !login) throw new AgentError(t('invalidConnection'), 400);
+    if (this.installing.has(id) || this.opening.has(id) || cli.busy())
+      throw new AgentError(t('cliBusy'), 409);
+    this.opening.add(id);
+    try {
+      const { command, source } = await cli.lookup();
+      if (!command) throw new AgentError(t('cliSourceMissing'), 409);
+      if (this.closed || cli.busy()) throw new AgentError(t('cliBusy'), 409);
+      if (!this.executionEnabled(id)) throw new AgentError(workExecutionDisabled(), 403);
+      await openAgentTerminal(command, login);
+      if (source === 'managed') cli.retainRelease();
+    } finally {
+      this.opening.delete(id);
+    }
+  }
+  async connections(onAvailabilityChanged?: () => void): Promise<WorkAgentConnection[]> {
+    const revision = ++this.diagnosticsRevision;
+    const rows = await Promise.all(
+      [...this.adapters.values()].map(async (adapter): Promise<WorkAgentConnection> => {
+        const { id, name, cli } = adapter;
+        let status: AgentDescriptor = { id, name, available: false };
+        const controls: Partial<WorkAgentConnection> = {
+          ...this.permissionSettings(id),
+          ...this.newSessionSettings(id),
+          enabled: this.executionEnabled(id),
+        };
         try {
           status = await adapter.status();
-          const runtime = status.available ? await adapter.probe?.() : undefined;
+          let runtime: WorkAgentConnection['runtime'] | void = undefined;
+          if (cli) {
+            const { source, managed, external, command, executable } = await cli.lookup();
+            const login = signInArgs.get(id);
+            if (login) {
+              controls.executable = executable;
+              controls.command = id === 'agv' ? 'agy' : id;
+            }
+            controls.source = source;
+            controls.canSwitchSource = !!(
+              managed &&
+              (external || (source === 'external' && executable))
+            );
+            controls.canInstall = !!this.installers[id] && !managed;
+            controls.canUpgrade = !!this.installers[id] && source === 'managed';
+            controls.cliBusy = cli.busy() || this.opening.has(id);
+            controls.installing = this.installing.has(id);
+            controls.canLogin = !!command && !!login;
+            if (command) controls.signedIn = await signedIn(id, command);
+          }
+          if (status.available) runtime = await adapter.probe?.();
+          const latest = this.updates.get(id);
+          if (
+            controls.canUpgrade &&
+            latest &&
+            runtime?.version &&
+            valid(runtime.version) &&
+            gt(latest, runtime.version)
+          )
+            controls.latestVersion = latest;
           return {
-            ...this.executionStatus(status),
-            ...this.permissionSettings(adapter.id),
-            enabled: this.executionEnabled(adapter.id),
+            ...this.executionStatus(status, controls.signedIn === false),
+            ...controls,
             ...(runtime && { runtime }),
-            ...(this.installers[adapter.id] && {
-              canInstall: !status.available,
-              installing: this.installing.has(adapter.id),
-            }),
             diagnostic: status.available ? undefined : 'unavailable',
           };
         } catch (error) {
           return {
             ...status,
-            ...this.permissionSettings(adapter.id),
-            enabled: this.executionEnabled(adapter.id),
+            ...controls,
             available: false,
             canExecute: false,
             diagnostic: 'error',
@@ -196,23 +362,93 @@ export class AgentBridge {
         }
       }),
     );
-  }
-  install(id: string) {
-    const adapter = this.adapter(id);
-    const install = this.installers[id];
-    if (!install) throw new AgentError(t('installGuide'), 400);
-    const pending = this.installing.get(id);
-    if (pending) return pending;
-    const operation = (async () => {
-      if ((await adapter.status()).available) throw new AgentError(t('alreadyInstalled'), 409);
-      await install();
-      if (!(await adapter.status()).available) throw new AgentError(t('detectionFailed'), 502);
-    })().finally(() => {
-      this.installing.delete(id);
+    // Reuse explicit sign-out evidence in Work snapshots without probing on each poll.
+    // Keep history readable and discard a slow response from an earlier refresh.
+    if (
+      revision === this.diagnosticsRevision &&
+      !this.closed &&
+      rows.some((row) => this.signedOut.has(row.id) !== (row.signedIn === false))
+    ) {
+      this.signedOut = new Set(rows.filter((row) => row.signedIn === false).map((row) => row.id));
       this.invalidate();
-    });
-    this.installing.set(id, operation);
-    return operation;
+      onAvailabilityChanged?.();
+    }
+    return rows;
+  }
+
+  // A sign-in terminal can keep the current release in use after launch.
+  checkUpdates() {
+    if (!this.latest || this.mode === 'off' || this.closed) return Promise.resolve();
+    return (this.checking ??= this.checkManaged(this.latest).finally(() => {
+      this.checking = undefined;
+    }));
+  }
+  private async checkManaged(latest: (id: string) => Promise<string | undefined>) {
+    for (const { id, cli } of this.adapters.values()) {
+      if (
+        !cli ||
+        !this.installers[id] ||
+        this.installing.has(id) ||
+        this.opening.has(id) ||
+        cli.busy()
+      )
+        continue;
+      if (this.closed || this.mode === 'off') return;
+      try {
+        const { source, command } = await cli.lookup();
+        if (source !== 'managed' || !command) continue;
+        const version = valid(await latest(id));
+        if (!version || this.closed || this.updateMode === 'off') continue;
+        this.updates.set(id, version);
+        if (this.mode !== 'auto' || !this.executionEnabled(id) || cli.retained) continue;
+        const current = await probeWorkCLI(command.program, command.args, command.env);
+        if (
+          current &&
+          valid(current) &&
+          gt(version, current) &&
+          this.updateMode === 'auto' &&
+          !this.closed &&
+          !cli.retained &&
+          !cli.busy() &&
+          !this.installing.has(id)
+        )
+          await this.install(id, 'upgrade', true);
+      } catch {
+        // An offline registry or a failed candidate must not disable other agents.
+        // Explicit upgrades return their diagnostics through the normal Work route.
+      }
+    }
+  }
+  install(id: string, action: CLIAction = 'install', automatic = false) {
+    const cli = this.adapters.get(id)?.cli;
+    if (this.opening.has(id)) throw new AgentError(t('cliBusy'), 409);
+    if (!cli) throw new AgentError(t('installGuide'), 400);
+    const pending = this.installing.get(id);
+    if (pending) {
+      if (pending.action !== action) throw new AgentError(t('cliChangePending'), 409);
+      return pending.job;
+    }
+    const job = cli
+      .change(
+        action,
+        this.installers[id],
+        () =>
+          !this.closed &&
+          (!automatic || (this.mode === 'auto' && this.executionEnabled(id) && !cli.retained)),
+      )
+      .then((result) => {
+        if (result.changed) {
+          this.signedOut.delete(id);
+          this.diagnosticsRevision++;
+        }
+        return result;
+      })
+      .finally(() => {
+        this.installing.delete(id);
+        this.invalidate();
+      });
+    this.installing.set(id, { action, job });
+    return job;
   }
   async selectedTasks(taskIds: readonly string[], { strict = false } = {}) {
     const wanted = new Set(taskIds);
@@ -225,7 +461,8 @@ export class AgentBridge {
         if (!pending) {
           pending = this.descriptor(adapter.id)
             .then(async (agent) => {
-              if (!agent?.available) throw new AgentError(t('connectionFailed'), 503);
+              if (!agent?.available && !adapter.localHistory)
+                throw new AgentError(t('connectionFailed'), 503);
               return adapter.selectedTasks
                 ? adapter.selectedTasks(ids)
                 : (await adapter.list(ids)).tasks;
@@ -245,27 +482,65 @@ export class AgentBridge {
     );
     return groups.flat();
   }
-  snapshot(taskIds: string[] = []) {
-    const key = JSON.stringify(taskIds);
+  snapshot(
+    taskIds: string[] = [],
+    { discover = false, projectIds = [] }: { discover?: boolean; projectIds?: string[] } = {},
+  ) {
+    const key = JSON.stringify([taskIds, projectIds, discover]);
     if (key !== this.selectionKey) {
       this.selectionKey = key;
       this.cached = undefined;
     }
-    if (this.cached && Date.now() - this.refreshedAt < 1500) return this.cached;
+    if (this.cached && Date.now() - this.refreshedAt < agentSnapshotCacheMs) return this.cached;
     this.refreshedAt = Date.now();
     return (this.cached = (async () => {
       const rows = await Promise.all(
         [...this.adapters.values()].map(async (adapter) => {
           const descriptor = (await this.descriptor(adapter.id))!;
-          if (!descriptor.available) return { descriptor, projects: [], tasks: [] };
+          if (!descriptor.available && !adapter.localHistory)
+            return { descriptor, projects: [], tasks: [] };
           try {
-            return {
-              descriptor,
-              ...(await adapter.list(selectedIds(adapter, taskIds))),
-            };
+            if (discover && adapter.discover) {
+              const inventory = await adapter.discover();
+              this.historyProjects.set(adapter.id, inventory.projects);
+              // An unselected transcript stays in the main process.
+              const tasks: SceneTask[] = inventory.tasks.map(
+                ({ userMessage: _prompt, resultPreview: _answer, ...row }) => row,
+              );
+              return {
+                descriptor: { ...descriptor, historyAvailable: true as const },
+                projects: inventory.projects,
+                tasks,
+              };
+            }
+            const selected = await adapter.list(selectedIds(adapter, taskIds));
+            // A project with no selected sessions needs a lookup only on cold start.
+            const extra = projectIds.filter(
+              (id) =>
+                id.startsWith(adapter.id + '_project_') &&
+                !selected.projects.some((row) => row.id === id),
+            );
+            if (adapter.discover && extra.length) {
+              let inventory = this.historyProjects.get(adapter.id);
+              if (!inventory) {
+                inventory = (await adapter.discover()).projects;
+                this.historyProjects.set(adapter.id, inventory);
+              }
+              const projects = [
+                ...selected.projects,
+                ...inventory.filter((row) => extra.includes(row.id)),
+              ];
+              return { descriptor, projects, tasks: selected.tasks };
+            }
+            return { descriptor, ...selected };
           } catch (error) {
             return {
-              descriptor: { ...descriptor, available: false, message: (error as Error).message },
+              descriptor: {
+                ...descriptor,
+                available: false,
+                message:
+                  discover && adapter.discover ? t('historyReadFailed') : (error as Error).message,
+              },
               projects: [],
               tasks: [],
             };
@@ -308,7 +583,12 @@ export class AgentBridge {
     return this.adapter(task.executor!).read(task.nativeId!);
   }
   async send(task: SceneTask, message: string, replayTurnId?: string, files?: AgentFile[]) {
-    if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled(), 403);
+    if (task.historyOnly) throw new AgentError(t('historyOnly'), 409);
+    if (
+      !this.executionEnabled(task.executor!) ||
+      (task.runtimeExecutor && !this.executionEnabled(task.runtimeExecutor))
+    )
+      throw new AgentError(workExecutionDisabled(), 403);
     const turn = await this.adapter(task.executor!).send(
       task.nativeId!,
       message,
@@ -335,6 +615,7 @@ export class AgentBridge {
     this.invalidate();
   }
   close() {
+    this.closed = true;
     for (const adapter of this.adapters.values()) adapter.close();
   }
 }

@@ -482,7 +482,7 @@ export function WorkResultsPanel({
   const awaitingReview = ({ owner, id, canOpenDelivery }: DisplayResult) =>
     canOpenDelivery &&
     owner?.stage === 'review' &&
-    !workReviewing(owner) &&
+    !workReviewing(owner, work.snapshot?.items) &&
     workReviewExecution(owner)?.resultId === id;
   const dateLabel = (at: number) => (
     <time className={styles.resultTime} dateTime={new Date(at).toISOString()}>

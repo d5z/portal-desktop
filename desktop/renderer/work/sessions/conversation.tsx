@@ -98,7 +98,7 @@ export function WorkConversation({
     void work
       .refresh({ session: true })
       .then(() => {
-        if (work.selected?.id !== selected?.id) return;
+        if (work.endpoint !== endpoint || work.viewKey !== viewKey || !scrollRef.current) return;
         followBottom.current = true;
         if (work.resultTurnId) {
           work.resultTurnId = '';
@@ -192,7 +192,10 @@ export function WorkConversation({
           <div className={styles.sessionIdentity}>
             {latest && (
               <span className={styles.sessionState} role="status" aria-label={t('actualRunStatus')}>
-                <WorkExecutorMark executor={latest.executor || 'internal'} showName />
+                <WorkExecutorMark
+                  executor={latest.runtimeExecutor || latest.executor || 'internal'}
+                  showName
+                />
                 <span>{syncing ? t('statusUnconfirmed') : workStatus[latest.status]}</span>
               </span>
             )}
@@ -355,302 +358,316 @@ export function WorkConversation({
           </div>
         </div>
       )}
-      <div className={styles.composerDock}>
-        {work.creating && (
-          <h2 className={styles.newConversation}>
-            {work.currentAgent
-              ? t('chatWithAgent', { name: work.currentAgent.name })
-              : t('startANewConversation')}
-          </h2>
-        )}
-        <div className={styles.composerFrame}>
-          <div className={styles.composerContext}>
-            {(currentProject || work.creating) && (
-              <WorkIcon name="project" width="14" height="14" />
-            )}
-            {work.creating ? (
-              <select
-                aria-label={t('sessionProject')}
-                value={work.newProjectId}
-                disabled={work.sending}
-                onChange={(event) => work.selectDraftProject(event.target.value)}
-              >
-                <option value="">{t('standaloneSession')}</option>
-                {work.newProjectId && !currentProject && (
-                  <option disabled value={work.newProjectId}>
-                    {t('projectNotSynced')}
-                  </option>
-                )}
-                {work.projects.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              (currentProject || work.creating) && (
-                <span>{currentProject?.name || t('noProjectSelected')}</span>
-              )
-            )}
-            {!work.creating && latest && (
-              <span className={styles.sessionState} role="status" aria-label={t('runStatus')}>
-                <WorkRunStatusIcon status={latest.status} />
-                {workStatus[latest.status]}
-              </span>
-            )}
-            {work.creating && (
-              <IconButton
-                label={t('newProject')}
-                aria-haspopup="dialog"
-                disabled={work.sending}
-                onClick={newProject}
-              >
-                <WorkIcon name="add" width="14" height="14" />
-              </IconButton>
-            )}
-          </div>
-          <form
-            className={styles.composer}
-            onPasteCapture={(event) => {
-              if (!event.clipboardData.files.length) return;
-              event.preventDefault();
-              event.stopPropagation();
-              addAttachments(event.clipboardData.files);
-            }}
-            onDragOver={(event) => {
-              if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-            }}
-            onDrop={(event) => {
-              if (!event.dataTransfer.files.length) return;
-              event.preventDefault();
-              addAttachments(event.dataTransfer.files);
-            }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (canSubmit)
-                void (
-                  work.creating
-                    ? work.createTask(sceneId, app.api.prepareWorkSessionDirectory)
-                    : work.send(false, sceneId)
-                ).catch(app.toastError);
-            }}
-          >
-            {draftAttachments.length > 0 && (
-              <div
-                className={styles.draftAttachments}
-                role="group"
-                aria-label={t('pendingAttachments')}
-              >
-                {draftAttachments.map((source, index) => (
-                  <WorkAttachmentTile
-                    key={index}
-                    source={source}
-                    endpoint={endpoint}
-                    disabled={work.sending}
-                    remove={() => work.runs.removeDraftAttachment(index)}
-                  />
-                ))}
-              </div>
-            )}
-            <RichComposer
-              key={conversationKey}
-              textareaRef={composerRef}
-              id="work-message"
-              aria-label={work.creating ? t('sendAMessageToStart') : t('continueWithTheSubagent')}
-              placeholder={
-                waitingForTurn
-                  ? t('sendAfterThisTurnEnds')
-                  : steering
-                    ? t('addInstructionsToThisTurn')
-                    : work.creating
-                      ? t('taskPlaceholder')
-                      : t('continueThisWork')
-              }
-              value={draft}
-              disabled={work.sending}
-              onChange={(value) => {
-                if (work.creating) work.newDraft = value;
-                else if (selected) work.drafts[selected.id] = value;
-                work.changed();
-              }}
-              aria-keyshortcuts={shortcutAria(workSendKeys)}
-            />
-            <div className={styles.composerActions}>
+      {!work.creating && latest?.historyOnly ? (
+        <div className={styles.composerDock}>
+          <p className={styles.hint} role="status">
+            {latest.historySummary || conversation.at(-1)?.task.historySummary
+              ? t('localHistorySummaryHint')
+              : t('localHistoryReadOnlyHint')}
+          </p>
+        </div>
+      ) : (
+        <div className={styles.composerDock}>
+          {work.creating && (
+            <h2 className={styles.newConversation}>
+              {work.currentAgent
+                ? t('chatWithAgent', { name: work.currentAgent.name })
+                : t('startANewConversation')}
+            </h2>
+          )}
+          <div className={styles.composerFrame}>
+            <div className={styles.composerContext}>
+              {(currentProject || work.creating) && (
+                <WorkIcon name="project" width="14" height="14" />
+              )}
               {work.creating ? (
-                <div className={styles.composerSelectors}>
-                  <label className={styles.composerExecutor}>
-                    <span aria-hidden="true">
-                      <WorkExecutorMark executor={work.currentExecutor} />
-                    </span>
-                    <select
-                      aria-label={commonText('executor')}
-                      value={work.currentExecutor}
-                      disabled={work.sending}
-                      onChange={(event) => {
-                        work.executor = event.target.value;
-                        work.changed();
-                      }}
-                    >
-                      {!work.currentExecutor && (
-                        <option value="" disabled hidden>
-                          {t('chooseAnAvailableExecutor')}
-                        </option>
-                      )}
-                      {work.executorChoices.map((agent) => (
-                        <option key={agent.id} value={agent.id}>
-                          {agent.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {work.currentAgent?.capabilities?.models && (
-                    <WorkModelPicker
-                      key={endpoint + ':' + work.executor}
-                      endpoint={endpoint}
-                      executor={work.executor}
-                      value={work.runs.sessionModel}
-                      disabled={work.sending}
-                      onChange={work.runs.selectSessionModel}
-                    />
+                <select
+                  aria-label={t('sessionProject')}
+                  value={work.newProjectId}
+                  disabled={work.sending}
+                  onChange={(event) => work.selectDraftProject(event.target.value)}
+                >
+                  <option value="">{t('standaloneSession')}</option>
+                  {work.newProjectId && !currentProject && (
+                    <option disabled value={work.newProjectId}>
+                      {t('projectNotSynced')}
+                    </option>
                   )}
-                </div>
+                  {work.projects.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
               ) : (
-                <div className={styles.composerRecipient}>
-                  {t('sendTo')} <WorkExecutorMark executor={work.currentExecutor} showName />
-                  {work.currentExecutor === 'internal' &&
-                    work.currentAgent?.capabilities?.models && (
-                      <>
-                        <WorkModelPicker
-                          key={endpoint}
-                          endpoint={endpoint}
-                          executor="internal"
-                          value={work.runs.sessionModel}
-                          disabled={work.sending}
-                          onChange={work.runs.selectSessionModel}
-                        />
-                        {latest && isActiveTaskStatus(latest.status) && (
-                          <span>{t('modelNextTurn')}</span>
-                        )}
-                      </>
-                    )}
+                (currentProject || work.creating) && (
+                  <span>{currentProject?.name || t('noProjectSelected')}</span>
+                )
+              )}
+              {!work.creating && latest && (
+                <span className={styles.sessionState} role="status" aria-label={t('runStatus')}>
+                  <WorkRunStatusIcon status={latest.status} />
+                  {workStatus[latest.status]}
+                </span>
+              )}
+              {work.creating && (
+                <IconButton
+                  label={t('newProject')}
+                  aria-haspopup="dialog"
+                  disabled={work.sending}
+                  onClick={newProject}
+                >
+                  <WorkIcon name="add" width="14" height="14" />
+                </IconButton>
+              )}
+            </div>
+            <form
+              className={styles.composer}
+              onPasteCapture={(event) => {
+                if (!event.clipboardData.files.length) return;
+                event.preventDefault();
+                event.stopPropagation();
+                addAttachments(event.clipboardData.files);
+              }}
+              onDragOver={(event) => {
+                if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.files.length) return;
+                event.preventDefault();
+                addAttachments(event.dataTransfer.files);
+              }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canSubmit)
+                  void (
+                    work.creating
+                      ? work.createTask(sceneId, app.api.prepareWorkSessionDirectory)
+                      : work.send(false, sceneId)
+                  ).catch(app.toastError);
+              }}
+            >
+              {draftAttachments.length > 0 && (
+                <div
+                  className={styles.draftAttachments}
+                  role="group"
+                  aria-label={t('pendingAttachments')}
+                >
+                  {draftAttachments.map((source, index) => (
+                    <WorkAttachmentTile
+                      key={index}
+                      source={source}
+                      endpoint={endpoint}
+                      disabled={work.sending}
+                      remove={() => work.runs.removeDraftAttachment(index)}
+                    />
+                  ))}
                 </div>
               )}
-              <div className={styles.runActions}>
-                {work.attachmentMode && (
-                  <>
-                    <input
-                      ref={attachmentInput}
-                      aria-label={t('chooseAttachments')}
-                      type="file"
-                      multiple
-                      hidden
-                      accept={work.attachmentMode === 'image' ? workImageAccept : undefined}
-                      onChange={(event) => {
-                        if (event.currentTarget.files) addAttachments(event.currentTarget.files);
-                        event.currentTarget.value = '';
-                      }}
-                    />
-                    <IconButton
-                      label={work.attachmentMode === 'image' ? t('addImage') : t('addAttachment')}
-                      disabled={work.sending}
-                      onClick={() => attachmentInput.current?.click()}
-                    >
-                      <WorkIcon name="attach" width="16" height="16" />
-                    </IconButton>
-                  </>
+              <RichComposer
+                key={conversationKey}
+                textareaRef={composerRef}
+                id="work-message"
+                aria-label={work.creating ? t('sendAMessageToStart') : t('continueWithTheSubagent')}
+                placeholder={
+                  waitingForTurn
+                    ? t('sendAfterThisTurnEnds')
+                    : steering
+                      ? t('addInstructionsToThisTurn')
+                      : work.creating
+                        ? t('taskPlaceholder')
+                        : t('continueThisWork')
+                }
+                value={draft}
+                disabled={work.sending}
+                onChange={(value) => {
+                  if (work.creating) work.newDraft = value;
+                  else if (selected) work.drafts[selected.id] = value;
+                  work.changed();
+                }}
+                aria-keyshortcuts={shortcutAria(workSendKeys)}
+              />
+              <div className={styles.composerActions}>
+                {work.creating ? (
+                  <div className={styles.composerSelectors}>
+                    <label className={styles.composerExecutor}>
+                      <span aria-hidden="true">
+                        <WorkExecutorMark executor={work.currentExecutor} />
+                      </span>
+                      <select
+                        aria-label={commonText('executor')}
+                        value={work.currentExecutor}
+                        disabled={work.sending}
+                        onChange={(event) => {
+                          work.executor = event.target.value;
+                          work.changed();
+                        }}
+                      >
+                        {!work.currentExecutor && (
+                          <option value="" disabled hidden>
+                            {t('chooseAnAvailableExecutor')}
+                          </option>
+                        )}
+                        {work.executorChoices.map((agent) => (
+                          <option key={agent.id} value={agent.id}>
+                            {agent.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {work.currentAgent?.capabilities?.models && (
+                      <WorkModelPicker
+                        key={endpoint + ':' + work.executor}
+                        endpoint={endpoint}
+                        executor={work.executor}
+                        value={work.runs.sessionModel}
+                        disabled={work.sending}
+                        onChange={work.runs.selectSessionModel}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className={styles.composerRecipient}>
+                    {t('sendTo')} <WorkExecutorMark executor={work.currentExecutor} showName />
+                    {work.currentExecutor === 'internal' &&
+                      work.currentAgent?.capabilities?.models && (
+                        <>
+                          <WorkModelPicker
+                            key={endpoint}
+                            endpoint={endpoint}
+                            executor="internal"
+                            value={work.runs.sessionModel}
+                            disabled={work.sending}
+                            onChange={work.runs.selectSessionModel}
+                          />
+                          {latest && isActiveTaskStatus(latest.status) && (
+                            <span>{t('modelNextTurn')}</span>
+                          )}
+                        </>
+                      )}
+                  </div>
                 )}
-                {latest && isActiveTaskStatus(latest.status) && (
-                  <IconButton
-                    type="button"
-                    label={latest.status === 'queued' ? t('withdrawQueuedRun') : t('stopThisRun')}
-                    disabled={
-                      work.sending ||
-                      !!work.awaitingStop ||
-                      !!work.syncError ||
-                      !work.sessionRunTarget
-                    }
-                    onClick={() => {
-                      const target = work.sessionRunTarget;
-                      if (target) confirmStop(target);
-                    }}
-                  >
-                    <WorkIcon name="stop" width="14" height="14" />
-                  </IconButton>
-                )}
-                {latest &&
-                  !isActiveTaskStatus(latest.status) &&
-                  latest.status !== 'done' &&
-                  latest.status !== 'unknown' && (
-                    <button
-                      type="button"
-                      disabled={work.sending || !work.ready || archiving}
-                      onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}
-                    >
-                      {t('retryThisRun')}
-                    </button>
+                <div className={styles.runActions}>
+                  {work.attachmentMode && (
+                    <>
+                      <input
+                        ref={attachmentInput}
+                        aria-label={t('chooseAttachments')}
+                        type="file"
+                        multiple
+                        hidden
+                        accept={work.attachmentMode === 'image' ? workImageAccept : undefined}
+                        onChange={(event) => {
+                          if (event.currentTarget.files) addAttachments(event.currentTarget.files);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                      <IconButton
+                        label={work.attachmentMode === 'image' ? t('addImage') : t('addAttachment')}
+                        disabled={work.sending}
+                        onClick={() => attachmentInput.current?.click()}
+                      >
+                        <WorkIcon name="attach" width="16" height="16" />
+                      </IconButton>
+                    </>
                   )}
-                {(!latest ||
-                  !isActiveTaskStatus(latest.status) ||
-                  (steering && !waitingForTurn)) && (
-                  <IconButton
-                    className={`${styles.send} ${styles.primaryButton}`}
-                    type="submit"
-                    label={
-                      work.sending ? t('sendingLabel') : steering ? t('addInstructions') : t('send')
-                    }
-                    disabled={!canSubmit}
-                  >
-                    <WorkIcon name="send" width="16" height="16" />
-                  </IconButton>
-                )}
+                  {latest && isActiveTaskStatus(latest.status) && (
+                    <IconButton
+                      type="button"
+                      label={latest.status === 'queued' ? t('withdrawQueuedRun') : t('stopThisRun')}
+                      disabled={
+                        work.sending ||
+                        !!work.awaitingStop ||
+                        !!work.syncError ||
+                        !work.sessionRunTarget
+                      }
+                      onClick={() => {
+                        const target = work.sessionRunTarget;
+                        if (target) confirmStop(target);
+                      }}
+                    >
+                      <WorkIcon name="stop" width="14" height="14" />
+                    </IconButton>
+                  )}
+                  {latest &&
+                    !isActiveTaskStatus(latest.status) &&
+                    latest.status !== 'done' &&
+                    latest.status !== 'unknown' && (
+                      <button
+                        type="button"
+                        disabled={work.sending || !work.ready || archiving}
+                        onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}
+                      >
+                        {t('retryThisRun')}
+                      </button>
+                    )}
+                  {(!latest ||
+                    !isActiveTaskStatus(latest.status) ||
+                    (steering && !waitingForTurn)) && (
+                    <IconButton
+                      className={`${styles.send} ${styles.primaryButton}`}
+                      type="submit"
+                      label={
+                        work.sending
+                          ? t('sendingLabel')
+                          : steering
+                            ? t('addInstructions')
+                            : t('send')
+                      }
+                      disabled={!canSubmit}
+                    >
+                      <WorkIcon name="send" width="16" height="16" />
+                    </IconButton>
+                  )}
+                </div>
               </div>
-            </div>
-          </form>
-        </div>
-        {work.creating && work.sending && (
-          <p role="status" className={styles.hint}>
-            {t('sending')}
-          </p>
-        )}
-        {missingReworkFeedback && (
-          <p role="status" className={styles.hint}>
-            {t('addReworkFeedback')}
-          </p>
-        )}
-        {archiving && (
-          <p role="status" className={styles.hint}>
-            {t('collectingPreviousDelivery')}
-          </p>
-        )}
-        {syncing && (
-          <p role="status" className={styles.hint}>
-            {t('syncingRun')}
-          </p>
-        )}
+            </form>
+          </div>
+          {work.creating && work.sending && (
+            <p role="status" className={styles.hint}>
+              {t('sending')}
+            </p>
+          )}
+          {missingReworkFeedback && (
+            <p role="status" className={styles.hint}>
+              {t('addReworkFeedback')}
+            </p>
+          )}
+          {archiving && (
+            <p role="status" className={styles.hint}>
+              {t('collectingPreviousDelivery')}
+            </p>
+          )}
+          {syncing && (
+            <p role="status" className={styles.hint}>
+              {t('syncingRun')}
+            </p>
+          )}
 
-        {!work.ready && (
-          <p className={styles.hint}>
-            {work.creating && work.newProjectId && !currentProject
-              ? t('projectNotSynced')
-              : work.currentAgent?.message || t('executorIsNotReady')}
-            {work.currentExecutor === 'internal' && (
-              <button type="button" onClick={() => app.openSubagentSettings()}>
-                {t('viewSettings')}
-              </button>
-            )}
-            {work.currentAgent?.capabilities?.connect && !work.currentAgent.available && (
-              <button type="button" onClick={() => void work.connectAgent(work.currentExecutor)}>
-                {t('connectName', { name: work.currentAgent.name })}
-              </button>
-            )}
-          </p>
-        )}
-        {work.connectionNotice && (
-          <p role="status" className={styles.hint}>
-            {work.connectionNotice}
-          </p>
-        )}
-      </div>
+          {!work.ready && (
+            <p className={styles.hint}>
+              {work.creating && work.newProjectId && !currentProject
+                ? t('projectNotSynced')
+                : work.currentAgent?.message || t('executorIsNotReady')}
+              {work.currentExecutor === 'internal' && (
+                <button type="button" onClick={() => app.openSubagentSettings()}>
+                  {t('viewSettings')}
+                </button>
+              )}
+              {work.currentAgent?.capabilities?.connect && !work.currentAgent.available && (
+                <button type="button" onClick={() => void work.connectAgent(work.currentExecutor)}>
+                  {t('connectName', { name: work.currentAgent.name })}
+                </button>
+              )}
+            </p>
+          )}
+          {work.connectionNotice && (
+            <p role="status" className={styles.hint}>
+              {work.connectionNotice}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function WorkTaskCheckpoints({
     return {
       ...step,
       status: execution?.status || task?.status,
-      executor: execution?.executor || task?.executor,
+      executor: task?.runtimeExecutor || execution?.executor || task?.executor,
       canOpen: !!task,
       resultId: execution?.resultId,
     };

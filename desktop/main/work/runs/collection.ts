@@ -8,16 +8,19 @@ import {
 } from '../../../shared/work/domain';
 import { archiveWorkDeliveries } from '../deliveries';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
+import { agentSnapshotCacheMs } from '../../agent-bridge/registry';
 import {
   isReviewRun,
   queueBlocker,
   recordWorkExecution,
   setContinuedRun,
   workReceiptMarker,
+  workTurnOutput,
 } from '../execution';
 import { taskDetail } from '../queries/snapshot';
 import { applyRunOutcome, resultStatus } from './lifecycle';
 import { publishResults } from './callbacks';
+import { planRunChecks, workQuietMs } from './checks';
 import type { WorkEndpoint, WorkState } from '../runtime';
 
 // Only concurrent reads or deliveries for the same Being share work.
@@ -45,7 +48,26 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   const external = data.pending.length
     ? await ctx.host.bridge?.snapshot(data.pending.map((row) => row.taskId))
     : undefined;
-  const visibleNative = external?.tasks || [];
+  const visibleNative = new Map(external?.tasks.map((task) => [task.id, task]));
+  // A native history listing can omit a known session. Resolve it by id before
+  // reporting lost contact. Never clear a warning just because a row vanished.
+  const bridge = ctx.host.bridge;
+  if (bridge && external) {
+    const missing = data.pending.filter(
+      ({ taskId }) =>
+        !visibleNative.has(taskId) &&
+        external.agents.some(
+          (agent) =>
+            agent.available &&
+            taskId.startsWith(`agent_${agent.id}_`) &&
+            bridge.adapter(agent.id).selectedTasks,
+        ),
+    );
+    if (missing.length) {
+      for (const task of await bridge.selectedTasks(missing.map((row) => row.taskId)))
+        visibleNative.set(task.id, task);
+    }
+  }
   const results: WorkResult[] = [];
   const existing = new Map(data.results.map((row) => [row.id, row]));
   const known = new Set(existing.keys());
@@ -71,8 +93,6 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   for (const task of uncollected) {
     const detail = byTask.get(task.id);
     if (!resultStatus(task.status) || (task.status === 'done' && !detail)) continue;
-    const summary =
-      task.error || detail?.steps.filter((step) => step.kind === 'message').at(-1)?.output || '';
     results.push({
       id: task.id,
       taskId: task.id,
@@ -80,39 +100,65 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       executor: 'internal',
       status: task.status,
       title: task.brief || t('builtInSubagent'),
-      summary,
+      ...workTurnOutput(task, detail?.steps ?? []),
       at: task.endedAt!,
       ...(task.callback && { internalCallback: task.callback }),
       executorFailure: task.executorFailure,
     });
   }
+  const observed = new Map(internal.tasks.map((task) => [task.id, task]));
   const finished = new Set<string>();
+  const confirmed = new Set<string>();
+  const boundTurns = new Map<string, string>();
+  const monitored = new Map(
+    data.items.flatMap((item) =>
+      item.stage === 'in_progress' && item.activeRun
+        ? [[item.activeRun.taskId, item.activeRun] as const]
+        : [],
+    ),
+  );
   const nativeSubmissions = new Map<string, { submittedAt: number; message?: string }>();
   for (const pending of data.pending) {
-    const task = visibleNative.find((row) => row.id === pending.taskId);
+    const task = visibleNative.get(pending.taskId);
+    if (!task) continue;
+    const key = pending.taskId + ':' + pending.submittedAt;
+    const activeAt = monitored.get(task.id)?.submittedAt;
+    const observing = activeAt === undefined || activeAt === pending.submittedAt;
+    if (task.status === 'running' || task.status === 'queued') {
+      if (pending.expectedTurn && task.activeTurnId === pending.expectedTurn) {
+        confirmed.add(key);
+        if (observing) observed.set(task.id, task);
+        if (
+          !monitored.has(task.id) ||
+          Date.now() - (task.lastActivityAt ?? pending.submittedAt) < workQuietMs ||
+          task.waiting
+        )
+          continue;
+      } else if (
+        !pending.expectedTurn &&
+        !pending.offlineNotified &&
+        !task.waiting &&
+        !monitored.get(task.id)?.check &&
+        (!monitored.has(task.id) ||
+          (!task.activeTurnId && Date.now() - pending.submittedAt < workQuietMs))
+      ) {
+        // A live session alone is not proof of a particular turn.
+        continue;
+      }
+    }
     // The running turn may be newer than the receipt we need to collect.
-    if (
-      !task ||
-      (task.status !== 'unknown' &&
-        !resultStatus(task.status) &&
-        (!pending.expectedTurn || task.activeTurnId === pending.expectedTurn))
-    )
-      continue;
     const detail = await taskDetail(ctx, task, endpoint, data.results).catch(() => undefined);
-    let turn = detail?.turns
-      ?.slice()
-      .reverse()
-      .find(({ task: run, steps }) =>
-        pending.expectedTurn
-          ? run.id === pending.expectedTurn
-          : steps.some(
-              (step) =>
-                step.kind === 'started' &&
-                (pending.requestId
-                  ? step.requestId === pending.requestId
-                  : step.at >= pending.submittedAt - 1000 && step.input === pending.message),
-            ),
-      );
+    let turn = detail?.turns?.find(({ task: run, steps }) =>
+      pending.expectedTurn
+        ? run.id === pending.expectedTurn
+        : steps.some(
+            (step) =>
+              step.kind === 'started' &&
+              (pending.requestId
+                ? step.requestId === pending.requestId
+                : step.at >= pending.submittedAt - 1000 && step.input === pending.message),
+          ),
+    );
     if (
       turn?.task.status === 'unknown' &&
       task.status === 'unknown' &&
@@ -127,8 +173,26 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
         .catch(() => undefined);
       turn = reconciled?.turns?.find((row) => row.task.id === originalTurn);
     }
-    if (!turn || !resultStatus(turn.task.status)) continue;
-    finished.add(pending.taskId + ':' + pending.submittedAt);
+    if (!turn) continue;
+    if (!resultStatus(turn.task.status)) {
+      if (
+        task.status === 'running' &&
+        turn.task.status === 'running' &&
+        (!task.activeTurnId || task.activeTurnId === turn.task.id)
+      ) {
+        confirmed.add(key);
+        if (!pending.expectedTurn) boundTurns.set(key, turn.task.id);
+        if (observing)
+          observed.set(task.id, {
+            ...task,
+            activeTurnId: turn.task.id,
+            lastActivityAt: Math.max(task.lastActivityAt ?? 0, turn.steps.at(-1)?.at ?? 0),
+          });
+      }
+      continue;
+    }
+    finished.add(key);
+    if (observing) observed.set(task.id, turn.task);
     if (known.has(turn.task.id)) continue;
     known.add(turn.task.id);
     nativeSubmissions.set(turn.task.id, {
@@ -143,42 +207,104 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       taskId: task.id,
       sceneId: pending.sceneId,
       runPolicy: pending.runPolicy,
-      executor: task.executor!,
+      executor: task.runtimeExecutor || task.executor!,
       planVersion: pending.planVersion,
       goalRevision: pending.goalRevision,
       deferCallback: pending.deferCallback,
       status: turn.task.status,
-      title: task.brief || task.executor!,
+      title: task.brief || task.runtimeExecutor || task.executor!,
       at: turn.task.endedAt || Date.now(),
-      summary:
-        turn.task.error ||
-        (turn.task.status === 'interrupted'
-          ? t('interruptedCheckArtifacts')
-          : turn.steps.filter((step) => step.kind === 'message').at(-1)?.output || ''),
+      ...workTurnOutput(turn.task, turn.steps),
       executorFailure:
         turn.task.status === 'failed' && executorFailure.test(turn.task.error || '')
           ? true
           : undefined,
     });
   }
+  const unavailableTurns = new Set<(typeof data.pending)[number]>();
   const availabilityChanges = data.pending.flatMap((pending) => {
-    const agent = external?.agents.find((row) => pending.taskId.startsWith(`agent_${row.id}_`));
+    const task = visibleNative.get(pending.taskId);
+    const agent = external?.agents.find((row) =>
+      task?.runtimeExecutor
+        ? row.id === task.runtimeExecutor
+        : pending.taskId.startsWith(`agent_${row.id}_`),
+    );
     if (!agent) return [];
+    // A just-submitted turn can still be absent or show the preceding turn
+    // for one snapshot. An existing warning needs positive evidence to clear.
+    const stale =
+      pending.offlineNotified || Date.now() - pending.submittedAt >= agentSnapshotCacheMs;
+    const key = pending.taskId + ':' + pending.submittedAt;
     const unknown =
-      visibleNative.some((task) => task.id === pending.taskId && task.status === 'unknown') &&
-      !finished.has(pending.taskId + ':' + pending.submittedAt);
-    const unavailable = !agent.available || unknown;
+      agent.available &&
+      !confirmed.has(key) &&
+      (task?.status === 'unknown' ||
+        (stale &&
+          (!task ||
+            resultStatus(task.status) ||
+            pending.offlineNotified ||
+            !!pending.expectedTurn ||
+            (!!pending.requestId && !!task.activeTurnId)))) &&
+      !finished.has(key);
+    const unavailable = (!agent.available || unknown) && !finished.has(key);
+    if (unavailable) unavailableTurns.add(pending);
     if (Boolean(pending.offlineNotified) === unavailable) return [];
     return [{ pending, agent, unavailable, unknown }];
   });
-  const runs = new Map([...internal.tasks, ...visibleNative].map((task) => [task.id, task]));
+  const runs = new Map(
+    [...internal.tasks, ...visibleNative.values()].map((task) => [task.id, task]),
+  );
+  // Reuse only the timestamp of actual task activity. Journal writes such as
+  // accounting and heartbeat records invalidate the cache without resetting the timer.
+  const activity = new Map<string, { revision: string; at: number }>();
+  const quiet = internal.tasks.filter((task) => {
+    if (
+      !monitored.has(task.id) ||
+      task.status !== 'running' ||
+      Date.now() - (task.lastActivityAt ?? task.createdAt) < workQuietMs
+    )
+      return false;
+    const cached = ctx.runActivity?.endpoint === endpoint && ctx.runActivity.tasks.get(task.id);
+    if (
+      !cached ||
+      (cached.revision !== task.activityRevision && Date.now() - cached.at >= workQuietMs)
+    )
+      return true;
+    activity.set(task.id, cached);
+    observed.set(task.id, { ...task, lastActivityAt: cached.at });
+    return false;
+  });
+  if (quiet.length) {
+    const details = await ctx.host
+      .readDetails(
+        endpoint,
+        quiet.map((task) => task.id),
+      )
+      .catch(() => []);
+    for (const detail of details) {
+      const task = observed.get(detail.taskId);
+      if (!task) continue;
+      const at = Math.max(
+        task.lastActivityAt ?? task.createdAt,
+        detail.lastActivityAt ?? 0,
+        detail.steps.at(-1)?.at ?? 0,
+      );
+      observed.set(task.id, { ...task, lastActivityAt: at });
+      if (task.activityRevision) activity.set(task.id, { revision: task.activityRevision, at });
+    }
+  }
+  if (ctx.current().endpoint === endpoint) ctx.runActivity = { endpoint, tasks: activity };
+  const checks = planRunChecks(data, runs, observed, unavailableTurns, bridge?.nativeRequests);
   // Portal can continue an internal run directly, without going through the Work route.
   const followups = internal.tasks
     .filter((task) => task.parentTaskId && task.status !== 'unknown')
     .sort((a, b) => b.createdAt - a.createdAt);
   const resumedParents = new Set(followups.map((task) => task.parentTaskId));
   const supersededBlocker = (row: WorkBlocker) =>
-    !row.itemId && !!row.taskId && resumedParents.has(row.taskId);
+    !!row.taskId &&
+    ((!row.itemId && resumedParents.has(row.taskId)) ||
+      (row.checkSubmittedAt !== undefined &&
+        finished.has(row.taskId + ':' + row.checkSubmittedAt)));
   const continuationRoots = followups.flatMap((task) => {
     const root = rootTaskId(task.id, runs);
     const owner = data.items.find((row) => row.runIds.includes(root));
@@ -242,6 +368,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
             (item && isReviewRun(item, root))
           )
             return;
+          if (result.needsInput || result.noOutput) return;
           const marker = workReceiptMarker.exec(result.summary.trim())?.[1];
           if (marker && marker !== 'WORK_DELIVERED') return;
           const version = result.planVersion ?? item?.runPlans?.[result.taskId];
@@ -263,6 +390,8 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   }
   if (
     results.length ||
+    checks.size ||
+    boundTurns.size ||
     finished.size ||
     availabilityChanges.length ||
     revisedErrors.length ||
@@ -272,6 +401,12 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     data.blockers?.some(supersededBlocker)
   )
     await ctx.items.update(endpoint, async (current) => {
+      for (const item of current.items) checks.get(item.id)?.(item);
+      // Once an original request has been matched, future polls address that exact turn.
+      for (const pending of current.pending) {
+        const turn = boundTurns.get(pending.taskId + ':' + pending.submittedAt);
+        if (turn) pending.expectedTurn ??= turn;
+      }
       for (const task of callbackChanges) {
         const result = current.results.find((row) => row.id === task.id);
         if (result) result.internalCallback = task.callback;
@@ -298,7 +433,10 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
         saved.offlineNotified = unavailable;
         if (!unavailable) {
           current.blockers = current.blockers?.filter(
-            (row) => !row.checkOnly || row.taskId !== saved.taskId,
+            (row) =>
+              !row.checkOnly ||
+              row.taskId !== saved.taskId ||
+              (row.checkSubmittedAt !== undefined && row.checkSubmittedAt !== saved.submittedAt),
           );
         } else {
           const owner = current.items.find((item) => item.runIds.includes(saved.taskId));
@@ -310,6 +448,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
             sceneId: saved.sceneId,
             reason: unknown ? t('unconfirmedResult') : agent.message || t('executorOffline'),
             checkOnly: true,
+            checkSubmittedAt: saved.submittedAt,
           });
         }
       }
@@ -332,6 +471,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       const recorded = new Set(current.results.map((row) => row.id));
       for (const result of results) {
         if (recorded.has(result.id)) continue;
+        result.collectedAt = Date.now();
         const root = rootTaskId(result.taskId, runs);
         const owner = current.items.find((row) => row.runIds.includes(root));
         if (owner) {
@@ -343,7 +483,12 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
               ? (runs.get(result.taskId)?.userMessage ??
                 byTask.get(result.taskId)?.steps.find((step) => step.kind === 'started')?.input)
               : nativeSubmissions.get(result.id)?.message;
-          recordWorkExecution(owner, result, request);
+          recordWorkExecution(
+            owner,
+            result,
+            request,
+            nativeSubmissions.get(result.id)?.submittedAt,
+          );
         }
         if (!owner) await applyRunOutcome(ctx, endpoint, current, result);
         current.results.push(result);

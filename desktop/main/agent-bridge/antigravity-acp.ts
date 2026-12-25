@@ -3,6 +3,8 @@ import { t } from '../locales/subagent';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { JsonRpcProcess } from './json-rpc';
 import { AgentError } from './protocol';
+import { antigravityQuestion } from './antigravity-question';
+import type { NativeRequests } from './native-requests';
 import type { AgentCliTurn } from './types';
 
 type Update =
@@ -79,7 +81,7 @@ async function applyAntigravityModel(
   if (variant) await setOption('thought_level', variant[2]);
 }
 
-function appendUpdate(steps: SubagentStep[], update: Update) {
+function appendUpdate(steps: SubagentStep[], update: Update, denied?: true) {
   const at = Date.now();
   switch (update.sessionUpdate) {
     case 'user_message_chunk':
@@ -101,16 +103,17 @@ function appendUpdate(steps: SubagentStep[], update: Update) {
     case 'tool_call':
     case 'tool_call_update': {
       const callId = update.toolCallId;
+      const name = update.title === 'Run ask_question' ? 'ask_question' : update.title;
       const call = steps.find((step) => step.kind === 'tool' && step.callId === callId);
       if (call) {
-        if (update.title) call.name = update.title;
+        if (name) call.name = name;
         if (update.rawInput !== undefined) call.input = JSON.stringify(update.rawInput);
       } else
         steps.push({
           at,
           kind: 'tool',
           callId,
-          name: update.title,
+          name,
           input: JSON.stringify(update.rawInput),
         });
       if (update.status === 'completed' || update.status === 'failed') {
@@ -118,14 +121,17 @@ function appendUpdate(steps: SubagentStep[], update: Update) {
         const previous = steps.find(
           (step) => step.kind === 'tool-result' && step.callId === callId,
         );
-        if (previous) previous.output = output ?? previous.output;
-        else
+        if (previous) {
+          previous.output = output ?? previous.output;
+          if (denied) previous.denied = previous.failed = true;
+        } else
           steps.push({
             at,
             kind: 'tool-result',
             callId,
             output,
             failed: update.status === 'failed',
+            ...(denied && { denied }),
           });
       }
       break;
@@ -153,6 +159,18 @@ export function takeAntigravityFailure(steps: SubagentStep[]) {
   return locationDenied ? `HTTP 403 · ${warning}` : warning;
 }
 
+export async function initializeAntigravity(rpc: JsonRpcProcess) {
+  const initialized = await rpc.request<{
+    protocolVersion: number;
+    agentCapabilities?: { promptCapabilities?: { image?: boolean } };
+  }>('initialize', {
+    protocolVersion: 1,
+    clientCapabilities: { elicitation: { form: {} } },
+  });
+  if (initialized.protocolVersion !== 1) throw new AgentError(t('unsupportedAcp'));
+  return initialized;
+}
+
 export async function loadAntigravityHistory(
   program: string,
   args: string[],
@@ -173,11 +191,7 @@ export async function loadAntigravityHistory(
   };
   rpc.start(program, [...args, 'acp'], env, cwd);
   try {
-    const { protocolVersion } = await rpc.request<{ protocolVersion: number }>('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: {},
-    });
-    if (protocolVersion !== 1) throw new AgentError(t('unsupportedAcp'));
+    await initializeAntigravity(rpc);
     const loaded = await rpc.request<{ sessionId?: string }>('session/load', {
       cwd,
       mcpServers: [],
@@ -196,6 +210,7 @@ export function startAntigravityTurn(
     model?: string;
     files: CliFile[];
     checkPermission: () => void;
+    live?: { requests: NativeRequests; taskId: string; turnId: string; activity(): void };
     ask?: (detail: string, signal: AbortSignal) => Promise<boolean>;
   },
 ) {
@@ -205,28 +220,104 @@ export function startAntigravityTurn(
   let cancelled = false;
   let cancelTimeout: NodeJS.Timeout | undefined;
   const approvals = new AbortController();
-  rpc.serverRequest = async (method, params) => {
-    if (
+  let prompting = false;
+  rpc.serverRequest = async (method, params, id) => {
+    const permission =
       method === 'session/request_permission' ||
-      method === '_antigravity/session/request_permission'
+      method === '_antigravity/session/request_permission';
+    const form = method === '_antigravity/elicitation/create' || method === 'elicitation/create';
+    const call = params?.toolCall;
+    const live = options.live;
+    // agy can present a question as a permission request. Granting a tool is not an answer.
+    if (
+      form ||
+      (permission &&
+        typeof call?.toolCallId === 'string' &&
+        call.toolCallId.startsWith('interaction_'))
     ) {
+      if (
+        prompting &&
+        sessionId &&
+        (params?.sessionId === sessionId || (form && params?.sessionId === undefined))
+      ) {
+        const request = antigravityQuestion(form, params);
+        if (request && live) {
+          const answers = await live.requests.ask(
+            live.taskId,
+            live.turnId,
+            id,
+            request.questions,
+            approvals.signal,
+            options.checkPermission,
+          );
+          if (answers && !approvals.signal.aborted) {
+            live.activity();
+            // agy can announce ask_question as a tool before sending the form.
+            const callId = form ? params.toolCallId : call.toolCallId;
+            if (
+              typeof callId === 'string' &&
+              steps.some(
+                (step) =>
+                  step.kind === 'tool' && step.callId === callId && step.name === 'ask_question',
+              )
+            )
+              appendUpdate(steps, {
+                sessionUpdate: 'tool_call_update',
+                toolCallId: callId,
+                status: 'completed',
+                rawOutput: { answered: true },
+              });
+            return request.response(answers);
+          }
+        }
+        // An unsupported form can contain a password. Never turn its titles into a text prompt.
+        appendUpdate(steps, {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'question-' + id,
+          title: 'ask_question',
+          rawInput: request && { questions: request.questions },
+          status: 'failed',
+        });
+      }
+      return form ? { action: 'cancel' } : { outcome: { outcome: 'cancelled' } };
+    }
+    if (permission) {
       const once = Array.isArray(params?.options)
         ? params.options.find((option: { kind?: string }) => option?.kind === 'allow_once')
         : undefined;
       if (
+        prompting &&
         options.ask &&
         sessionId &&
         params?.sessionId === sessionId &&
         params.toolCall &&
         typeof once?.optionId === 'string' &&
-        !approvals.signal.aborted &&
-        (await options.ask(JSON.stringify(params.toolCall, null, 2), approvals.signal)) &&
         !approvals.signal.aborted
-      )
-        return { outcome: { outcome: 'selected', optionId: once.optionId } };
+      ) {
+        const release = live?.requests.approval(live.taskId, live.turnId, id, approvals.signal);
+        try {
+          if (
+            (await options.ask(JSON.stringify(params.toolCall, null, 2), approvals.signal)) &&
+            !approvals.signal.aborted
+          )
+            return { outcome: { outcome: 'selected', optionId: once.optionId } };
+        } finally {
+          release?.();
+        }
+      }
+      if (sessionId && params?.sessionId === sessionId && typeof call?.toolCallId === 'string')
+        appendUpdate(
+          steps,
+          {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: call.toolCallId,
+            title: call.title,
+            status: 'failed',
+          },
+          true,
+        );
       return { outcome: { outcome: 'cancelled' } };
     }
-    if (method === '_antigravity/elicitation/create') return { action: 'cancel' };
     throw new AgentError(`Unsupported Antigravity ACP request: ${method}`);
   };
   rpc.notification = (method, params: { sessionId: string; update: Update }) => {
@@ -238,6 +329,7 @@ export function startAntigravityTurn(
     )
       return;
     const update = params.update;
+    options.live?.activity();
     appendUpdate(steps, update);
   };
   rpc.start(
@@ -247,14 +339,7 @@ export function startAntigravityTurn(
     cwd,
   );
   const ready = (async () => {
-    const initialized = await rpc.request<{
-      protocolVersion: number;
-      agentCapabilities?: { promptCapabilities?: { image?: boolean } };
-    }>('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: {},
-    });
-    if (initialized.protocolVersion !== 1) throw new AgentError(t('unsupportedAcp'));
+    const initialized = await initializeAntigravity(rpc);
     const opened = await rpc.request<OpenedSession>(existingId ? 'session/resume' : 'session/new', {
       cwd,
       mcpServers: [],
@@ -277,6 +362,7 @@ export function startAntigravityTurn(
       const { sessionId, images } = await ready;
       if (cancelled) return { status: 'cancelled' };
       options.checkPermission();
+      prompting = true;
       const { stopReason } = await rpc.request<{ stopReason: string }>(
         'session/prompt',
         {

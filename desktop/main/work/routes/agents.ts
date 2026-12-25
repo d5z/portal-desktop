@@ -15,17 +15,23 @@ export async function agentRequest(
   runtime: WorkEndpoint,
   headers: Record<string, string>,
   agent: RegExpExecArray,
+  fromShell: boolean,
 ): Promise<Response> {
   const [, id, action] = agent;
+  const scene = request.headers.has('X-Work-Scene');
+  const local = !scene && fromShell;
   if (!id && request.method === 'GET') {
     ctx.host.bridge?.invalidate();
     const [snapshot, external] = await Promise.all([
       ctx.host.readTasks(),
-      ctx.host.bridge?.connections(),
+      ctx.host.bridge?.connections(() => ctx.host.onChanged?.(runtime.endpoint)),
     ]);
     const ready = !!snapshot.subagentReady;
     const internal: WorkAgentConnection = {
       id: 'internal',
+      ...ctx.host.bridge?.newSessionSettings('internal'),
+      updateMode: ctx.host.bridge?.updateMode,
+      checkingUpdates: ctx.host.bridge?.checkingUpdates,
       ...ctx.host.bridge?.permissionSettings('internal'),
       name: t('builtInSubagent'),
       available: ready,
@@ -33,39 +39,94 @@ export async function agentRequest(
       ...(ctx.host.subagentModels && { capabilities: { models: true } }),
       ...(ready ? {} : { diagnostic: 'unavailable', message: t('checkSubagent') }),
     };
-    return Response.json([internal, ...(external || [])], { headers });
+    const rows = [internal, ...(external || [])];
+    if (scene) {
+      for (const row of rows) {
+        delete row.command;
+        delete row.executable;
+        if (row.runtime) row.runtime = { ...row.runtime, loginCommand: undefined };
+      }
+    }
+    return Response.json(rows, { headers });
   }
   if (id === 'internal' && action === 'models' && request.method === 'GET')
     return Response.json(await subagentModels(ctx, runtime.endpoint), { headers });
   if (!ctx.host.bridge) throw new AgentError(t('connectionNotReady'), 503);
+  if (request.method === 'PATCH' && !action) {
+    const body = await request.json().catch(() => null);
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 1 ||
+      new URL(request.url).search
+    )
+      throw new AgentError(t('executionPermissionRequired'), 400);
+    const bridge = ctx.host.bridge;
+    let saved;
+    if (id && typeof body.enabled === 'boolean')
+      saved = await bridge.setExecutionEnabled(id, body.enabled);
+    else if (id && Object.hasOwn(body, 'permission'))
+      saved = await bridge.setPermission(id, body.permission);
+    else {
+      if (!local) return new Response(null, { status: 403, headers });
+      if (!id && Object.hasOwn(body, 'updateMode')) {
+        saved = await bridge.setUpdateMode(body.updateMode);
+        void bridge.checkUpdates();
+      } else if (!id && Object.hasOwn(body, 'defaultAgent'))
+        saved = await bridge.setDefaultAgent(body.defaultAgent);
+      else throw new AgentError(t('executionPermissionRequired'), 400);
+    }
+    ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json(saved, { headers });
+  }
+  if (
+    (action === 'login' || action === 'choose-executable' || action === 'reset-executable') &&
+    request.method === 'POST'
+  ) {
+    if (!local) return new Response(null, { status: 403, headers });
+    if (request.body || new URL(request.url).search)
+      throw new AgentError(t('invalidExecutorSource'), 400);
+    if (action === 'login') {
+      await ctx.host.bridge.login(id);
+      return Response.json({ opened: true }, { headers });
+    }
+    const choose = action === 'choose-executable' ? ctx.host.chooseAgentExecutable : null;
+    if (choose === undefined) throw new AgentError(t('connectionNotReady'), 503);
+    const result = await ctx.host.bridge.configureExecutable(id, choose, () =>
+      ctx.checkRequest(runtime.endpoint, request.signal),
+    );
+    if (result.changed) ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json(result, { headers });
+  }
   if (action === 'models' && request.method === 'GET') {
     const adapter = ctx.host.bridge.adapter(id);
     if (!adapter.models) throw new AgentError(t('localCatalogMissing'), 404);
     return Response.json(await adapter.models(request.signal), { headers });
   }
-  if (action === 'install' && request.method === 'POST') {
-    await ctx.host.bridge.install(id);
-    ctx.host.onChanged?.(runtime.endpoint);
-    return Response.json({ installed: true }, { status: 201, headers });
+  if (
+    (action === 'install' || action === 'upgrade' || action === 'source') &&
+    request.method === 'POST'
+  ) {
+    const choice = action === 'source' ? await request.json().catch(() => null) : undefined;
+    if (
+      action === 'source' &&
+      (!choice ||
+        Object.keys(choice).length !== 1 ||
+        (choice.source !== 'managed' && choice.source !== 'external'))
+    )
+      throw new AgentError(t('invalidExecutorSource'), 400);
+    const result = await ctx.host.bridge.install(id, choice?.source ?? action);
+    if (result.changed) ctx.host.onChanged?.(runtime.endpoint);
+    return Response.json(
+      { installed: true, ...result },
+      { status: action === 'install' ? 201 : 200, headers },
+    );
   }
   if (action === 'connect' && request.method === 'POST') {
     await ctx.host.bridge.connect(id);
     ctx.host.onChanged?.(runtime.endpoint);
     return Response.json({ restartRequired: true }, { headers });
-  }
-  if (id && !action && request.method === 'PATCH') {
-    const body = await request.json().catch(() => null);
-    if (
-      !body ||
-      Object.keys(body).length !== 1 ||
-      (typeof body.enabled !== 'boolean' && !Object.hasOwn(body, 'permission'))
-    )
-      throw new AgentError(t('executionPermissionRequired'), 400);
-    const saved = await ('permission' in body
-      ? ctx.host.bridge.setPermission(id, body.permission)
-      : ctx.host.bridge.setExecutionEnabled(id, body.enabled));
-    ctx.host.onChanged?.(runtime.endpoint);
-    return Response.json(saved, { headers });
   }
   return new Response(null, { status: 405, headers });
 }
@@ -89,9 +150,9 @@ export async function importRequest(
       : undefined;
     if (added.length && removed?.length) {
       const catalog =
-        (await ctx.host.bridge?.snapshot(selection.taskIds))?.projects.filter(
-          (project) => !ctx.projects.isManagedDirectory(project.directory),
-        ) || [];
+        (
+          await ctx.host.bridge?.snapshot(selection.taskIds, { projectIds: added })
+        )?.projects.filter((project) => !ctx.projects.isManagedDirectory(project.directory)) || [];
       const aliases = codexProjectAliases(catalog);
       const selected = new Set(added.map((id) => aliases.get(id) || id));
       const restored = new Set(
@@ -117,13 +178,14 @@ export async function importRequest(
     return Response.json(selection, { headers });
   }
   if (request.method !== 'GET') return new Response(null, { status: 405, headers });
+  if (request.headers.get('Cache-Control') === 'no-cache') ctx.host.bridge?.invalidate();
   const [selection, data] = await Promise.all([
     ctx.imports.read(runtime.endpoint),
     ctx.items.read(runtime.endpoint),
   ]);
   const managed = managedNativeSessions(data);
   const taskIds = selection.taskIds.filter((id) => !managed.has(id));
-  const external = await ctx.host.bridge?.snapshot(taskIds);
+  const external = await ctx.host.bridge?.snapshot(taskIds, { discover: true });
   const projects =
     external?.projects
       .filter((project) => !ctx.projects.isManagedDirectory(project.directory))

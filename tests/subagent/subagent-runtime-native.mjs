@@ -577,7 +577,10 @@ const server=createServer(async(req,res)=>{
    chunk({},'stop');
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
   else if(archiveAnswer){chunk({role:'assistant',content:archiveAnswer});chunk({},'stop');}
-  else if(reworkQuestions[name]){chunk({role:'assistant',content:reworkQuestions[name]});chunk({},'stop');}
+  else if(reworkQuestions[name]){
+   const choices=name==='reworkDetails'?'\nA. CASE:reworkPath 将报告改成 Revised work B\nB. 只改日期\nWORK_NEEDS_INPUT':'';
+   chunk({role:'assistant',content:reworkQuestions[name]+choices});chunk({},'stop');
+  }
   else {chunk({role:'assistant',content:name.startsWith('workDirectory')?'[交付文件]('+(name==='workDirectoryRework'?'revised.txt':'report.txt')+')':name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
   res.write('data: '+JSON.stringify({id:'fixture-'+requests.length,object:'chat.completion.chunk',created:1,model:d.model,choices:[],usage:name==='budget'?{prompt_tokens:450000,completion_tokens:100,total_tokens:450100,prompt_tokens_details:{cached_tokens:400000}}:{prompt_tokens:20,completion_tokens:10,total_tokens:30}})+'\n\n');
   res.end('data: [DONE]\n\n');return;
@@ -796,7 +799,12 @@ async function runDefaultWorkDirectoryCases() {
   await post('work/items/'+itemB.id+'/acceptance',{resultId:original.id,expectedVersion:original.planVersion},409);
   await post('work/blockers',{id:issue.id,action:'retry',note:'   '},400);
   assert.deepEqual(await blockers(),[issue]);
-  await post('work/blockers',{id:issue.id,action:'retry',note});
+  if(question===reworkQuestions.reworkDetails){
+   assert.deepEqual(blocked.inputRequest,{id:issue.id,questions:[{prompt:question,options:[note,'只改日期']}]});
+   const answer={id:issue.id,action:'retry',answers:[blocked.inputRequest.questions[0].options[0]]};
+   await post('work/blockers',answer);
+   await post('work/blockers',answer,409);
+  }else await post('work/blockers',{id:issue.id,action:'retry',note});
  }
  await collectFollowUp();
  workNetwork=openWorkNetwork();

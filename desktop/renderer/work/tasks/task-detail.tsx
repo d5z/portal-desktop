@@ -1,5 +1,6 @@
 import { BeingReceipt } from '../components/being-notification';
 import { t } from '../../locales/work';
+import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkSplit } from '../../shared/components/work-split';
 import { useState, type ReactNode } from 'react';
 import type { WorkProject } from '../../../shared/work/types';
@@ -9,6 +10,7 @@ import {
   workPrerequisites,
   workDispatchStatus,
   workReviewing,
+  workRunCheckReason,
   workAcceptedDelivery,
   workNeedsAttention,
   workReviewExecution,
@@ -25,7 +27,7 @@ import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { useDeliverySummary } from '../hooks/use-delivery-summary';
 import { hasWorkRequirements } from '../models/requirements';
-import { WorkTaskAssignment, WorkTaskRow, workStageChoices } from './task-row';
+import { WorkTaskAssignment, WorkTaskRow, workStageChoices, replyStageChoices } from './task-row';
 import { WorkSubtasks } from './subtasks';
 import { WorkTaskRequirementHistory, WorkTaskRequirements } from './task-requirements';
 import { WorkTaskActivity } from './task-activity';
@@ -185,6 +187,10 @@ export function WorkTaskDetail({
   }
 
   const latestUpdate = item.chatUpdates?.at(-1);
+  const input = item.inputRequest;
+  const awaitingReply =
+    input ||
+    runQuestions.some((q) => q.status === 'open' && (item.stage === 'blocked' || q.resume?.native));
   const taskProperties = (
     <WorkTaskProperties
       item={item}
@@ -195,13 +201,21 @@ export function WorkTaskDetail({
       leading={
         <WorkFieldPicker
           label={t('taskStatus')}
-          className={detailStyles.documentStage}
+          className={
+            awaitingReply
+              ? detailStyles.documentStage + ' ' + detailStyles.awaitingReply
+              : detailStyles.documentStage
+          }
           value={item.stage}
-          options={workStageChoices}
+          options={awaitingReply ? replyStageChoices(item.stage) : workStageChoices}
           disabled={busy}
           onChange={(stage) => work.moveItems([item.id], stage)}
         >
-          <WorkStageMark stage={item.stage} />
+          {awaitingReply ? (
+            <WorkIcon name="question" width="14" height="14" />
+          ) : (
+            <WorkStageMark stage={item.stage} />
+          )}
         </WorkFieldPicker>
       }
       trailing={
@@ -232,7 +246,7 @@ export function WorkTaskDetail({
       }
     />
   );
-  const taskAttention = workNeedsAttention(item);
+  const taskAttention = workNeedsAttention(item, false, items);
   const attentionQuestions =
     item.questions?.filter(
       (question) =>
@@ -242,36 +256,54 @@ export function WorkTaskDetail({
   const otherQuestions =
     item.questions?.filter((question) => !attentionQuestions.includes(question)) ?? [];
   const blocked =
+    !input &&
     taskAttention &&
     (item.reason !== undefined || (item.stage === 'blocked' && !runQuestions.length));
+  const progressOnly =
+    item.stage === 'blocked' &&
+    !attentionQuestions.length &&
+    !dispatch &&
+    executions.at(-1)?.progressOnly;
   const reason = item.reason || attentionById.get(item.id)?.reason;
   const attentionReason =
     reason && executions.at(-1)?.needsInput ? (inputQuestion(reason) ?? reason) : reason;
-  const automaticReview = workReviewing(item);
+  const automaticReview = workReviewing(item, items);
   const renderQuestion = (question: NonNullable<WorkItem['questions']>[number]) => (
     <WorkQuestionCard
       key={question.id}
       question={question}
+      {...work.choiceProps(item.id, question.id)}
       drafts={work.items.answerDrafts}
       closed={item.stage === 'done' || item.stage === 'cancelled'}
       submit={async (action, answer) => {
-        await work.workRequest(`items/${item.id}/questions`, 'POST', {
-          id: question.id,
-          action,
-          answer,
-        });
+        await work.answerQuestion(item.id, question.id, action, answer);
         await work.refresh({ changed: true });
       }}
     />
   );
-  const taskDecision = (attentionQuestions.length > 0 || blocked) && (
-    <section className={detailStyles.taskDecision} aria-labelledby="task-attention-heading">
-      <h3 id="task-attention-heading">{t('needsYourAttention')}</h3>
+  const decisionTitle = awaitingReply
+    ? t('awaitingReply')
+    : progressOnly
+      ? t('progressOnly')
+      : t('needsYourAttention');
+  const taskDecision = (input || attentionQuestions.length > 0 || blocked) && (
+    <section className={detailStyles.taskDecision} aria-label={decisionTitle}>
+      {!awaitingReply && <h3>{decisionTitle}</h3>}
+      {input && (
+        <WorkInputForm
+          key={input.id}
+          request={input}
+          {...work.choiceProps(item.id, input.id)}
+          drafts={work.items.answerDrafts}
+          readOnly={busy}
+          submit={(answers) => work.answerInput(input.id, answers)}
+        />
+      )}
       {attentionQuestions.map(renderQuestion)}
       {blocked && (
         <div className={detailStyles.blocked}>
           <p>
-            <WorkIcon name="error" width="14" height="14" />
+            <WorkIcon name={progressOnly ? 'time' : 'error'} width="14" height="14" />
             {attentionReason || workStages.blocked}
           </p>
           {item.reason !== undefined && !checkReceipt && (
@@ -282,7 +314,7 @@ export function WorkTaskDetail({
                 work.changed();
               }}
             >
-              {t('resolveBlocker')}
+              {progressOnly ? t('continueOriginalRun') : t('resolveBlocker')}
             </WorkButton>
           )}
         </div>
@@ -334,6 +366,7 @@ export function WorkTaskDetail({
   ) : (
     !awaitingDispatch &&
     !automaticReview &&
+    !input &&
     !attentionQuestions.length &&
     (!blocked || item.stage === 'blocked') &&
     discuss
@@ -403,7 +436,13 @@ export function WorkTaskDetail({
           stage={item.stage}
           work={work}
           showPreview={!latestSummary || !!liveSession}
-          notice={progressWait || lastCheck || launchNotice || undefined}
+          notice={
+            (item.activeRun?.check && workRunCheckReason(item.activeRun.check)) ||
+            progressWait ||
+            lastCheck ||
+            launchNotice ||
+            undefined
+          }
           openDispatch={item.dispatch && (() => openSource(item.dispatch!.sceneId))}
           reviewNotice={
             reviewReceipt

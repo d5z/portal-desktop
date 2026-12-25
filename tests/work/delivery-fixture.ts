@@ -7,7 +7,7 @@ import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagen
 import type { WorkItem } from '../../desktop/shared/work/domain';
 
 // Exercise the real Work ledger, collection, dispatch and archive. Only Portal is a fixture.
-export async function createDeliveryFixture() {
+export async function createDeliveryFixture({ workReceipts = true, workChecks = false } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-delivery-')));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const project = path.join(root, 'project');
@@ -24,28 +24,37 @@ export async function createDeliveryFixture() {
       token: 'fixture',
       questionCallbacks: true,
       workflowCallbacks: true,
+      workReceipts,
+      workChecks,
     }),
   );
   const tasks: SceneTask[] = [];
   const details = new Map<string, SubagentTaskDetail>();
   const callbacks: { event_id: string; summary: string }[] = [];
+  const checks: { event_id: string; kind: string }[] = [];
   function connect() {
     const network = new WorkNetwork(
       () => 'beings://desktop/',
       () => ({ directory: root, endpoint, pid: ready.pid }),
       async (url, init) => {
         const body = JSON.parse(String(init?.body));
-        if (String(url).endsWith('/api/subagent/tasks')) {
+        const parent = /\/api\/subagent\/tasks\/(sub_\d+)\/messages$/.exec(String(url));
+        if (String(url).endsWith('/api/subagent/tasks') || parent) {
           const id = 'sub_' + (tasks.length + 1);
           tasks.push({
             id,
+            parentTaskId: parent?.[1],
             sceneId: scene,
             status: 'running',
             createdAt: Date.now(),
-            brief: body.brief,
+            brief: body.brief ?? body.message,
             workdir: body.workdir,
           });
           return Response.json({ task_id: id }, { status: 201 });
+        }
+        if (String(url).endsWith('/api/work/checks')) {
+          checks.push(body);
+          return Response.json({ delivered: true });
         }
         expect(String(url)).toMatch(/\/api\/subagent\/results$/);
         callbacks.push(body);
@@ -111,6 +120,7 @@ export async function createDeliveryFixture() {
     tasks,
     details,
     callbacks,
+    checks,
     request,
     api,
     make,

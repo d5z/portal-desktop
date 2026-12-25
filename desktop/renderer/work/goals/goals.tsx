@@ -103,7 +103,8 @@ export function WorkGoalDetail({
   const goalsForTask = attentionGoals(allItems, work.projects);
   const attention = allItems.filter(
     (item) =>
-      workNeedsAttention(attentionById.get(item.id) || item) && goalsForTask(item).has(goal.id),
+      workNeedsAttention(attentionById.get(item.id) || item, false, allItems) &&
+      goalsForTask(item).has(goal.id),
   );
   const visibleDirect = directTasks.filter((item) => !stage || item.stage === stage);
   const addId = useId();

@@ -8,6 +8,7 @@ import { WorkImports } from './imports';
 import { WorkItems, type WorkData } from './items';
 import { AgentError } from '../agent-bridge/protocol';
 import { openBlockers } from './queries/tasks';
+import { choiceTarget, type ChoiceGrant } from './delegation';
 import type { WorkNetwork } from './network';
 import type { RunSubmission } from './runs/requests';
 
@@ -50,10 +51,12 @@ export class WorkState {
   readonly imports: WorkImports;
   readonly items: WorkItems;
   readonly answeringBlockers = new Set<string>();
+  readonly choiceGrants = new Map<string, ChoiceGrant>();
   readonly startingItems = new Map<string, string | undefined>();
   readonly startingGroups = new Set<string>();
   readonly runRequests = new WorkRequests<Response>(() => t('runRequestConflict'));
   readonly resultJobs = new Map<string, Promise<void>>();
+  runActivity?: { endpoint: string; tasks: Map<string, { revision: string; at: number }> };
   readonly contexts = new Map<
     string,
     { endpoint: string; taskId: string; text: string; expires: number }
@@ -86,7 +89,7 @@ export class WorkState {
       async () => codexProjectAliases((await host.bridge?.snapshot())?.projects || []),
       async (ids) => {
         const available =
-          (await host.bridge?.snapshot(ids))?.tasks.filter(
+          (await host.bridge?.snapshot(ids, { discover: true }))?.tasks.filter(
             (task) => !this.projects.isManagedDirectory(task.workdir || ''),
           ) || [];
         if (ids.some((id) => !available.some((task) => task.id === id)))
@@ -96,13 +99,26 @@ export class WorkState {
     this.items = new WorkItems(
       path.join(projectDirectory, 'items'),
       (endpoint, previous, current) => {
+        for (const [id, grant] of this.choiceGrants) {
+          if (grant.endpoint !== endpoint) continue;
+          const item = current.items.find((row) => row.id === grant.itemId);
+          if (
+            !item ||
+            choiceTarget(this, current, item, grant.questionId)?.sceneId !== grant.sceneId
+          )
+            this.choiceGrants.delete(id);
+        }
         host.onChanged?.(endpoint);
         if (!host.onBlockersChanged || (!previous.blockers?.length && !current.blockers?.length))
           return;
         const before = openBlockers(previous).map((row) => row.id);
-        const after = openBlockers(current).map((row) => row.id);
-        const added = after.some((id) => !before.includes(id));
-        if (added || before.length !== after.length) host.onBlockersChanged(endpoint, added);
+        const after = openBlockers(current);
+        const added = after.filter((row) => !before.includes(row.id));
+        if (added.length || before.length !== after.length)
+          host.onBlockersChanged(
+            endpoint,
+            added.some((row) => !row.progressOnly),
+          );
       },
     );
     this.projects = new WorkProjects(

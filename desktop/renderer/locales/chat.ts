@@ -775,7 +775,6 @@ export const messages = {
   },
   goalPreview: { en: 'Goal preview', zh: '目标小窗' },
   taskPreview: { en: 'Task preview', zh: '任务小窗' },
-  builtInSubagent: { en: 'Built-in subagent', zh: '内置 Subagent' },
   closeGoalPreview: { en: 'Close goal preview', zh: '关闭目标小窗' },
   closeTaskPreview: { en: 'Close task preview', zh: '关闭任务小窗' },
   cachedTasks: {

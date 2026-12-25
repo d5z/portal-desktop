@@ -392,6 +392,17 @@ export function ChatView({
                           key={peekTask.id}
                           task={peekTask}
                           unavailable={workUnavailable}
+                          workChoiceSent={state.host?.actions.workChoiceSent}
+                          delegateChoice={(requestId) =>
+                            bridge.submitWorkDecision(peekTask.id, { kind: 'delegate', requestId })
+                          }
+                          answerInput={(requestId, answers) =>
+                            bridge.submitWorkDecision(peekTask.id, {
+                              kind: 'input',
+                              requestId,
+                              answers,
+                            })
+                          }
                           answerQuestion={(questionId, action, answer) =>
                             bridge.submitWorkDecision(peekTask.id, {
                               kind: 'answer',

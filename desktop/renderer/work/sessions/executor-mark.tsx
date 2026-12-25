@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { t } from '../../locales/work';
 import { Icon } from '../../shared/icons/icon';
-import { agvExecutor } from '../../../shared/work/executor';
+import { Asterisk, Orbit } from 'lucide-react';
+import { agvExecutor, claudeExecutor, geminiExecutor } from '../../../shared/work/executor';
 import deepseek from '../assets/executors/deepseek.svg';
 import gemini from '../assets/executors/gemini.png';
 import styles from '../work.module.scss';
@@ -11,9 +12,14 @@ import styles from '../work.module.scss';
 const brands = new Map<string, { name: string; icon: ReactNode }>([
   ['codex', { name: 'Codex', icon: <Icon name="openai" width="16" height="16" /> }],
   ['deepseek', { name: 'DeepSeek', icon: <img src={deepseek} alt="" width="16" height="16" /> }],
+  [agvExecutor.id, { name: agvExecutor.name, icon: <Orbit size={16} color="#5481dc" /> }],
   [
-    agvExecutor.id,
-    { name: agvExecutor.name, icon: <img src={gemini} alt="" width="16" height="16" /> },
+    geminiExecutor.id,
+    { name: geminiExecutor.name, icon: <img src={gemini} alt="" width="16" height="16" /> },
+  ],
+  [
+    claudeExecutor.id,
+    { name: claudeExecutor.name, icon: <Asterisk size={16} color="#cf6747" strokeWidth={3} /> },
   ],
 ]);
 

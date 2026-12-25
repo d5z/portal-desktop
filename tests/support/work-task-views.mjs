@@ -57,7 +57,7 @@ export async function runWorkTaskViews({ page, reopen }) {
   assert.equal(await page.locator('button[data-work-button][aria-label="搜索"]').count(), 1);
   assert.equal(await page.getByRole('button', { name: /新建事项$/ }).count(), 1);
   assert.equal(await page.getByRole('button', { name: '新建目标', exact: true }).count(), 0);
-  assert.deepEqual((await fixed.getByRole('button').allTextContents()).map(text => text.trim()), ['待你处理', '全部任务', '目标', '成果']);
+  assert.deepEqual(await fixed.locator('button > span').allTextContents(), ['待你处理', '正在执行', '全部任务', '目标', '成果']);
   assert.deepEqual(await projectTree.locator('[data-work-tree-project]').evaluateAll(rows => rows.map(row => row.dataset.workTreeProject)), ['unassigned']);
   assert.equal(await viewHeading.count(), 0);
   assert.equal(await addView.count(), 0);
@@ -333,8 +333,16 @@ export async function runWorkTaskViews({ page, reopen }) {
   await priorityEditor.getByRole('button', { name: '保存', exact: true }).click();
   await priorityEditor.waitFor({ state: 'hidden' });
   const urgent = property(list, appointment.id, 'priority').locator('[data-work-priority="urgent"]');
-  assert.equal(await urgent.evaluate(icon => getComputedStyle(icon).color), 'rgb(242, 153, 74)');
-  assert.notEqual(await firstPriority.evaluate(icon => getComputedStyle(icon).color), 'rgb(242, 153, 74)');
+  const waitingColor = await urgent.evaluate(icon => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--dialogue-wait)';
+    icon.parentElement.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  assert.equal(await urgent.evaluate(icon => getComputedStyle(icon).color), waitingColor);
+  assert.notEqual(await firstPriority.evaluate(icon => getComputedStyle(icon).color), waitingColor);
   await request('items/' + first.id, 'PATCH', { dueDate: '', labels: ['采购', '研发', '文档'] });
   await refresh();
   const firstLabels = property(list, first.id, 'labels');

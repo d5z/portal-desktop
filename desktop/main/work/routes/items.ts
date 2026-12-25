@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { t as subagentText } from '../../locales/subagent';
 import { rootTaskId } from '../queries/tasks';
 import { pluginWorkQuestion } from '../plugin-views';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import {
   workLatestDelivery,
   workReviewExecution,
   workRunScene,
+  workQuestionMatchesRun,
   workStages,
   workVerdicts,
   type WorkDeliveryFile,
@@ -29,6 +31,7 @@ import { queueBlocker, setWorkStage, supplementWorkDelivery } from '../execution
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
+import { expireNativeRequest } from '../runs/checks';
 import { checkClose, activeRunRoots, requireWorkPrerequisites } from '../runs/lifecycle';
 import { applyAutomation } from '../runs/automation';
 import { runGroupRequest } from './groups';
@@ -36,9 +39,17 @@ import { deletionBlocked, removeItems } from './projects';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
 import { savePlan } from './plan';
-import { checkWorkDependencyCycle, creationRequest, linkWorkGoal, savedCreation } from '../items';
+import {
+  checkWorkDependencyCycle,
+  creationRequest,
+  linkWorkGoal,
+  reviewFollowUp,
+  savedCreation,
+} from '../items';
 import { saveTask } from './save-task';
 import { readItem } from './read-item';
+import { choiceAnswers, choiceTarget, delegateChoice, isChoiceGrant } from '../delegation';
+import { answerBlocker } from './blockers';
 
 // Only a pending delivery can be revised. After acceptance, attachments are task materials.
 function pendingDelivery(item: WorkItem) {
@@ -53,6 +64,7 @@ export async function itemRequest(
   pathname: string,
   endpoint: string,
   headers: Record<string, string>,
+  local: boolean,
 ): Promise<Response> {
   const [, , , , id, action, requestId] = pathname.split('/');
   if (action === 'run-groups')
@@ -239,12 +251,45 @@ export async function itemRequest(
         )
       : undefined;
   if (action === 'questions') {
+    if (input?.action === 'delegate') {
+      if (!local || request.headers.has('X-Work-Scene') || overview)
+        return new Response(null, { status: 403, headers });
+      ctx.checkRequest(endpoint, request.signal);
+      return Response.json(delegateChoice(ctx, endpoint, data, item, input.id), { headers });
+    }
+    const grantId = isChoiceGrant(input?.id) ? input.id : undefined;
+    if (grantId) {
+      const grant = ctx.choiceGrants.get(grantId);
+      const scene = request.headers.get('X-Work-Scene');
+      if (
+        !grant ||
+        grant.endpoint !== endpoint ||
+        grant.itemId !== id ||
+        grant.sceneId !== scene ||
+        !ctx.host.sceneIds().includes(scene) ||
+        input.action !== 'answer' ||
+        overview
+      )
+        throw new AgentError(t('answerChanged'), 409);
+      const target = choiceTarget(ctx, data, item, grant.questionId);
+      if (!target || target.sceneId !== scene) throw new AgentError(t('answerChanged'), 409);
+      const answers = choiceAnswers(target.questions, input.answer);
+      if (!target.native)
+        return answerBlocker(ctx, endpoint, request, headers, {
+          id: grant.questionId,
+          action: 'retry',
+          answers,
+        });
+      input.id = grant.questionId;
+      input.answer = answers[0];
+    }
     if (
       input?.id === undefined &&
       input?.blocking === true &&
       (await portalCapability(ctx.current()).catch(() => undefined))?.questionCallbacks !== true
     )
       throw new AgentError(t('blockerReceiptsUnsupported'), 503);
+    let sendAnswer: (() => Promise<boolean>) | undefined;
     const question = await ctx.updateRequest(endpoint, request, (state) => {
       const owner = state.items.find((row) => row.id === id);
       if (!owner) throw new AgentError(t('taskNotFound'), 404);
@@ -303,6 +348,15 @@ export async function itemRequest(
       }
       const question = owner.questions?.find((row) => row.id === input.id);
       if (!question) throw new AgentError(t('questionNotFound'), 404);
+      if (grantId && (question.status !== 'open' || !ctx.choiceGrants.has(grantId)))
+        throw new AgentError(t('answerChanged'), 409);
+      const resume = question.resume;
+      if (resume?.native) {
+        const source = request.headers.get('X-Work-Scene');
+        if (source && source !== resume.sceneId) throw new AgentError(t('questionSource'), 409);
+        if (question.status !== 'answered' && !workQuestionMatchesRun(owner, resume))
+          throw new AgentError(subagentText('nativeRequestExpired'), 409);
+      }
       if (question.status === 'answered') {
         if (
           input.action === 'answer' &&
@@ -320,12 +374,30 @@ export async function itemRequest(
         input.answer.trim() &&
         input.answer.length <= 2000
       ) {
+        if (resume?.native) {
+          const broker = ctx.host.bridge?.nativeRequests;
+          if (!broker) throw new AgentError(subagentText('nativeRequestExpired'), 409);
+          sendAnswer = broker.prepareAnswer(endpoint, owner.id, resume, input.answer.trim());
+          // This reply continues the same native call. Do not schedule a second run.send.
+          resume.resumedTaskId = resume.taskId;
+        }
         question.status = 'answered';
         question.answer = input.answer.trim();
       } else throw new AgentError(t('answerLength'), 400);
       owner.updatedAt = Date.now();
       return question;
     });
+    if (sendAnswer && !(await sendAnswer())) {
+      // The original call closed while the ledger was being written. Persist this
+      // on its own endpoint even if the renderer disconnected in the meantime.
+      const native = question.resume!.native!;
+      await ctx.items.update(endpoint, (state) => {
+        const owner = state.items.find((row) => row.id === id);
+        if (owner) expireNativeRequest(owner, native);
+      });
+      throw new AgentError(subagentText('nativeRequestExpired'), 409);
+    }
+    if (grantId) return Response.json({ status: 'answered' }, { headers });
     return Response.json(overview ? pluginWorkQuestion(question) : question, {
       headers,
       status: input.id === undefined ? 201 : 200,
@@ -343,13 +415,16 @@ export async function itemRequest(
         !callback?.delivered ||
         owner.stage !== 'review' ||
         !ctx.host.sceneIds().includes(scene) ||
-        !beingReviewState(owner) ||
+        !beingReviewState(owner, state.items) ||
         workLatestDelivery(owner)?.resultId !== callback.resultId ||
         callback.resultId !== input?.resultId ||
         (owner.planHistory?.at(-1)?.version ?? 1) !== input.expectedVersion
       )
         throw new AgentError(t('deliveryStatusChanged'), 409);
-      if (!callback.startedAt) owner.updatedAt = callback.startedAt = Date.now();
+      if (!callback.startedAt) {
+        owner.updatedAt = callback.startedAt = Date.now();
+        callback.followUp = reviewFollowUp(callback.startedAt, input.expectedVersion);
+      }
       return { resultId: callback.resultId, startedAt: callback.startedAt };
     });
     return Response.json(receipt, { headers });
@@ -390,8 +465,14 @@ export async function itemRequest(
   }
   if (action === 'acceptance') {
     if (
+      input?.acceptChangedInputs !== undefined &&
+      (!local || request.headers.has('X-Work-Scene') || overview)
+    )
+      return new Response(null, { status: 403, headers });
+    if (
       typeof input?.resultId !== 'string' ||
       !input.resultId ||
+      (input.acceptChangedInputs !== undefined && typeof input.acceptChangedInputs !== 'string') ||
       !Number.isInteger(input.expectedVersion) ||
       input.expectedVersion < 1
     )
@@ -413,11 +494,14 @@ export async function itemRequest(
         const deliveryPlan = latest.planVersion ?? workReviewExecution(owner)?.planVersion ?? 1;
         if ((input.deliveryPlanVersion ?? input.expectedVersion) !== deliveryPlan)
           throw new AgentError(t('deliveryVersionMismatch'), 409);
-        await checkClose(ctx, endpoint, [owner], 'done', state, true);
+        await checkClose(ctx, endpoint, [owner], 'done', state, {
+          acceptChangedInputs: input.acceptChangedInputs,
+        });
         setWorkStage(owner, 'done', {
           resultId: latest.id,
           deliveryVersion: latest.deliveryVersion,
           planVersion: input.expectedVersion,
+          usedEarlierInputs: !!input.acceptChangedInputs,
         });
         delete owner.dispatch;
       }

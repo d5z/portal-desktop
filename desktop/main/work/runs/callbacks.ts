@@ -10,11 +10,28 @@ import {
 } from '../../../shared/work/domain';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker } from '../execution';
+import { needsBeingFollowUp } from '../queries/results';
 import { startItem } from './dispatch';
 import { awaitingResult } from './lifecycle';
 import { dispatchRules } from './automation';
-import { portalRequest } from '../portal';
+import { publishRunChecks } from './checks';
+import { sendPortalCallback } from './send-callback';
 import type { WorkEndpoint, WorkState } from '../runtime';
+
+function callbackDue(row: WorkResult) {
+  return (
+    !row.delivered &&
+    (!row.delivery || (row.delivery.retryAt !== undefined && row.delivery.retryAt <= Date.now()))
+  );
+}
+
+function receiptOutcome(result: WorkResult, beingReview: boolean) {
+  if (result.progressOnly) return 'progress_only';
+  if (result.needsInput) return 'needs_input';
+  if (result.noOutput) return 'no_output';
+  if (result.status !== 'done' || !result.deliveryVersion) return 'finished';
+  return beingReview ? 'review' : 'delivery';
+}
 
 export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
   const { endpoint } = runtime;
@@ -100,9 +117,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
         row.executor !== 'internal' &&
         row.status !== 'cancelled' &&
         !row.deferCallback &&
-        !row.delivered &&
-        (!row.delivery ||
-          (row.delivery.retryAt !== undefined && row.delivery.retryAt <= Date.now())),
+        callbackDue(row),
     )
     .slice(0, 10);
   const callbacks = items
@@ -149,6 +164,9 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
             status: review?.status || (reviewError ? ('failed' as const) : worker.status),
           },
           reviewTaskId: review?.taskId,
+          // A combined event is keyed by the worker. An unfinished review
+          // must point back to the reviewer session that needs the reply.
+          followUp: workAwaitingContinuation(review) ? review : undefined,
           resultIds: review ? [worker.id, review.id] : [worker.id],
         },
       ];
@@ -162,6 +180,22 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       if (workRunQuestions(item).length) return [];
       const run = item.executions?.at(-1);
       if (!run || run.status === 'cancelled') return [];
+      const worker = results.find((result) => result.id === run.resultId);
+      if (!worker) return [];
+      if (workAwaitingContinuation(run)) {
+        if (!needsBeingFollowUp(item, worker) || !callbackDue(worker)) return [];
+        return [
+          {
+            itemId: item.id,
+            workerResultId: worker.id,
+            result: {
+              ...worker,
+              sceneId: rule.sceneId,
+              id: worker.executor === 'internal' ? worker.taskId + ':workflow' : worker.id,
+            },
+          },
+        ];
+      }
       // Portal accepts only one workflow event per built-in run. A supplement can
       // join an unsent request, but it cannot inherit or resend an earlier review.
       if (run.supplementOf && !workReviewing(item)) return [];
@@ -177,8 +211,6 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
         (previous.delivered || !previous.retryAt || previous.retryAt > Date.now())
       )
         return [];
-      const worker = results.find((result) => result.id === run.resultId);
-      if (!worker) return [];
       const summary =
         run.status !== 'done'
           ? t('runFinished', {
@@ -213,6 +245,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
     reviewTaskId?: string;
     reviewRuleId?: string;
     workerResultId?: string;
+    followUp?: WorkResult;
     resultIds?: string[];
   }[] = [
     ...scheduled.map((result) => {
@@ -228,7 +261,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
       )
         return { result };
       // i18n-ignore: Workflow callback instructions for Being.
-      const hint = `并行协作子任务交付。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
+      const hint = `并行协作子任务回执。用 portal_work run.group 读取整组：${JSON.stringify({ item_id: parent.id, request_id: group.id })}。按整组运行状态核对交付，关闭完成通知的子任务不会单独发送回执。`;
       return {
         result: {
           ...result,
@@ -241,7 +274,20 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
   ];
   const deliveries = await Promise.all(
     events.map(
-      async ({ result, itemId, reviewTaskId, reviewRuleId, workerResultId, resultIds }) => {
+      async ({
+        result,
+        itemId,
+        reviewTaskId,
+        reviewRuleId,
+        workerResultId,
+        followUp,
+        resultIds,
+      }) => {
+        const workId = itemId || result.workItemId;
+        const resultId = followUp?.id || workerResultId || resultIds?.[0] || result.id;
+        const outcome = receiptOutcome(followUp ?? result, !!reviewRuleId);
+        const waiting = workAwaitingContinuation(followUp ?? result);
+        const summary = itemId && !waiting ? result.summary : result.summary.slice(-2000);
         const payload = {
           task_id: result.taskId,
           event_id: result.id,
@@ -249,8 +295,12 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           executor: result.executor,
           title: result.title.slice(0, 200),
           status: result.status,
-          summary: itemId ? result.summary : result.summary.slice(-2000),
-          ...(itemId && (!reviewRuleId || result.executor === 'internal')
+          summary:
+            workId && waiting
+              ? `${outcome} · portal_work delivery.get ${resultId} · task.get ${workId}\n${summary}`
+              : summary,
+          ...(workId && { receipt: { item_id: workId, result_id: resultId, outcome } }),
+          ...(itemId && (!workerResultId || result.executor === 'internal')
             ? { workflow: { work_id: itemId, review_task_id: reviewTaskId } }
             : {}),
         };
@@ -267,6 +317,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           id: result.id,
           resultIds: resultIds || [workerResultId || result.id],
           delivered,
+          callbackAckAt: delivered ? Date.now() : undefined,
           delivery: error ? { error, retryAt } : undefined,
         };
       },
@@ -308,7 +359,7 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
           rule.callback = {
             resultId: workerResultId,
             delivered: delivery.delivered,
-            deliveredAt: delivery.delivered ? Date.now() : undefined,
+            deliveredAt: delivery.callbackAckAt,
             ...delivery.delivery,
           };
           if (delivery.delivered) rule.status = 'started';
@@ -324,36 +375,13 @@ export async function publishResults(ctx: WorkState, runtime: WorkEndpoint) {
               reason: rule.error || t('couldNotSendReviewRequest'),
             });
           }
-        } else if (itemId) {
+        } else if (itemId && !workerResultId) {
           const flow = current.items.find((item) => item.id === itemId)?.workflow;
           if (flow && `${flow.workerTaskId}:workflow` === id)
             flow.callback = { delivered: delivery.delivered, ...delivery.delivery };
         }
       }
     });
-}
-
-async function sendPortalCallback(
-  ctx: WorkState,
-  runtime: WorkEndpoint,
-  pathname: string,
-  payload: object,
-) {
-  const response = await portalRequest(
-    ctx,
-    runtime,
-    pathname,
-    payload,
-    AbortSignal.timeout(30_000),
-    {},
-  ).catch(() => undefined);
-  if (response?.ok) return { delivered: true };
-  const status = response?.status;
-  const retry =
-    status === undefined || status >= 500 || status === 408 || status === 409 || status === 429;
-  return {
-    delivered: false,
-    error: status ? t('receiptDeliveryFailed', { status }) : t('receiptEndpointUnavailable'),
-    retryAt: retry ? Date.now() + 30_000 : undefined,
-  };
+  if (ctx.current().endpoint !== endpoint) return;
+  await publishRunChecks(ctx, runtime, await ctx.items.readAfterWrites(endpoint));
 }

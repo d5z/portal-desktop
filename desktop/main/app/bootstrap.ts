@@ -22,8 +22,10 @@ import type { AgentAdapter } from '../agent-bridge/types';
 import { AgentBridge } from '../agent-bridge/registry';
 import { CodexAdapter } from '../agent-bridge/codex';
 import { DeepSeekAdapter } from '../agent-bridge/deepseek';
-import { GeminiAdapter } from '../agent-bridge/gemini';
-import { workAgentInstallers } from '../agent-bridge/install';
+import { googleCLIAdapters } from '../agent-bridge/gemini';
+import { ClaudeAdapter } from '../agent-bridge/claude';
+import { claudeCLI } from '../agent-bridge/catalog';
+import { latestAgentVersion, workAgentInstallers } from '../agent-bridge/install';
 import { app, dialog, net, protocol, shell } from 'electron';
 import path from 'node:path';
 import { openAsBlob } from 'node:fs';
@@ -415,19 +417,21 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-blockers-changed');
     };
     const agentDirectory = path.join(directory, 'work-executors');
+    const claude: ClaudeAdapter = new ClaudeAdapter(
+      path.join(directory, 'work-claude-sessions'),
+      claudeCLI(agentDirectory, node, () => claude.busy()),
+    );
     const adapters: AgentAdapter[] = [
       new CodexAdapter(undefined, path.join(agentDirectory, 'codex'), path.dirname(node)),
+      claude,
       new DeepSeekAdapter(),
-      new GeminiAdapter(
-        path.join(directory, 'work-agv-sessions'),
-        undefined,
-        path.join(agentDirectory, 'agv'),
-      ),
+      ...googleCLIAdapters(directory, agentDirectory, node),
     ];
     const agentBridge = new AgentBridge(
       adapters,
       path.join(directory, 'work-agent-connections.json'),
-      workAgentInstallers(agentDirectory, node, pnpm, downloadFetch),
+      workAgentInstallers(node, pnpm, downloadFetch),
+      (id) => latestAgentVersion(id, downloadFetch),
     );
     await agentBridge
       .loadSettings()
@@ -445,7 +449,12 @@ export function createDesktopApplication(options: DesktopOptions) {
       ]);
       return subagentModelGroups(config, ids);
     };
-    app.once('will-quit', () => agentBridge.close());
+    void agentBridge.checkUpdates();
+    const cliUpdates = setInterval(() => void agentBridge.checkUpdates(), 6 * 60 * 60 * 1000);
+    app.once('will-quit', () => {
+      clearInterval(cliUpdates);
+      agentBridge.close();
+    });
     workNetwork.sceneIds = () =>
       chatSessions?.list(store.connection?.endpoint).map((scene) => scene.scene_id) || [];
     workNetwork.chatSending = () => proxy.sending;
@@ -528,6 +537,16 @@ export function createDesktopApplication(options: DesktopOptions) {
         signal,
         livePermissionMode,
       });
+    };
+    workNetwork.chooseAgentExecutable = async (name) => {
+      showWindow();
+      const result = await dialog.showOpenDialog(lifecycle.window!, {
+        title: t('selectAgentCommand', { name }),
+        message: t('agentCommandHint'),
+        filters: process.platform === 'win32' ? [{ name, extensions: ['exe'] }] : undefined,
+        properties: ['openFile', 'showHiddenFiles'],
+      });
+      return result.canceled ? null : result.filePaths[0];
     };
     workNetwork.chooseProject = async () => {
       showWindow();

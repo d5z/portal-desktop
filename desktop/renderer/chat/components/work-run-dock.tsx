@@ -257,7 +257,9 @@ export function WorkRunDock({
     taskAttention.length
       ? {
           text: t('needAttention', { count: taskAttention.length }),
-          icon: 'chat-error',
+          icon: taskAttention.every((row) => row.icon === 'lucide-message-circle-question-mark')
+            ? 'lucide-message-circle-question-mark'
+            : 'chat-error',
           stage:
             taskAttention.find((row) => row.stage === 'blocked')?.stage ?? taskAttention[0].stage,
           attention: true,

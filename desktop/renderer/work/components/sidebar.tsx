@@ -125,12 +125,14 @@ export function useWorkSidebar(
   {
     projectGroups,
     attentionCount,
+    runningCount,
     collectionHeading,
     openSidebarTask,
     openProjectEditor,
   }: {
     projectGroups: ComponentProps<typeof WorkProjectList>['projects'];
     attentionCount: number;
+    runningCount: number;
     collectionHeading: boolean;
     openSidebarTask(item: WorkItem): void;
     openProjectEditor(goalId?: string): void;
@@ -466,6 +468,17 @@ export function useWorkSidebar(
             <WorkIcon name="help-circle" width="14" height="14" />
             <span>{t('needsYou')}</span>
             {attentionCount > 0 && <small aria-hidden="true">{attentionCount}</small>}
+          </button>
+          <button
+            type="button"
+            className={styles.sidebarItem}
+            aria-description={runningCount ? t('runningCount', { count: runningCount }) : undefined}
+            aria-current={sidebarLocation?.panel === 'running' ? 'page' : undefined}
+            onClick={() => navigateSidebar(() => work.openPanel('running'))}
+          >
+            <WorkIcon name="play" width="14" height="14" />
+            <span>{t('runningTasks')}</span>
+            {runningCount > 0 && <small aria-hidden="true">{runningCount}</small>}
           </button>
           <button
             type="button"

@@ -38,6 +38,23 @@ export const PORTAL_TASK_STATUSES = [
 ] as const;
 export const SCENE_TASK_STATUSES = [...PORTAL_TASK_STATUSES, 'unknown'] as const;
 
+export interface NativeQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  descriptions?: string[];
+  optionsOnly?: true;
+}
+
+export interface NativeWait {
+  kind: 'input' | 'approval' | 'child';
+  turnId: string;
+  requestId: string;
+  since: number;
+  questions?: NativeQuestion[];
+  childIds?: string[];
+}
+
 export interface SceneTask {
   id: string;
   runPolicy?: import('../work/executor').WorkRunPolicy;
@@ -49,9 +66,19 @@ export interface SceneTask {
   callback?: TaskCallbackState;
   resultPreview?: string;
   executor?: string;
+  /** Existing session IDs can predate a split into separate CLI adapters. */
+  runtimeExecutor?: string;
   nativeId?: string;
+  /** Imported history with no supported way to write to the original session. */
+  historyOnly?: true;
+  historySummary?: true;
   nativeOpen?: { label: string; target?: 'work' | 'history' };
   activeTurnId?: string;
+  /** Live transport state, never inferred from the last message. */
+  waiting?: NativeWait;
+  lastActivityAt?: number;
+  /** Journal cache key only. File changes are not proof of progress. */
+  activityRevision?: string;
   latestTurnId?: string;
   workdir?: string;
   projectId?: string;
@@ -102,8 +129,12 @@ export interface SubagentStep {
   attachments?: import('../work/attachments').WorkAttachment[];
   output?: string;
   failed?: boolean;
+  /** The native tool explicitly reported that the operation was refused. */
+  denied?: true;
 }
 export interface SubagentTaskDetail {
+  /** The last streamed delta may be newer than the merged message's start. */
+  lastActivityAt?: number;
   records?: unknown[];
   taskId: string;
   steps: SubagentStep[];

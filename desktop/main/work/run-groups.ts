@@ -2,10 +2,17 @@ import { resumeGroupHint } from './prompts';
 import { t } from '../locales/work';
 import { workRunGroupLimit } from '../../shared/work/executor';
 import { AgentError } from '../agent-bridge/protocol';
-import type { WorkItem, WorkRunGroup, WorkRunGroupView } from '../../shared/work/domain';
+import {
+  workAwaitingContinuation,
+  workQuestionMatchesRun,
+  workRunCheckReason,
+  type WorkItem,
+  type WorkRunGroup,
+  type WorkRunGroupView,
+} from '../../shared/work/domain';
 import type { WorkData } from './items';
 import { workDispatchBytes } from './runtime';
-import { workReadExcerpt } from './reads';
+import { executorAttention, workReadExcerpt } from './reads';
 
 export function workRunGroupRuns(input: unknown): WorkRunGroup['runs'] {
   if (!Array.isArray(input) || input.length < 2 || input.length > workRunGroupLimit)
@@ -47,7 +54,7 @@ export function workRunGroupSummary(
     error?: string;
   },
 ): WorkRunGroupView {
-  const runs = group.runs.map((member) => {
+  const runs = group.runs.map<WorkRunGroupView['runs'][number]>((member) => {
     const item = data.items.find((row) => row.id === member.itemId);
     const launch = item && receipt(item);
     // Older ledgers with just one internal session have unambiguous ownership.
@@ -55,24 +62,66 @@ export function workRunGroupSummary(
       item?.runIds.length === 1 && item.runIds[0].startsWith('sub_') ? item.runIds[0] : undefined;
     const rootFor = (taskId: string) =>
       item?.runRoots?.[taskId] ?? (taskId.startsWith('sub_') ? onlyRoot : undefined) ?? taskId;
-    const executions = item?.executions?.filter((row) => rootFor(row.taskId) === launch?.task_id);
-    // Pin a delivered or cancelled member. Failed turns can resume in the same session.
-    const terminal = executions?.find((row) => row.status === 'done' || row.status === 'cancelled');
-    const execution = terminal || executions?.at(-1);
-    const question = item?.questions?.find((row) => row.status === 'open');
+    const root = launch?.task_id;
+    const executions = item?.executions?.filter(
+      (row) => !row.supplementOf && rootFor(row.taskId) === root,
+    );
+    // Only the first delivery or cancellation closes this dispatch. Later follow-ups
+    // in the same session must not replace its receipt or reopen it for questions.
+    const terminal = executions?.find(
+      (row) =>
+        row.status === 'cancelled' ||
+        (row.status === 'done' && row.deliveryVersion && !workAwaitingContinuation(row)),
+    );
+    const active = item?.activeRun;
+    const ownsActive = !!active && rootFor(active.taskId) === root;
+    // A late parent receipt must not hide an active Pi child. Native sessions
+    // reuse their task ID, so keep the latest turn by finish time, not arrival.
+    const execution =
+      terminal ??
+      executions
+        ?.filter((row) => !ownsActive || row.taskId === active.taskId)
+        .sort((a, b) => a.at - b.at)
+        .at(-1);
     const collecting = terminal
       ? undefined
-      : data.pending.find(
-          (row) => row.taskId === launch?.task_id && (!execution || row.submittedAt > execution.at),
+      : data.pending.findLast(
+          (row) =>
+            row.taskId === root &&
+            (!execution ||
+              row.submittedAt === active?.submittedAt ||
+              row.submittedAt >= execution.at) &&
+            (!row.expectedTurn || !executions?.some((run) => run.resultId === row.expectedTurn)),
         );
-    const activeId = item?.stage === 'in_progress' && item.activeRun?.taskId;
-    const resuming =
-      !terminal &&
-      activeId &&
-      activeId !== execution?.taskId &&
-      rootFor(activeId) === launch?.task_id;
-    const current = collecting || resuming ? undefined : execution;
+    const current = collecting ? undefined : execution;
+    const currentId = current?.taskId ?? (ownsActive ? active.taskId : root);
     const result = current ? data.results.find((row) => row.id === current.resultId) : undefined;
+    const question =
+      !terminal && item && (ownsActive || (!active && item.runIds.at(-1) === root))
+        ? item.questions?.find(
+            (row) =>
+              row.status === 'open' && (!row.resume || workQuestionMatchesRun(item, row.resume)),
+          )
+        : undefined;
+    const blocker =
+      !terminal && currentId
+        ? data.blockers?.find((row) => row.itemId === member.itemId && row.taskId === currentId)
+        : undefined;
+    const reason = workReadExcerpt(question?.prompt || blocker?.reason || result?.summary, 200);
+    const check = !terminal && ownsActive && item?.stage === 'in_progress' && active.check;
+    const attention = question
+      ? { kind: 'answer_question' as const, id: question.id, reason }
+      : blocker?.inputRequest
+        ? executorAttention(blocker.inputRequest)
+        : check
+          ? { kind: 'check_run' as const, id: currentId, reason: workRunCheckReason(check) }
+          : current?.progressOnly
+            ? { kind: 'continue_run' as const, id: currentId, reason }
+            : blocker || workAwaitingContinuation(current)
+              ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason }
+              : !terminal && current?.status === 'done'
+                ? { kind: 'check_delivery' as const, id: currentId, reason }
+                : undefined;
     const error =
       result && result.status !== 'done'
         ? result.summary
@@ -104,9 +153,15 @@ export function workRunGroupSummary(
         ? execution.executor
         : launch?.executor || member.executor || item?.executor || undefined,
       status,
-      run_id: launch?.task_id,
-      result_id: result?.id,
-      delivery_version: result?.deliveryVersion,
+      run_id: root,
+      current_run_id: currentId,
+      expected_turn_id: collecting?.expectedTurn || (check ? check.turnId : undefined),
+      result_id: current?.resultId,
+      delivery_version: current?.deliveryVersion,
+      progress_only: current?.progressOnly,
+      needs_input: current?.needsInput,
+      no_output: current?.noOutput,
+      attention,
       output: workReadExcerpt(result?.summary, 500),
       error: workReadExcerpt(error, 300),
       question: question && { id: question.id, prompt: workReadExcerpt(question.prompt, 400) },
@@ -117,7 +172,7 @@ export function workRunGroupSummary(
   );
   const attention = runs.some(
     (run) =>
-      run.question ||
+      run.attention ||
       [
         'pending',
         'unconfirmed',

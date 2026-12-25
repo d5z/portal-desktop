@@ -149,6 +149,11 @@ try {
   await step('workspace-chat', process.execPath, ['tests/work/work-electron.mjs', '--workspace-chat']);
   await step('message-layout', process.execPath, ['tests/work/work-electron.mjs', '--message-layout']);
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
+  await step('work-wait-checks', process.execPath, ['tests/work/work-electron.mjs', '--work-wait-checks']);
+  await step('work-input-review', process.execPath, ['tests/work/work-electron.mjs', '--work-input-review']);
+  await step('work-agent-catalog', process.execPath, ['tests/work/work-electron.mjs', '--work-agent-catalog']);
+  await step('work-history-imports', process.execPath, ['tests/work/work-electron.mjs', '--work-history-imports']);
+  await step('work-codex-approvals', process.execPath, ['tests/work/work-electron.mjs', '--work-codex-approvals']);
   await step('work-default-directory', process.execPath, ['tests/work/work-electron.mjs', '--work-default-directory']);
   await step('work-results', process.execPath, ['tests/work/work-electron.mjs', '--work-results']);
   await step('work-file-links', process.execPath, ['tests/work/work-electron.mjs', '--work-file-links']);
