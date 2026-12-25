@@ -14,6 +14,7 @@ const nameOrder = localized(() => new Intl.Collator(localeTag, { numeric: true }
 export class HomeLibrary extends Store {
   path = '';
   entries: HomeFileEntry[] = [];
+  readonly folderCounts = new Map<string, number>();
   loading = false;
   loaded = false;
   error = '';
@@ -31,6 +32,7 @@ export class HomeLibrary extends Store {
   }
   reset() {
     this.generation++;
+    this.folderCounts.clear();
     this.listing++;
     this.previewRequest++;
     this.path = '';
@@ -48,6 +50,7 @@ export class HomeLibrary extends Store {
   }
   async load(path = this.path) {
     const ticket = ++this.listing;
+    this.folderCounts.clear();
     if (this.path !== path) {
       this.entries = [];
       this.loaded = false;
@@ -76,6 +79,17 @@ export class HomeLibrary extends Store {
         this.loading = false;
         this.changed();
       }
+    }
+  }
+  async countFolder(path: string) {
+    const ticket = this.listing;
+    try {
+      const { entries } = await this.api.list(path);
+      if (ticket !== this.listing) return;
+      this.folderCounts.set(path, entries.length);
+      this.changed();
+    } catch {
+      // A missing count should not block navigation or appear as an empty folder.
     }
   }
   closePreview() {

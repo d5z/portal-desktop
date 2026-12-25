@@ -11,6 +11,7 @@ import {
   type AttachmentRequest,
 } from '../attachments/services/messages';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
+import type { SceneOutbox } from '../../../shared/chat/activity';
 import { inCurrentScene, stripSceneTransition } from '../models/scenes';
 import type {
   Attachment,
@@ -980,15 +981,16 @@ export function createSceneOutbox(
     get ready() {
       return queueReady;
     },
-    status(session: SceneSession) {
-      const queued = sendQueue.some(
-        (next) => next.session === session && next.saved.phase !== 'failed',
-      );
-      const failed = sendQueue.some(
-        (next) => next.session === session && next.saved.phase === 'failed',
-      );
-
-      return { queued, failed };
+    counts() {
+      const counts: Record<string, SceneOutbox> = Object.create(null);
+      for (const { session, saved } of sendQueue) {
+        const id = session.local.currentScene.sceneId;
+        if (!id) continue;
+        const count = (counts[id] ??= { queued: 0, failed: 0 });
+        if (saved.phase === 'failed') count.failed++;
+        else count.queued++;
+      }
+      return counts;
     },
     updateQueueState(selected: SceneSession) {
       for (const queued of sendQueue) {

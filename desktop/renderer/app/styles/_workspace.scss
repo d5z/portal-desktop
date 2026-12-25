@@ -221,8 +221,8 @@ html[data-platform='darwin'] .workspace-stage .topbar {
 
 .being-info {
   position: relative;
-  flex: 0 0 320px;
-  width: 320px;
+  flex: 0 0 324px;
+  width: 324px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -374,14 +374,6 @@ html[data-platform='darwin'] .workspace-stage .topbar {
 
   .topbar-actions {
     grid-column: 3;
-  }
-}
-
-@media (max-width: 1100px) {
-  .being-info {
-    flex-basis: 280px;
-    width: 280px;
-    padding-inline: 20px;
   }
 }
 
@@ -775,7 +767,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
       background: transparent;
     }
 
-    .workspace-body {
+    body:not([data-dialogue-theme='gold']) .workspace-body {
       background-color: color-mix(in srgb, var(--workspace-frame) 78%, transparent);
     }
   }
@@ -793,7 +785,7 @@ body:has(.rail-links[data-sorting]) .rail-tooltip {
 @media (max-width: 800px) {
   .being-info {
     max-width: calc(100% - 64px);
-    width: min(320px, calc(100% - 64px));
+    width: min(324px, calc(100% - 64px));
   }
 
   .being-info > [data-slot='panel-resize-handle'] {

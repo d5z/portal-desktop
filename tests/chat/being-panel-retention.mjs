@@ -111,6 +111,8 @@ try {
   await details.click(); await library.click();
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),[''], 'Switches reuse the in-flight listing');
   await page.evaluate(()=>window.finishFirstListing());
+  await files.getByText('40 项',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目'], 'Only visible folders request counts');
   await files.getByRole('button',{name:'项目',exact:true}).click();
   await files.locator('li').nth(39).waitFor();
   await page.getByRole('searchbox',{name:'搜索当前文件夹'}).fill('报告');
@@ -119,7 +121,7 @@ try {
   await details.click(); await library.click();
   assert.equal(await page.getByRole('searchbox').inputValue(),'报告');
   assert.equal(await page.locator('.being-info-content').evaluate(e=>e.scrollTop),200);
-  assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目']);
+  assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目','项目']);
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await toggle.click();
   assert.equal(await details.getAttribute('aria-selected'),'true', 'Reopening returns to details');
@@ -127,9 +129,9 @@ try {
   assert.equal(await page.getByRole('searchbox').inputValue(),'报告');
   assert.equal(await files.locator('li').count(),40);
   assert.equal(await page.locator('.being-info-content').evaluate(e=>e.scrollTop),200);
-  assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目']);
-  await page.getByRole('button',{name:'刷新资料库',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目','项目']);
+  await page.getByRole('button',{name:'刷新资料库',exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>window.libraryCalls),['','项目','项目','项目']);
   // Portaled previews cannot remain over another tab or a closed info panel.
   await files.getByRole('button',{name:'报告 0.txt 24 B',exact:true}).click();
   const preview = page.getByRole('complementary',{name:'文件预览：报告 0.txt'});
@@ -152,7 +154,7 @@ try {
   await library.click();
   await page.getByRole('tab',{name:'工作区',exact:true}).click();
   await files.getByRole('button',{name:'项目',exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>window.libraryCalls.length),before+1,'Different Being gets a new library');
+  assert.deepEqual(await page.evaluate(n=>window.libraryCalls.slice(n).filter(path=>!path),before),[''],'Different Being gets a new library');
   assert.equal(await page.getByRole('tab',{name:'动态',exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.historyCalls),0,'Removed activity tab must not fetch history');
   assert.deepEqual(errors,[]);

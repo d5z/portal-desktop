@@ -8,9 +8,11 @@ import { t } from './locales';
 
 export default function WebLibrary({
   connection,
+  active,
   onConnect,
 }: {
   connection: WebConnection;
+  active: boolean;
   onConnect(): void;
 }) {
   const [session] = useState(() => {
@@ -52,8 +54,10 @@ export default function WebLibrary({
         if (!owner) throw Error(failure);
         if (owner.lifecycle && owner.lifecycle.filesystem !== 'enabled')
           throw Error(t('homeUnavailable'));
+        const expected = owner;
         const listing = await listFiles(connection, path, signal);
         const after = await appIdentity(connection, signal);
+        if (owner !== expected) throw Error(t('homeMismatch'));
         if (after.user.id !== owner.user.id || after.being?.id !== owner.being?.id) {
           owner = undefined;
           homeRecentFiles.setIdentity({
@@ -94,5 +98,5 @@ export default function WebLibrary({
     },
     [session],
   );
-  return <BeingLibrary api={session.api} onConnect={onConnect} />;
+  return <BeingLibrary active={active} api={session.api} onConnect={onConnect} />;
 }

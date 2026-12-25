@@ -1,4 +1,5 @@
 import { t } from '../../locales/portal';
+import { BEING_PANEL_WIDTH } from './being-pager';
 import { t as commonText } from '../../shared/locales/common';
 import { llmPaths, type ConfigResult, type LlmConfig } from '../../../shared/llm';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
@@ -27,7 +28,7 @@ export function SubagentModelSettings({
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const [width, setWidth] = usePanelWidth('being', 320);
+  const [width, setWidth] = usePanelWidth('being', BEING_PANEL_WIDTH);
   const [beingBusy, setBeingBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const busy = beingBusy || applying;
@@ -140,7 +141,7 @@ export function SubagentModelSettings({
           label={t('resizeModelSettings')}
           width={width}
           onResize={setWidth}
-          initial={320}
+          initial={BEING_PANEL_WIDTH}
           min={240}
           max={640}
           reserve={396}

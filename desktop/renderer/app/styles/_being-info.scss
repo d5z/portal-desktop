@@ -67,25 +67,6 @@
   background: var(--muted);
 }
 
-#being-info .being-tabs {
-  align-self: center;
-  width: min(240px, 100%);
-}
-
-#being-info .being-info-content {
-  padding: 22px 8px 24px;
-  margin-inline: -8px;
-  scrollbar-gutter: auto;
-}
-
-#being-info .being-info-content > section {
-  padding: 0;
-}
-
-#being-info .being-info-content > #being-profile-panel {
-  padding-block-start: 8px;
-}
-
 #being-info #being-profile-panel h3 {
   margin: 0 0 12px;
   color: var(--secondary);

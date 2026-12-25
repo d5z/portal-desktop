@@ -158,6 +158,12 @@ async function run(browser) {
     const dock = p.locator('.web-home-docked');
     const openHome = p.locator('.web-home-trigger');
     await dock.waitFor();
+    const resize = dock.getByRole('separator');
+    assert.equal((await dock.boundingBox()).width, 324);
+    await resize.press('ArrowLeft');
+    assert.equal((await dock.boundingBox()).width, 348);
+    await resize.dblclick();
+    assert.equal((await dock.boundingBox()).width, 324);
     const before = await p.locator('.web-main').boundingBox();
     assert.equal(await openHome.count(), 0);
     await dock.locator('.dialog-heading .close').click();

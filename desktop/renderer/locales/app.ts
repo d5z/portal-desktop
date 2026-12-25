@@ -1,6 +1,8 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  orbQueued: { en: '{count} waiting to send', zh: '{count} 条等待发送' },
+  orbRetry: { en: '{count} to retry', zh: '{count} 条待重发' },
   orbIdle: { en: 'Ready', zh: '待命' },
   orbThinking: { en: 'Thinking', zh: '思考中' },
   orbWorking: { en: 'Working', zh: '执行中' },

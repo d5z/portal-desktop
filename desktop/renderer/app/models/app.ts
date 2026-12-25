@@ -121,6 +121,17 @@ export class AppModel extends Store {
     else return;
     this.changed();
   }
+  get beingConnectionLabel() {
+    if (!this.beingConnected) return commonText('disconnected');
+    const labels: Record<string, string> = {
+      online: commonText('connected'),
+      connecting: t('connecting'),
+      reconnecting: t('reconnecting'),
+      offline: t('offline'),
+      degraded: t('unstableConnection'),
+    };
+    return labels[this.connection] || t('checkingConnection');
+  }
   get beingDisplayName() {
     return resolveBeingDisplayName({
       homeOnly: this.homeOnly,
@@ -339,8 +350,8 @@ export class AppModel extends Store {
   chatSceneStatuses = new ChatSceneStatuses();
   chatSceneActivity: Record<string, ChatSceneActivity> = {};
   private readSceneReplies = new Set<string>();
-  setChatSceneActivity(activity: Record<string, ChatSceneActivity>) {
-    this.chatSceneStatuses.observe(activity);
+  setChatSceneActivity(activity: Record<string, ChatSceneActivity>, outbox?: unknown) {
+    this.chatSceneStatuses.observe(activity, outbox);
     const endpoint = this.snapshot?.settings.endpoint;
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies)

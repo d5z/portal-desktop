@@ -110,9 +110,11 @@ it.each([undefined, 'en'])('explains a restored failed send from %s and clears i
   try {
     await runtime.start();
     expect(activity.mock.lastCall?.[0].a).toBe('send-failed');
+    expect(activity.mock.lastCall?.[1]?.a).toEqual({queued:0,failed:1});
     expect(state.items[0].queueNotice).toBe(errorLocale ? '请重试附件处理或删除这条排队消息。原始错误：Cannot parse report.pdf' : '附件解析失败：report.pdf');
     await state.items[0].cancelQueued();
     expect(activity.mock.lastCall?.[0].a).toBe('done');
+    expect(activity.mock.lastCall?.[1]).toBeUndefined();
     expect(write).toHaveBeenCalledWith('failed');
   } finally {runtime.dispose();read.mockRestore();write.mockRestore();}
 });

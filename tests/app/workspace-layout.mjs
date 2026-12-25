@@ -446,11 +446,11 @@ try {
   assert.equal(Math.round((await info.boundingBox()).width), Math.round(infoBeforeDrag.width + 40));
   await infoDivider.dblclick();
   await infoDivider.focus(); await page.keyboard.press('ArrowLeft');
-  assert.equal(Math.round((await page.locator('#being-info').boundingBox()).width),344);
+  assert.equal(Math.round((await page.locator('#being-info').boundingBox()).width),348);
   await infoDivider.press('Home');
   assert.equal(Math.round((await page.locator('#being-info').boundingBox()).width),240);
   await infoDivider.dblclick();
-  assert.equal(Math.round((await page.locator('#being-info').boundingBox()).width),320);
+  assert.equal(Math.round((await page.locator('#being-info').boundingBox()).width),324);
   const mainChat = await page.locator('#chat-view').boundingBox();
   const mainInfo = await info.boundingBox();
   const mainRail = await rail.boundingBox();

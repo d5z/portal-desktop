@@ -7,8 +7,11 @@ import {
   ConnectorToolbar,
 } from '../desktop/renderer/connectors/components/connector-catalog';
 import { t as homeText } from '../desktop/renderer/locales/home';
-import { beingTabs } from '../desktop/renderer/app/components/workspace-options';
-import { SegmentedTabs } from '../desktop/renderer/shared/components/segmented-tabs';
+import { BeingPager, BEING_PANEL_WIDTH } from '../desktop/renderer/app/components/being-pager';
+import {
+  PanelResizeHandle,
+  usePanelWidth,
+} from '../desktop/renderer/shared/components/panel-resize';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { Icon as Glyph } from '../desktop/renderer/shared/icons/icon';
 import { AppBack, AppTools } from './app-tools';
@@ -89,6 +92,8 @@ export function HomePanel({
   const [section, setSection] = useState<'profile' | 'library' | 'apps' | 'computer' | 'cloud'>(
     details ? 'profile' : 'apps',
   );
+  const panel = useRef<HTMLElement>(null);
+  const [width, setWidth] = usePanelWidth('being', BEING_PANEL_WIDTH);
   const cloudOpen = section === 'cloud';
   const cloudEntry = useRef<HTMLButtonElement>(null);
   const cloudBack = useRef<HTMLButtonElement>(null);
@@ -106,10 +111,7 @@ export function HomePanel({
   const [refresh, setRefresh] = useState(0);
   const [me, setMe] = useState<HomeIdentity>();
   const [error, setError] = useState('');
-  const [backward, setBackward] = useState(false);
   const selectSection = (next: typeof section) => {
-    const order = ['profile', 'apps', 'cloud', 'library', 'computer'];
-    setBackward(order.indexOf(next) < order.indexOf(section));
     if (next === 'profile' || next === 'library') {
       setMe(undefined);
       setError('');
@@ -185,70 +187,8 @@ export function HomePanel({
     <>
       {heading}
       <div className="dialog-body">
-        {details && (
-          <>
-            {profile}
-            <SegmentedTabs
-              className="being-tabs"
-              label={appText('beingInfoSections')}
-              value={section === 'apps' ? 'profile' : section}
-              onChange={selectSection}
-              options={beingTabs().map(([value, label]) => ({
-                value,
-                label,
-                id: 'web-tab-' + value,
-                controls: 'web-home-content',
-              }))}
-            />
-          </>
-        )}
-        <div
-          className="web-home-content"
-          id={details ? 'web-home-content' : undefined}
-          data-backward={backward}
-          key={section}
-          role={details ? 'tabpanel' : undefined}
-          aria-labelledby={
-            details ? 'web-tab-' + (section === 'apps' ? 'profile' : section) : undefined
-          }
-          tabIndex={details ? 0 : undefined}
-        >
-          {section === 'profile' ? (
-            <div className="web-being-details">
-              {details}
-              <h3>{appText('configure')}</h3>
-              <div className="web-being-group">
-                <button onClick={openApps}>
-                  <Glyph name="lucide-layout-grid" />
-                  {appText('appSettings')}
-                  <Glyph name="chat-chevron-right" />
-                </button>
-                <button onClick={openModels}>
-                  <Glyph name="lucide-layers" />
-                  {common('modelSettings')}
-                  <Glyph name="chat-chevron-right" />
-                </button>
-                <button ref={cloudEntry} onClick={() => selectSection('cloud')}>
-                  <Glyph name="lucide-folder" />
-                  {privacy('manage')}
-                  <Glyph name="chat-chevron-right" />
-                </button>
-                <button onClick={openPrivacy}>
-                  <Glyph name="lucide-shield-check" />
-                  {appText('privacy')}
-                  <Glyph name="chat-chevron-right" />
-                </button>
-              </div>
-            </div>
-          ) : section === 'library' ? (
-            <Suspense fallback={<p role="status">{t('connecting')}</p>}>
-              <WebLibrary
-                key={connection.endpoint}
-                connection={connection}
-                onConnect={() => selectSection('computer')}
-              />
-            </Suspense>
-          ) : section === 'apps' ? (
+        {section === 'apps' ? (
+          <div className="web-home-content">
             <Apps
               key={JSON.stringify([
                 connection.endpoint,
@@ -258,40 +198,109 @@ export function HomePanel({
               connection={connection}
               town={town}
             />
-          ) : me?.being && me.computer_enabled ? (
-            <Computer
-              key={connection.endpoint}
-              name={beingName}
-              profile={me.being.id}
-              account={me.user.id}
-              initiallyUnprovisioned={me.lifecycle?.computer === 'unprovisioned'}
-              signOut={signOut}
-              connection={connection}
+          </div>
+        ) : (
+          <>
+            {profile}
+            <BeingPager
+              web
+              key={JSON.stringify([
+                connection.endpoint,
+                connection.portalAccount?.user,
+                connection.beingId,
+              ])}
+              value={section}
+              onChange={selectSection}
+              pages={{
+                profile: (
+                  <div className="web-being-details">
+                    {details}
+                    <h3>{appText('configure')}</h3>
+                    <div className="web-being-group">
+                      <button onClick={openApps}>
+                        <Glyph name="lucide-layout-grid" />
+                        {appText('appSettings')}
+                        <Glyph name="chat-chevron-right" />
+                      </button>
+                      <button onClick={openModels}>
+                        <Glyph name="lucide-layers" />
+                        {common('modelSettings')}
+                        <Glyph name="chat-chevron-right" />
+                      </button>
+                      <button ref={cloudEntry} onClick={() => selectSection('cloud')}>
+                        <Glyph name="lucide-folder" />
+                        {privacy('manage')}
+                        <Glyph name="chat-chevron-right" />
+                      </button>
+                      <button onClick={openPrivacy}>
+                        <Glyph name="lucide-shield-check" />
+                        {appText('privacy')}
+                        <Glyph name="chat-chevron-right" />
+                      </button>
+                    </div>
+                  </div>
+                ),
+                library: (
+                  <Suspense fallback={<p role="status">{t('connecting')}</p>}>
+                    <WebLibrary
+                      active={section === 'library'}
+                      connection={connection}
+                      onConnect={() => selectSection('computer')}
+                    />
+                  </Suspense>
+                ),
+                computer:
+                  needsHome && me?.being && me.computer_enabled ? (
+                    <Computer
+                      key={connection.endpoint}
+                      name={beingName}
+                      profile={me.being.id}
+                      account={me.user.id}
+                      initiallyUnprovisioned={me.lifecycle?.computer === 'unprovisioned'}
+                      signOut={signOut}
+                      connection={connection}
+                    />
+                  ) : (
+                    <ComputerScreen
+                      name={beingName}
+                      loading={!error && !me}
+                      status={error || (me ? t('noComputer') : t('connecting'))}
+                    >
+                      {error && (
+                        <button
+                          className="being-computer-primary"
+                          onClick={() => setRefresh((n) => n + 1)}
+                        >
+                          {common('retry')}
+                        </button>
+                      )}
+                    </ComputerScreen>
+                  ),
+              }}
             />
-          ) : (
-            <ComputerScreen
-              name={beingName}
-              loading={!error && !me}
-              status={error || (me ? t('noComputer') : t('connecting'))}
-            >
-              {error && (
-                <button className="being-computer-primary" onClick={() => setRefresh((n) => n + 1)}>
-                  {common('retry')}
-                </button>
-              )}
-            </ComputerScreen>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </>
   );
   if (embedded) return <div className="web-home-inline">{content}</div>;
   return !overlay ? (
     <aside
+      ref={panel}
+      style={{ width }}
       onKeyDown={backOnEscape}
       className="web-home web-home-docked"
       aria-labelledby="web-home-title"
     >
+      <PanelResizeHandle
+        panel={panel}
+        label={appText('resizeBeingInfo')}
+        width={width}
+        onResize={setWidth}
+        initial={BEING_PANEL_WIDTH}
+        max={900}
+        reserve={470}
+      />
       {content}
     </aside>
   ) : (

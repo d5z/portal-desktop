@@ -370,6 +370,7 @@ export interface RuntimeOptions {
   };
   onSceneActivity?(
     activity: Record<string, import('../../../shared/chat/activity').ChatSceneActivity>,
+    outbox?: Record<string, import('../../../shared/chat/activity').SceneOutbox>,
   ): void;
   onHistoryEpochChanged?(): void;
   onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;

@@ -211,7 +211,7 @@ function Workspace({
   const [creatingScene, setCreatingScene] = useState(false);
   const [sceneGroup, setSceneGroup] = useState<WebScenes>();
   const [sceneActivity, setSceneActivity] =
-    useState<Pick<ChatSceneStatuses, 'current' | 'live' | 'liveSince'>>();
+    useState<Pick<ChatSceneStatuses, 'current' | 'live' | 'liveSince' | 'outbox'>>();
   const sceneStatuses = useRef<ChatSceneStatuses>(null);
   const [sceneError, setSceneError] = useState('');
   const [chatSource, setChatSource] = useState('');
@@ -548,12 +548,13 @@ function Workspace({
       isChatSceneActivityMap(data.activity)
     ) {
       const statuses = sceneStatuses.current;
-      if (data.type === 'beings:scene-activity') statuses.observe(data.activity);
+      if (data.type === 'beings:scene-activity') statuses.observe(data.activity, data.outbox);
       else statuses.recover(data.activity);
       setSceneActivity({
         current: statuses.current,
         live: statuses.live,
         liveSince: statuses.liveSince,
+        outbox: statuses.outbox,
       });
     }
     if (
@@ -681,6 +682,7 @@ function Workspace({
     false,
     sceneGroup && sceneActivity?.live[sceneGroup.active],
     sceneGroup && sceneActivity?.liveSince.get(sceneGroup.active),
+    sceneGroup && sceneActivity?.outbox.get(sceneGroup.active),
   );
   const refreshDisabled = Boolean(refreshId) || sceneSwitching || !chatSource;
   const currentTitle =
@@ -808,10 +810,12 @@ function Workspace({
             )}
           </div>
           {route.view === 'chat' && (
-            <div className="web-chat-identity" title={connectionLabel}>
+            <div className="web-chat-identity">
               <SbsControl
                 key={JSON.stringify([connection.endpoint, sceneGroup?.active])}
                 conversation={beingStatus}
+                showStatus={!panelOpen}
+                connection={connectionLabel}
                 name={beingName}
                 known={wake !== undefined && !wakeDisabled}
                 enabled={wake === true}
