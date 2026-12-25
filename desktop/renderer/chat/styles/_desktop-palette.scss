@@ -565,6 +565,7 @@
   .attachment-status-spinner {
     flex: none;
     box-sizing: border-box;
+    border-top-color: var(--chat-secondary);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -577,17 +578,8 @@
     background: var(--chat-subtle-surface);
   }
 
-  .attachment-status-spinner,
-  .run-activity.running .run-icon::before {
-    border-top-color: var(--chat-secondary);
-  }
-
-  .run-activity.running :is(.run-icon, .run-label) {
+  .run-activity.running .run-label {
     color: var(--chat-secondary);
-  }
-
-  .run-activity.running .run-icon::before {
-    border-right-color: var(--chat-secondary);
   }
 
   // Size the flex item from the message row. Active tiles have no intrinsic

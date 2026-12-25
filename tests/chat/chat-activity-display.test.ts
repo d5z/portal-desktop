@@ -164,6 +164,20 @@ it('can render the full activity when the preference is enabled', () => {
   expect(render({...run,end:2,status:'done'},true)).toContain('run-activity');
 });
 
+it('shows the butterfly beside live reasoning and keeps the timer and disclosure', () => {
+  const live: Run = { ...run, status: 'thinking', label: '思考中', entries: [{ type: 'think' }] };
+  const html = render(live, true);
+  expect(html).toContain('being-bubble.svg');
+  expect(html).toContain('being-bubble-still.svg');
+  expect(html).toContain('run-elapsed');
+  expect(html).toContain('run-chevron');
+  expect(html).not.toContain('thinking-bubble');
+  expect(render({ ...live, waitingForReply: true, status: 'waiting' }, true)).not.toContain('thinking-butterfly');
+  for (const outcome of ['done', 'stopped', 'error', 'timeout'] as const) {
+    expect(render({ ...live, end: 3001, status: outcome, outcome }, true)).not.toContain('thinking-butterfly');
+  }
+});
+
 it.each([
   {seconds:13, name:'exec', label:'在执行', expected:'用时 13 秒'},
   {seconds:73, name:'exec', label:'在执行', expected:'用时 1 分钟 13 秒'},

@@ -292,6 +292,11 @@ try {
   const live = panel.locator('.run-activity.running');
   await live.waitFor();
   const summary = live.locator(':scope > summary');
+  const butterfly = summary.locator('.run-icon img');
+  assert.ok(await butterfly.evaluate(async (img) => {
+    await img.decode();
+    return img.currentSrc !== img.src;
+  }));
   if (!(await live.evaluate((el) => el.open))) await summary.click();
   await live
     .getByText(/正在核对观察记录的日期/)
@@ -316,6 +321,7 @@ try {
   await stop.waitFor({ state: 'hidden' });
   const done = panel.locator('.run-activity[data-outcome="done"]').last();
   await done.waitFor();
+  assert.equal(await done.locator('.run-icon img').count(), 0);
   if (!(await done.evaluate((n) => n.open))) await done.locator(':scope > summary').click();
   const tool = done.locator('.run-entry[data-tool]');
   if (!(await tool.evaluate((n) => n.open))) await tool.locator('summary').click();
