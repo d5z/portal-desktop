@@ -13,7 +13,7 @@ export const messages = {
   deliveryGenerating: { en: 'Being is creating this file…', zh: 'Being 正在生成这个文件…' },
   deliveryFailed: { en: 'Preview unavailable', zh: '暂时无法预览' },
   deliveryReveal: { en: 'Save and show in folder', zh: '保存并在文件夹中显示' },
-  deliverySave: { en: 'Save to open locally', zh: '下载后用本机应用打开' },
+  deliverySave: { en: 'Download and open with a local app', zh: '下载后用本机应用打开' },
   galleryKeys: {
     en: '← → Browse  ·  Space Zoom  ·  Esc Close',
     zh: '← → 切换  ·  空格放大  ·  Esc 关闭',
@@ -289,7 +289,7 @@ export const messages = {
     zh: '仅影响当前对话，思考状态统一在顶部显示',
   },
   allConversationsSbs: {
-    en: 'All conversations includes SBS messages. Return to this conversation to restore its display settings.',
+    en: 'All conversations include SBS messages. Return to this conversation to restore its display settings.',
     zh: '全部对话包含 SBS 正文；切回当前对话后恢复此对话的显示设置。',
   },
   automaticWake: { en: 'Automatic wake', zh: '自主醒来' },

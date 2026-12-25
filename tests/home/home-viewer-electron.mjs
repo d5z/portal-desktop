@@ -143,7 +143,7 @@ try {
   await wait(fitted);
 
   await native('document.querySelector("#control").click()');
-  await wait(async () => (await native('document.querySelector("#control").textContent')) === '交还 Being');
+  await wait(async () => (await native('document.querySelector("#control").textContent')) === '将控制权交还 Being');
   const center = await native(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   assert.equal(await native(`getComputedStyle(document.querySelector('canvas')).pointerEvents`), 'none');
   await app.evaluate(({}, p) => { const wc = globalThis.fixture.viewer.view.webContents; wc.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...p}); wc.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...p}); }, {x: Math.round(center.x), y: Math.round(center.y)});
@@ -168,12 +168,12 @@ try {
   const socketsBeforePause = sockets;
   for (const socket of wss.clients) socket.terminate();
   await wait(async () => (await native('document.querySelector("#status").textContent')).includes('仍由你接管'));
-  assert.equal(await native('document.querySelector("#control").textContent'), '交还 Being');
+  assert.equal(await native('document.querySelector("#control").textContent'), '将控制权交还 Being');
   assert.equal(await native('document.querySelector("#control").disabled'), false, 'release remains available without a live frame');
   releaseFailures = 1;
   await native('document.querySelector("#control").click()');
   await wait(async () => !(await native('document.querySelector("#notice").hidden')) &&
-    (await native('document.querySelector("#notice").textContent')).includes('交还未确认'));
+    (await native('document.querySelector("#notice").textContent')).includes('尚未确认控制权是否已交还 Being'));
   assert.equal(canControl, true, 'a failed release must not change the server lease');
   await mkdir('test-results', {recursive:true});
   const screenshot = async name => {
@@ -195,7 +195,7 @@ try {
   for (const socket of wss.clients) socket.terminate();
   await wait(async () => await native('document.querySelector("#loading").hidden'));
   assert.equal(await native('document.querySelector("#notice").hidden'), false, 'frame recovery cannot confirm a failed release');
-  assert.match(await native('document.querySelector("#notice").textContent'), /交还未确认/);
+  assert.match(await native('document.querySelector("#notice").textContent'), /尚未确认控制权是否已交还 Being/);
   assert.match(await native('document.querySelector("#status").textContent'), /仍由你接管/);
   await native('document.querySelector("#control").click()');
   await wait(async () => !canControl && (await native('document.querySelector("#status").textContent')) === '仅观看');

@@ -156,7 +156,7 @@ export const messages = {
   },
   attachmentServiceDisabled: { en: 'Attachment service disabled.', zh: '附件服务尚未开启' },
   attachmentsUnavailableForThisBeing: {
-    en: 'Attachments unavailable for this Being.',
+    en: 'Attachments aren’t enabled for this Being.',
     zh: '当前 Being 尚未开通附件功能',
   },
   attachmentRequestFailedStatusValue: {

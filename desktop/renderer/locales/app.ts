@@ -203,7 +203,7 @@ export const messages = {
   appearanceReading: { en: 'Appearance & reading', zh: '外观与阅读' },
   keyboardShortcuts: { en: 'Keyboard shortcuts', zh: '键盘快捷键' },
   shortcutsShort: { en: 'Shortcuts', zh: '快捷键' },
-  chooseShortcutKey: { en: 'Choose key', zh: '选择主键' },
+  chooseShortcutKey: { en: 'Choose key', zh: '选择按键' },
   shortcutHint: {
     en: 'Select a shortcut to edit it. Use ↶ to restore its default.',
     zh: '点击键位开始录制，点击 ↶ 恢复该项默认键位。',
@@ -368,7 +368,7 @@ export const messages = {
     zh: '将旧工作目录的内容迁移到新目录吗？',
   },
   migrateWorkspaceHelp: {
-    en: 'On save, copy all files, including hidden files, into an empty folder. Verified task folders move with the workspace. Originals, linked projects and existing executor sessions stay in place. To leave files where they are, choose Change directory only.',
+    en: 'On save, copy all files, including hidden files, into an empty folder. Verified standalone task folders use the new directory. Originals, linked projects, Git worktrees, and existing executor sessions stay in place. To leave files where they are, choose Change directory only.',
     zh: '选择迁移后，保存时会将全部内容（含隐藏文件）复制到新目录。新目录须为空。核验后，独立事项改用新目录。保留原件，已绑定的项目、Git 工作树和原执行器会话沿用原路径。',
   },
   workspacePaths: {
@@ -441,7 +441,10 @@ export const messages = {
   },
   unassigned: { en: 'Unassigned', zh: '未分配' },
   clearShortcutForLabel: { en: 'Clear shortcut for {label}', zh: '取消「{label}」的快捷键绑定' },
-  clearedLabel: { en: 'Cleared “{label}”.', zh: '已取消「{label}」的快捷键绑定。' },
+  clearedLabel: {
+    en: 'Cleared the shortcut for “{label}”.',
+    zh: '已取消「{label}」的快捷键绑定。',
+  },
   restoreDefaultShortcutForLabel: {
     en: 'Restore default shortcut for {label}',
     zh: '恢复{label}的默认快捷键',
@@ -597,7 +600,7 @@ export const messages = {
     zh: '对话已切换，未发送 being-skydive 记录。',
   },
   openThisPageInBeing: {
-    en: 'Open this page in Being.',
+    en: 'Open this page in the Being desktop app.',
     zh: '请通过 Being 桌面客户端打开此页面。',
   },
   couldntLocateThisChatRefreshChat: {

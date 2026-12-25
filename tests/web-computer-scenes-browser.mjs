@@ -137,15 +137,15 @@ try {
   await page.getByText('allen 的屏幕', { exact: true }).waitFor();
   assert.deepEqual(computerRequests, []);
   await button('创建并启动').click();
-  await page.getByRole('region', { name: '电脑实时视口' }).waitFor();
+  await page.getByRole('region', { name: '云电脑实时画面' }).waitFor();
   assert.equal(computerRequests.filter((path) => path.endsWith('/ensure')).length, 1);
-  await button('电脑更多操作').click();
+  await button('云电脑更多操作').click();
   page.once('dialog', async dialog => {
     assert.equal(dialog.type(), 'confirm');
     assert.match(dialog.message(), /停止云电脑/);
     await dialog.accept();
   });
-  await button('停止电脑…').click();
+  await button('停止云电脑…').click();
   await page.getByText('电脑正在休眠', { exact: true }).waitFor();
   await button('启动云电脑').waitFor();
   console.log('Portal computer status, ensure, polling and stop passed');
