@@ -67,7 +67,7 @@ SSE 以空行分帧，网络读取块不等于完整事件；解析时需处理�
 | 方法 | 路径 | 参数 / 用途 |
 | --- | --- | --- |
 | GET | `/health` | 连通性检查，响应不保证为 JSON |
-| GET | `/api/status` | Being 身份和状态，名称取 `being_name`，兼容 `name` |
+| GET | `/api/status` | Being 身份和状态。显示名优先取 `my_name`，未设置时使用注册名 `being_name`，兼容旧字段 `name` |
 | GET | `/api/history` | `limit`、`after?`；读取历史 |
 | POST | `/api/chat/stream` | 上述请求体；发送消息 |
 | GET | `/api/stream/active` | `after?`；活跃流快照和事件回放 |

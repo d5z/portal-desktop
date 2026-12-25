@@ -105,7 +105,9 @@ async function run(browser) {
                 ],
         },
       });
-    return route.fulfill({ json: { being_name: 'test name', model: 'test', presets: [] } });
+    return route.fulfill({
+      json: { my_name: 'test name', being_name: 'registered name', model: 'test', presets: [] },
+    });
   });
   const kit = {
     name: 'Microsoft Teams',
@@ -303,7 +305,9 @@ async function run(browser) {
       .waitFor();
     assert.equal(await p.locator('.connector-card').count(), 0);
     bad = false;
-    await p.route('**/api/status*', (route) => route.fulfill({ json: { being_name: 'Being' } }));
+    await p.route('**/api/status*', (route) =>
+      route.fulfill({ json: { my_name: null, being_name: 'Being' } }),
+    );
     await p.reload();
     await p.locator('#conversation-name').filter({ hasText: /^Being$/ }).waitFor();
     await p.route('**/api/status*', (route) => route.fulfill({ json: {} }));

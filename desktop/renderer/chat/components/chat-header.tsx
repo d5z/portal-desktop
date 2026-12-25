@@ -35,7 +35,7 @@ export function ChatHeader({
           onToggle={() => void runtime.toggleSbs()}
         />
         <button id="being-name" type="button" onClick={() => setPanel('being')}>
-          {state.name}
+          {state.displayName ?? state.name}
         </button>
         <span className="header-spacer" />
         <a
