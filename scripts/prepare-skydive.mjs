@@ -30,7 +30,8 @@ export async function prepareSkydive(development) {
     .update(await readFile(path.join(recipe, 'parent.py')))
     .update(await readFile(path.join(recipe, 'mac_desktop.py')))
     .update(await readFile(path.join(recipe, 'surface.py')))
-    .update(await readFile('tests/app/skydive-native.py'))
+    // A development build must never satisfy the verified packaging cache.
+    .update(development ? 'development' : await readFile('tests/app/skydive-native.py'))
     .digest('hex');
   const stamp = path.join(cache, 'built');
   if (existsSync(path.join(destination, executable)) && existsSync(stamp) &&
@@ -49,12 +50,16 @@ export async function prepareSkydive(development) {
     const interpreter = path.join(stage, mac ? 'env/bin/python' : 'env/Scripts/python.exe');
     execFileSync(interpreter, ['-I', '-m', 'pip', '--disable-pip-version-check', 'install',
       '--only-binary=:all:', '--require-hashes', '-r', path.join(recipe, 'requirements.txt')], options);
-    execFileSync(interpreter, ['-I', path.join(recipe, 'build.py'), archive, signing.skydiveIdentifier, identity], options);
+    const build = ['-I', path.join(recipe, 'build.py'), archive, signing.skydiveIdentifier, identity];
+    if (development) build.push('--development');
+    execFileSync(interpreter, build, options);
     const bundle = path.join(stage, 'dist', name);
-    if (mac) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], options);
-    execFileSync(path.join(bundle, executable), ['--smoke-test'], {
-      ...options, timeout: 60000, env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
-    });
+    if (!development) {
+      if (mac) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], options);
+      execFileSync(path.join(bundle, executable), ['--smoke-test'], {
+        ...options, timeout: 60000, env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+      });
+    }
     await rm(destination, { force: true, recursive: true });
     await rename(bundle, destination);
     await writeFile(stamp, key);
