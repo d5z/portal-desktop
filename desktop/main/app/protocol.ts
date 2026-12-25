@@ -9,7 +9,7 @@ import { privacyRoute } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HOME_CHAT_PATH } from '../../shared/home/api';
 import { chatFailureHeader } from '../../shared/chat/network';
-import { chatRoutes } from '../chat/proxy';
+import { chatRoutes } from '../../shared/chat/routes';
 import { homeChatMethods } from '../home/chat';
 import { attachmentRoute } from '../chat/attachments';
 import { imageGenerationRoute } from '../chat/image-generations';

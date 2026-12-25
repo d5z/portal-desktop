@@ -10,7 +10,7 @@
 
 ## Being 名称
 
-Web 与 Desktop 从当前对话的 Heart 连接读取 `GET /api/status`，直接显示非空的 `being_name`（包括 `Being`），缺失或为空时兼容 `name`。确认收到本轮回复后重新读取名称，包括从历史补回的回复，不解析聊天正文。网关首次读取失败时，等待重连或手动刷新再重试。侧栏头像取名称首字，顶栏和资料卡显示名称。Home 会话需网关转发 `GET /v1/me/heart/chat/api/status`，不可用时保留档案名。显示名称不参与 Home 历史记录或会话路由。
+Web 与 Desktop 从当前对话的 Heart 连接读取 `GET /api/status`，直接显示非空的 `being_name`（包括 `Being`），缺失或为空时兼容 `name`。确认收到本轮回复后重新读取名称，包括从历史补回的回复，不解析聊天正文。网关首次读取失败时，等待重连或手动刷新再重试。侧栏头像取名称首字，顶栏和资料卡显示名称。状态接口不可用时保留档案名。显示名称不参与 Home 历史记录或会话路由。
 
 ## Home 服务端会话模式
 
@@ -24,7 +24,11 @@ Web 仅支持 Home 云端授权。静态构建、Vite 和 Node 站点都需要�
 | WEB_OAUTH_ISSUER | issuer | https://id.example.test/oidc/ |
 | PORTAL_WEB_CLIENT_ID | clientId | example-web |
 
-站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
+站点和 API 使用同站 HTTPS。向 Home 登记完整站点前缀和客户端，向授权服务登记 API 下的 auth/session/callback。检查 issuer 下的 oauth2/auth 和 PKCE。账号链接走 accountBase，账号业务和会话走 homeApi。apiBase 仍用于 Town。页面启动查询服务端会话，不在浏览器存储 OAuth 令牌。
+
+所有环境的 Web 站点在账号就绪后从 Home 的 `GET /v1/me/heart` 读取已绑定的 `heart_being_id`，统一直连 `https://echo.beings.town/{heart_being_id}`。健康检查、状态、历史、活跃流、发送、停止和模型请求复用[桌面 Heart 路由表](../desktop/shared/chat/routes.ts)。Town 配对码通过同一条 `POST /api/chat/stream` 请求获取。
+
+Echo 需要识别浏览器可发送的会话 Cookie，允许站点来源携带凭据跨域访问，并支持 GET、POST、PATCH 和 `X-Being-Web-Client`、`X-Being-Expected-User`、`Content-Type` 的预检。Home 专属 Cookie 不会自动发往 Echo。
 
 普通请求、模型与 SSE 均携带 Cookie 和登记客户端。敏感操作触发密码复核，完成后手动重试。云电脑内嵌只读画面需 computer:read，浏览器原生 WS 自动携带观看 Cookie，CSP 需允许 API 的 HTTPS 和 WSS。打开独立窗口还需 computer:connect，使用短效表单和 Home 确认。
 
@@ -62,7 +66,7 @@ Portal 模式使用当前账号和 Being 校验卡片。应用详情不可访问
 
 在**设置 → 通用 → 界面语言**中选择简体中文、English 或跟随浏览器。默认按浏览器偏好顺序选择支持的语言，均不匹配时使用英文。浏览器将偏好保存在本站的 `town.language` 中。页面、聊天帧和同站点的其他标签页会立即同步，无需刷新，未发送的草稿会保留。桌面客户端独立保存偏好。
 
-宽屏左栏顶部的 Being 头像可返回主对话，中间显示对话、搜索和已固定的入口。点击「更多功能」可固定或取消固定常用入口，固定顺序保存在当前浏览器。左下角菜单提供设置、对话与帮助和退出登录。点击菜单外部（包括聊天区）可收起菜单。「关于 Being」在「对话与帮助」中。设置以弹窗打开，可搜索分类，按 Esc 先清空搜索，再关闭弹窗。Web 不提供事项、本机 Portal 或悬浮输入。外观与阅读支持跟随系统、主题预设、导入导出、字号、思考过程和每次加载的历史条数。已导入的颜色和字体仍然生效，暂时隐藏手动编辑入口。「设置 → 模型」在 Home 登录后先验证账号和 Being，再读取 Home 的 `portal/api/v1/me/heart/chat/api/llm/config`。仅当接口返回可用配置时展示编辑器。Home 需支持同路径下的 config（GET、PATCH）、routes 和 models（GET）、keys（POST），静态站点还需要对应方法的跨域预检。每次写入前重新核对身份。本机 subagent 在桌面端配置，手机设置页隐藏此入口。应用通过当前登录方式访问 Home。
+宽屏左栏顶部的 Being 头像可返回主对话，中间显示对话、搜索和已固定的入口。点击「更多功能」可固定或取消固定常用入口，固定顺序保存在当前浏览器。左下角菜单提供设置、对话与帮助和退出登录。点击菜单外部（包括聊天区）可收起菜单。「关于 Being」在「对话与帮助」中。设置以弹窗打开，可搜索分类，按 Esc 先清空搜索，再关闭弹窗。Web 不提供事项、本机 Portal 或悬浮输入。外观与阅读支持跟随系统、主题预设、导入导出、字号、思考过程和每次加载的历史条数。已导入的颜色和字体仍然生效，暂时隐藏手动编辑入口。「设置 → 模型」在 Home 登录后先验证账号和 Being，再读取 Echo 的 `/api/llm/config`。仅当接口返回可用配置时展示编辑器。Echo 需支持同路径下的 config（GET、PATCH）、routes 和 models（GET）、keys（POST），静态站点还需要对应方法的跨域预检。每次写入前重新核对身份。本机 subagent 在桌面端配置，手机设置页隐藏此入口。应用通过当前登录方式访问 Home。
 
 网页版与桌面端首次使用时跟随系统明暗设置，也可在「外观与阅读」中选择浅色、深色、晨雾、夜海、霞光或鎏金。晨雾与霞光使用浅色界面，夜海与鎏金使用深色界面。切回跟随系统会恢复默认明暗配色，保留已保存的自定义主题。每个浏览器单独保存选择。
 

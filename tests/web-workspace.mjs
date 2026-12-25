@@ -37,6 +37,7 @@ for (const direct of [true, false]) {
       portal,
       'user',
       { stage: 'ready', being: 'chat' },
+      'chat',
       () => {},
     );
     const signal = new AbortController().signal;

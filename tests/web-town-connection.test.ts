@@ -133,7 +133,7 @@ it("pairs through the active Portal session using the Being ID and isolates acco
     }),
   );
   const account = {
-    api: "https://site.test/v1/me/heart/chat",
+    api: "https://echo.beings.town/willow",
     endpoint: "https://site.test/account/first/willow",
     name: "柳树",
     beingId: "willow",
