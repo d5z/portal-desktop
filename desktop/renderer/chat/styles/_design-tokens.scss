@@ -82,7 +82,7 @@
   --chat-layer-prompt: 4;
   --chat-layer-fixed-control: 15;
 
-  #messages .message .attachment-message {
+  #messages :is(.message .attachment-message, .chat-queue-slot) {
     --chat-file-height: 64px;
     --chat-file-radius: 14px;
   }

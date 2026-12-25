@@ -24,6 +24,38 @@ export function useAttachmentDownloadBridge(endpoint: string, id: string) {
   }, [endpoint, id]);
 }
 
+export function attachmentExtension(name: string) {
+  return name.match(/.+\.([^.]+)$/)?.[1].toLowerCase() ?? '';
+}
+
+export function AttachmentFileInfo({
+  name,
+  size,
+  extension,
+}: {
+  name: string;
+  size: number;
+  extension: string;
+}) {
+  return (
+    <>
+      <span className="attachment-file-icon" aria-hidden="true">
+        {document.documentElement.dataset.chatHost === 'desktop' ? (
+          <img alt="" src={deliveryGlyph(extension)} />
+        ) : (
+          <Icon name="chat-file" width="20" height="20" />
+        )}
+      </span>
+      <span className="attachment-file-label">
+        <FileName name={name} />
+        <small className="attachment-file-metadata">
+          {extension.toUpperCase() || commonText('file')} · {formatBytes(size)}
+        </small>
+      </span>
+    </>
+  );
+}
+
 export function AttachmentDownload({
   endpoint,
   id,
@@ -40,6 +72,7 @@ export function AttachmentDownload({
   remotePreview,
   onPreview,
   previewing,
+  parseFailed,
   previewFailure,
   onDownloaded,
 }: {
@@ -54,7 +87,8 @@ export function AttachmentDownload({
   artifact?: string;
   name: string;
   children: string;
-  file?: { size: number; mime: string; parseFailed?: boolean };
+  file?: { size: number; mime: string };
+  parseFailed?: boolean;
   details?: (dismissMenu: () => void) => ReactNode;
   audioMenu?: (actions: ReactNode) => ReactNode;
   iconOnly?: boolean;
@@ -62,11 +96,13 @@ export function AttachmentDownload({
   previewFailure?: { detail: string; run(): void };
 }) {
   const compact = Boolean(audioMenu);
-  const [downloaded, setDownloaded] = useState(false);
+  const [localFile, setLocalFile] = useState<'source' | 'download'>();
+  const downloaded = !!localFile;
   const hasFileActions = !!file && (downloaded || !!details || !!remotePreview);
   const [activeAction, setActiveAction] = useState(''),
     [error, setError] = useState('');
   const [checking, setChecking] = useState(true);
+  const showParseFailure = parseFailed && !checking && localFile !== 'source';
   const [status, setStatus] = useState(''),
     [progress, setProgress] = useState({ loaded: 0, total: 0 });
   const busy = !!activeAction,
@@ -84,7 +120,7 @@ export function AttachmentDownload({
       return () => controller.current?.abort();
     }
     setChecking(true);
-    setDownloaded(false);
+    setLocalFile(undefined);
     setStatus('');
     setError('');
     const check = () => {
@@ -94,7 +130,9 @@ export function AttachmentDownload({
       void request(url, { signal: pending.signal })
         .then((r) => r.json())
         .then((value) => {
-          if (!pending.signal.aborted) setDownloaded(value.downloaded === true);
+          if (pending.signal.aborted) return;
+          if (value.downloaded !== true) setLocalFile(undefined);
+          else setLocalFile(value.source === true ? 'source' : 'download');
         })
         .catch(() => {})
         .finally(() => {
@@ -141,7 +179,7 @@ export function AttachmentDownload({
       });
       if (!response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
         const value = await response.json();
-        if (value.downloaded === false) setDownloaded(false);
+        if (value.downloaded === false) setLocalFile(undefined);
         if (!response.ok) throw new Error(value.error || t('actionFailed'));
         if (value.cancelled) setStatus(commonText('canceled'));
         return;
@@ -171,7 +209,7 @@ export function AttachmentDownload({
             }
             if (event.type === 'complete') {
               complete = true;
-              setDownloaded(true);
+              setLocalFile('download');
               setStatus(t('downloaded'));
               onDownloaded?.();
             }
@@ -201,8 +239,8 @@ export function AttachmentDownload({
       }
     }
   }
-  const extension = (name.match(/.+\.([^.]+)$/)?.[1] || '').toUpperCase();
-  const fileType = extension || commonText('file');
+  const extension = attachmentExtension(name);
+  const fileType = extension.toUpperCase() || commonText('file');
   const primary = downloaded ? commonText('open') : t('download');
   const imageAction = downloaded ? commonText('open') : children;
   const preview = downloaded ? onPreview : remotePreview;
@@ -239,6 +277,8 @@ export function AttachmentDownload({
       inActions
       retry={{ label: t('retryPreview'), run: previewFailure.run }}
     />
+  ) : compact && showParseFailure ? (
+    <ChatStatusRow title={t('unableToTranscribeAudio')} detail={name} tone="error" inActions />
   ) : null;
   const progressBar = (
     <div className="attachment-download-progress">
@@ -306,19 +346,7 @@ export function AttachmentDownload({
             aria-description={`${fileType} · ${formatBytes(file.size)}`}
             onClick={() => (preview ? preview() : void action(downloaded ? 'open' : 'download'))}
           >
-            <span className="attachment-file-icon" aria-hidden="true">
-              {document.documentElement.dataset.chatHost === 'desktop' ? (
-                <img alt="" src={deliveryGlyph(extension.toLowerCase())} />
-              ) : (
-                <Icon name="chat-file" width="20" height="20" />
-              )}
-            </span>
-            <span className="attachment-file-label">
-              <FileName name={name} />
-              <small className="attachment-file-metadata">
-                {fileType} · {formatBytes(file.size)}
-              </small>
-            </span>
+            <AttachmentFileInfo name={name} size={file.size} extension={extension} />
             {cover && canPreview && (
               <span className="attachment-preview-open">{commonText('open')}</span>
             )}
@@ -365,7 +393,7 @@ export function AttachmentDownload({
               )}
             </ChatActionMenu>
           )}
-          {!feedback && file.parseFailed && (
+          {!feedback && showParseFailure && (
             <span className="attachment-file-feedback">
               <ErrorIndicator description={t('parseFailedForFile', { name })} />
             </span>

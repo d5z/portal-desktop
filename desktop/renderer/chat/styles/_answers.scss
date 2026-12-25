@@ -676,6 +676,10 @@
   object-fit: cover;
 }
 
+.composer-queue-caption {
+  display: contents;
+}
+
 .composer-queue .composer-queue-preview-trigger {
   display: flex;
   align-items: center;

@@ -126,11 +126,13 @@ export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
 
 export function ComposerQueue({
   items,
+  showFileCards,
   saving,
   allowInterrupt,
   onEdit,
 }: {
   items: Message[];
+  showFileCards: boolean;
   saving?: boolean;
   allowInterrupt: boolean;
   onEdit?: (item: Message) => void;
@@ -176,6 +178,7 @@ export function ComposerQueue({
                 <QueueRow
                   key={item.id}
                   item={item}
+                  showFileCards={showFileCards}
                   index={index}
                   reorderable={ids.includes(item.id)}
                   allowInterrupt={allowInterrupt}
@@ -242,12 +245,14 @@ function canEditQueuedMessage(item: Message) {
 
 function QueueRow({
   item,
+  showFileCards,
   index,
   reorderable,
   allowInterrupt,
   onEdit,
 }: {
   item: Message;
+  showFileCards: boolean;
   index: number;
   reorderable: boolean;
   allowInterrupt: boolean;
@@ -292,9 +297,10 @@ function QueueRow({
   const imagePart = parts.find((part) => isPreviewImage(part.mime));
   let attachmentProgress = '';
   if (working && item.queuePhase === 'preparing') {
-    const upload =
-      !parts.length &&
-      item.attachmentUploads?.find((file) => !file.direct && file.progress?.phase !== 'complete');
+    const uploads = item.attachmentUploads?.filter(
+      (file) => !file.direct && file.progress?.phase !== 'local',
+    );
+    const upload = !parts.length && uploads?.find((file) => file.progress?.phase !== 'complete');
     const parse = parts.find(
       (part) => !['ready', 'failed', 'unavailable'].includes(part.parse_status),
     );
@@ -309,7 +315,7 @@ function QueueRow({
                 value: Math.min(99, Math.floor((progress.loaded / total) * 100)),
               })
             : t('uploading');
-    } else if (parse || (!parts.length && item.attachmentUploads?.some((file) => !file.direct))) {
+    } else if (parse || (!parts.length && uploads?.length)) {
       attachmentProgress = parse?.progress?.total
         ? t('parsingCompletedTotal', {
             completed: parse.progress.completed,
@@ -363,6 +369,7 @@ function QueueRow({
         text={text}
         summary={label}
         names={fileNames}
+        documents={showFileCards ? files.filter((file) => !isPreviewImage(file.mime)) : []}
         position={index + 1}
         dragging={isDragging}
         progress={desktop && !failed && !unconfirmed ? undefined : attachmentProgress}

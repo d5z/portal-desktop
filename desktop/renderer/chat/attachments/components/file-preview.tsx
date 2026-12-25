@@ -159,7 +159,8 @@ export function AttachmentFilePreview({
       endpoint={endpoint}
       id={part.attachment_id}
       name={part.name}
-      file={{ size: part.size, mime: part.mime, parseFailed: part.parse_status === 'failed' }}
+      file={{ size: part.size, mime: part.mime }}
+      parseFailed={part.parse_status === 'failed'}
       remotePreview={remotePreview}
       onPreview={supported ? () => void preview() : undefined}
       previewing={busy}

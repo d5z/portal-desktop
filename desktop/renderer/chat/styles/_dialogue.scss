@@ -78,7 +78,7 @@
     font-size: 11px;
   }
   .chat-queue-slot .composer-queue-item {
-    .composer-queue-preview-trigger {
+    .composer-queue-caption {
       max-width: 100%;
       color: var(--dialogue-secondary);
       background: transparent;
@@ -127,7 +127,8 @@
     box-shadow: none;
     outline-color: var(--dialogue-divider);
   }
-  .message .attachment-message .attachment-card:has(.attachment-file-row) {
+  :is(.message .attachment-message, .chat-queue-slot .composer-queue-item)
+    .attachment-card:has(.attachment-file-row) {
     box-shadow: var(--reply-shadow);
     border-radius: 16px;
     .attachment-file-main {
@@ -588,6 +589,8 @@
     > div {
       gap: 6px;
     }
+  }
+  #messages :is(.message .attachment-message, .chat-queue-slot .composer-queue-item) {
     .attachment-card {
       margin-block: 0;
       .attachment-file-main {
@@ -805,16 +808,35 @@
     }
     .composer-queue-copy {
       grid-area: 1 / 2;
+      justify-content: flex-end;
       max-width: 100%;
       min-width: 0;
       justify-self: end;
     }
     .composer-queue-preview-trigger {
+      flex-direction: column;
+      align-items: flex-end;
+      padding: 0;
+      max-width: min(100%, 86cqw);
+      .attachment-card {
+        inline-size: var(--chat-file-width);
+        max-inline-size: 100%;
+        box-shadow: var(--reply-shadow);
+      }
+      &:hover {
+        background: transparent;
+      }
+    }
+    .composer-queue-caption {
+      display: flex;
+      align-items: center;
+      gap: var(--chat-attachment-gap);
+      max-width: 100%;
+      min-width: 0;
       padding: 10px 16px;
       border-radius: 20px;
       color: var(--chat-sent-foreground);
       background: var(--chat-sent);
-      max-width: min(100%, 86cqw);
       &:hover {
         background: color-mix(in srgb, var(--chat-sent), var(--chat-sent-foreground) 12%);
       }
@@ -843,7 +865,7 @@
     &[data-working] {
       opacity: 1;
     }
-    &[data-working] .composer-queue-copy {
+    &[data-working] .composer-queue-caption {
       animation: delayed-send 400ms step-end forwards;
     }
   }

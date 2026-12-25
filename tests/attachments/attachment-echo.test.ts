@@ -593,6 +593,71 @@ describe('desktop attachment queue and echo',()=>{
     const uploads=requests.filter(p=>p==='/api/attachments').length, parses=requests.filter(p=>p.endsWith('/parse')).length;
     jobState='succeeded';current=await start();try{await vi.advanceTimersByTimeAsync(0);expect(posts).toHaveLength(1);expect(requests.filter(p=>p==='/api/attachments')).toHaveLength(uploads);expect(requests.filter(p=>p.endsWith('/parse'))).toHaveLength(parses);}finally{current.runtime.dispose();}
   });
+  function loseAttachmentDetails() {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input:string, init:RequestInit={}) => {
+      const path = new URL(input).pathname;
+      if (init.method !== 'POST' && path === '/api/attachment-messages/' + id)
+        return Response.json({error:{code:'MESSAGE_NOT_FOUND'}},{status:404});
+      if (init.method !== 'POST' && path === '/api/attachment-messages')
+        return Response.json({messages:[]});
+      return original(input,init);
+    });
+  }
+  it.each(['reload during parsing','manual retry after rejection'])(
+    'falls back to the original with the same reference when attachment details disappear on %s',
+    async scenario => {
+      const retry = scenario === 'manual retry after rejection';
+      if (retry) sendStatus = 422;
+      else jobState = 'running';
+      let current = await start();
+      try {
+        await current.runtime.send('原始问题',[{...file(),sourceToken:'local-ref'}]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(posts).toHaveLength(retry ? 1 : 0);
+        expect([...rows.values()][0]).toMatchObject({
+          phase:retry ? 'failed' : 'preparing',attachment:{messageId:id},files:[{jobId:'job_one'}],
+        });
+        loseAttachmentDetails();
+        if (retry) {
+          const item = current.state.items.find(item => item.kind==='message' && item.retry);
+          if (item?.kind!=='message') throw new Error('Missing retry');
+          sendStatus = 202;
+          await item.retry!();
+        } else {
+          current.runtime.dispose();
+          current = await start();
+        }
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(posts).toHaveLength(retry ? 2 : 1);
+        expect(posts.at(-1)).toMatchObject({message:'原始问题',scene_meta:{
+          client_ref:id,guide:'',attachment_sources:[{id:'att_one',token:'local-ref',localOnly:true}],
+        }});
+        expect(requests.filter(path => path==='/api/attachments')).toHaveLength(1);
+        expect(parseForces).toEqual([false]);
+        expect(rows.size).toBe(0);
+        expect(current.state.items.some(item => item.kind==='message' && item.retry)).toBe(false);
+      } finally {current.runtime.dispose();}
+    },
+  );
+  it.each(['accepted','sending','unknown'] as const)(
+    'does not replay delivery in state %s on restart when the gateway has lost the attachment details',
+    async status => {
+      const key = crypto.randomUUID();
+      rows.set(key,{id:key,endpoint,scene:{sceneId:'room'},createdAt:Date.now(),text:'原始问题',
+        phase:'sending',attachment:{messageId:id,delivery:status},
+        files:[{...file(),attachmentId:'att_one',sourceToken:'local-ref'}]});
+      loseAttachmentDetails();
+      const {state,runtime} = await start();
+      try {
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(posts).toHaveLength(0);
+        expect(requests).not.toContain('/api/attachments');
+        expect(rows.size).toBe(status==='accepted' ? 0 : 1);
+        expect(state.items.some(item => item.kind==='message' && item.retry)).toBe(false);
+      } finally {runtime.dispose();}
+    },
+  );
   it('stops polling when the runtime closes between parser requests', async () => {
     jobState = 'running';
     const {runtime} = await start();

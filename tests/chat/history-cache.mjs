@@ -9,6 +9,7 @@ const { outputFiles } = await build({ stdin: {
     export { ChatState } from './desktop/renderer/chat/models/chat';
     export { createChatRuntime } from './tests/support/scene-runtime';
     export {chatCacheScope} from './desktop/shared/chat/history';
+    export {localAttachmentNote} from './desktop/shared/chat/guide';
     export {readHistoryPage} from './desktop/renderer/chat/history/pagination';`,
 }, define: { PORTAL_DESKTOP_HOME_DEV: 'true' }, bundle: true, write: false, format: 'iife', globalName: 'HistoryCacheModule', platform: 'browser' });
 const server = createServer((request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><title>Isolated cache test</title>'); });
@@ -66,6 +67,54 @@ try {
     return {saved, hit, isolated, rejected, cleared, content, localNames};
   });
   assert.deepEqual(previews, {saved:true, hit:true, isolated:true, rejected:true, cleared:true, content:'preview', localNames:['document.pdf']});
+  const originals = await page.evaluate(async () => {
+    const { HistoryCache, historyCacheDatabaseName, openHistoryDatabase, localAttachmentNote } = HistoryCacheModule;
+    const endpoint = location.origin + '/old-originals';
+    const target = 'loom:alice:' + encodeURIComponent(endpoint);
+    const ref = 'doc_' + crypto.randomUUID(), existing = 'msg_' + 'a'.repeat(64);
+    const note = localAttachmentNote(ref, {1: '/private/report.xlsx'});
+    const user = {seq: 1, role: 'user', scene_id: 'room', content: 'preview' + note, missingImage: true};
+    const receipt = {seq: 2, role: 'user', scene_id: 'room', content: 'keep' + note, attachmentRef: existing};
+    const reply = {seq: 3, role: 'assistant', scene_id: 'room', content: 'quoted' + note};
+    const request = req => new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    // Bypass the new writer to simulate a previous client having synced this conversation.
+    const db = await request(openHistoryDatabase(historyCacheDatabaseName(endpoint)));
+    const tx = db.transaction('messages', 'readwrite');
+    for (const row of [user, receipt, reply]) tx.objectStore('messages').put(row);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    const cache = new HistoryCache(endpoint), destination = new HistoryCache(target);
+    const reads = {
+      search: (await cache.read(3, false)).messages,
+      older: await cache.readBefore(4, 3, row => row.role !== 'user' || !row.content.includes('/private/')),
+      context: await cache.context('room'),
+      lookup: await cache.readMessages([1, 2, 3]),
+      scene: await cache.readScene('room'),
+      around: await cache.readAround(2, 'room'),
+    };
+    await destination.importLegacy(cache, target, () => true);
+    const imported = await request(openHistoryDatabase(historyCacheDatabaseName(target)));
+    reads.imported = await request(imported.transaction('messages').objectStore('messages').getAll());
+    const empty = [{seq: 1, role: 'user', content: ''}];
+    const merged = await cache.merge(empty);
+    await cache.write(empty, 3);
+    const saved = await request(db.transaction('messages').objectStore('messages').get(1));
+    cache.close();
+    destination.close();
+    db.close();
+    imported.close();
+    const restored = {seq: 1, role: 'user', scene_id: 'room', content: 'preview', attachmentRef: ref};
+    return {reads, merged, saved, expected: [restored, {...receipt, content: 'keep'}, reply]};
+  });
+  for (const [read, rows] of Object.entries(originals.reads))
+    assert.deepEqual(rows, originals.expected, read);
+  assert.deepEqual(originals.merged, originals.expected.slice(0, 1));
+  assert.deepEqual(originals.saved, originals.expected[0]);
   for (const order of ['together', 'after restart', 'legacy caption', 'old cache', 'old cache reversed']) {
     const photos = await page.evaluate(async order => {
       const { ChatState, createChatRuntime, HistoryCache } = HistoryCacheModule;

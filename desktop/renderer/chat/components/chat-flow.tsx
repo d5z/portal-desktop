@@ -171,11 +171,19 @@ export function ChatFlow({
           (item.historySeq || !item.createdAt || Math.abs(now - item.createdAt) > 2000))
       )
         continue;
+      const sent = item.role === 'user';
+      // The desktop queue already showed the document cards and caption in the conversation.
+      if (
+        sent &&
+        state.desktop &&
+        item.queuePhase &&
+        item.attachmentUploads?.some((file) => !file.direct)
+      )
+        continue;
       const row = messageElements.current.get(item.id);
       if (!row || row.dataset.arrival) continue;
       const bubble = row.querySelector<HTMLElement>('.message-bubble-body');
       if (!bubble) continue;
-      const sent = item.role === 'user';
       let x = 0,
         y = 12;
       if (sent) {

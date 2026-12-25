@@ -13,6 +13,7 @@ import {
   attachmentContextHeading,
   attachmentMessageId,
   localAttachmentMessageId,
+  localAttachmentNote,
 } from '../../shared/chat/guide';
 import {
   chatText,
@@ -508,6 +509,13 @@ export class ChatProxy {
           sourceHint,
           paths,
         );
+        // A successful parse can also be invisible to Hearts that ignore scene_meta.guide.
+        if (paths && Object.values(paths).some(Boolean)) {
+          const caption = text + localAttachmentNote(ref, paths);
+          if (!message.content) message.message = caption;
+          else if (message.content[0].type === 'text') message.content[0].text = caption;
+          else message.content.unshift({ type: 'text', text: caption });
+        }
         body = JSON.stringify({
           ...message,
           scene_id: scene.scene_id,
