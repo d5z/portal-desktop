@@ -85,7 +85,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Client cache / 客户端缓存 | `node tests/app/logs-electron.mjs`, `pnpm test tests/updates/installer-cache.test.ts tests/updates/macos-installer.test.ts tests/app/main-startup.test.ts` |
 | Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs --windowed-en` checks English with legacy records. Run `node tests/updates/update-recovery-electron.mjs` on an unlocked Mac for native fullscreen. 英文窗口模式验证历史记录兼容性，原生全屏测试需要解锁 Mac。 |
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
-| Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs` |
+| Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs`, `node tests/connectors/feishu-tools.mjs` |
 | Lint and format / 代码和样式规范 | `pnpm run lint`, `pnpm run format:check` |
 | Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` |
 | Client and plugin types / 客户端与插件类型 | `pnpm run typecheck` |

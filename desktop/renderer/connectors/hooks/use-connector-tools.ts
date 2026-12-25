@@ -205,6 +205,8 @@ export function useConnectorTools({
   useEffect(
     () => () => {
       ++toolRequest.current;
+      // The invalidated request cannot clear this in finally. Allow an effect replay to reload.
+      toolsLoadingInstallation.current = undefined;
     },
     [],
   );
