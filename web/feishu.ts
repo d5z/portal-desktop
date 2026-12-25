@@ -21,6 +21,8 @@ export function createFeishuClient(
   lifetime: AbortSignal,
 ) {
   const context = { endpoint: connection.endpoint, account, session, canWriteFiles: false };
+  // Home scopes the chat through /me. Bot commands echo the ID from the bot resource.
+  let botBeingId: string | undefined;
   async function verify(signal: AbortSignal) {
     signal.throwIfAborted();
     const me = await appIdentity(connection, signal);
@@ -42,17 +44,17 @@ export function createFeishuClient(
       signal.throwIfAborted();
       if (current !== context || path !== feishuBotPath) throw new Error();
       if (method === 'PUT') {
-        if (
-          !validFeishuRequest(body) ||
-          (connection.beingId && body.expected_being_id !== connection.beingId)
-        )
-          throw new Error();
+        if (!validFeishuRequest(body)) throw new Error();
+        if (body.expected_being_id !== botBeingId)
+          throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
         await verify(signal);
       } else if (method !== 'GET' || body !== undefined) throw new Error();
       const bot = parseFeishuBot(await appRequest(connection, path, signal, method, body));
       if (!bot) throw new Error();
-      if (connection.beingId && bot.being_id !== connection.beingId)
+      if (method === 'GET') await verify(signal);
+      if (botBeingId !== undefined && bot.being_id !== botBeingId)
         throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
+      botBeingId ??= bot.being_id;
       return bot as T;
     },
   };
