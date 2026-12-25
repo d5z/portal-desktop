@@ -94,14 +94,28 @@ export const messages = {
     zh: '请在飞书开放平台核对已申请的应用，审批通过后填入应用凭据。',
   },
   fsIntroHint: {
-    en: 'Chat privately or mention Being in a group. Create an app and get approval within 5 minutes to connect automatically.',
-    zh: '在飞书里私聊 Being，或在群里 @ 它。5 分钟内创建应用并通过审批，即可自动连接。',
+    en: 'Chat with Being in Feishu or mention it in a group. If you already have an app, connect it directly.',
+    zh: '在飞书里私聊 Being，或在群里 @ 它。已创建飞书应用的用户可以直接接入。',
   },
   fsExisting: { en: 'Connect existing app', zh: '接入已有应用' },
   fsConnect: { en: 'Connect bot', zh: '接入机器人' },
   fsWaitingHint: {
-    en: 'Create the app in Feishu and get approval within 5 minutes to connect automatically. After that, enter the App ID and App Secret here.',
-    zh: '请在飞书中创建应用。5 分钟内审批通过后，机器人会自动连接。超时后，请在这里填写 App ID 和 App Secret。',
+    en: 'Reopen Feishu to finish this application. If you already submitted it, wait for approval. Home will keep checking in the background.',
+    zh: '关掉了飞书窗口？可以重新打开，继续上次申请。已提交的请等待审批，Home 会在后台继续接入，无需重复创建。',
+  },
+  fsCancelCreation: { en: 'Cancel setup', zh: '取消创建' },
+  fsKeepWaiting: { en: 'Keep waiting', zh: '继续等待' },
+  fsCancelHint: {
+    en: 'Home will stop waiting for this application. Any submitted request or app in Feishu will remain. You can connect it later using its App ID and App Secret.',
+    zh: 'Home 将停止等待本次申请。已提交的飞书审批和已创建的应用都会保留，以后可用 App ID 和 App Secret 接入。',
+  },
+  fsSwitchHint: {
+    en: 'Home will stop waiting for this application and ask for your existing app’s App ID and App Secret. Any request or app in Feishu will remain.',
+    zh: '切换后，Home 将停止等待本次申请，你可以填写已有应用的 App ID 和 App Secret。飞书上的审批和应用都会保留。',
+  },
+  fsRegistrationChanged: {
+    en: 'This application has changed. Check the latest status before continuing.',
+    zh: '申请状态已更新，请核对后继续。',
   },
   fsOpenFailed: {
     en: 'Could not open Feishu. Allow pop-ups and try again.',

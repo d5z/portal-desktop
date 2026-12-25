@@ -22,7 +22,7 @@ export function useFeishuBot(
   const pendingUntil = useRef(0);
   const lifetime = useRef<AbortController | null>(null);
   const context = useRef<ConnectorContext | undefined>(undefined);
-  const flight = useRef(false);
+  const flight = useRef<{ background: boolean } | null>(null);
 
   useEffect(() => {
     if (error?.kind !== 'toast') return;
@@ -69,19 +69,30 @@ export function useFeishuBot(
     },
   );
 
-  const run = useMemoizedFn(async (action?: FeishuAction) => {
+  const run = useMemoizedFn(async (action?: FeishuAction, background = false) => {
     const signal = lifetime.current?.signal;
-    if (!signal || signal.aborted || flight.current || (action && !bot)) return;
-    flight.current = true;
-    setBusy(true);
-    setError(undefined);
+    if (!signal || signal.aborted || (action && !bot)) return;
+    if (flight.current && (background || !flight.current.background)) return;
+    // A focus refresh after closing Feishu must not swallow the next click or overwrite its result.
+    const current = { background };
+    flight.current = current;
+    if (!background) {
+      setBusy(true);
+      setError(undefined);
+    }
     try {
       const result = await request(action);
-      if (signal.aborted) return;
+      if (signal.aborted || flight.current !== current) return;
+      if (
+        typeof action === 'object' &&
+        'reopen' in action &&
+        result.state === 'pending' &&
+        result.registration_id !== action.reopen.registration_id
+      )
+        throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
       setBot(result);
-      // Home owns approval. Only offer a local fallback if a fresh poll still
-      // reports pending after five minutes. Never expire a bot that is starting.
-      if (result.state === 'pending') {
+      // Only legacy registrations without a server ticket need a local fallback.
+      if (result.state === 'pending' && !result.registration_id) {
         if (action === 'begin' || !pendingUntil.current)
           pendingUntil.current = Date.now() + 300_000;
         setTimedOut(Date.now() >= pendingUntil.current);
@@ -95,6 +106,8 @@ export function useFeishuBot(
         tools?.installation_id === null &&
         !(typeof action === 'object' && 'configure' in action)
       ) {
+        current.background = false;
+        setBusy(true);
         setToolError('');
         try {
           const installed = await request(
@@ -111,19 +124,35 @@ export function useFeishuBot(
       }
       return result;
     } catch (e) {
-      if (signal.aborted) return;
+      if (signal.aborted || flight.current !== current) return;
       const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+      if (code === 'feishu_bot_changed' && bot?.registration_id) {
+        try {
+          const latest = await request();
+          if (flight.current === current && !signal.aborted) {
+            setBot(latest);
+            setError({ kind: 'toast', message: t('fsRegistrationChanged') });
+          }
+          return;
+        } catch {
+          if (signal.aborted || flight.current !== current) return;
+        }
+      }
       if (action === 'begin') setError({ kind: 'toast', message: feishuError(e, action) });
       else
         setError({
           kind: !action && botAccessDenied(e) ? 'restricted' : undefined,
           message: feishuError(e),
         });
-      if (!action || code === 'feishu_bot_changed' || code === 'home_session_changed')
+      if (
+        (!action && !background) ||
+        code === 'feishu_bot_changed' ||
+        code === 'home_session_changed'
+      )
         setBot(undefined);
     } finally {
-      if (!signal.aborted) {
-        flight.current = false;
+      if (!signal.aborted && flight.current === current) {
+        flight.current = null;
         setBusy(false);
       }
     }
@@ -131,11 +160,16 @@ export function useFeishuBot(
 
   // Reserve a Web tab during the click, before Home can consume user activation.
   // Desktop opens the verified URL directly in the shell's browser drawer.
-  const openPage = async (page: 'create' | { url: string }) => {
+  const openPage = async (page: 'create' | { registration_id: string } | { url: string }) => {
     const signal = lifetime.current!.signal;
     const tab = openBrowser ? null : window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
-    const target = page === 'create' ? (await run('begin'))?.verification_url : page.url;
+    const target =
+      page === 'create'
+        ? (await run('begin'))?.verification_url
+        : 'registration_id' in page
+          ? (await run({ reopen: page }))?.verification_url
+          : page.url;
     if (!target || signal.aborted) {
       tab?.close();
       return;
@@ -158,16 +192,18 @@ export function useFeishuBot(
     lifetime.current = controller;
     context.current = undefined;
     pendingUntil.current = 0;
-    flight.current = false;
+    flight.current = null;
     void run();
     return () => controller.abort();
   }, [resources, run]);
 
-  const refresh = useMemoizedFn(() => run(bot?.state === 'pending' ? 'poll' : undefined));
+  const refresh = useMemoizedFn((background = false) =>
+    run(bot?.state === 'pending' && !bot.registration_id ? 'poll' : undefined, background),
+  );
   useEffect(() => {
     const waiting = (bot?.state === 'pending' && !timedOut) || bot?.state === 'starting';
     if (!waiting) return;
-    const tick = () => void refresh();
+    const tick = () => void refresh(!!bot?.registration_id);
     const visible = () => {
       if (document.visibilityState === 'visible') tick();
     };
@@ -179,7 +215,7 @@ export function useFeishuBot(
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [bot?.state, refresh, timedOut]);
+  }, [bot?.state, bot?.registration_id, refresh, timedOut]);
 
   return { bot, busy, error, toolError, run, request, refresh, timedOut, openPage };
 }

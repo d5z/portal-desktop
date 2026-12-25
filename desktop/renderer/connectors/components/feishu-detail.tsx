@@ -66,8 +66,10 @@ export function FeishuDetail({
   back?: ReactNode;
   openBrowser?: (url: string) => Promise<void>;
 }) {
-  const { bot, run, busy, error, toolError, refresh, request, timedOut, openPage } =
-    useFeishuBot(resources, openBrowser);
+  const { bot, run, busy, error, toolError, refresh, request, timedOut, openPage } = useFeishuBot(
+    resources,
+    openBrowser,
+  );
   const { confirm, dialog } = useConfirmation();
   const [manual, setManual] = useState(false);
   const state = bot?.state;
@@ -99,6 +101,19 @@ export function FeishuDetail({
   const appId = bot?.app_id;
   const chatUrl = online && appId && feishuChatUrl(appId);
   const verificationUrl = bot?.verification_url;
+  const registrationId = bot?.registration_id;
+  const stopWaiting = async (useExisting: boolean) => {
+    if (!registrationId) return;
+    const title = useExisting ? t('fsExisting') : t('fsCancelCreation');
+    const accepted = await confirm({
+      title,
+      message: useExisting ? t('fsSwitchHint') : t('fsCancelHint'),
+      buttons: [t('fsKeepWaiting'), title],
+    });
+    if (!accepted) return;
+    const result = await run({ cancel: { registration_id: registrationId } });
+    if (result?.state === 'not_connected') setManual(useExisting);
+  };
   const permissions = appId && (
     <button
       type="button"
@@ -215,10 +230,12 @@ export function FeishuDetail({
         <p className={styles.note} role="status">
           {error.message}
         </p>
-      ) : error && (
-        <p role="alert" className="form-error">
-          {error.message}
-        </p>
+      ) : (
+        error && (
+          <p role="alert" className="form-error">
+            {error.message}
+          </p>
+        )
       )}
       {setup && (
         <section className={styles.setup}>
@@ -315,16 +332,42 @@ export function FeishuDetail({
           )}
         </section>
       )}
-      {state === 'pending' && !timedOut && verificationUrl && (
+      {state === 'pending' && !timedOut && (registrationId || verificationUrl) && (
         <section className={styles.setup}>
           <p>{t('fsWaitingHint')}</p>
-          <button
-            type="button"
-            className={styles.primary}
-            onClick={() => void openPage({ url: verificationUrl })}
-          >
-            {t('fsReview')}
-          </button>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy}
+              onClick={() => {
+                if (registrationId) void openPage({ registration_id: registrationId });
+                else if (verificationUrl) void openPage({ url: verificationUrl });
+              }}
+            >
+              {t('fsReview')}
+            </button>
+            {registrationId && (
+              <>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => void stopWaiting(true)}
+                >
+                  {t('fsExisting')}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => void stopWaiting(false)}
+                >
+                  {t('fsCancelCreation')}
+                </button>
+              </>
+            )}
+          </div>
         </section>
       )}
       {state === 'starting' && <p className="field-help">{t('fsStartingHint')}</p>}

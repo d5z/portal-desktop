@@ -43,6 +43,27 @@ describe('Feishu bot resource', () => {
       false,
     );
   });
+  it('scopes registration actions and restores waiting controls without exposing a link on reads', () => {
+    const registration_id = channel_id;
+    const reading = { being_id: 'test', state: 'starting', registration_id };
+    expect(parseFeishuBot(reading)).toEqual({ ...reading, state: 'pending' });
+    expect(parseFeishuBot({ ...reading, registration_id: undefined })?.state).toBe('starting');
+    expect(parseFeishuBot({ ...reading, registration_id: 'bad' })).toBeUndefined();
+    expect(parseFeishuBot({ ...bot, registration_id })).toBeUndefined();
+    const link = {
+      ...reading,
+      state: 'pending',
+      verification_url: 'https://open.feishu.cn/page/launcher?test',
+    };
+    expect(parseFeishuBot(link)).toEqual(link);
+    expect(parseFeishuBot({ ...link, verification_url: 'https://example.com/' })).toBeUndefined();
+    for (const name of ['reopen', 'cancel']) {
+      expect(command({ [name]: { registration_id } })).toBe(true);
+      expect(command(name)).toBe(false);
+      expect(command({ [name]: { registration_id: 'stale' } })).toBe(false);
+      expect(command({ [name]: { registration_id, extra: true } })).toBe(false);
+    }
+  });
   it('restricts tool commands to installation and scoped reads', () => {
     const tool = (command: unknown) => ({ tool: { channel_id, command } });
     expect(command(tool({ install: {} }))).toBe(true);

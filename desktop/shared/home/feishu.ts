@@ -29,6 +29,8 @@ export type FeishuSetting = (typeof switches)[number];
 export type FeishuRead = { tool: FeishuReadTool; target?: string; page_token?: string };
 export type FeishuAction =
   | (typeof actions)[number]
+  | { reopen: { registration_id: string } }
+  | { cancel: { registration_id: string } }
   | { connect: { app_id: string; app_secret: string } }
   | { configure: { setting: FeishuSetting | 'pair_owner'; enabled: boolean } }
   | {
@@ -42,6 +44,7 @@ export interface FeishuBot {
   being_id: string;
   state: (typeof states)[number];
   verification_url?: string;
+  registration_id?: string;
   app_id?: string;
   settings?: {
     private_chat: boolean;
@@ -81,6 +84,12 @@ export function validFeishuRequest(
   const a = value.action;
   if (oneOf(actions, a)) return true;
   if (!record(a) || Object.keys(a).length !== 1) return false;
+  if ('reopen' in a || 'cancel' in a) {
+    const ticket = 'reopen' in a ? a.reopen : a.cancel;
+    return (
+      record(ticket) && only(ticket, 'registration_id') && matches(ticket.registration_id, uuid)
+    );
+  }
   const { connect, configure, tool } = a;
   if (record(connect))
     return (
@@ -122,6 +131,15 @@ export function parseFeishuBot(v: unknown): FeishuBot | undefined {
   if (!record(v) || typeof v.being_id !== 'string' || !v.being_id.trim() || !oneOf(states, v.state))
     return;
   const { being_id, state, app_id, settings, tools } = v;
+  const registration_id = v.registration_id;
+  if (registration_id !== undefined) {
+    if (typeof registration_id !== 'string' || !uuid.test(registration_id)) return;
+    if (app_id !== undefined || settings !== undefined || tools !== undefined) return;
+    // Status reads omit the link and use "starting" for older clients.
+    if (state === 'starting' && v.verification_url === undefined)
+      return { being_id, state: 'pending', registration_id };
+    if (state !== 'pending') return;
+  }
   if (state === 'pending') {
     if (typeof v.verification_url !== 'string' || !URL.canParse(v.verification_url)) return;
     const url = new URL(v.verification_url);
@@ -132,7 +150,7 @@ export function parseFeishuBot(v: unknown): FeishuBot | undefined {
       !['https://accounts.feishu.cn', 'https://open.feishu.cn'].includes(url.origin)
     )
       return;
-    return { being_id, state, verification_url: url.href };
+    return { being_id, state, registration_id, verification_url: url.href };
   }
   if (app_id !== undefined && !matches(app_id, feishuAppId)) return;
   if (settings !== undefined) {
