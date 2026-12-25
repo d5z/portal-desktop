@@ -271,9 +271,19 @@ async function run(browser) {
     const drawer = p.locator('#web-home-dialog[open]');
     await drawer.waitFor();
     assert.equal(await openHome.count(), 0);
+    const header = p.locator('.web-chat-header');
+    const compactHeight = (await header.boundingBox()).height;
     await p.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
     assert.ok(await openHome.evaluate((node) => node === document.activeElement));
+    await header.locator('[role="status"][data-visible="true"]').evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished));
+    });
+    assert.equal(
+      (await header.boundingBox()).height,
+      compactHeight,
+      'Being status fits the mobile header',
+    );
     await openHome.click();
     await drawer.waitFor();
     assert.equal((await drawer.boundingBox()).width, 320);

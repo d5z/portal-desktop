@@ -98,7 +98,7 @@
 
   > span {
     display: block;
-    padding-top: 6px;
+    padding-top: var(--sbs-status-gap, 6px);
     border-top: 1px solid var(--dialogue-divider);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -111,7 +111,7 @@
 
   &[data-visible='true'] {
     max-height: 21px;
-    margin-top: 6px;
+    margin-top: var(--sbs-status-gap, 6px);
     opacity: 1;
   }
 

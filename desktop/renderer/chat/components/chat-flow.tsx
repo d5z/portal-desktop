@@ -309,11 +309,9 @@ export function ChatFlow({
           <GradualBlur
             className="chat-edge-blur"
             position="top"
-            height="calc(48px + var(--chat-top-inset, 0px))"
+            height="var(--chat-transcript-top)"
             strength={0.75}
             layers={6}
-            autoHide
-            container={container}
             curve="bezier"
             exponential={false}
             tint="var(--chat-edge-tint)"
