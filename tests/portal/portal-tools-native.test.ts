@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
+import { ClientCommandServer } from '../../desktop/main/portal/client-server';
 import { parseConnection } from '../../desktop/main/chat/connection';
 
 const { WebSocketServer } = createRequire(import.meta.url)('ws');
@@ -16,7 +17,7 @@ const data = (result: any) => JSON.parse(result.content.find((item: any) => item
 it.skipIf(process.platform !== 'win32').each([
   { environment: 'normal', restricted: false },
   { environment: 'restricted', restricted: true },
-])('uses the selected Portal binary for exec, background sessions and workspace screenshots with $environment PATH', async ({ environment, restricted }) => {
+])('uses the selected Portal binary for exec, background sessions and desktop file access with $environment PATH', async ({ environment, restricted }) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'portal-tools-native-'));
   const workspace = path.join(root, "中文 workspace ' fixture");
   await mkdir(workspace);
@@ -58,14 +59,13 @@ it.skipIf(process.platform !== 'win32').each([
     try {
       return await new Promise((resolve, reject) => {
         if (relay?.readyState !== 1) { reject(new Error(`Local Portal relay is not open\n${diagnostic()}`)); return; }
-        // Exec and screenshot have 30s engine deadlines. The RPC deadline must
-        // allow their error response to arrive rather than hide it at 15s.
+        // Give the engine time to report its own 30s command timeout.
         const timer = setTimeout(() => {
           pending.delete(requestId);
           reject(new Error(`Local Portal RPC #${requestId} ${operation} timed out after ${Date.now() - started}ms\n${diagnostic()}`));
         }, 40_000);
         pending.set(requestId, { resolve, reject, timer });
-        relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }), (error?: Error) => {
+        relay.send(JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params: { ...params, _meta: { scene_id: 'native-tools' } } }), (error?: Error) => {
           if (!error) return;
           clearTimeout(timer); pending.delete(requestId); reject(error);
         });
@@ -83,7 +83,8 @@ it.skipIf(process.platform !== 'win32').each([
     return result;
   };
   let launched = false;
-  const portal = new PortalSupervisor(path.join(root, 'profile'), ((file: string, args: string[], options: any) => {
+  const profile = path.join(root, 'profile');
+  const portal = new PortalSupervisor(profile, ((file: string, args: string[], options: any) => {
     expect(file).toBe(binary);
     expect(args).toContain('--config');
     expect(options.env.HEART_PORTAL_CLIENT_MANAGED).toBe('1');
@@ -91,22 +92,29 @@ it.skipIf(process.platform !== 'win32').each([
     expect(Object.keys(options.env).filter(key => key.toLowerCase() === 'path')).toEqual(['PATH']);
     launched = true;
     // Also cover ordinary Windows launches. The restricted case separately
-    // checks the engine's shell/screenshot discovery without a usable PATH.
+    // checks the engine's shell discovery without a usable PATH.
     return spawn(file, args, restricted ? { ...options, env: { ...options.env, PATH: workspace } } : options);
   }) as typeof spawn);
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const connection = parseConnection(`http://127.0.0.1:${server.address().port}/${path.basename(root)}/?token=local-fixture`);
+  let fullAccess = true;
+  const approve = vi.fn(async () => 'deny');
+  const client = new ClientCommandServer(path.join(profile, '.portal-client.json'), () => connection.endpoint, {
+    'security-mode': async () => JSON.stringify({ fullAccess, allowExec: true }),
+    'security-approve': approve,
+  });
   try {
-    await new Promise<void>(resolve => server.once('listening', resolve));
-    // This fixture checks host tool compatibility without an approval UI.
-    // Restricted modes are covered by the approval and sandbox suites.
+    await client.start();
     const settings = { endpoint: '', being: '', hasToken: true, workspace, portalBinary: binary, portalName: 'native-tools-fixture',
       autoStart: false, allowExec: true, kitsEnabled: false, ...(restricted ? { portalEnvironmentPath: workspace } : {}) };
-    const connection = parseConnection(`http://127.0.0.1:${server.address().port}/${path.basename(root)}/?token=local-fixture`);
     await portal.start({ ...settings, permissionMode: 'full-access' }, connection);
     await vi.waitFor(() => expect(portal.state.phase, portal.state.message).toBe('connected'), { timeout: 15_000 });
     expect(launched).toBe(true);
     const tools = (await rpc('tools/list')).tools.map((tool: any) => tool.name);
-    expect(tools).toEqual(expect.arrayContaining(['portal_exec', 'portal_process', 'portal_screenshot', 'portal_file_read']));
+    expect(tools).toEqual(expect.arrayContaining(['portal_exec', 'portal_process', 'portal_file_read']));
+    expect(tools).not.toContain('portal_screenshot');
     const status = data(await call('portal_status', {}));
+    expect(status.authorization.permission_mode).toBe('FullAccess');
     expect(status.portal.build_id).toBe('sha256:' + createHash('sha256').update(await readFile(binary)).digest('hex'));
     expect(JSON.stringify(await call('portal_exec', { command: 'echo client-cmd-ok' }))).toContain('client-cmd-ok');
     expect(JSON.stringify(await call('portal_exec', { shell: 'powershell', command: "Write-Output '中文命令成功'" }))).toContain('中文命令成功');
@@ -138,33 +146,27 @@ it.skipIf(process.platform !== 'win32').each([
       expect(log.status).toEqual({ kind: 'exited', code: 0 });
       expect(log.output).toContain('background-stdin-ok');
     }, { timeout: 10_000 });
-    const capture = await call('portal_screenshot', { path: "截图目录/截图 ' 中文.png", region: '0,0,24,24' });
-    const screenshot = data(capture);
-    expect(screenshot.dimensions).toEqual({ width: 24, height: 24 });
-    expect(path.isAbsolute(screenshot.path)).toBe(false);
-    const image = (await call('portal_file_read', { path: screenshot.path })).content.find((item: any) => item.type === 'image');
-    expect(image.mimeType).toBe('image/png');
-    expect(Buffer.from(image.data, 'base64')).toEqual(await readFile(path.join(workspace, screenshot.path)));
-    // Full access deliberately allows host paths; verify the actual image is
-    // written and readable instead of asserting the old workspace-only policy.
-    const outside = path.join(root, 'outside.png');
-    const externalCapture = data(await call('portal_screenshot', { path: outside, region: '0,0,24,24' }));
-    expect(externalCapture.dimensions).toEqual({ width: 24, height: 24 });
-    const externalImage = (await call('portal_file_read', { path: outside })).content.find((item: any) => item.type === 'image');
-    expect(externalImage.mimeType).toBe('image/png');
-    expect(Buffer.from(externalImage.data, 'base64')).toEqual(await readFile(outside));
-
-    // Keep negative coverage in a mode that actually restricts these operations.
-    await portal.stop();
-    await portal.start({ ...settings, permissionMode: 'supervised' }, connection);
-    await vi.waitFor(() => expect(portal.state.phase, portal.state.message).toBe('connected'), { timeout: 15_000 });
+    const png = await readFile('resources/branding/tray-black.png');
+    await mkdir(path.join(workspace, '截图目录'));
+    for (const file of ["截图目录/截图 ' 中文.png", path.join(root, 'outside.png')]) {
+      await writeFile(path.resolve(workspace, file), png);
+      const image = (await call('portal_file_read', { path: file })).content.find((item: any) => item.type === 'image');
+      expect(image.mimeType).toBe('image/png');
+      expect(Buffer.from(image.data, 'base64')).toEqual(png);
+    }
+    // Desktop capture requires a selected target even when the client grants full access.
     const deniedPath = path.join(root, 'denied.png');
     const deniedCapture = await rpc('tools/call', { name: 'portal_screenshot', arguments: { path: deniedPath, region: '0,0,24,24' } });
     expect(deniedCapture.isError, JSON.stringify(deniedCapture)).toBe(true);
+    expect(await readFile(deniedPath).catch(() => null)).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+
+    fullAccess = false;
+    expect(data(await call('portal_status', {})).authorization.permission_mode).toBe('Supervised');
     await writeFile(path.join(root, '.env'), 'isolated-test-secret');
     const deniedRead = await rpc('tools/call', { name: 'portal_file_read', arguments: { path: path.join(root, '.env') } });
     expect(deniedRead.isError, JSON.stringify(deniedRead)).toBe(true);
-    expect(await readFile(deniedPath).catch(() => null)).toBeNull();
+    expect(approve).toHaveBeenCalledTimes(1);
     expect(portal.state.phase).toBe('connected');
   } catch (error) {
     await mkdir('test-results', { recursive: true });
@@ -173,6 +175,7 @@ it.skipIf(process.platform !== 'win32').each([
   } finally {
     try { await portal.stop(); }
     finally {
+      await client.close();
       for (const request of pending.values()) {
         clearTimeout(request.timer);
         request.reject(new Error('Local Portal fixture is closing'));

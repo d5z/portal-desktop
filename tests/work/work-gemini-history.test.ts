@@ -23,7 +23,7 @@ import { cliPrompt } from '../../desktop/main/agent-bridge/attachments';
 import { historyProject } from '../../desktop/main/agent-bridge/project-identity';
 
 async function setup() {
-  const home = await mkdtemp(path.join(tmpdir(), 'work-gemini-history-'));
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), 'work-gemini-history-')));
   const folder = path.join(home, '.gemini', 'tmp', 'repo');
   const chats = path.join(folder, 'chats');
   const directory = path.join(home, 'Work 一', 'repo');
