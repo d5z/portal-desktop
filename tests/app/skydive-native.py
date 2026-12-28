@@ -405,6 +405,18 @@ class NativeSession(unittest.TestCase):
             self.assertEqual(bar.label.text(), before)
             panel.end_takeover()
 
+    def test_takeover_elision_fits_narrow_labels(self):
+        with self.session(self.control) as bridge:
+            bar = bridge.panel.takeover
+            for width in range(64, 96):
+                bar.label.setFixedWidth(width)
+                for text in ("核对本周会议纪要", "Review the weekly notes", "核对 RC6 更新内容"):
+                    with self.subTest(width=width, text=text):
+                        bar.activity(text)
+                        visible = bar.label.text()
+                        self.assertTrue(visible)
+                        self.assertLessEqual(bar.label.fontMetrics().horizontalAdvance(visible), width)
+
     def test_overlay_keeps_input_and_feedback_aligned(self):
         with self.session(self.control) as bridge:
             panel = bridge.panel

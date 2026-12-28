@@ -137,6 +137,20 @@ class Activity(TakeoverBar):
         self.running = True
         self.resume()
 
+    def activity(self, text):
+        line = " ".join(text.split()) or "正在接管"
+        metrics = self.label.fontMetrics()
+        width = budget = self.label.contentsRect().width()
+        # Font fallback can make the final ellipsis wider than Qt estimated.
+        while budget > 0:
+            visible = metrics.elidedText(line, Qt.ElideRight, budget)
+            overflow = metrics.horizontalAdvance(visible) - width
+            if overflow <= 0:
+                self.label.setText(visible)
+                return
+            budget -= overflow
+        self.label.clear()
+
     def paintEvent(self, event):
         bar = self.parentWidget()
         paint_card(self, bar.theme, 16, join_bottom=bar.notice.isVisible())
