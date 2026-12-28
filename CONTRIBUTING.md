@@ -20,7 +20,13 @@ Use the Node.js and pnpm versions specified in [package.json](package.json). Sta
 
 Run `pnpm run format` to apply the [shared format](.prettierrc.json) to desktop and Web sources. Use type-only imports for types. The [lint rules](eslint.config.mjs) disallow explicit `any` in Chat, shared protocols and preload. Handle promises in the chat runtime and history modules, shared protocols and preload. Use `void` only for intentional background work that handles its own failures.
 
-In [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44), use **File → Export** and select the 34 platform PNGs at 1× (10 Windows, 7 macOS, 11 iOS, 6 Android). Extract the ZIP with the platform directories intact. Run `pnpm run build:icons "<extracted directory>"` on macOS to package the original sizes for Desktop and Web. Only the monochrome and maskable variants use [app.svg](resources/branding/app.svg). When updating that SVG, preserve the `Background` path and `mark` group. Commit the resulting assets together.
+To refresh the Desktop and Web icons, collect these Figma exports in a single directory outside the repository.
+
+1. Save the [Brand master components](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=302-227) as `app.svg` and `mark.svg` using **Export** or **Copy as SVG**.
+2. Select the [Icon Library](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227) and use **File → Export** at 1×. Extract into `platforms/` with the platform directories intact (10 Windows, 7 macOS, 11 iOS and 6 Android PNGs).
+3. In Dev Mode, use **Assets → Icons → Icon download settings** for the dark Mark and the light Mark inside App Icon. Export each at PNG widths 16, 18, 20, 24, 32, 36, 40, 48, 64, 96, 128, 256 and 1024 px. Extract into `black/` and `white/` respectively. Restore the previous download settings.
+
+Run `pnpm run build:icons "<directory>"` on macOS. The script packages the exported sizes without resampling. Update the favicon version in both Web entry points. Use Android legacy launcher exports with `purpose: any`. Only declare `maskable` when the designer supplies dedicated artwork that fits the [safe zone](https://www.w3.org/TR/appmanifest/#icon-masks).
 
 ### Localizing the client
 
@@ -46,7 +52,13 @@ Run `pnpm test tests/i18n.test.ts` to check for missing bundled translations, un
 
 运行 `pnpm run format` 按[统一配置](.prettierrc.json)格式化桌面和 Web 源码，类型使用 `import type` 或行内 `type`。[静态检查](eslint.config.mjs)禁止在聊天模块、共享协议和 preload 使用显式 `any`。聊天运行时与历史模块、共享协议和 preload 还会检查未处理的 Promise。只有自行处理失败的后台任务才用 `void` 标识。
 
-在 [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44) 中通过 **File → Export** 选择 34 张 1× PNG（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张）。解压时保留平台目录，在 macOS 上运行 `pnpm run build:icons "<解压目录>"`，按原尺寸封装 Desktop 和 Web 图标。仅单色和自适应遮罩图标使用 [app.svg](resources/branding/app.svg)，更新时请保留 `Background` 路径和 `mark` 分组。请一并提交生成的资源。
+更新 Desktop 和 Web 图标时，在仓库外建一个目录，收集以下 Figma 原件。
+
+1. 在[品牌原稿](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=302-227)中用 **Export** 或 **Copy as SVG** 将两个主组件分别保存为 `app.svg` 和 `mark.svg`。
+2. 选中[图标库](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227)，通过 **File → Export** 按 1× 导出，解压到 `platforms/` 并保留平台目录（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张 PNG）。
+3. 在 Dev Mode 选中深色 Mark 和 App Icon 内的浅色 Mark，通过 **Assets → Icons → Icon download settings** 分别按 16、18、20、24、32、36、40、48、64、96、128、256、1024 像素宽度导出 PNG，解压到 `black/` 和 `white/`。完成后恢复原下载设置。
+
+在 macOS 运行 `pnpm run build:icons "<目录>"`，脚本按原尺寸封装图标。同步更新 Web 两个入口的 favicon 版本号。Android 普通启动图标使用 `purpose: any`，仅当设计师提供符合[安全区](https://www.w3.org/TR/appmanifest/#icon-masks)要求的专用图标时才声明 `maskable`。
 
 ### 客户端国际化
 
