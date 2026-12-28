@@ -41,11 +41,6 @@
     box-shadow: none;
   }
 
-  .thinking-bubble {
-    border-radius: var(--radius-pill);
-    box-shadow: var(--reply-shadow);
-  }
-
   .message .content {
     @include chat-message.prose;
 

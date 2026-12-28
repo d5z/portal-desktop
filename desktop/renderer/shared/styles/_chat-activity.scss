@@ -2,6 +2,7 @@
   --chat-bubble-padding-inline: 0px;
 }
 
+.quiet-activity,
 .run-activity {
   --run-icon: 16px;
   --run-gap: 8px;
@@ -15,6 +16,7 @@
   text-align: left;
 }
 
+.quiet-activity,
 .run-summary,
 .run-activity > summary {
   list-style: none;
@@ -38,6 +40,7 @@
   flex-shrink: 0;
 }
 
+.quiet-activity,
 .run-activity > summary:has(> .run-icon:not(:empty)) {
   padding-inline-start: var(--run-gap);
 }
@@ -62,6 +65,7 @@
   border-radius: var(--radius-xs);
 }
 
+.thinking-bubble,
 .run-icon,
 .run-entry-icon,
 .run-chevron {
@@ -128,8 +132,19 @@
 }
 
 /* Center the transparent SVG canvas in the existing 16px slot without moving the timer. */
+.thinking-bubble,
 .run-activity.running .run-icon {
   place-content: center;
+}
+
+.quiet-activity {
+  cursor: default;
+}
+
+.quiet-activity-scene {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .run-activity[data-outcome='error'] .run-icon {

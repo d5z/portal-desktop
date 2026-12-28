@@ -25,7 +25,7 @@ import bubbleStill from '../assets/being/being-bubble-still.svg';
 // The standalone chat can inline SVGs. Whitespace ends a URL in srcset.
 const bubbleSource = bubble.replace(/\s/g, encodeURIComponent);
 
-function ThinkingButterfly({ size }: { size: number }) {
+function ThinkingButterfly() {
   return (
     <picture aria-hidden="true">
       <source media="(prefers-reduced-motion: no-preference)" srcSet={bubbleSource} />
@@ -33,8 +33,8 @@ function ThinkingButterfly({ size }: { size: number }) {
         className="thinking-butterfly"
         src={bubbleStill}
         alt=""
-        width={size}
-        height={size}
+        width={26}
+        height={26}
         draggable={false}
       />
     </picture>
@@ -422,14 +422,14 @@ export function ChatActivity({
       ) : (
         progress && (
           <div className="quiet-activity" data-status={status}>
-            {sceneLabel && <span className="quiet-activity-scene">{sceneLabel}</span>}
             <div
               className="thinking-bubble"
               role="status"
               aria-label={CHAT_SCENE_ACTIVITY_LABELS[status]}
             >
-              <ThinkingButterfly size={42} />
+              <ThinkingButterfly />
             </div>
+            {sceneLabel && <span className="quiet-activity-scene">{sceneLabel}</span>}
           </div>
         )
       )}
@@ -577,7 +577,7 @@ function DetailedChatActivity({
               }
             >
               {running ? (
-                <ThinkingButterfly size={26} />
+                <ThinkingButterfly />
               ) : (
                 <Icon
                   name={

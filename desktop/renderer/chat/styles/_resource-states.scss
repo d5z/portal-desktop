@@ -13,33 +13,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Hidden trace rows never mount their timers. */
-.quiet-activity {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  margin: 8px 0 16px;
-}
-
-/* Reserve the first reply line without stretching the 72 × 42 waiting bubble. */
-.quiet-activity:not(.needs-attention) {
-  display: grid;
-  align-content: center;
-  min-height: var(--reply-min-height);
-  gap: 0;
-  margin: 0 0 24px;
-}
-
-.thinking-bubble {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 42px;
-  border-radius: var(--radius-dialog);
-  background: var(--chat-reply);
-}
-
 .quiet-activity-notice {
   font-size: var(--font-xs);
   line-height: var(--lh-body);

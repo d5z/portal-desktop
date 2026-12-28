@@ -571,10 +571,6 @@
     }
   }
 
-  &[data-theme='dark'] .thinking-bubble {
-    background: var(--chat-subtle-surface);
-  }
-
   .run-activity.running .run-label {
     color: var(--chat-secondary);
   }

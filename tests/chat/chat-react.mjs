@@ -792,10 +792,16 @@ try {
   assert.equal(await frame.locator('.run-activity').count(), 0);
   assert.equal(await frame.locator('.quiet-activity').textContent(), 'Desktop', 'Quiet progress shows the scene beside the thinking indicator');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble.png'});
-  const lightBubble = await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor);
+  const waitingLayout = () => waitingButterfly.evaluate(img => {
+    const icon = img.getBoundingClientRect();
+    const scene = img.closest('.quiet-activity').querySelector('.quiet-activity-scene').getBoundingClientRect();
+    return icon.width === 26 && icon.height === 26 && icon.right <= scene.left &&
+      Math.abs((icon.top + icon.bottom) - (scene.top + scene.bottom)) <= 2;
+  });
+  assert.ok(await waitingLayout(), 'The compact butterfly is centered beside the scene name');
   await post({type:'beings:appearance',theme:'dark'});
   await child().waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  assert.notEqual(await frame.locator('.thinking-bubble').evaluate(el => getComputedStyle(el).backgroundColor),lightBubble);
+  assert.ok(await waitingLayout(), 'Dark mode keeps the same butterfly size and position');
   await frame.locator('.thinking-bubble').screenshot({path:'test-results/thinking-bubble-dark.png'});
   await page.emulateMedia({reducedMotion:'reduce'});
   await child().waitForFunction(() => {
