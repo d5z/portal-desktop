@@ -47,6 +47,11 @@ export function mergeHistoryRow(
   previous: HistoryMessage | undefined,
   incoming: HistoryMessage,
 ): HistoryMessage {
+  // Overlapping recovery pages and late cache writes can replay an older
+  // partial for the same sequence. Keep the final text and status together.
+  if (previous?.from === 'final' && previous.content.trim() && incoming.from === 'partial')
+    incoming = { ...incoming, content: previous.content, from: previous.from };
+
   // An empty snapshot is not a deletion: retain the last readable copy.
   const row: HistoryMessage = {
     seq: Number(incoming.seq),

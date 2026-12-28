@@ -155,6 +155,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active`。相同 `stream_id` 且 `finished:false` 时从已读游标继续回放。返回 204、`finished:true` 或另一个流 ID 时，重新查询历史。提问有历史序号时，只在同一场景中从该提问查到下一条提问之前，按顺序匹配最终回复、中断或取代标记。完整查询后没有结果才提示「这一轮没有产出回复」并释放队列。查询失败或分页中断时保留限时等待。客户端不会自动重发，已经执行的工具操作不会回滚。
 
+历史分页合并和 IndexedDB 写入时，同一序号已有非空的 `final` 回复，迟到的 `partial` 不会覆盖其正文和完成状态。运行 `node tests/web-chat-recovery.mjs` 验证断流恢复和刷新后的结果。
+
 [消息写入](../desktop/renderer/chat/runtime/transcript.ts)统一处理实时事件、回放和历史恢复，只提交当前轮次的缓存文本。[活动视图状态](../desktop/renderer/chat/runtime/stream-activity.ts)汇总思考和进度提示。[调度器](../desktop/renderer/chat/runtime/scheduler.ts)随会话释放监听和计时器。聊天组件和读取 `@context`、`@scenes` 的[后台窗口](../desktop/main/chat/client-context.ts)共用[缓存范围](../desktop/shared/chat/history.ts)，同一 Being 下的不同已关联账号各自读取自己的记录。
 
 普通工具错误只标黄该次调用，展开可查看原始结果。Heart 对已匹配的 `portal_work` 调用明确返回工具循环中断时，当前轮次仍允许 Being 给出最终说明。若流结束时没有回复，客户端显示调用中断并提示先核对事项回执，释放发送队列。单次工具失败、阶段结束或单独的 SSE 结束都不能证明派发失败。桌面有活动轮次、错误或超时时，刷新按钮使用当前会话协调器同步历史，保留现场。迟到的最终回复可以更新同一轮的状态，刷新不会重发请求。
@@ -481,6 +483,8 @@ Following the [DeepSeek Harness stream handler](https://github.com/deepseek-ai/d
 The client routes events by `scene_id` and reads SSE until the connection closes. A `message_stop` ends one segment. HTTP 202 queues a message on a shared stream. The previous input’s EOF alone cannot settle that message.
 
 When an HTTP 200 stream closes without a final reply, the client checks `/api/stream/active`. A matching `stream_id` with `finished:false` resumes replay at the last cursor. HTTP 204, `finished:true` or a different stream ID triggers a fresh history read. Once the question has a history sequence number, the client looks for the first final reply, interruption or supersession before the next question in the same scene. An empty result after a complete read releases the queue and shows a warning. Failed or incomplete checks keep the bounded wait. The client never automatically resends the accepted message. Completed tool actions remain in effect.
+
+When merging history pages or writing to IndexedDB, a late `partial` cannot overwrite the text or status of a nonempty `final` reply with the same sequence number. Run `node tests/web-chat-recovery.mjs` to verify recovery and reload.
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
