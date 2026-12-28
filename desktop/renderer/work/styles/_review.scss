@@ -594,6 +594,27 @@
   }
   textarea {
     resize: vertical;
+
+    @media (forced-colors: none) {
+      &::-webkit-scrollbar-thumb {
+        min-height: 22px;
+        border-inline-width: 3px;
+      }
+      &::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+      &::-webkit-resizer {
+        background: linear-gradient(
+            135deg,
+            transparent 40%,
+            var(--muted) 40% 50%,
+            transparent 50% 65%,
+            var(--muted) 65% 75%,
+            transparent 75%
+          )
+          right 3px bottom 3px / 8px 8px no-repeat;
+      }
+    }
   }
   form > :is(.reviewActions, [role='alert']) {
     grid-column: 1 / -1;
