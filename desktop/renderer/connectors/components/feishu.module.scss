@@ -16,7 +16,7 @@
 .header {
   gap: 14px;
   margin: 8px 0 30px;
-  :global(.connector-runtime-tab) {
+  :global([class~='connector-runtime-tab']) {
     white-space: nowrap;
   }
 }
@@ -118,12 +118,12 @@
   }
 }
 :global(#client-settings-dialog) .detail {
-  .header :global(.connector-card-icon) {
+  .header :global([class~='connector-card-icon']) {
     width: 50px;
     height: 50px;
     flex-basis: 50px;
   }
-  .header :global(.connector-refresh) {
+  .header :global([class~='connector-refresh']) {
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -135,10 +135,10 @@
       background: var(--settings-hover);
     }
   }
-  :global(.connector-section-heading) :global(.connector-action-row) {
+  :global([class~='connector-section-heading']) :global([class~='connector-action-row']) {
     margin-top: 0;
   }
-  :global(.connector-section-heading) h4,
+  :global([class~='connector-section-heading']) h4,
   .identity h3 {
     font-size: var(--font-md);
     font-weight: 600;
@@ -155,7 +155,7 @@
   .setting label.toggle small {
     font-size: var(--font-sm);
   }
-  :global(.connector-action-row) button.link {
+  :global([class~='connector-action-row']) button.link {
     border: 0;
     background: transparent;
     font-size: var(--font-sm);
@@ -367,17 +367,17 @@
     gap: 8px;
   }
   :global(#client-settings-dialog) .header {
-    :global(.connector-card-icon) {
+    :global([class~='connector-card-icon']) {
       width: 40px;
       height: 40px;
       flex-basis: 40px;
     }
-    :global(.connector-refresh) {
+    :global([class~='connector-refresh']) {
       width: 44px;
       height: 44px;
       flex: none;
     }
-    :global(.connector-detail-name) {
+    :global([class~='connector-detail-name']) {
       flex-wrap: wrap;
       gap: 4px 8px;
       h3 {
@@ -396,26 +396,26 @@
     flex-wrap: wrap;
     gap: 4px;
   }
-  .detail :global(.connector-section-heading) {
+  .detail :global([class~='connector-section-heading']) {
     flex-wrap: wrap;
   }
-  .detail :global(.connector-tool):has(.link) {
+  .detail :global([class~='connector-tool']):has(.link) {
     display: grid;
     grid-template-columns: 1fr auto;
     gap: 6px;
   }
-  .detail :global(.connector-tool):has(.link) .link {
+  .detail :global([class~='connector-tool']):has(.link) .link {
     grid-area: 2/1;
     justify-self: start;
   }
 }
 
 @container feishu (max-width: 345px) {
-  :global(#client-settings-dialog) .detail :global(.connector-section-heading) {
+  :global(#client-settings-dialog) .detail :global([class~='connector-section-heading']) {
     display: grid;
     grid-template-columns: 1fr auto auto;
     gap: 0 8px;
-    :global(.connector-action-row) {
+    :global([class~='connector-action-row']) {
       display: contents;
     }
     .link {

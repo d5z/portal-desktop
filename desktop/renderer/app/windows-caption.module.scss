@@ -1,7 +1,7 @@
 .bar {
   position: absolute;
-  top: env(titlebar-area-y, 0px);
-  left: env(titlebar-area-x, 0px);
+  top: env(titlebar-area-y, 0);
+  left: env(titlebar-area-x, 0);
   width: env(titlebar-area-width, calc(100% - 138px));
   height: env(titlebar-area-height, 32px);
   display: flex;
@@ -17,7 +17,7 @@
     content: '';
     width: 17px;
     height: 17px;
-    background-color: currentColor;
+    background-color: currentcolor;
     mask: url('../../../resources/branding/logo.png') center / contain no-repeat;
   }
 }
@@ -32,7 +32,7 @@ html:not([data-fullscreen]) body:has(.bar) {
   }
 
   :global(#client-main),
-  :global(#client-main .workspace-body) {
+  :global(#client-main [class~='workspace-body']) {
     background: transparent;
   }
 }

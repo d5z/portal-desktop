@@ -6,6 +6,9 @@ import { t } from '../../locales/home';
 import { botAccessDenied, feishuStatus } from '../models/feishu';
 import { feishuEntry, isFeishuBotKit } from '../models/catalog';
 
+// i18n-data: Search aliases match across interface languages.
+const botAliases = ['feishubot', '飞书机器人', '飞书bot'];
+
 export function useFeishuCatalog(
   resources: ConnectorResources | undefined,
   catalog: HomeConnectorCatalogItem[],
@@ -50,8 +53,7 @@ export function useFeishuCatalog(
   const keyword = catalogQuery.toLowerCase().replaceAll(' ', '');
   if (
     resources &&
-    (['feishubot', '飞书机器人', '飞书bot'].some((name) => name.includes(keyword)) ||
-      catalog.some(isFeishuBotKit))
+    (botAliases.some((name) => name.includes(keyword)) || catalog.some(isFeishuBotKit))
   )
     visible.unshift(botEntry);
 

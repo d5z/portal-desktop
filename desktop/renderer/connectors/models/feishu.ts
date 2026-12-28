@@ -1,21 +1,19 @@
-import type { FeishuBot, FeishuReadTool } from '../../../shared/home/feishu';
+import type { FeishuReadTool } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 
-export function feishuStatus(state: FeishuBot['state']) {
-  return t(
-    (
-      {
-        not_connected: 'fsNotConnected',
-        pending: 'fsPending',
-        check_app: 'fsCheck',
-        expired: 'fsExpired',
-        starting: 'fsStarting',
-        connected: 'fsOnline',
-        disabled: 'fsStopped',
-        offline: 'fsOffline',
-      } as const
-    )[state],
-  );
+const statusKeys = {
+  not_connected: 'fsNotConnected',
+  pending: 'fsPending',
+  check_app: 'fsCheck',
+  expired: 'fsExpired',
+  starting: 'fsStarting',
+  connected: 'fsOnline',
+  disabled: 'fsStopped',
+  offline: 'fsOffline',
+} as const;
+
+export function feishuStatus(state: keyof typeof statusKeys) {
+  return t(statusKeys[state]);
 }
 
 const scopes: Record<FeishuReadTool, string> = {

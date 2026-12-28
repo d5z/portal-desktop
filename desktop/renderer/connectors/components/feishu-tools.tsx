@@ -27,6 +27,8 @@ const prompts = {
   get_wiki_node: 'fsWikiId',
   fetch_document: 'fsDocId',
 } as const;
+const toolLabel = (name: keyof typeof labels) => t(labels[name]);
+const toolPrompt = (name: keyof typeof prompts) => t(prompts[name]);
 const botActions = 'feishu_app_bot.';
 const reader = (tool: HomeConnectorTool) =>
   tool.read_only && feishuReadTools.find((name) => tool.action === botActions + name);
@@ -95,7 +97,7 @@ export function FeishuTools({
         actions={actions}
         searchLabel={(tool) => {
           const name = reader(tool);
-          return name ? t(labels[name]) : '';
+          return name ? toolLabel(name) : '';
         }}
         renderAction={(tool) => {
           const name = reader(tool);
@@ -104,8 +106,8 @@ export function FeishuTools({
               <button
                 type="button"
                 className={styles.link}
-                aria-label={t(labels[name])}
-                title={t(labels[name])}
+                aria-label={toolLabel(name)}
+                title={toolLabel(name)}
                 disabled={busy || enablingAll || toolsLoading || !!toolBusy.size || !readable(tool)}
                 onClick={() => setSelected(name)}
               >
@@ -193,7 +195,7 @@ function ToolPreview({
   const rows = Array.isArray(data.items) ? data.items.map(record) : undefined;
   const next = data.has_more === true && text(data.page_token);
   const chat = query.tool === 'list_chats' || query.tool === 'search_chats';
-  const title = t(labels[query.tool]);
+  const title = toolLabel(query.tool);
   return (
     <Dialog open onClose={close} aria-label={title} className={styles.dialog}>
       <h2>{title}</h2>
@@ -210,8 +212,8 @@ function ToolPreview({
             autoFocus
             required
             disabled={busy}
-            aria-label={t(prompts[query.tool])}
-            placeholder={t(prompts[query.tool])}
+            aria-label={toolPrompt(query.tool)}
+            placeholder={toolPrompt(query.tool)}
             value={query.target ?? ''}
             onChange={(event) => {
               setQuery({ tool: query.tool, target: event.target.value });

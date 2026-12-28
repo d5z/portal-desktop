@@ -282,10 +282,10 @@ export function FeishuDetail({
               }}
             >
               <label>
-                App ID
+                {t('fsAppId')}
                 <input
                   name="app_id"
-                  placeholder="cli_…"
+                  placeholder={t('fsAppIdPlaceholder')}
                   required
                   pattern={feishuAppId.source}
                   maxLength={80}
@@ -293,7 +293,7 @@ export function FeishuDetail({
                 />
               </label>
               <label>
-                App Secret
+                {t('fsAppSecret')}
                 <input
                   name="app_secret"
                   type="password"

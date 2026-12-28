@@ -140,12 +140,14 @@
 
 aside.web-home-docked {
   --resize-gap: 8px;
-  > [data-slot='panel-resize-handle'] {
-    margin-left: -1px;
-  }
+
   position: relative;
   max-width: calc(100% - 462px);
   overflow: visible;
+
+  > [data-slot='panel-resize-handle'] {
+    margin-left: -1px;
+  }
 
   &:has([data-computer-expanded]) {
     max-width: none;

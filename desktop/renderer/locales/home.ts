@@ -98,6 +98,9 @@ export const messages = {
     zh: '在飞书里私聊 Being，或在群里 @ 它。已有飞书应用可直接接入。',
   },
   fsExisting: { en: 'Connect existing app', zh: '接入已有应用' },
+  fsAppId: { en: 'App ID', zh: 'App ID' },
+  fsAppIdPlaceholder: { en: 'cli_…', zh: 'cli_…' },
+  fsAppSecret: { en: 'App Secret', zh: 'App Secret' },
   fsConnect: { en: 'Connect bot', zh: '接入机器人' },
   fsWaitingHint: {
     en: 'Create the app in Feishu and get approval within 5 minutes to connect automatically. After that, enter the App ID and App Secret here.',
@@ -324,7 +327,6 @@ export const messages = {
     en: 'Sign out on this device. The cloud computer will keep running.',
     zh: '退出此设备上的登录，云端电脑继续运行。',
   },
-  confirm: { en: 'Confirm', zh: '确认' },
   link: { en: 'Link', zh: '关联' },
   stop: { en: 'Stop', zh: '停止' },
   restore: { en: 'Restore', zh: '恢复' },

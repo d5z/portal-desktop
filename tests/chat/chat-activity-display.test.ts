@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatActivity } from '../../desktop/renderer/shared/components/chat-activity';
+import bubbleStill from '../../desktop/renderer/shared/assets/being/being-bubble-still.svg';
 import type { Run } from '../../desktop/renderer/shared/models/chat-activity';
 import type { Message } from '../../desktop/renderer/chat/models/chat';
 import { groupVisibleMessages, messageMood, quietProgressRuns } from '../../desktop/renderer/chat/models/reply-bubbles';
@@ -138,12 +139,16 @@ it.each([true, false])('exposes delegated work even when reasoning visibility is
   expect(completed).toContain('2 项失败');
   expect(completed).not.toContain('查看本轮 subagent 执行详情');
 });
+function expectThinkingButterfly(html: string) {
+  expect(html).toContain('media="(prefers-reduced-motion: no-preference)"');
+  expect(html).toContain('being-bubble.svg');
+  // The still image can be an inline SVG URL with HTML-escaped quotes.
+  expect(html).toContain(`src="${renderToStaticMarkup(bubbleStill)}"`);
+}
 it('shows an accessible butterfly bubble without mounting the trace and preserves file results', () => {
   const html = render(run);
   expect(html).toContain('thinking-bubble');
-  expect(html).toContain('media="(prefers-reduced-motion: no-preference)"');
-  expect(html).toContain('being-bubble.svg');
-  expect(html).toContain('being-bubble-still.svg');
+  expectThinkingButterfly(html);
   expect(html).toContain('role="status"');
   expect(html).toContain('report.html');
   expect(html).not.toContain('run-activity');
@@ -167,8 +172,7 @@ it('can render the full activity when the preference is enabled', () => {
 it('shows the butterfly beside live reasoning and keeps the timer and disclosure', () => {
   const live: Run = { ...run, status: 'thinking', label: '思考中', entries: [{ type: 'think' }] };
   const html = render(live, true);
-  expect(html).toContain('being-bubble.svg');
-  expect(html).toContain('being-bubble-still.svg');
+  expectThinkingButterfly(html);
   expect(html).toContain('run-elapsed');
   expect(html).toContain('run-chevron');
   expect(html).not.toContain('thinking-bubble');

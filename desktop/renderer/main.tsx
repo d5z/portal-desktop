@@ -6,7 +6,7 @@ import { App } from './app/page';
 import { AppModel } from './app/models/app';
 import { PluginWindow } from './plugins/window';
 import './app/styles.scss';
-import caption from './app/windows-caption.module.scss';
+import { WindowsCaption } from './app/windows-caption';
 import { dshRuntime } from './plugins/dsh/runtime';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -49,11 +49,7 @@ function render() {
         )}
       </ErrorBoundary>
       {/* Electron applies drag regions in document order. Keep the caption after no-drag overlays. */}
-      {model && window.beings.platform === 'win32' && (
-        <header className={caption.bar} aria-hidden="true">
-          {document.title}
-        </header>
-      )}
+      {model && window.beings.platform === 'win32' && <WindowsCaption />}
     </StrictMode>,
   );
   // Town must remain usable while third-party resources or lifecycle hooks wait.

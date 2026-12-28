@@ -1,6 +1,7 @@
 /* Cue-inspired conversation rail: messages and composer share one measured edge. */
 #app {
   --chat-composer-bottom: 18px;
+
   // End the fixed top blur where the first message starts, including any floating toolbar.
   --chat-transcript-top: calc(24px + var(--chat-top-inset, 0px));
 }
