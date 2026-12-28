@@ -38,7 +38,7 @@ import { createTownAPI, savedTownName } from './town-api';
 import type { WebConnection } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
-import { editScenes, loadScenes, type WebScenes } from './scenes';
+import { editScenes, openScenes, type WebScenes } from './scenes';
 import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
@@ -312,7 +312,9 @@ function Workspace({
       ('create' in change && !appearance.sceneCreationEnabled)
     )
       throw Error(t('couldntLoadChats'));
-    showScene(editScenes(connection.endpoint, sceneRef.current.active, change));
+    const current = sceneRef.current;
+    const next = await editScenes(connection.endpoint, current.active, change);
+    if (sourceConnection.current === connection && sceneRef.current === current) showScene(next);
   };
   const openSearch = () => setSearchOpen(true);
   useKeyboard((event) => {
@@ -351,19 +353,29 @@ function Workspace({
     setChatPanel(null);
     setSceneSwitching(false);
     sourceConnection.current = connection;
-    try {
-      const group = loadScenes(connection.endpoint);
-      sceneStatuses.current = new ChatSceneStatuses();
-      sceneRef.current = group;
-      setSceneGroup(group);
-      revisionRef.current = crypto.randomUUID();
-      const scene = group.scenes.find((item) => item.scene_id === group.active)!;
-      setChatSource(
-        `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: connection.portalFetch ? '0' : '1', scene_scope: group.scope, revision: revisionRef.current })}`,
-      );
-    } catch (error) {
-      setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
-    }
+    let cancelled = false;
+    const initialize = async () => {
+      try {
+        const group = await openScenes(connection.endpoint);
+        if (cancelled) return;
+        sceneStatuses.current = new ChatSceneStatuses();
+        sceneRef.current = group;
+        setSceneGroup(group);
+        revisionRef.current = crypto.randomUUID();
+        const scene = group.scenes.find((item) => item.scene_id === group.active)!;
+        setChatSource(
+          `./conversation.html?${new URLSearchParams({ history_scope: connection.endpoint, history_limit: String(initialHistoryLimit()), name: connection.name, main_scene_id: group.scenes[0].scene_id, scene_id: scene.scene_id, scene_label: scene.scene_meta.scene_label, scene_strict: connection.portalFetch ? '0' : '1', scene_scope: group.scope, revision: revisionRef.current })}`,
+        );
+      } catch (error) {
+        if (cancelled) return;
+        setSceneError(error instanceof Error ? error.message : t('couldntLoadChats'));
+      }
+    };
+    void initialize();
+    return () => {
+      cancelled = true;
+      sourceConnection.current = null;
+    };
   }, [connection]);
   const [resources, setResources] = useState<{ town: TownModel; scenes: SceneStore }>();
   useEffect(() => {
