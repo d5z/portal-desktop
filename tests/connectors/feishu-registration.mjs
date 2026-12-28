@@ -1,0 +1,210 @@
+// Isolated UI test using both resource adapters. All requests and browser launches are simulated.
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+const { outputFiles } = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: 'tsx',
+    contents: `
+      import { createRoot } from 'react-dom/client';
+      import { FeishuDetail } from './desktop/renderer/connectors/components/feishu-detail';
+      import { homeConnectorResources } from './desktop/renderer/shared/services/home-connector-resources';
+      import { createFeishuClient } from './web/feishu';
+      import { validFeishuRequest } from './desktop/shared/home/feishu';
+
+      const root = createRoot(document.querySelector('main'));
+      const context = { endpoint: 'fixture', account: 'user', session: 1 };
+      const portal = { api: location.origin + '/', clientId: 'fixture' };
+      const connection = { endpoint: 'fixture', beingId: 'chat', portalAccount: { portal, user: 'user' } };
+      const client = window.desktop
+        ? {
+            resources: homeConnectorResources({context: async () => context, access: async () => 'fixture'}),
+            api: {},
+            openBrowser: async url => window.links.push(url),
+          }
+        : createFeishuClient(connection, 'user', 'profile', 1, new AbortController().signal);
+      window.show = () => root.render(<FeishuDetail kit={{name:'Feishu Bot'}} {...client} />);
+      window.leave = () => root.render(null);
+      window.fetch = async (url, init) => {
+        const path = new URL(url).pathname;
+        if (path === '/v1/me') return Response.json({user:{id:'user'}, being:{id:'profile', being_id:'chat'}});
+        if (path !== '/v1/me/feishu-bot') throw Error('Unexpected route');
+        const reply = fields => Response.json({being_id: 'bot', ...fields});
+        if (init.method === 'GET') {
+          const snapshot = window.statusReply;
+          if (window.pause) await new Promise(resolve => window.release = resolve);
+          return reply(snapshot);
+        }
+        const body = JSON.parse(init.body);
+        if (init.method !== 'PUT' || !validFeishuRequest(body) || body.expected_being_id !== 'bot')
+          throw Error('Invalid action');
+        window.writes.push(body.action);
+        if (window.failure) return Response.json({error:window.failure}, {status:403});
+        return reply(window.writeReply);
+      };
+      window.show();
+    `,
+  },
+  bundle: true,
+  write: false,
+  jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"development"' },
+  loader: { '.scss': 'empty', '.svg': 'dataurl' },
+});
+
+const ticket = { registration_id: '00000000-0000-4000-8000-000000000001' };
+const waiting = { state: 'starting', ...ticket };
+const link = { state: 'pending', verification_url: 'https://open.feishu.cn/confirm?code=fixture' };
+const idle = { state: 'not_connected' };
+const browser = await chromium.launch({
+  channel: process.env.PORTAL_TEST_BROWSER_CHANNEL || 'chrome',
+});
+try {
+  for (const desktop of [true, false]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('https://fixture.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<main></main>' }),
+    );
+    await page.goto('https://fixture.test/');
+    const set = (fields) =>
+      page.evaluate((values) => {
+        Object.assign(window, values);
+      }, fields);
+    await set({ desktop, statusReply: idle, writeReply: { ...link, ...ticket } });
+    await page.evaluate(() => {
+      window.writes = [];
+      window.links = [];
+      window.tabs = 0;
+      window.prompts = 0;
+      window.addEventListener('being-reauthenticate', () => window.prompts++);
+      window.open = () => {
+        window.tabs++;
+        return {
+          location: { replace: (url) => window.links.push(url) },
+          close: () => window.tabs--,
+        };
+      };
+    });
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const button = (name) => page.getByRole('button', { name });
+    const create = button(/创建飞书应用|Create a Feishu app/);
+    const resume = button(/重新打开飞书|Open Feishu again/);
+    const cancel = button(/取消创建|Cancel setup/);
+    const existing = button(/接入已有应用|Connect existing app/);
+    const choices = page.getByRole('dialog').getByRole('button');
+    const input = page.locator('input[name=app_id]');
+    const writes = () => page.evaluate(() => window.writes);
+    const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const advanceFiveMinutes = () =>
+      page.evaluate(() => {
+        const now = Date.now();
+        Date.now = () => now + 301000;
+      });
+    const reopenDetail = async (statusReply) => {
+      await page.evaluate(() => window.leave());
+      await page.locator('.connector-detail').waitFor({ state: 'detached' });
+      await set({ statusReply });
+      await page.evaluate(() => window.show());
+    };
+
+    await create.evaluate((control) => {
+      control.click();
+      control.click();
+    });
+    await resume.waitFor();
+    await reopenDetail(waiting);
+    await resume.click();
+    await page.waitForFunction(() => window.links.length === 2);
+    assert.deepEqual(await writes(), ['begin', { reopen: ticket }]);
+    assert.deepEqual(await page.evaluate(() => window.links), [
+      link.verification_url,
+      link.verification_url,
+    ]);
+    assert.equal(await page.evaluate(() => window.tabs), desktop ? 0 : 2);
+
+    // Only Home can expire a resumable application. The status read has no link.
+    await advanceFiveMinutes();
+    await focus();
+    await cancel.click();
+    await choices.first().click();
+    assert.equal((await writes()).length, 2);
+    await set({ pause: true, writeReply: idle });
+    await focus();
+    await page.waitForFunction(() => !!window.release);
+    await existing.click();
+    await choices.last().click();
+    await input.waitFor();
+    await page.evaluate(() => {
+      window.pause = false;
+      window.release();
+    });
+    await button(/^取消$|^Cancel$/).click();
+    await create.waitFor();
+    assert.deepEqual((await writes()).at(-1), { cancel: ticket });
+
+    await reopenDetail(waiting);
+    await cancel.click();
+    await choices.last().click();
+    await create.waitFor();
+    assert.deepEqual((await writes()).slice(2), [{ cancel: ticket }, { cancel: ticket }]);
+
+    // Binding can start while a confirmation is open. The old dialog cannot cancel it.
+    await reopenDetail(waiting);
+    await cancel.click();
+    await set({ statusReply: { state: 'starting' } });
+    await focus();
+    await page.locator('[data-state="starting"]').waitFor();
+    await choices.last().click();
+    await page.getByRole('alert').waitFor();
+    assert.equal((await writes()).length, 4);
+    assert.equal(await cancel.count(), 0);
+    assert.equal(await resume.count(), 0);
+
+    // Never follow a link for a different registration. Reread the status instead.
+    await reopenDetail(waiting);
+    await set({ writeReply: { ...link, registration_id: '00000000-0000-4000-8000-000000000002' } });
+    await resume.waitFor();
+    await set({ statusReply: idle });
+    await resume.click();
+    await create.waitFor();
+    assert.equal(await page.evaluate(() => window.links.length), 2);
+    assert.equal(await page.evaluate(() => window.tabs), desktop ? 0 : 2);
+
+    await reopenDetail(waiting);
+    await resume.waitFor();
+    await set({ failure: 'feishu_bot_changed', statusReply: { state: 'check_app' } });
+    await resume.click();
+    await input.waitFor();
+    assert.equal(await page.evaluate(() => window.links.length), 2);
+
+    await reopenDetail(waiting);
+    await set({ failure: 'reauthentication_required' });
+    await existing.click();
+    await choices.last().click();
+    await page.getByRole('alert').waitFor();
+    assert.equal(await input.count(), 0);
+    assert.equal(await page.evaluate(() => window.prompts), 0);
+    await set({ failure: null, writeReply: { state: 'expired' } });
+    await resume.click();
+    await input.waitFor();
+    await reopenDetail(link);
+    await resume.click();
+    assert.equal(await cancel.count(), 0);
+    await set({ writeReply: link });
+    await advanceFiveMinutes();
+    await focus();
+    await input.waitFor();
+    assert.equal((await writes()).at(-1), 'poll');
+    assert.equal((await writes()).filter((action) => action === 'begin').length, 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS: Feishu registration on ' + (desktop ? 'Desktop' : 'Web'));
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

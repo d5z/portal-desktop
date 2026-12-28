@@ -8,7 +8,7 @@ import tarfile
 from importlib.metadata import distributions
 from pathlib import Path
 
-archive, bundle_id, identity = sys.argv[1:]
+archive, bundle_id, identity, *flags = sys.argv[1:]
 commit = Path(archive).name.split(".")[0]
 recipe = Path(__file__).resolve().parent
 with tarfile.open(archive) as source:
@@ -128,8 +128,9 @@ replace("brain", "reply(用户可读的简短结论)",
 replace("brain", 'return text(result, "reply") or evidence',
         'return text(result, "reply") or "任务已完成。"')
 
-subprocess.run([sys.executable, "-I", recipe.parents[1] / "tests/app/skydive-native.py"],
-               env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, check=True)
+if flags != ["--development"]:
+    subprocess.run([sys.executable, "-I", recipe.parents[1] / "tests/app/skydive-native.py"],
+                   env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, check=True)
 
 # Retain upstream attribution and the notices shipped with the installed wheels.
 notices = Path("notices")

@@ -3,7 +3,7 @@ import { webCloudData } from '../web/cloud-data';
 import { parseDeployment } from '../web/deployment';
 import { login, portalConnection, portalRequest } from '../web/portal';
 import { createFeishuClient } from '../web/feishu';
-import { feishuBotPath } from '../desktop/shared/home/feishu';
+import { feishuBotPath, type FeishuAction } from '../desktop/shared/home/feishu';
 
 const settings = {
   mode: 'static',
@@ -124,7 +124,7 @@ it('reports Feishu creation failures without a password prompt or a replay', asy
   const { resources } = createFeishuClient(connection, 'user', 'profile', 1, signal);
   const context = await resources.context();
   let rejectIdentity = false;
-  const writes: string[] = [];
+  const writes: FeishuAction[] = [];
   vi.stubGlobal('window', { dispatchEvent: events });
   vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
     if (url.pathname.endsWith('/v1/me') && !rejectIdentity)
@@ -135,13 +135,17 @@ it('reports Feishu creation failures without a password prompt or a replay', asy
     return Response.json({ error }, { status: 403 });
   });
   await resources.request(context, feishuBotPath);
-  const write = (action: string) =>
+  const write = (action: FeishuAction) =>
     resources.request(context, feishuBotPath, 'PUT', { expected_being_id: 'bot', action });
-  await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
-  expect(writes).toEqual(['begin']);
+  const registration = { registration_id: '00000000-0000-4000-8000-000000000001' };
+  const actions: FeishuAction[] = ['begin', { reopen: registration }, { cancel: registration }];
+  for (const action of actions)
+    await expect(write(action)).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(actions);
   rejectIdentity = true;
-  await expect(write('begin')).rejects.toMatchObject({ status: 403, code: error });
-  expect(writes).toEqual(['begin']);
+  for (const action of actions)
+    await expect(write(action)).rejects.toMatchObject({ status: 403, code: error });
+  expect(writes).toEqual(actions);
   expect(events).not.toHaveBeenCalled();
   rejectIdentity = false;
   await expect(write('unlink')).rejects.toMatchObject({ status: 403, code: error });

@@ -7,6 +7,12 @@ body {
   overscroll-behavior: none;
 }
 
+@media (forced-colors: none) {
+  #messages:focus-visible {
+    outline: none;
+  }
+}
+
 .web-home-card {
   display: grid;
   gap: 8px;

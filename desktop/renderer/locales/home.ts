@@ -94,14 +94,32 @@ export const messages = {
     zh: '请在飞书开放平台核对已申请的应用，审批通过后填入应用凭据。',
   },
   fsIntroHint: {
-    en: 'Chat privately or mention Being in a group. Create an app and get approval within 5 minutes to connect automatically.',
-    zh: '在飞书里私聊 Being，或在群里 @ 它。5 分钟内创建应用并通过审批，即可自动连接。',
+    en: 'Chat with Being privately or mention it in a group. If you already have a Feishu app, connect it directly.',
+    zh: '在飞书里私聊 Being，或在群里 @ 它。已有飞书应用可直接接入。',
   },
   fsExisting: { en: 'Connect existing app', zh: '接入已有应用' },
   fsConnect: { en: 'Connect bot', zh: '接入机器人' },
   fsWaitingHint: {
     en: 'Create the app in Feishu and get approval within 5 minutes to connect automatically. After that, enter the App ID and App Secret here.',
     zh: '请在飞书中创建应用。5 分钟内审批通过后，机器人会自动连接。超时后，请在这里填写 App ID 和 App Secret。',
+  },
+  fsResumeHint: {
+    en: 'Reopen Feishu to continue your application. If you already submitted it, wait for approval. Being will connect automatically.',
+    zh: '可以重新打开飞书，继续上次申请。已提交的申请无需重复创建，审批通过后将自动接入。',
+  },
+  fsCancelCreation: { en: 'Cancel setup', zh: '取消创建' },
+  fsKeepWaiting: { en: 'Keep waiting', zh: '继续等待' },
+  fsCancelHint: {
+    en: 'Being will stop waiting for approval. Your app and any pending approval in Feishu will remain. You can connect the app later with its App ID and App Secret.',
+    zh: '取消后，Being 将停止等待。飞书上的应用和审批会保留，之后仍可用 App ID 和 App Secret 接入。',
+  },
+  fsSwitchHint: {
+    en: 'Being will stop waiting and ask for the existing app’s App ID and App Secret. Your app and any pending approval in Feishu will remain.',
+    zh: '切换后，Being 将停止等待，你可以填写已有应用的 App ID 和 App Secret。飞书上的应用和审批会保留。',
+  },
+  fsRegistrationChanged: {
+    en: 'The application status changed. Check the latest status before continuing.',
+    zh: '申请状态已更新，请核对后继续。',
   },
   fsOpenFailed: {
     en: 'Could not open Feishu. Allow pop-ups and try again.',

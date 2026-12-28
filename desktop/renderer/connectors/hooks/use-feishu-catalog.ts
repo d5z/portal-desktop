@@ -44,7 +44,7 @@ export function useFeishuCatalog(
       : botState
         ? feishuStatus(botState)
         : t('feishuIntro'),
-    !!botState && ['connected', 'starting', 'offline', 'disabled'].includes(botState),
+    !!botState && ['connected', 'pending', 'starting', 'offline', 'disabled'].includes(botState),
   );
   const visible = resources ? catalog.filter((kit) => !isFeishuBotKit(kit)) : catalog;
   const keyword = catalogQuery.toLowerCase().replaceAll(' ', '');

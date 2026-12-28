@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
-import { feishuBotPath, type FeishuAction, type FeishuBot } from '../../../shared/home/feishu';
+import {
+  feishuBotPath,
+  feishuRegistrationId,
+  type FeishuAction,
+  type FeishuBot,
+} from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 import { botAccessDenied, feishuError } from '../models/feishu';
 
@@ -22,7 +27,7 @@ export function useFeishuBot(
   const pendingUntil = useRef(0);
   const lifetime = useRef<AbortController | null>(null);
   const context = useRef<ConnectorContext | undefined>(undefined);
-  const flight = useRef(false);
+  const flight = useRef<{ refresh?: AbortController } | null>(null);
 
   useEffect(() => {
     if (error?.kind !== 'toast') return;
@@ -34,7 +39,8 @@ export function useFeishuBot(
   const request = useMemoizedFn(
     async (action?: FeishuAction, child?: AbortSignal, target = bot) => {
       const parent = lifetime.current!.signal;
-      const signal = child ? AbortSignal.any([parent, child]) : parent;
+      const operation = child ?? flight.current?.refresh?.signal;
+      const signal = operation ? AbortSignal.any([parent, operation]) : parent;
       const ctx = context.current ?? (await resources.context());
       signal.throwIfAborted();
       context.current = ctx;
@@ -48,6 +54,10 @@ export function useFeishuBot(
       signal.throwIfAborted();
       if (
         (target && target.being_id !== result.being_id) ||
+        (typeof action === 'object' &&
+          'reopen' in action &&
+          result.state === 'pending' &&
+          result.registration_id !== action.reopen.registration_id) ||
         ((child || (typeof action === 'object' && 'tool' in action)) &&
           (result.state !== 'connected' || target?.app_id !== result.app_id)) ||
         (typeof action === 'object' &&
@@ -69,19 +79,39 @@ export function useFeishuBot(
     },
   );
 
-  const run = useMemoizedFn(async (action?: FeishuAction) => {
+  const run = useMemoizedFn(async (action?: FeishuAction, background = false) => {
     const signal = lifetime.current?.signal;
-    if (!signal || signal.aborted || flight.current || (action && !bot)) return;
-    flight.current = true;
-    setBusy(true);
-    setError(undefined);
+    if (!signal || signal.aborted || (action && !bot)) return;
+    const registrationId = feishuRegistrationId(action);
+    // The application can change while the confirmation dialog is open.
+    if (registrationId && registrationId !== bot?.registration_id) {
+      setError({ kind: 'toast', message: t('fsRegistrationChanged') });
+      return;
+    }
+    // Only a background status read may be superseded by a user action.
+    if (flight.current && (background || !flight.current.refresh)) return;
+    flight.current?.refresh?.abort();
+    const current = { refresh: background ? new AbortController() : undefined };
+    flight.current = current;
+    if (!background) {
+      setBusy(true);
+      setError(undefined);
+    }
+    let changed = false;
     try {
-      const result = await request(action);
-      if (signal.aborted) return;
+      const result = await request(action).catch((e) => {
+        if (!registrationId || e?.code !== 'feishu_bot_changed' || signal.aborted) throw e;
+        // A stale operation is never replayed. Reconcile through the usual status path.
+        changed = true;
+        return request();
+      });
+      if (signal.aborted || flight.current !== current) return;
+      if (changed) setError({ kind: 'toast', message: t('fsRegistrationChanged') });
+      else if (background)
+        setError((previous) => (previous?.kind === 'toast' ? previous : undefined));
       setBot(result);
-      // Home owns approval. Only offer a local fallback if a fresh poll still
-      // reports pending after five minutes. Never expire a bot that is starting.
-      if (result.state === 'pending') {
+      // Home owns expiry for resumable applications. Only older Homes need a local deadline.
+      if (result.state === 'pending' && !result.registration_id) {
         if (action === 'begin' || !pendingUntil.current)
           pendingUntil.current = Date.now() + 300_000;
         setTimedOut(Date.now() >= pendingUntil.current);
@@ -95,6 +125,8 @@ export function useFeishuBot(
         tools?.installation_id === null &&
         !(typeof action === 'object' && 'configure' in action)
       ) {
+        current.refresh = undefined;
+        setBusy(true);
         setToolError('');
         try {
           const installed = await request(
@@ -109,21 +141,29 @@ export function useFeishuBot(
           if (!signal.aborted) setToolError(t('fsInstallFailed'));
         }
       }
-      return result;
+      if (!changed) return result;
     } catch (e) {
-      if (signal.aborted) return;
+      if (signal.aborted || flight.current !== current) return;
       const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
-      if (action === 'begin') setError({ kind: 'toast', message: feishuError(e, action) });
-      else
-        setError({
-          kind: !action && botAccessDenied(e) ? 'restricted' : undefined,
-          message: feishuError(e),
-        });
-      if (!action || code === 'feishu_bot_changed' || code === 'home_session_changed')
+      const registrationError = !changed && (action === 'begin' || registrationId);
+      setError({
+        kind: registrationError
+          ? 'toast'
+          : !action && botAccessDenied(e)
+            ? 'restricted'
+            : undefined,
+        message: feishuError(e, action === 'begin' ? action : undefined),
+      });
+      if (
+        changed ||
+        (!action && !background) ||
+        code === 'feishu_bot_changed' ||
+        code === 'home_session_changed'
+      )
         setBot(undefined);
     } finally {
-      if (!signal.aborted) {
-        flight.current = false;
+      if (!signal.aborted && flight.current === current) {
+        flight.current = null;
         setBusy(false);
       }
     }
@@ -131,18 +171,35 @@ export function useFeishuBot(
 
   // Reserve a Web tab during the click, before Home can consume user activation.
   // Desktop opens the verified URL directly in the shell's browser drawer.
-  const openPage = async (page: 'create' | { url: string }) => {
+  const openPage = async (page: 'create' | 'reopen' | { url: string }) => {
     const signal = lifetime.current!.signal;
+    if (signal.aborted || (flight.current && !flight.current.refresh)) return;
     const tab = openBrowser ? null : window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
-    const target = page === 'create' ? (await run('begin'))?.verification_url : page.url;
+    let target: string | undefined;
+    if (typeof page === 'object') target = page.url;
+    else {
+      const registration_id = bot?.registration_id;
+      const result =
+        page === 'create'
+          ? await run('begin')
+          : registration_id
+            ? await run({ reopen: { registration_id } })
+            : bot;
+      target = result?.verification_url;
+      if (!signal.aborted && result?.state === 'pending' && !target)
+        setError({ kind: 'toast', message: t('fsError') });
+    }
     if (!target || signal.aborted) {
       tab?.close();
       return;
     }
     setError(undefined);
     const openFailed = () =>
-      setError({ kind: page === 'create' ? 'toast' : undefined, message: t('fsOpenFailed') });
+      setError({
+        kind: typeof page === 'string' ? 'toast' : undefined,
+        message: t('fsOpenFailed'),
+      });
     try {
       if (openBrowser) await openBrowser(target);
       else if (tab && !tab.closed) tab.location.replace(target);
@@ -158,16 +215,19 @@ export function useFeishuBot(
     lifetime.current = controller;
     context.current = undefined;
     pendingUntil.current = 0;
-    flight.current = false;
+    flight.current = null;
     void run();
     return () => controller.abort();
   }, [resources, run]);
 
-  const refresh = useMemoizedFn(() => run(bot?.state === 'pending' ? 'poll' : undefined));
+  const refresh = useMemoizedFn((background = false) => {
+    if (bot?.state === 'pending' && !bot.registration_id) return run('poll');
+    return run(undefined, background && !!bot?.registration_id);
+  });
   useEffect(() => {
     const waiting = (bot?.state === 'pending' && !timedOut) || bot?.state === 'starting';
     if (!waiting) return;
-    const tick = () => void refresh();
+    const tick = () => void refresh(true);
     const visible = () => {
       if (document.visibilityState === 'visible') tick();
     };

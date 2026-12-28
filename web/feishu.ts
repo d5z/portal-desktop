@@ -4,7 +4,12 @@ import type {
   ConnectorResources,
   ConnectorContext,
 } from '../desktop/shared/home/connectors';
-import { feishuBotPath, parseFeishuBot, validFeishuRequest } from '../desktop/shared/home/feishu';
+import {
+  feishuBotPath,
+  feishuRegistrationId,
+  parseFeishuBot,
+  validFeishuRequest,
+} from '../desktop/shared/home/feishu';
 import type { BotToolAPI } from '../desktop/renderer/connectors/hooks/use-connector-tools';
 import { toolKey } from '../desktop/renderer/connectors/models/catalog';
 import type { WebConnection } from './connection';
@@ -57,13 +62,15 @@ export function createFeishuClient(
         if (!validFeishuRequest(body)) throw new Error();
         if (body.expected_being_id !== botBeingId)
           throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
-        // Creation errors stay in the bot detail, including errors from the identity check.
-        if (body.action === 'begin') options = { promptOnReauth: false };
+        // Registration errors stay in the detail, including errors from the identity check.
+        const { action } = body;
+        if (action === 'begin' || feishuRegistrationId(action)) options = { promptOnReauth: false };
         await verify(signal, options);
       } else if (method !== 'GET' || body !== undefined) throw new Error();
       const bot = parseFeishuBot(await appRequest(connection, path, signal, method, body, options));
       if (!bot) throw new Error();
       if (method === 'GET') await verify(signal);
+      signal.throwIfAborted();
       if (botBeingId !== undefined && bot.being_id !== botBeingId)
         throw Object.assign(new Error(), { code: 'feishu_bot_changed' });
       botBeingId ??= bot.being_id;
