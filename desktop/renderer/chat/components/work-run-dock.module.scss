@@ -141,9 +141,12 @@
     color: var(--text-muted);
 
     &:hover {
-      background: var(--hover-overlay);
       color: var(--text);
     }
+  }
+
+  .iconButton:hover {
+    background: var(--hover-overlay);
   }
 }
 
@@ -218,6 +221,10 @@
   &:hover,
   &:focus-within {
     background: var(--hover-overlay);
+  }
+
+  > :is(.task, .rowAction):hover {
+    background: transparent;
   }
 
   > .mark {
