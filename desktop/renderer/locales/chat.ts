@@ -2,7 +2,7 @@ import { translator } from '../../shared/i18n';
 
 export const messages = {
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
-  readNow: { en: 'Read now', zh: '现在就看' },
+  readNow: { en: 'Read this first', zh: '先看这条' },
   workReplyInstructions: {
     en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
     zh: '用任务标题链接和简短中文回复，状态用面板里的中文名称。',
@@ -130,7 +130,7 @@ export const messages = {
   themePreview: { en: 'Theme preview', zh: '主题预览' },
   lightTheme: { en: 'Light theme', zh: '浅色主题' },
   darkTheme: { en: 'Dark theme', zh: '深色主题' },
-  startWithAnIdea: { en: 'Start with an idea', zh: '从一个想法开始' },
+  startWithAnIdea: { en: 'Meet your Being', zh: '遇见你的 Being' },
   applyTheme: { en: 'Apply theme', zh: '应用主题' },
   addToolsWithUI: {
     en: 'Add attachments and tools · Intelligent UI enabled for this message',
@@ -744,7 +744,7 @@ export const messages = {
   dismissSubagentTip: { en: 'Dismiss subagent tip', zh: '关闭 subagent 提示' },
   closed: { en: 'Closed', zh: '已结项' },
   created: { en: 'Created', zh: '已创建' },
-  needAttention: { en: 'Needs attention: {count}', zh: '{count} 项需要你' },
+  needAttention: { en: '{count} waiting on you', zh: '{count} 项等你处理' },
   runError: { en: 'Run error', zh: '会话执行异常' },
   runInProgress: { en: 'Run in progress', zh: '会话进行中' },
   toDo: { en: '{count} to do', zh: '{count} 项待办' },
@@ -760,7 +760,7 @@ export const messages = {
   showingLastConfirmedProgress: { en: 'Showing last confirmed progress', zh: '显示上次确认的进度' },
   checkAgain: { en: 'Check again', zh: '重新核对' },
   needsYourAttention: { en: 'Needs your attention', zh: '需要你处理' },
-  yourTurn: { en: 'Your turn ·', zh: '需要你 ·' },
+  yourTurn: { en: 'Waiting on you ·', zh: '等你处理 ·' },
   openInWork: { en: 'Open in Work', zh: '在事项中打开' },
   moreActions: { en: 'More actions', zh: '更多操作' },
   continueDiscussion: { en: 'Continue discussion', zh: '继续讨论' },
