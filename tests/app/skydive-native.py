@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
@@ -33,6 +35,9 @@ from parent import Channel, DesktopControl, TownBridge, read_login
 class NativeSession(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Qt's Windows offscreen backend uses FreeType instead of the native font database.
+        if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            os.environ["QT_QPA_FONTDIR"] = str(Path(os.environ["WINDIR"]) / "Fonts")
         cls.app = QApplication([])
         cls.app.setQuitOnLastWindowClosed(False)
 
@@ -60,6 +65,7 @@ class NativeSession(unittest.TestCase):
             self.app.processEvents()
 
     def test_permission_dialog_fits_at_screen_edges(self):
+        self.assertTrue(QFontDatabase.families(), "Layout checks require installed fonts")
         with self.session(self.control) as bridge:
             panel = bridge.panel
             dialog = panel.settings_window
