@@ -71,7 +71,7 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-it.each([false, true])('keeps pre-permission connections supervised on upgrade (saved TOML: %s)', async (withConfig) => {
+it.each([false, true])('uses the client default when the saved permission is absent (saved TOML: %s)', async (withConfig) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-settings-upgrade-'));
   const storage = { isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value), decryptString: (value: Buffer) => value.toString() };
   const config = path.join(dir, 'desktop-portal.toml');
@@ -89,16 +89,17 @@ it.each([false, true])('keeps pre-permission connections supervised on upgrade (
     const upgraded = new SettingsStore(dir, storage, process.execPath);
     await upgraded.load();
     await upgraded.reusePortalConfig([config]);
-    expect(portalArguments(config, upgraded.settings).slice(-2)).toEqual(['--permission-mode', 'supervised']);
+    expect(upgraded.settings.permissionMode).toBe(original.settings.permissionMode);
+    expect(portalArguments(config, upgraded.settings).slice(-2)).toEqual(['--permission-mode', 'full-access']);
     await upgraded.save(upgraded.settings);
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    expect(saved.settings.permissionMode).toBe('supervised');
-    expect(saved.fullAccessProof).toBeUndefined();
+    expect(saved.settings.permissionMode).toBe('full-access');
+    expect(saved.fullAccessProof).toBeTruthy();
 
-    await upgraded.save({ ...upgraded.settings, permissionMode: 'full-access' });
+    await upgraded.save({ ...upgraded.settings, permissionMode: 'supervised' });
     const reopened = new SettingsStore(dir, storage, process.execPath);
     await reopened.load();
-    expect(reopened.settings.permissionMode).toBe('full-access');
+    expect(reopened.settings.permissionMode).toBe('supervised');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

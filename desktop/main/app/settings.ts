@@ -205,17 +205,13 @@ export class SettingsStore {
     const settings: Settings = {
       ...this.settings,
       ...saved.settings,
+      permissionMode: permissionMode(saved.settings.permissionMode),
       portalConfigPath: saved.settings.portalConfigPath,
       portalBinary: this.binary,
       endpoint: connection.endpoint,
       being: connection.being,
       hasToken: true,
     };
-    // Earlier clients enforced supervised access without storing a mode.
-    settings.permissionMode =
-      saved.settings.permissionMode === undefined
-        ? 'supervised'
-        : permissionMode(saved.settings.permissionMode);
     // connection.json is the commit point. A crash can leave the staged TOML ahead of it.
     this.pendingWorkspace = undefined;
     const change = await readWorkspaceChange(this.directory);

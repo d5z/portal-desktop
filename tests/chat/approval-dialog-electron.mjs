@@ -65,7 +65,7 @@ try {
   }, endpoint + '/?token=approval-test-token');
   await app.close();
   app = undefined;
-  // This version of the profile predates the permission field and enforced supervision.
+  // A saved profile without a permission field follows the client default.
   await writeFile(path.join(profile, 'connection.json'), JSON.stringify({
     version: 1, credential, settings: {
       workspace: temporary, portalName: 'approval-fixture', autoStart: false, backgroundEnabled: false,
@@ -83,7 +83,7 @@ try {
   chatAvailable = true;
   await page.reload();
   await waitForChatReady(page);
-  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'supervised');
+  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
   const input = page.locator('#chat-frame').locator('#input');
   await waitFor(() => input.evaluate(element => element === document.activeElement),
     'Chat did not receive initial keyboard focus');
@@ -199,6 +199,11 @@ try {
     return id;
   };
 
+  await respond('deny', async () => {
+    await chooseMode(/每次询问/);
+    await deny.click();
+  });
+  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'supervised');
   await page.evaluate(() => {
     window.approvalFocus = [];
     document.addEventListener('focusin', event => {
