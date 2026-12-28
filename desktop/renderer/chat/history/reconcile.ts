@@ -48,6 +48,15 @@ type PersistedSpeech = {
 
 export type RefreshOptions = { full?: boolean; preserve?: boolean };
 
+// Only valid during one synchronous append of sorted, unique history rows.
+export interface HistoryAppend {
+  existing: Set<number>;
+  next: number;
+  remoteReplies: Set<string>;
+  hasUploads: boolean;
+  visibleTime?: number;
+}
+
 interface HistoryOwner {
   historyCursor(): number;
   acceptHistoryEpoch(epoch: string, canSwitch: boolean): boolean;
@@ -376,7 +385,14 @@ export function createHistoryReconciler(
     return caption;
   }
 
-  function mergePersistedHistory(row: HistoryMessage) {
+  function mergePersistedHistory(row: HistoryMessage, batch?: HistoryAppend) {
+    if (
+      batch &&
+      !batch.existing.has(row.seq) &&
+      !pendingPersistedGroups.has(row.seq) &&
+      !row.attachmentRef
+    )
+      return false;
     resolvePersistedGroup(row);
     let message = state.items.find(
       (item): item is Message =>
@@ -567,7 +583,11 @@ export function createHistoryReconciler(
     return a.legacySceneId === b.sceneId || b.legacySceneId === a.sceneId;
   }
 
-  function applyHistoryIdentity(message: Message, history: Partial<Message>, incoming = false) {
+  function applyHistoryIdentity(
+    message: Message,
+    history: Partial<Message>,
+    batch?: HistoryAppend,
+  ) {
     if (message.proactive === undefined && typeof history.proactive === 'boolean')
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
@@ -603,12 +623,16 @@ export function createHistoryReconciler(
     ) {
       message.legacySceneId = history.sceneId;
     }
-    orderHistoryItem(message, incoming);
+    orderHistoryItem(message, !!batch, batch);
   }
 
-  function orderHistoryItem(message: ChatItem & { historySeq?: number }, incoming = false) {
+  function orderHistoryItem(
+    message: ChatItem & { historySeq?: number },
+    incoming = false,
+    batch?: HistoryAppend,
+  ) {
     const items: (ChatItem & { historySeq?: number })[] = state.items;
-    let index = items.indexOf(message);
+    let index = batch ? items.length - 1 : items.indexOf(message);
     if (index < 0 || !message.historySeq) return;
     const seq = message.historySeq;
     function previousHistoryIndex(before: number) {
@@ -619,11 +643,23 @@ export function createHistoryReconciler(
       return -1;
     }
     // History seq remains authoritative for persisted items.
-    const misplaced = items.some(
-      (item, i) =>
-        item.historySeq && (i < index ? item.historySeq > seq : i > index && item.historySeq < seq),
-    );
-    if (misplaced) {
+    if (batch) {
+      // New rows arrive in order. Walk past each older item only once, even
+      // when search has loaded a target ahead of the synchronization cursor.
+      while (batch.next < index && (items[batch.next].historySeq ?? 0) <= seq) batch.next++;
+      if (batch.next < index) {
+        items.pop();
+        index = batch.next;
+        items.splice(index, 0, message);
+      }
+      batch.next++;
+    } else if (
+      items.some(
+        (item, i) =>
+          item.historySeq &&
+          (i < index ? item.historySeq > seq : i > index && item.historySeq < seq),
+      )
+    ) {
       items.splice(index, 1);
       const next = items.findIndex((item) => item.historySeq && item.historySeq > seq);
       index = next >= 0 ? next : previousHistoryIndex(items.length) + 1;
@@ -632,7 +668,13 @@ export function createHistoryReconciler(
 
     // Active replay and history arrive independently on a second device.
     // Keep persisted rows in sequence and move only this scene's live reply.
-    if (incoming && message.kind === 'message' && message.role === 'user' && message.sceneId) {
+    if (
+      incoming &&
+      message.kind === 'message' &&
+      message.role === 'user' &&
+      message.sceneId &&
+      (!batch || batch.remoteReplies.has(message.sceneId))
+    ) {
       for (let i = index - 1; i >= 0; i--) {
         const item = items[i];
         if (item.sceneId !== message.sceneId) continue;
@@ -679,8 +721,9 @@ export function createHistoryReconciler(
     scene: MessageScene,
     history: Partial<Message>,
     batch: HistoryMessage[],
+    hasUploads = true,
   ) {
-    if (role === 'user') {
+    if (hasUploads && role === 'user') {
       const body = visibleMessageText(role, text || '');
       const ids = messageReferences(body, history.attachmentRef);
       if (ids.length) {
@@ -711,6 +754,7 @@ export function createHistoryReconciler(
         }
       }
     }
+    if (!localEchoes.length) return false;
     const t = normalizeEcho(text, role);
     if (!t && role !== 'user') return false;
     const pending = localEchoes

@@ -6,6 +6,7 @@ import type { createStreamScheduler } from './scheduler';
 import type { RoutedEvent } from './recovery';
 import { messageScene, sceneItems, MESSAGE_GROUP_GAP_MS } from '../models/scenes';
 import {
+  type HistoryAppend,
   type HistoryOptions,
   type MarkerScene,
   type SpeechFragment,
@@ -105,8 +106,8 @@ export function createTranscript(
     role: Message['role'],
     text: string,
     streaming = false,
-    timestamp: string | null = null,
-    isoTime: string | null = null,
+    history?: { timestamp: string; createdAt?: number },
+    batch?: HistoryAppend,
     scene: MessageScene = role === 'being' ? state.activeScene : state.currentScene,
     statusMessageId?: string,
     proactive?: boolean,
@@ -115,25 +116,25 @@ export function createTranscript(
     if (!streaming && role !== 'system') text = visibleMessageText(role, text);
     if (!text && !streaming) return null; // skip empty after cleaning
 
-    const ts = timestamp || formatTime();
+    const ts = history?.timestamp || formatTime();
     const label = role === 'user' ? 'you' : state.name;
 
     // Resolve message epoch for gap detection
-    const msgTime = isoTime ? new Date(isoTime).getTime() : timestamp ? null : Date.now();
+    const msgTime = history?.createdAt ?? (history?.timestamp ? null : Date.now());
     // A global SBS reply may have been added by a different runtime. Include
     // the visible timeline so its newer timestamp breaks an old scene gap.
-    const prevMessageTime = sceneItems(
-      state.items,
-      state.historyScope,
-      state.currentScene,
-      state.showSbsMessages,
-    ).reduce(
-      (latest: number, item) =>
-        item.kind === 'message' && item.createdAt !== undefined && Number.isFinite(item.createdAt)
-          ? Math.max(latest, item.createdAt)
-          : latest,
-      lastMessageTime || 0,
-    );
+    const visibleTime =
+      batch?.visibleTime ??
+      sceneItems(state.items, state.historyScope, state.currentScene, state.showSbsMessages).reduce(
+        (latest: number, item) =>
+          item.kind === 'message' && item.createdAt !== undefined && Number.isFinite(item.createdAt)
+            ? Math.max(latest, item.createdAt)
+            : latest,
+        0,
+      );
+    // lastMessageTime already tracks every new message within this batch.
+    if (batch) batch.visibleTime = visibleTime;
+    const prevMessageTime = Math.max(visibleTime, lastMessageTime || 0);
 
     // Time gap if >5min since last message — applies to both live and history
     let hasTimeGap = false;

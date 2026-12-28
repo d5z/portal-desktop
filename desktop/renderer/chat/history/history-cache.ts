@@ -666,7 +666,7 @@ export class HistoryCache {
       const store = tx.objectStore('messages');
       const meta = tx.objectStore('meta');
       const receipts = rows.filter((row) => row.imageSource === 'client_ref');
-      for (const m of rows) {
+      function writeRow(m: HistoryMessage) {
         // Read/merge/write within one transaction; concurrent pages cannot
         // erase scene metadata or any row absent from the incoming page.
         const previous = store.get(m.seq);
@@ -711,6 +711,9 @@ export class HistoryCache {
       }
       const previous = meta.get('state');
       previous.onsuccess = () => {
+        // Queue the row reads in IndexedDB's next task, outside the UI commit.
+        // The cursor and the rows still share this one read/write transaction.
+        for (const row of rows) writeRow(row);
         if (
           Number.isSafeInteger(cursor) &&
           cursor >= 0 &&

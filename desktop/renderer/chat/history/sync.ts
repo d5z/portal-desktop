@@ -14,9 +14,9 @@ import {
 } from './history-cache';
 import {
   createHistoryReconciler,
-  formatHistoryTime,
   historyIdentity,
   isHistoryMarker,
+  type HistoryAppend,
   type HistoryOptions,
   type MarkerScene,
   type RefreshOptions,
@@ -43,8 +43,8 @@ export function createHistorySync(
       role: 'user' | 'being',
       text: string,
       streaming: false,
-      timestamp: string,
-      at: string | undefined,
+      history: ReturnType<typeof historyIdentity>,
+      batch: HistoryAppend,
       scene: MessageScene,
     ): Message | null;
     addBreathMarker(text: string, timestamp: string, scene: MarkerScene): void;
@@ -171,7 +171,10 @@ export function createHistorySync(
     );
     for (const message of messages) recentHistory.set(Number(message.seq), message);
     // Pending acknowledgements are capped at 40 groups in the reconciler.
-    while (recentHistory.size > 40) recentHistory.delete(recentHistory.keys().next().value!);
+    for (const seq of recentHistory.keys()) {
+      if (recentHistory.size <= 40) break;
+      recentHistory.delete(seq);
+    }
     if (lifetime.aborted) return;
     options.onHistoryRows?.(messages);
     if (!historyCacheSeeded) {
@@ -195,27 +198,6 @@ export function createHistorySync(
   );
   const { applyHistoryIdentity, mergePersistedHistory, consumeLocalEcho, insertCachedHistory } =
     reconciler;
-
-  function addHistoryMessage(message: HistoryMessage) {
-    if (
-      (message.attachmentRef || message.missingImage || message.role !== 'user') &&
-      !message.content.trim()
-    ) {
-      insertCachedHistory([message]);
-      return;
-    }
-    const scene = messageScene(message);
-    const rendered = addMessage(
-      message.role === 'user' ? 'user' : 'being',
-      message.content,
-      false,
-      formatHistoryTime(message.at),
-      message.at,
-      scene,
-    );
-    if (rendered) applyHistoryIdentity(rendered, historyIdentity(message, scene), true);
-    return rendered;
-  }
 
   async function restoreSceneHistory(scene: MessageScene) {
     if (!scene.sceneId || !historyCacheSeeded || lifetime.aborted) return;
@@ -265,10 +247,14 @@ export function createHistorySync(
     const limit = historyLimit();
     const messages: HistoryMessage[] = [];
     // Keep pages already received, but an incomplete read cannot rule out a final reply.
-    const result = (complete: boolean) => ({
-      rows: normalizeHistoryRows(messages, true),
-      complete,
-    });
+    const result = (complete: boolean) => {
+      // Each page is already normalized. Only overlap or an authoritative image
+      // receipt can require reconciling a row from another page.
+      const overlap = messages.some(
+        (row, i) => row.imageSource === 'client_ref' || (i > 0 && messages[i - 1].seq >= row.seq),
+      );
+      return { rows: overlap ? normalizeHistoryRows(messages, true) : messages, complete };
+    };
     while (!lifetime.aborted) {
       const requestEpoch = historyEpoch;
       const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}${historyEpochQuery()}` : ''}`;
@@ -340,7 +326,7 @@ export function createHistorySync(
       // Keep overlap too: a cursor says where to request next, not which rows
       // the local cache contains (old versions may have left holes).
       messages.push(...page);
-      const next = Math.max(cursor, ...page.map((m) => Number(m.seq) || 0));
+      const next = page.at(-1)?.seq ?? cursor;
       // Servers that ignore after= cannot cause an endless pagination loop.
       // The server may cap a page below the requested limit. Continue until
       // the cursor stops advancing so a larger preference cannot skip a gap.
@@ -429,9 +415,7 @@ export function createHistorySync(
         added = appendHistoryRows(msgs);
       }
 
-      if (msgs.length) {
-        lastHistorySeq = Math.max(lastHistorySeq, ...msgs.map((m) => Number(m.seq) || 0));
-      }
+      if (msgs.length) lastHistorySeq = Math.max(lastHistorySeq, msgs.at(-1)!.seq);
       historyCacheSeeded = true;
       if (msgs.length || historyCachePending.length) cacheHistory(msgs, lastHistorySeq);
       const failed = !page.complete;
@@ -452,25 +436,58 @@ export function createHistorySync(
 
   // Reconcile persisted local echoes and retain simultaneous messages from other scenes.
   function appendHistoryRows(rows: HistoryMessage[]) {
+    if (!rows.length) return 0;
     insertCachedHistory(rows.filter((row) => row.seq <= lastHistorySeq));
+    // Search and live receipts can already be ahead of the shared cursor.
+    const batch: HistoryAppend = {
+      existing: new Set(),
+      next: 0,
+      remoteReplies: new Set(),
+      hasUploads: false,
+    };
+    for (const item of state.items) {
+      if (item.kind === 'run') {
+        if (item.remoteReply && !item.end && item.sceneId) batch.remoteReplies.add(item.sceneId);
+      } else if (item.historySeq) batch.existing.add(item.historySeq);
+      else if (item.kind === 'message' && item.role === 'user' && item.attachmentViews?.length)
+        batch.hasUploads = true;
+    }
     let added = 0;
+    // A merge can move an existing bubble and change its time. Only straight
+    // appends can reuse the insertion point and the visible timestamp.
+    function resetPosition() {
+      batch.next = 0;
+      batch.visibleTime = undefined;
+    }
     for (const row of rows) {
       if (row.seq <= lastHistorySeq) continue;
       if (isHistoryMarker(row)) {
-        addBreathMarker(row.content, formatHistoryTime(row.at), historyIdentity(row));
+        const identity = historyIdentity(row);
+        addBreathMarker(row.content, identity.timestamp, identity);
+        resetPosition();
       } else {
         const role = row.role === 'user' ? 'user' : 'being';
         const scene = messageScene(row);
-        if (
-          mergePersistedHistory(row) ||
-          consumeLocalEcho(role, row.content, scene, historyIdentity(row, scene), rows)
-        )
+        if (mergePersistedHistory(row, batch)) {
+          resetPosition();
           continue;
-        addHistoryMessage(row);
+        }
+        const identity = historyIdentity(row, scene);
+        if (consumeLocalEcho(role, row.content, scene, identity, rows, batch.hasUploads)) {
+          resetPosition();
+          continue;
+        }
+        if ((row.attachmentRef || row.missingImage || role !== 'user') && !row.content.trim()) {
+          insertCachedHistory([row]);
+          resetPosition();
+        } else {
+          const rendered = addMessage(role, row.content, false, identity, batch, scene);
+          if (rendered) applyHistoryIdentity(rendered, identity, batch);
+        }
       }
       added++;
     }
-    if (rows.length) reconciler.reconcileTruncatedReplies();
+    reconciler.reconcileTruncatedReplies();
     return added;
   }
 

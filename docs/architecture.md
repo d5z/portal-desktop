@@ -163,6 +163,10 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 [历史同步](../desktop/renderer/chat/history/sync.ts)在旧服务上先读取最近一页，立即合并原游标及之前的缺失记录，再从原游标补拉。补拉失败时保留原游标和已补回的记录。`history_epoch` 改变时移除旧版已结束的流式回复，清空各场景的表单选择和单次编辑意图，保留在途回复、待发消息和文字草稿。表单和消息块的存储键按版本隔离。未提供版本的服务沿用原键。
 
+补同步时先处理跨页重叠和图片回执。[历史合并](../desktop/renderer/chat/history/reconcile.ts)仅在当前批次内复用已有序号、待匹配的远端回复、插入位置和可见消息时间。搜索可能已加载游标之后的消息，合并时保留原气泡。匹配本地消息或调整已有行后重新定位。IndexedDB 读取游标后，在同一读写事务中合并正文并更新游标。
+
+当前会话没有任何行时，[视口钩子](../desktop/renderer/chat/hooks/use-transcript-memory.ts)仍订阅缓存提交，按跟随底部的规则释放其他会话已保存的正文。非空会话尚未完成布局时暂缓裁剪。运行 `node tests/chat/chat-payload-memory.mjs` 验证空会话、事务回滚、离线回读和草稿，运行 `pnpm test tests/chat/chat-scene-cache.test.ts` 验证跨页补同步、搜索定位和失败恢复。
+
 流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
 
 关闭桌面端[对话搜索](../desktop/renderer/app/components/search.tsx)时，桌面壳保留关键词，清空结果并通知聊天端停止检索。关闭期间收到的结果不会重新挂载。聊天端保留用于定位消息的摘要，确保点击结果后仍能跳转。[会话菜单](../desktop/renderer/shared/components/chat-history-picker.tsx)只在打开和退出动画期间渲染选项。
@@ -523,6 +527,10 @@ When a tool reports an error flag, the activity view highlights its icon and nam
 The [session](../desktop/renderer/chat/history/transcript-memory.ts) owns pagination, body and activity restoration, subscriptions and eviction. React reports visible IDs and follow mode. The coordinator uses the selected room’s shared reply preference and discards an older page if search has moved its starting point. [Pagination](../desktop/renderer/chat/history/pagination.ts) reads local history first and checks sequence coverage before filtering by scene. It fetches nearby gaps together, merges by sequence number and keeps local-only messages and attachment references. Each batch supplies the virtual list with up to 40 items nearest the reading edge. For a large gap, the client starts at the near edge. It estimates the span of an uncached page from the neighboring page’s sequence spacing and checks coverage against the actual response. These reads leave the sync cursor intact and discard superseded results.
 
 [History sync](../desktop/renderer/chat/history/sync.ts) fills holes at or below the cached cursor from the latest page on older servers. If the incremental request fails, the recovered rows and the cursor survive. A change in `history_epoch` retires completed streams and clears form selections and one-time edit requests across scenes. Live replies, queued messages and text drafts survive. Form and message block storage keys include the epoch when supplied.
+
+Catch-up resolves overlapping pages and image receipts before [reconciling history](../desktop/renderer/chat/history/reconcile.ts). Each batch tracks existing sequences, pending remote replies, the next insertion point and the latest visible timestamp. A search can already have loaded a message beyond the cursor. Reconciliation preserves the bubble and resets the insertion point after a match or an edit. IndexedDB reads the cursor, merges the rows and updates the cursor in one transaction.
+
+The [viewport hook](../desktop/renderer/chat/hooks/use-transcript-memory.ts) keeps observing cache commits in an empty conversation. It releases saved messages from other conversations using the same limits as a reader following the latest reply. A nonempty list awaiting layout defers eviction. Run `node tests/chat/chat-payload-memory.mjs` to check empty conversations, rollback, offline reads and drafts. Run `pnpm test tests/chat/chat-scene-cache.test.ts` to check catch-up across pages, search targets and interrupted reads.
 
 Live replies, replay, history and search share the [Being reply rules](../desktop/renderer/chat/models/being-reply.ts). When a reply begins with a closed `<thinking>` block followed by an answer on a new line, the UI shows only the answer. User input and stored history stay intact.
 

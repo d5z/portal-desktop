@@ -312,6 +312,7 @@ try {
     IDBObjectStore.prototype.put = function (...args) {
       if (this.name !== 'messages') return put.apply(this, args);
       this.transaction.addEventListener('abort', () => {
+        IDBObjectStore.prototype.put = put;
         window.writeAborted = true;
       });
       this.transaction.abort();
@@ -326,7 +327,52 @@ try {
     ),
     rows.slice(0, 80).map((row) => row.content),
   );
+  // A later successful commit in an empty scene cannot evict the aborted batch.
+  await cold.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  await cold.waitForFunction((seq) => window.session.runtime.historySearchCache().hasStored(seq), count);
+  assert.deepEqual(
+    await cold.evaluate(() => window.session.state.items.slice(0, 80).map((item) => item.text)),
+    rows.slice(0, 80).map((row) => row.content),
+  );
   await cold.close();
+
+  // The selected scene has no rows, but history from other scenes keeps arriving.
+  const empty = await browser.newPage();
+  empty.on('pageerror', (error) => errors.push(error.message));
+  const allRows = rows;
+  rows = allRows.slice(0, 80);
+  await empty.goto(url.href);
+  await empty.locator('[data-history-seq="80"]').waitFor();
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  await empty.locator('[data-history-seq]').first().waitFor({ state: 'detached' });
+  await empty.locator('#input').fill('empty scene draft');
+  for (const size of [180, count]) {
+    // A wheel gesture on the empty pane must not pin the other scene's history.
+    if (size === count) await empty.locator('#messages').dispatchEvent('wheel', { deltaY: -1 });
+    rows = allRows.slice(0, size);
+    await empty.evaluate(() => window.session.runtime.refreshHistory());
+    await empty.waitForFunction((seq) => window.session.runtime.historySearchCache().hasStored(seq), size);
+    const snapshot = await empty.evaluate(async () => {
+      const { state, runtime } = window.session;
+      const saved = await runtime.historySearchCache().read(Infinity, false);
+      return {
+        total: state.items.length,
+        resident: state.items.filter((item) => !item.archived).length,
+        bodies: saved.messages.map((row) => row.content),
+      };
+    });
+    assert.equal(snapshot.total, 80, 'Release committed rows even in an empty conversation');
+    assert.equal(snapshot.resident, 40);
+    assert.deepEqual(snapshot.bodies, rows.map((row) => row.content));
+    assert.equal(await empty.locator('[data-history-seq]').count(), 0);
+  }
+  await empty.route('**/api/history**', (route) => route.fulfill({ json: { messages: [] } }));
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'memory', strict: true }));
+  await empty.locator(`[data-history-seq="${count}"]`).waitFor();
+  await scrollToFirst(empty);
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  assert.equal(await empty.locator('#input').innerText(), 'empty scene draft');
+  await empty.close();
 
   // Exercise the desktop coordinator as well as the mounted bubbles. A small
   // DOM alone does not prevent a background fetch for every historical file.
