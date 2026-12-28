@@ -15,6 +15,7 @@ import {
   chatConnectorOperation,
   connectorToolIdentity,
   connectorToolScope,
+  feishuBotSettings,
   type ChatConnectorAction,
   type ChatConnectorCardState,
   type ChatConnectorOperation,
@@ -438,6 +439,7 @@ export function ConnectorCard({
     if (!historySeq) return;
     for (const { action, card, key, expiresAt, toolIdentity } of cards) {
       if (!action || !card) continue;
+      if (action.kind === 'connect' && action.releaseId === feishuBotSettings) continue;
       onRecord(historySeq, {
         key,
         toolIdentity,
@@ -544,7 +546,9 @@ export function ConnectorCard({
               {busy
                 ? t('processing')
                 : isConnection
-                  ? t('connect')
+                  ? first.card?.reconnect
+                    ? t('reconnectBot')
+                    : t('connect')
                   : isReauthorization
                     ? t('reauthorize')
                     : grouped

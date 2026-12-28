@@ -3,6 +3,10 @@ import { translator } from '../../shared/i18n';
 export const messages = {
   feishuName: { en: 'Feishu Bot', zh: '飞书机器人' },
   feishuIntro: { en: 'Add Being to Feishu', zh: '让 Being 加入飞书' },
+  fsReconnectHint: {
+    en: 'Your bot is disconnected. Choose Connect existing app to reuse it.',
+    zh: '机器人已断开。选择「接入已有应用」即可重新连接原机器人。',
+  },
   fsNotConnected: { en: 'Bot not connected', zh: '机器人未接入' },
   fsPending: { en: 'Waiting for confirmation in Feishu', zh: '等待飞书确认' },
   fsCheck: { en: 'Check your existing app', zh: '请核对已有应用' },

@@ -279,6 +279,7 @@ export const messages = {
   later: { en: 'Later', zh: '以后再说' },
   processing: { en: 'Processing…', zh: '正在处理…' },
   connect: { en: 'Connect', zh: '连接' },
+  reconnectBot: { en: 'Reconnect', zh: '重新连接' },
   enableAllAndContinue: { en: 'Enable all and continue', zh: '全部开启并继续' },
   enableAll: { en: 'Enable all', zh: '确认全部开启' },
   enableAndContinue: { en: 'Enable and continue', zh: '确认开启并继续' },

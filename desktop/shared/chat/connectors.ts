@@ -12,6 +12,8 @@ const otherHomeInstallURL = new URL(
   HOME_DEV ? 'https://home.beings.town' : 'https://dev.beings.town/being-home',
 );
 
+// Local settings shortcut only. Market receipts still require a release UUID.
+export const feishuBotSettings = 'builtin:feishu-bot';
 type ConnectionAction = { kind: 'connect'; releaseId: string };
 export type ToolAction = {
   kind: 'connector_tool_enablement';
@@ -75,6 +77,7 @@ export type ChatConnectorCardState = {
   accountName?: string;
   toolBinding?: ToolAction;
   writes?: boolean;
+  reconnect?: boolean;
   status: 'available' | 'connecting' | 'ready' | 'unavailable' | 'expired' | 'changed';
 };
 export type ChatConnectorBatchItem = { action: ChatConnectorAction; binding: ToolAction };
@@ -188,6 +191,8 @@ export function chatConnectorAction(value: unknown): ChatConnectorAction | undef
   if (receipt.kind === 'reauthorize') return reauthorizationReference(receipt.reference);
   if (receipt.kind === 'connector_tool_enablement_ref') return toolReference(receipt.reference);
   if (receipt.kind === 'connect') {
+    if (receipt.releaseId === feishuBotSettings)
+      return { kind: 'connect', releaseId: feishuBotSettings };
     if (isId(receipt.releaseId))
       return { kind: 'connect', releaseId: receipt.releaseId.toLowerCase() };
     return;

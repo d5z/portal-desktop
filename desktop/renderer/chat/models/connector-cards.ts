@@ -1,6 +1,7 @@
 import {
   chatConnectorAction,
   connectorInstallReply,
+  feishuBotSettings,
   type ChatConnectorAction,
   type ChatConnectorRecord,
 } from '../../../shared/chat/connectors';
@@ -19,7 +20,22 @@ type ConnectorEntry =
   | { action: ChatConnectorAction; turnId?: string; savedRecord?: ChatConnectorRecord }
   | { record: ChatConnectorRecord };
 
-export function connectorCards(timeline: ChatItem[], scene: MessageScene) {
+// Only a direct user question may suggest opening settings. Never interpret
+// model prose, channel context, commands in quoted messages or URLs as actions.
+function asksForFeishuBot(text: string) {
+  const query = text.trim().replace(/[ \t]+/g, '');
+  return (
+    /^(?:请问|请|麻烦|帮我|我想|我要|我该)?(?:如何|怎么|怎样|帮我|请帮我)?(?:重新)?(?:连接|接入|绑定|重连)(?:我的)?(?:飞书机器人|飞书bot|feishubot)[呢吗]?[？?。！!]?$/i.test(
+      query,
+    ) ||
+    /^(?:飞书机器人|飞书bot|feishubot)(?:如何|怎么|怎样)(?:重新)?(?:连接|接入|绑定|重连)[呢吗]?[？?。！!]?$/i.test(
+      query,
+    ) ||
+    /^(?:howdoi|howto|please)?(?:re)?connect(?:my)?feishubot[?.!]?$/i.test(query)
+  );
+}
+
+export function connectorCards(timeline: ChatItem[], scene: MessageScene, desktop = false) {
   const items = placeReplyActivity(timeline);
   const cards = new Map<string, Map<string, ConnectorEntry>>();
   const replies = new Map<string | undefined, Message>();
@@ -120,6 +136,34 @@ export function connectorCards(timeline: ChatItem[], scene: MessageScene) {
         if (previous) entries.delete(previous.key);
         latest.set(target, { key, expiry });
       }
+    }
+  }
+  const user = items[latestUser];
+  if (desktop && user?.kind === 'message' && asksForFeishuBot(user.text)) {
+    const turn = items.slice(latestUser + 1).filter((item) => item.sceneId === user.sceneId);
+    const reply = turn.findLast(
+      (item) =>
+        item.kind === 'message' &&
+        item.role === 'being' &&
+        !item.interim &&
+        !item.proactive &&
+        item.persistedFrom !== 'partial',
+    );
+    if (
+      reply?.kind === 'message' &&
+      !reply.streaming &&
+      reply.text.trim() &&
+      !turn.some((item) => item.kind === 'run' && item.outcome === 'stopped')
+    ) {
+      // One built-in destination even when the model also returned a market link.
+      for (const item of turn) {
+        for (const [key, entry] of cards.get(item.id) ?? []) {
+          if ('action' in entry && entry.action.kind === 'connect') cards.get(item.id)?.delete(key);
+        }
+      }
+      entriesFor(reply.id).set('feishu-bot:' + user.id, {
+        action: { kind: 'connect', releaseId: feishuBotSettings },
+      });
     }
   }
   return cards;

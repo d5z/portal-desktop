@@ -1,5 +1,9 @@
 import { t } from '../../locales/home';
+import type { FeishuBot } from '../../../shared/home/feishu';
+import { feishuEntry, isFeishuBotKit } from '../models/catalog';
+import { feishuStatus } from '../models/feishu';
 import {
+  feishuBotSettings,
   connectorToolScope,
   type ChatConnectorBatchItem,
   type ChatConnectorBatchResult,
@@ -139,7 +143,7 @@ async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
     : matchesHomeHeart(settings ?? null, heart);
   if (!matchingBeing || !current()) return null;
 
-  return { resources, context, get };
+  return { resources, context, get, beingId: heart.heart_being_id };
 }
 
 export async function runChatConnectorAction(
@@ -158,8 +162,27 @@ async function resolveChatConnectorAction(
   action: ChatConnectorAction,
   operation: ChatConnectorOperation,
   current: () => boolean,
-  { context, get }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
+  { context, get, beingId }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
 ): Promise<ChatConnectorCardState | null> {
+  async function botCard(iconURL?: string): Promise<ChatConnectorCardState | null> {
+    if (!('openAppSettings' in app) || !beingId || !current()) return null;
+    const bot = await get<FeishuBot>('feishu-bot');
+    if (!bot || bot.being_id !== beingId || !current()) return null;
+    const reconnect = bot.state === 'not_connected' && bot.previously_connected === true;
+    const description = reconnect
+      ? t('fsReconnectHint')
+      : bot.state === 'not_connected'
+        ? t('feishuIntro')
+        : feishuStatus(bot.state);
+    const name = t('feishuName');
+    const ready = bot.state === 'connected';
+    if (!ready && operation === 'connect') {
+      const entry = feishuEntry([], name, description, bot.state !== 'not_connected');
+      app.openAppSettings({ ...entry, icon_url: iconURL ?? null });
+    }
+    return { name, description, iconURL, reconnect, status: ready ? 'ready' : 'available' };
+  }
+  if (action.kind === 'connect' && action.releaseId === feishuBotSettings) return botCard();
   if (action.kind === 'connect' || action.kind === 'reauthorize') {
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);
     if (
@@ -213,6 +236,7 @@ async function resolveChatConnectorAction(
       }
       return { ...reauthorizationCard, status: 'available' };
     }
+    if ('openAppSettings' in app && isFeishuBotKit(detail.app)) return botCard(iconURL);
     if (detail.app.installation_ids.length) {
       const installations = await Promise.all(
         detail.app.installation_ids.map((id) =>

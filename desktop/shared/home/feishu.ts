@@ -49,6 +49,7 @@ export function feishuRegistrationId(action?: FeishuAction) {
 export interface FeishuBot {
   being_id: string;
   state: (typeof states)[number];
+  previously_connected?: boolean;
   registration_id?: string;
   verification_url?: string;
   app_id?: string;
@@ -202,5 +203,7 @@ export function parseFeishuBot(v: unknown): FeishuBot | undefined {
     )
       return;
   }
+  if (state === 'not_connected' && typeof v.previously_connected === 'boolean')
+    return { being_id, state, previously_connected: v.previously_connected };
   return { being_id, state, app_id, settings, tools } as FeishuBot;
 }
