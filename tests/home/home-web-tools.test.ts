@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { request } from 'node:http';
+import { text } from 'node:stream/consumers';
 import { expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { ClientCommandServer } from '../../desktop/main/portal/client-server';
@@ -94,10 +96,15 @@ it('discovers Home schemas and calls them over the authenticated native channel'
     fixture.socket = `ws://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
     await commands.start();
     const { port, token } = JSON.parse(await readFile(key, 'utf8'));
-    const command = (args: object) => fetch(`http://127.0.0.1:${port}/command`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ endpoint: connection.endpoint, verb: 'home-web', args: JSON.stringify({ sessionId: 'sub_fixture', ...args }) }),
-    }).then(response => response.json());
+    // The OS can assign a loopback port that browser-style fetch blocks.
+    const command = async (args: object) => {
+      const req = request({ host: '127.0.0.1', port, path: '/command', method: 'POST',
+        headers: { Authorization: `Bearer ${token}` } });
+      const response = once(req, 'response');
+      req.end(JSON.stringify({ endpoint: connection.endpoint, verb: 'home-web', args: JSON.stringify({ sessionId: 'sub_fixture', ...args }) }));
+      const [message] = await response;
+      return JSON.parse(await text(message));
+    };
     const catalog = async () => JSON.parse((await command({ type: 'catalog' })).text);
     const call = (scope: string, name: string, args: object) => command({ type: 'call', name, scope, arguments: args });
     expect(await catalog()).toEqual({ scope: '', tools: [], loginRequired: true });
