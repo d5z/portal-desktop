@@ -21,6 +21,7 @@ import {
   type ConnectorResourceMethod,
 } from '../desktop/shared/home/connectors';
 import {
+  type HomeConnectorDetail,
   type HomeConnectorPreview,
   type HomeConnectorEnableState,
 } from '../desktop/shared/home/api';
@@ -54,16 +55,35 @@ function createSession(
     attempts: number;
   };
   const connections = new Map<string, Intent>();
+  const reconnectAttempts = new Set<string>();
+  const supportsOAuth = (detail: HomeConnectorDetail) =>
+    !detail.pairing &&
+    detail.methods.some((method) =>
+      typeof method === 'string'
+        ? method === 'oauth2'
+        : method.method === 'oauth2' && !method.fields?.length,
+    );
   const client: BrowserConnectorClient = {
+    installedStatus(release, detail, readyIds) {
+      const connected = detail.accounts.some(
+        (item) =>
+          item.usable &&
+          !item.grant_revoked &&
+          item.status !== 'reauth_required' &&
+          item.installation_ids.some((id) => readyIds.includes(id)),
+      );
+      if (connected) {
+        reconnectAttempts.delete(release);
+        return { status: 'ready' };
+      }
+      if (connections.has(release)) return { status: 'connecting', reconnect: 'required' };
+      if (!supportsOAuth(detail)) return { status: 'unavailable', reconnect: 'settings' };
+      return { status: 'available', reconnect: reconnectAttempts.has(release) ? 'failed' : 'required' };
+    },
     canConnect: (release, detail) =>
       !connections.has(release) &&
-      !detail.pairing &&
       !detail.accounts.some((account) => account.usable && !account.installation_ids.length) &&
-      detail.methods.some((method) =>
-        typeof method === 'string'
-          ? method === 'oauth2'
-          : method.method === 'oauth2' && !method.fields?.length,
-      ),
+      supportsOAuth(detail),
     connection: { endpoint: connection.endpoint, being: connection.name },
     verifyPortalBeing: connection.portalAccount
       ? () =>
@@ -192,7 +212,13 @@ function createSession(
           return null;
         // Create the window before awaiting Home so Safari keeps the user gesture.
         const tab = window.open('about:blank', '_blank');
-        if (!tab) return undefined;
+        if (!tab) {
+          const card = await runChatConnectorAction(client, action, 'read', active);
+          return card?.reconnect && card.status === 'available'
+            ? { ...card, reconnect: 'failed' }
+            : undefined;
+        }
+        let reconnectCard: Awaited<ReturnType<typeof runChatConnectorAction>> = null;
         try {
           tab.opener = null;
           const popup = tab.document;
@@ -206,6 +232,10 @@ function createSession(
           if (!active() || card?.status !== 'available') {
             tab.close();
             return card;
+          }
+          if (card.reconnect) {
+            reconnectCard = card;
+            reconnectAttempts.add(action.releaseId);
           }
           const preview = await client.resources.request<HomeConnectorPreview>(
             context,
@@ -271,6 +301,8 @@ function createSession(
           }
           if (!destination) {
             tab.close();
+            if (next.status === 'ready' && action.kind === 'connect')
+              return await runChatConnectorAction(client, action, 'read', active);
             return { ...card, status: next.status === 'ready' ? 'ready' : 'connecting' };
           }
           // A separate window may close without a visibilitychange in the original tab.
@@ -283,6 +315,7 @@ function createSession(
           return { ...card, status: 'connecting' };
         } catch {
           tab.close();
+          if (reconnectCard && active()) return { ...reconnectCard, reconnect: 'failed' };
           return undefined;
         }
       },
@@ -344,18 +377,35 @@ export function WebConnectorCard(props: Props) {
   const connection = useContext(WebConnectionContext);
   const action = props.entries[0]?.action;
   const bridge = useMemo<Props['bridge'] | null>(
-    () =>
-      session && {
+    () => {
+      if (!session) return null;
+      let connected = false;
+      return {
         ...session.bridge,
+        subscribeConnectorCards(listener) {
+          const stop = session.bridge.subscribeConnectorCards(listener);
+          if (action?.kind !== 'connect') return stop;
+          // A grant can be revoked while the chat stays in the foreground.
+          const timer = window.setInterval(() => {
+            if (connected && session.active() && document.visibilityState === 'visible') listener();
+          }, 60_000);
+          return () => {
+            clearInterval(timer);
+            stop();
+          };
+        },
         async connectorCard(item, operation) {
           try {
-            return await session.bridge.connectorCard(item, operation);
+            const card = await session.bridge.connectorCard(item, operation);
+            connected = item.kind === 'connect' && card?.status === 'ready';
+            return card;
           } catch {
             return undefined;
           }
         },
-      },
-    [session],
+      };
+    },
+    [session, action?.kind],
   );
   if (session?.active() && bridge) return <ConnectorCard {...props} bridge={bridge} />;
   if (!action) return <ConnectorCard {...props} />;

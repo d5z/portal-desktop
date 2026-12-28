@@ -26,6 +26,11 @@ import type { AppModel } from '../../app/models/app';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 
 export type BrowserConnectorClient = Pick<AppModel, 'chatReauthorizationIntents'> & {
+  installedStatus: (
+    release: string,
+    detail: HomeConnectorDetail,
+    readyIds: string[],
+  ) => Pick<ChatConnectorCardState, 'status' | 'reconnect'>;
   canConnect: (release: string, detail: HomeConnectorDetail) => boolean;
   verifyPortalBeing?: () => Promise<boolean>;
   resources: ConnectorResources;
@@ -219,14 +224,13 @@ async function resolveChatConnectorAction(
           get<HomeConnectorInstallation>('kit-installations/' + encodeURIComponent(id)),
         ),
       );
-      return {
-        ...card,
-        status: installations.some(
-          (item) => item.status === 'ready' && item.desired_state === 'enabled',
-        )
-          ? 'ready'
-          : 'connecting',
-      };
+      const readyIds = detail.app.installation_ids.filter((_, index) => {
+        const item = installations[index];
+        return item.status === 'ready' && item.desired_state === 'enabled';
+      });
+      if ('resources' in app && readyIds.length)
+        return { ...card, ...app.installedStatus(action.releaseId, detail.connector, readyIds) };
+      return { ...card, status: readyIds.length ? 'ready' : 'connecting' };
     }
     if (
       !detail.connector.methods.length &&

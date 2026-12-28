@@ -111,6 +111,11 @@ try {
   let adopted = true;
   let authorized = false;
   let advances = 0;
+  const account = {
+    id: 'gmail', auth_type: 'oauth2', status: 'active', usable: true,
+    grant_revoked: false, installation_ids: ['inst'],
+  };
+  let reconnectResult;
   let connector = { methods: [{ method: 'api_key', fields: [] }], accounts: [] };
   const oauth = 'https://login.example/authorize?client_id=fixture';
   const sends = [];
@@ -158,7 +163,16 @@ try {
     }
     if (path.startsWith('/kit-connector-enables/intent')) {
       if(path.endsWith('/confirm')) assert.deepEqual(req.postDataJSON(),{adopt:false});
-      if (path.endsWith('/advance')) authorized = ++advances === 2;
+      if (reconnectResult) {
+        if (reconnectResult === 'success') account.grant_revoked = false;
+        const status = reconnectResult === 'pending' ? 'preparing'
+          : reconnectResult === 'reject' ? 'failed' : 'ready';
+        return route.fulfill({ headers, json: { id: 'intent', release_id: release, status } });
+      }
+      if (path.endsWith('/advance')) {
+        authorized = ++advances === 2;
+        if (authorized) connector.accounts = [account];
+      }
       return route.fulfill({headers,json:{id:'intent',release_id:release,status:authorized?'ready':'awaiting_account',authorization_url:oauth}});
     }
     if(path === '/kit-installations/inst') return route.fulfill({headers,json:{status:'ready',desired_state:'enabled'}});
@@ -176,6 +190,13 @@ try {
     return route.abort();
   });
   await page.goto(base);
+  await page.evaluate(() => {
+    const interval = window.setInterval.bind(window);
+    window.setInterval = (fn, delay, ...args) => {
+      if (delay === 60_000) window.checkVisibleCard = fn;
+      return interval(fn, delay, ...args);
+    };
+  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => window.verify()), [
@@ -270,6 +291,40 @@ try {
     '/kit-connector-enables/intent/advance',
     '/kit-connector-enables/intent/advance',
   ]);
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const reconnect = card.getByRole('button', { name: /重新连接|^Reconnect$/i });
+  const ready = card.locator('[data-ready=true]');
+  for (const invalid of [{ usable: false }, { status: 'reauth_required' }, { grant_revoked: true }]) {
+    Object.assign(account, invalid);
+    connector.accounts = [account, { ...account, id: 'other', usable: true, status: 'active',
+      grant_revoked: false, installation_ids: ['other'] }];
+    if (invalid.usable === false) await page.evaluate(() => window.checkVisibleCard());
+    else await refresh();
+    await card.getByText(/连接已失效|Connection expired/i).waitFor();
+    await reconnect.waitFor();
+    assert.equal(await ready.count(), 0);
+    if (account.grant_revoked) break;
+    Object.assign(account, { usable: true, status: 'active' });
+    await refresh();
+    await ready.waitFor();
+  }
+  reconnectResult = 'pending';
+  await reconnect.click();
+  await card.getByText(/原账号|原账户|original account/i).waitFor();
+  assert.equal(await reconnect.count(), 0);
+  reconnectResult = 'reject';
+  await refresh();
+  await card.getByText(/重新连接失败|Could not reconnect/i).waitFor();
+  assert.equal(await ready.count(), 0);
+  reconnectResult = 'stale';
+  await reconnect.click();
+  await page.waitForFunction(() => !document.querySelector('[data-primary]:disabled'));
+  assert.equal(await ready.count(), 0, 'ready receipt alone cannot restore a revoked account');
+  reconnectResult = 'success';
+  await reconnect.click();
+  await ready.waitFor();
+  assert.equal(await reconnect.count(), 0);
+  console.log('PASS: expired, revoked, unrelated account, failed reconnect, stale receipt, restored');
   assert.equal(await page.evaluate(() => window.preview()), 'preview');
   assert.ok(
     requests.every(

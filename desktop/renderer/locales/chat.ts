@@ -175,6 +175,13 @@ export const messages = {
   slashCommands: { en: 'Slash commands', zh: '斜杠功能' },
   connectApp: { en: 'Connect app', zh: '连接应用' },
   enableAppPermissions: { en: 'Enable app permissions', zh: '开启应用权限' },
+  reconnectApp: { en: 'Reconnect', zh: '重新连接' },
+  appConnectionExpired: { en: 'Connection expired.', zh: '连接已失效。' },
+  appReconnectFailed: { en: 'Could not reconnect. Try again.', zh: '重新连接失败，请重试。' },
+  appReconnectSettings: {
+    en: 'Connection expired. Reconnect in app settings.',
+    zh: '连接已失效，请前往应用设置重新连接。',
+  },
   reauthorize: { en: 'Reauthorize', zh: '重新授权' },
   connectAppAccount: {
     en: 'Connect an account to use this app in chat.',

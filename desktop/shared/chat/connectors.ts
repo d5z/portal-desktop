@@ -66,6 +66,7 @@ export type ChatConnectorIconEntry = {
 };
 
 export type ChatConnectorCardState = {
+  reconnect?: 'required' | 'failed' | 'settings';
   releaseId?: string;
   name: string;
   description: string;

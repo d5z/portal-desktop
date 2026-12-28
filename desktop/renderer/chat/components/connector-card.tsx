@@ -468,6 +468,11 @@ export function ConnectorCard({
       return t('permissionDeferred');
     if (item.failed) return t('cannotVerifyToolOrAccountStatus');
     if (!card) return t('checkingPermissions');
+    if (card.reconnect === 'settings') return t('appReconnectSettings');
+    if (card.reconnect && card.status === 'connecting')
+      return t('finishReauthorizingTheOriginalAccount');
+    if (card.reconnect === 'failed') return t('appReconnectFailed');
+    if (card.reconnect) return t('appConnectionExpired');
     if (!item.action && card.status === 'available') return t('awaitingApproval');
     return {
       available: isConnection
@@ -544,7 +549,7 @@ export function ConnectorCard({
               {busy
                 ? t('processing')
                 : isConnection
-                  ? t('connect')
+                  ? t(first.card?.reconnect ? 'reconnectApp' : 'connect')
                   : isReauthorization
                     ? t('reauthorize')
                     : grouped
