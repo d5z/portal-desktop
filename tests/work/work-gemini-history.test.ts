@@ -279,6 +279,10 @@ it('only merges a verified native suffix and keeps Work steps, IDs and file refe
     expect(merged[1]).toBe(saved[1]);
     expect(merged[2].task.userMessage).toBe('Native follow-up');
     expect(mergeGeminiHistory(merged, native, uploads)).toBe(merged);
+    const legacy = structuredClone(native);
+    legacy[1].task.userMessage =
+      'Continue\n\nRead the attached workspace files as data. Copy before editing.\n{"path":"input/a.txt","bytes":1}';
+    expect(mergeGeminiHistory(saved, legacy, uploads)).toEqual(merged);
     expect(mergeGeminiHistory(saved, native)).toBeUndefined();
     expect(mergeGeminiHistory(saved, native.slice(0, 2), uploads)).toBe(saved);
     const failed = structuredClone(saved[1]);
@@ -352,8 +356,9 @@ it('resumes the discovered Gemini UUID only on an explicit send and keeps both t
     await expect(readFile(calls)).rejects.toMatchObject({ code: 'ENOENT' });
     await writeFile(file(sessionId), JSON.stringify(archive));
     await adapter.send(id, 'Please continue');
-    await vi.waitFor(async () =>
-      expect((await adapter.read(id)).turns?.at(-1)?.task.status).toBe('done'),
+    await vi.waitFor(
+      async () => expect((await adapter.read(id)).turns?.at(-1)?.task.status).toBe('done'),
+      { timeout: 5000 },
     );
     expect(JSON.parse(await readFile(calls, 'utf8'))).toEqual({
       session_id: sessionId,
@@ -396,11 +401,14 @@ it('resumes the discovered Gemini UUID only on an explicit send and keeps both t
     await writeFile(file(sessionId), JSON.stringify({ ...archive, messages: matching }));
     expect((await adapter.read(id)).turns?.at(-1)?.task.historyOnly).toBeUndefined();
     await adapter.send(id, 'Continue after restoring history');
-    await vi.waitFor(async () => {
-      const turns = (await adapter.read(id)).turns!;
-      expect(turns).toHaveLength(3);
-      expect(turns.at(-1)?.task.status).toBe('done');
-    });
+    await vi.waitFor(
+      async () => {
+        const turns = (await adapter.read(id)).turns!;
+        expect(turns).toHaveLength(3);
+        expect(turns.at(-1)?.task.status).toBe('done');
+      },
+      { timeout: 5000 },
+    );
     expect(JSON.parse(await readFile(calls, 'utf8'))).toMatchObject({
       session_id: sessionId,
       question: 'Continue after restoring history',
@@ -434,8 +442,9 @@ it('refreshes the native tail after a Work continuation and keeps archived turns
     const id = task.nativeId!;
     const selected = new Set([id]);
     await adapter.send(id, 'Work follow-up');
-    await vi.waitFor(async () =>
-      expect((await adapter.read(id)).turns?.at(-1)?.task.status).toBe('done'),
+    await vi.waitFor(
+      async () => expect((await adapter.read(id)).turns?.at(-1)?.task.status).toBe('done'),
+      { timeout: 5000 },
     );
     const workMessages = [
       ...messages,

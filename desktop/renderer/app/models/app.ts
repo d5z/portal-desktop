@@ -1,4 +1,5 @@
 import { HOME_DEV } from '../../../shared/home/api';
+import { defaultPermissionMode } from '../../../shared/security';
 import { resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
@@ -106,6 +107,11 @@ export class AppModel extends Store {
   }
   get homeOnly() {
     return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home';
+  }
+  get permissionMode() {
+    return this.snapshot
+      ? (this.snapshot.settings.permissionMode ?? defaultPermissionMode)
+      : 'supervised';
   }
   // Home chat can be connected while the account has no direct Being credential.
   get hasToken() {
@@ -757,7 +763,7 @@ export class AppModel extends Store {
       this.chatSbsPhase = undefined;
     }
     this.snapshot = next;
-    this.connectionDraft.syncPermissions(next.settings.permissionMode);
+    this.connectionDraft.syncPermissions();
     this.workspace.snapshot(next);
     const hasChat = Boolean(hasToken || homeScope);
     const replaceConversation = !hasChat || !this.chatSource || reload;

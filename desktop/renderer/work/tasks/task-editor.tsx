@@ -17,7 +17,7 @@ import { WorkModelPicker } from '../sessions/model-picker';
 import { WorkPriorityMark, WorkStageMark } from './stage-mark';
 import { WorkFieldPicker } from '../components/picker';
 import { WorkTaskLabelPicker } from './task-labels';
-import { workStageChoices } from './task-row';
+import { taskStageChoices } from './task-row';
 import type { WorkTaskOperation } from './types';
 import styles from '../work.module.scss';
 
@@ -282,7 +282,8 @@ export function WorkTaskEditor({
                   width={168}
                   label={commonText('status')}
                   value={editing.stage}
-                  options={workStageChoices}
+                  disabled={editedItem?.stageLocked}
+                  options={taskStageChoices(editing)}
                   onChange={(stage) => update({ stage })}
                 >
                   <WorkStageMark stage={editing.stage} />

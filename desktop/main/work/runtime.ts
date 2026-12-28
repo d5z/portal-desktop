@@ -2,7 +2,7 @@ import { AgentUploads } from './agent-uploads';
 import { WorkRequests } from './requests';
 import { t } from '../locales/work';
 import path from 'node:path';
-import type { WorkResult } from '../../shared/work/domain';
+import { shouldPromptWorkBlocker, type WorkResult } from '../../shared/work/domain';
 import { WorkProjects, codexProjectAliases } from './projects';
 import { WorkImports } from './imports';
 import { WorkItems, type WorkData } from './items';
@@ -18,7 +18,7 @@ export type WorkEndpoint = {
   pid?: number;
   endpoint: string;
 };
-export type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision'>;
+export type RunVersions = Pick<WorkResult, 'planVersion' | 'goalRevision' | 'deliveryDirectory'>;
 export type LaunchTransport = RunVersions & {
   submission?: RunSubmission;
   key?: string;
@@ -115,10 +115,7 @@ export class WorkState {
         const after = openBlockers(current);
         const added = after.filter((row) => !before.includes(row.id));
         if (added.length || before.length !== after.length)
-          host.onBlockersChanged(
-            endpoint,
-            added.some((row) => !row.progressOnly),
-          );
+          host.onBlockersChanged(endpoint, added.some(shouldPromptWorkBlocker));
       },
     );
     this.projects = new WorkProjects(

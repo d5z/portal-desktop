@@ -226,8 +226,8 @@ export const messages = {
     zh: '给已有任务添加备注。逐项验收结论和证据用 delivery.review-criterion 写入对应交付。',
   },
   taskArtifactHelp: {
-    en: 'Register an existing artifact. Adding a file during review creates a new delivery version. Pass result_id to target the pending delivery, then read the new ID before reviewing it. Accepted deliveries stay unchanged.',
-    zh: '给任务登记已生成的产物路径。待验收时新增文件会生成新交付版本，可传 result_id 指定当前待验收交付。补件后请重读新交付 ID 并重新核验。已验收版本保持不变。',
+    en: 'Register an HTTPS link or a file in the working folder. During review, files in the current delivery folder are also eligible. Use absolute paths when folders differ. Pass result_id to target the pending delivery. Adding a file creates a new version, so read the new ID before reviewing it. Accepted deliveries stay unchanged.',
+    zh: '登记 HTTPS 链接或工作目录内的文件。待验收时也可添加本轮交付目录内的文件。目录不同时请使用绝对路径。传 result_id 指定当前待验收交付，补件后重读新交付 ID 并重新核验。已验收版本保持不变。',
   },
   taskAskHelp: {
     en: 'For questions before dispatch, omit blocking and wait for the user’s answer before calling run.start. If an existing run needs an answer to continue, set blocking:true only in the conversation that owns the current run. That conversation receives a receipt when the user answers.',
@@ -888,7 +888,6 @@ export const messages = {
     zh: '请按题逐行填写有效选项序号，多选用逗号分隔。',
   },
   alreadyAnswered: { en: 'This question has already been answered.', zh: '此问题已经答复。' },
-  executorAnswer: { en: 'Answer to “{prompt}”\n{answer}', zh: '对「{prompt}」的答复\n{answer}' },
   answerLength: {
     en: 'Choose an action or enter an answer of up to 2,000 characters.',
     zh: '请选择操作或填写答复，最多 2000 字。',
@@ -896,6 +895,14 @@ export const messages = {
   deliveryStatusChanged: {
     en: 'The delivery or task status changed. Check the current version.',
     zh: '交付或任务状态已变化，请重新查看当前版本。',
+  },
+  archiveResultRequired: {
+    en: 'Supply only the result ID of the failed archive.',
+    zh: '请只提供归档失败的执行结果 ID。',
+  },
+  retryArchiveHelp: {
+    en: 'Retry archiving the original files after an explicit request. Use delivery.id from task.get when delivery.status is failed. This does not rerun the worker or accept the delivery.',
+    zh: '明确要求重试归档时，用 task.get 返回的 delivery.id 作为 resultId。仅限 delivery.status 为 failed 的当前轮次。按原文件清单重试，不重新执行或验收。',
   },
   reviewEvidence: {
     en: 'Choose a criterion and verdict. Provide up to 2,000 characters of evidence.',
@@ -923,8 +930,8 @@ export const messages = {
     zh: '找不到用于比较的文件版本。',
   },
   originalFolderMoved: {
-    en: 'The original file’s directory is no longer inside this run’s working folder.',
-    zh: '原文件所在目录已不在该次执行的工作目录中。',
+    en: 'The original file’s folder is outside this run’s working and delivery folders.',
+    zh: '原文件所在目录已超出本轮工作目录和交付目录的范围。',
   },
   versionCopyExists: {
     en: 'A copy with this name already exists in the project.',
@@ -945,8 +952,16 @@ export const messages = {
     zh: '只能给最新已结束的执行登记新交付。',
   },
   invalidArtifact: {
-    en: 'Enter an HTTPS link or a file path within the project.',
-    zh: '请输入 HTTPS 链接或项目内的文件路径。',
+    en: 'Enter an HTTPS link or a path to a file in the working folder.',
+    zh: '请输入 HTTPS 链接或工作目录内的文件路径。',
+  },
+  explicitArtifactSourceRequired: {
+    en: 'The working folder differs from the project folder. Specify the absolute path of the original file in the working folder.',
+    zh: '工作目录与项目目录不同。请指定工作目录内原件的绝对路径。',
+  },
+  artifactSourceChanged: {
+    en: 'The source or delivery changed. Check the file again before adding it.',
+    zh: '文件来源或交付已变化，请重新核对来源后再添加。',
   },
   artifactFolderRequired: {
     en: 'Run the task or choose a project folder first.',
@@ -1310,6 +1325,10 @@ export const messages = {
     en: 'Wait for the orchestration review before closing.',
     zh: '请等待编排审核结束后再结案。',
   },
+  moveAfterReceipt: {
+    en: 'Wait for the dispatch or execution receipt before changing the task stage.',
+    zh: '请等派发或执行回执到达后再调整任务阶段。',
+  },
   cancelAfterReceipt: {
     en: 'Dispatch or execution is still in progress. Check the dispatch, stop the run, and wait for the receipt before cancelling.',
     zh: '派发或执行尚未结束，请先核对派发、停止运行并等待回执，再取消任务。',
@@ -1479,6 +1498,10 @@ export const messages = {
   deliveryOutsideFolder: {
     en: '{file} is outside the working folder.',
     zh: '「{file}」位于工作目录之外。',
+  },
+  outsideDeliveryScope: {
+    en: '{file} is outside the working folder and this run’s delivery folder.',
+    zh: '「{file}」位于工作目录和本轮交付目录之外。',
   },
   deliveryTooLarge: { en: '{file} exceeds 32 MiB.', zh: '「{file}」超过 32 MiB。' },
   deliveryArchiveFailed: { en: 'Could not archive {file}.', zh: '无法归档「{file}」。' },

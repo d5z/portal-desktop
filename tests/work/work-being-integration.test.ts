@@ -1,6 +1,7 @@
 import {ClientCapabilityRuntime} from '../../desktop/main/capabilities/runtime';
 import {workCapability} from '../../desktop/main/work/capability';
-import { workInputReceipt } from '../../desktop/shared/work/prompts';
+import { withoutWorkOutputDirectory, workInputReceipt, workProgressReceipt } from '../../desktop/shared/work/prompts';
+import { workTurnRequest } from '../../desktop/shared/work/view';
 import { expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -221,8 +222,17 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(starts).toHaveLength(2);
     expect(starts.find(start => start.executor === 'codex')?.directory).toBe(directories[1]);
     expect(starts.find(start => start.executor === 'deepseek')?.directory).toBe(directories[1]);
-    expect(starts.find(start => start.executor === 'codex')?.message).toBe('任务：生成欢迎页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n验收：筛选可用\n' + workInputReceipt);
-    expect(starts.find(start => start.executor === 'deepseek')?.message).toBe(`任务：生成说明页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n${extraInstruction}\n${workInputReceipt}`);
+    const brief = '生成欢迎页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n验收：筛选可用';
+    const codexMessage = starts.find(start => start.executor === 'codex')!.message;
+    expect(withoutWorkOutputDirectory(codexMessage)).toBe(brief);
+    const codexTask = JSON.parse((await command('cli task detail ' + planned[0].id)).text!);
+    expect(workTurnRequest(codexMessage, codexTask, ids[0], [])).toBe(brief);
+    const reviewReceipt = '审核交付 v1。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS sub_1；需返工写 WORK_REVIEW_REVISE sub_1；证据不足或需人工确认时保持待验收状态。';
+    expect(workTurnRequest(brief + '\n' + reviewReceipt + '\n验收：原文', codexTask, ids[0], [])).toBe(brief + '\n验收：原文');
+    expect(workTurnRequest('Show WORK_REVIEW_PASS sub_1', codexTask, ids[0], [])).toBe('Show WORK_REVIEW_PASS sub_1');
+    for (const receipt of [workInputReceipt, workProgressReceipt])
+      expect(workTurnRequest(brief + '\n' + receipt, codexTask, ids[0], [])).toBe(brief);
+    expect(withoutWorkOutputDirectory(starts.find(start => start.executor === 'deepseek')!.message)).toBe(`生成说明页\n生成带分类筛选、计数与空态的自包含 HTML 页面。\n${extraInstruction}`);
     expect(['codex', 'deepseek'].map(executor => starts.find(start => start.executor === executor)?.modelSelection)).toEqual(models);
     // A delayed batch can refer to children the user has already closed on the board.
     const closed = await Promise.all(['done', 'cancelled'].map(async stage => {
@@ -289,8 +299,20 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     expect(new Set(steps.map(step => step.id)).size).toBe(steps.length);
     expect(steps.filter(step => step.kind === 'tool-result').map(step => step.text).join('')).toBe('完整中文🙂'.repeat(5000) + 'FIRST_RESULT_END');
     expect(steps.at(-1)).toMatchObject({ field: 'output', text: 'FOLLOWUP_PRIVATE_MARKER_917' });
-    expect(steps.at(-2)).toMatchObject({ field: 'input', text: 'Actual follow-up from Being' });
-    const project = JSON.parse((await command(`project ${projects[1].id}`)).text!);
+    expect(steps.at(-2).field).toBe('input');
+    expect(withoutWorkOutputDirectory(steps.at(-2).text)).toBe('Actual follow-up from Being');
+    async function readOverview(query: string, requirePagination = false) {
+      let overview = JSON.parse((await command(query)).text!);
+      if (requirePagination) expect(overview.next).toContain('@work context ');
+      if (!overview.next) return overview;
+      let full = overview.content;
+      while (overview.next) {
+        overview = JSON.parse((await command(overview.next.slice('@work '.length))).text!);
+        full += overview.content;
+      }
+      return JSON.parse(full);
+    }
+    const project = await readOverview(`project ${projects[1].id}`);
     expect(project.tasks.map((task: SceneTask) => [task.id, task.status])).toEqual(expect.arrayContaining([[ids[1], 'interrupted']]));
     expect((await command(`start ${JSON.stringify({ executor: 'codex', workdir: root, brief: 'Unregistered directory' })}`)).error).toContain('请先添加此项目目录');
     expect(starts).toHaveLength(2);
@@ -299,14 +321,8 @@ it('lets Being discover projects, launch independent executors, continue, cancel
     overviewTask.brief = '工作详情'.repeat(25000);
     network.bridge.invalidate();
     for (const query of ['', `project ${projects[1].id}`]) {
-      let overview = JSON.parse((await command(query)).text!);
-      expect(overview.next).toContain('@work context ');
-      let full = overview.content;
-      while (overview.next) {
-        overview = JSON.parse((await command(overview.next.slice('@work '.length))).text!);
-        full += overview.content;
-      }
-      expect(JSON.parse(full).tasks.find((task: SceneTask) => task.id === ids[0]).brief).toBe(overviewTask.brief);
+      const overview = await readOverview(query, true);
+      expect(overview.tasks.find((task: SceneTask) => task.id === ids[0]).brief).toBe(overviewTask.brief);
     }
     const fitness = JSON.parse((await command('create-goal {"title":"健身","outcome":"建立持续锻炼的习惯","acceptanceCriteria":[],"status":"active"}')).text!);
     const { project: fitnessProject } = JSON.parse((await command(`add-project ${JSON.stringify({ name: '健身', goal_id: fitness.id })}`)).text!);

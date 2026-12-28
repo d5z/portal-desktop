@@ -1,8 +1,9 @@
 import { executorPrompt } from '../prompts';
-import { workInputReceipt, workPromptStages } from '../../../shared/work/prompts';
+import { workOutputDirectoryPrompt, workPromptStages } from '../../../shared/work/prompts';
 import { t } from '../../locales/work';
 import { t as sharedText } from '../../../shared/locales/work';
 import { rootTaskId } from '../queries/tasks';
+import { directoryProject } from '../../agent-bridge/project-identity';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
@@ -26,19 +27,16 @@ import {
   type WorkRule,
 } from '../../../shared/work/domain';
 import { prepareTaskWorktree } from '../worktree';
+import { deliveryNotes } from '../deliveries';
 import { resolveExecutionDirectory } from '../projects';
 import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
-import { queueBlocker, recordWorkExecution } from '../execution';
+import { applyWorkOutcome, queueBlocker, recordWorkExecution } from '../execution';
 import { dispatchSnapshot } from '../queries/snapshot';
-import {
-  applyRunOutcome,
-  requireCollectedRun,
-  requireWorkPrerequisites,
-  eligibleRule,
-} from './lifecycle';
+import { requireCollectedRun, requireWorkPrerequisites, eligibleRule } from './lifecycle';
 import { portalRequest } from '../portal';
 import { startSession } from './sessions';
+import { allocateDeliveryDirectory, bindDeliveryDirectory } from './output';
 import { workDispatchBytes, workErrorResponse, type WorkState } from '../runtime';
 
 export class ExecutorUnavailable extends AgentError {
@@ -309,10 +307,10 @@ export async function startItem(
         sections.push(label + text);
       }
     };
-    if (!descriptionIncludesTitle) add(current.title, executorPrompt.task);
+    if (!descriptionIncludesTitle) add(current.title);
     if (automatic?.key !== 'handoff') add(current.role, executorPrompt.role);
     add(automatic?.rule.instruction);
-    add(current.description, descriptionIncludesTitle ? executorPrompt.task : '');
+    add(current.description);
     add(current.goal, executorPrompt.delivery);
     add(current.specification, current.goal ? '' : executorPrompt.delivery);
     add(current.confirmedExcerpt?.text);
@@ -321,6 +319,7 @@ export async function startItem(
     const upstream =
       automatic?.key === 'handoff' ? [current] : workPrerequisites(current, data.items);
     const versions: WorkInputVersion[] = [];
+    const fileNotes = new Map<number, string>();
     const fullInputs = new Map<number, string>();
     for (const row of upstream) {
       const review = automatic?.key === 'handoff';
@@ -338,31 +337,37 @@ export async function startItem(
         ? data.results.find((result) => result.id === delivery.resultId)
         : data.results.findLast((result) => result.taskId === taskId);
       // Review and downstream work read the same files, even if the worktree changes.
-      const files = (delivery?.files || outcome?.files)?.map((file) => {
-        const relative = outcome?.workdir && path.relative(outcome.workdir, file.source);
-        return relative && relative !== file.name
-          ? executorPrompt.snapshotName(relative.split(path.sep).join('/')) + file.path
-          : file.path;
-      });
-      const text = files?.length
-        ? executorPrompt.snapshotInput + files.join('\n')
-        : outcome?.summary;
+      const files = delivery?.files || outcome?.files;
+      const snapshots = files
+        ?.map((file) => {
+          const base =
+            outcome?.deliveryDirectory &&
+            directoryProject([{ directory: outcome.deliveryDirectory }], file.source)
+              ? outcome.deliveryDirectory
+              : outcome?.workdir;
+          const relative = base && path.relative(base, file.source);
+          return relative && relative !== file.name
+            ? executorPrompt.snapshotName(relative.split(path.sep).join('/')) + file.path
+            : file.path;
+        })
+        .join('\n');
+      const summary = outcome?.summary || '';
+      // File reviews stay independent of the author's claims. Downstream work uses accepted notes.
+      const text = files?.length ? (review ? '' : deliveryNotes(summary, files)) : summary;
       const limit = review ? 1400 : 300;
-      const excerpt =
-        !files?.length && text && text.length > limit ? '…' + text.slice(-limit) : text;
+      const excerpt = text.length > limit ? '…' + text.slice(-limit) : text;
+      const input = (notes: string) => {
+        const body = [snapshots, notes].filter(Boolean).join('\n');
+        return review
+          ? body && executorPrompt.reviewInput + body
+          : executorPrompt.prerequisite(row.title, body, workPromptStages[row.stage]);
+      };
       const section = sections.length;
-      if (review) add(excerpt, executorPrompt.reviewInput);
-      else add(executorPrompt.prerequisite(row.title, excerpt, workPromptStages[row.stage]));
-      if (sections.length > section && text && text !== excerpt)
-        fullInputs.set(
-          section,
-          review
-            ? executorPrompt.reviewInput + text
-            : executorPrompt.prerequisite(row.title, text, workPromptStages[row.stage]),
-        );
+      add(input(snapshots ? '' : excerpt));
+      if (sections.length === section) continue;
+      if (snapshots && excerpt) fileNotes.set(section, input(excerpt));
+      if (text !== excerpt) fullInputs.set(section, input(text));
     }
-    if (reviewTarget)
-      add(executorPrompt.review(reviewTarget, current.handoff?.requireHumanAcceptance));
     if (current.acceptanceCriteria?.length)
       add(current.acceptanceCriteria.join('\n'), executorPrompt.acceptance);
     let brief = sections.join('\n');
@@ -399,7 +404,6 @@ export async function startItem(
         await ctx.items.update(endpoint, (state) => {
           state.items.find((row) => row.id === id)!.workspace = workspace;
         });
-      brief += executorPrompt.worktree + workspace.directory;
     } else if (mode === 'shared' && project?.directory) {
       executionDirectory = { directory: project.directory, source: 'project' };
     } else if (previous && previous.source !== 'project') {
@@ -413,7 +417,14 @@ export async function startItem(
       };
     }
     const workdir = executionDirectory.directory;
-    if (Buffer.byteLength(brief) > workDispatchBytes)
+    const launchKey = randomUUID();
+    const deliveryDirectory =
+      automatic?.key === 'handoff'
+        ? undefined
+        : await allocateDeliveryDirectory(ctx.projectDirectory, endpoint, id, launchKey);
+    const output = deliveryDirectory ? workOutputDirectoryPrompt(deliveryDirectory) : '';
+    const briefLimit = workDispatchBytes - Buffer.byteLength(output);
+    if (Buffer.byteLength(brief) > briefLimit)
       throw new AgentError(sharedText('instructionTooLong', { limit: workDispatchBytes }), 400);
     const delivery = automatic ? undefined : workLatestDelivery(current);
     const inputs = [
@@ -427,18 +438,15 @@ export async function startItem(
       ...(reviewTarget?.files?.length ? [] : current.artifacts.slice(-5)),
     ];
     for (const input of new Set(inputs)) {
-      if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= workDispatchBytes)
+      if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= briefLimit)
         brief += '\n' + input;
     }
-    if (!reviewTarget) {
-      const receipt = '\n' + workInputReceipt;
-      if (Buffer.byteLength(brief + receipt) <= workDispatchBytes) brief += receipt;
-    }
-    // Expand excerpts only after reserving the task, decisions, workspace and receipt instructions.
-    if (fullInputs.size) {
+    // Reserve the task, decisions and file references before expanding excerpts.
+    if (fileNotes.size || fullInputs.size) {
       const suffix = brief.slice(sections.join('\n').length);
-      let remaining = workDispatchBytes - Buffer.byteLength(brief);
-      for (const [index, text] of fullInputs) {
+      let remaining = briefLimit - Buffer.byteLength(brief);
+      // Give each accepted file delivery its excerpt before expanding any one report.
+      for (const [index, text] of [...fileNotes, ...fullInputs]) {
         const extra = Buffer.byteLength(text) - Buffer.byteLength(sections[index]);
         if (extra > remaining) continue;
         sections[index] = text;
@@ -446,14 +454,16 @@ export async function startItem(
       }
       brief = sections.join('\n') + suffix;
     }
+    brief += output;
     const sourceSceneId =
       current.sourceSceneId && ctx.host.sceneIds().includes(current.sourceSceneId)
         ? current.sourceSceneId
         : sceneId;
     const recovery = {
       executionDirectory,
+      deliveryDirectory,
       sourceSceneId,
-      key: randomUUID(),
+      key: launchKey,
       executor,
       submittedAt: Date.now(),
       planVersion,
@@ -488,6 +498,7 @@ export async function startItem(
       headers,
       {
         key: recovery.key,
+        deliveryDirectory,
         planVersion,
         goalRevision,
         deferCallback,
@@ -643,7 +654,7 @@ async function finishLaunch(
     pending?: PendingWorkResult;
   },
 ) {
-  return ctx.items.update(endpoint, async (state) => {
+  return ctx.items.update(endpoint, (state) => {
     const saved = state.items.find((row) => row.id === id)!;
     const recorded = saved.launches?.find((row) => row.id === options.launch?.id);
     if (
@@ -653,6 +664,9 @@ async function finishLaunch(
       return saved;
     if (options.launch?.recovery?.executionDirectory)
       saved.executionDirectory = options.launch.recovery.executionDirectory;
+    const output = options.launch?.recovery?.deliveryDirectory;
+    if (output)
+      bindDeliveryDirectory(saved, output, options.executor === 'internal' ? taskId : undefined);
     if (!saved.runIds.includes(taskId)) saved.runIds.push(taskId);
     (saved.runPlans ??= {})[taskId] = options.planVersion;
     if (options.goalRevision) (saved.runGoals ??= {})[taskId] = options.goalRevision;
@@ -669,17 +683,18 @@ async function finishLaunch(
     const rule = options.automatic && saved[options.automatic];
     if (rule && rule.id === options.launch?.id)
       Object.assign(rule, { status: 'started', runId: taskId });
-    saved.activeRun = { taskId };
+    saved.activeRun = { taskId, deliveryDirectory: output };
     const outcome = state.results.filter((row) => row.taskId === taskId).at(-1);
     if (options.pending && !outcome && !state.pending.some((row) => row.taskId === taskId))
       state.pending.push(options.pending);
     if (outcome) {
       outcome.planVersion ??= options.planVersion;
       outcome.goalRevision ??= options.goalRevision;
+      outcome.deliveryDirectory ??= output;
       recordWorkExecution(saved, outcome);
     }
     if (recorded) Object.assign(recorded, { status: 'started', taskId, error: undefined });
-    await applyRunOutcome(ctx, endpoint, state, outcome, saved);
+    applyWorkOutcome(state, outcome, saved);
     if (options.automatic !== 'handoff') {
       if (saved.executor !== options.executor) delete saved.modelSelection;
       saved.executor = options.executor;
@@ -766,6 +781,7 @@ export async function recoverLaunch(
         expectedTurn: turn.task.id,
         message: '',
         submittedAt: recovery.submittedAt,
+        deliveryDirectory: recovery.deliveryDirectory,
         planVersion: recovery.planVersion,
         goalRevision: recovery.goalRevision,
         deferCallback:

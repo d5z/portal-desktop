@@ -9,7 +9,8 @@ import type {
   SubagentConfig,
   SubagentProfileChange,
 } from '../../shared/subagent/tasks';
-import { portalConfig, taskRuntimeHint } from '../portal/config';
+import { legacyTaskRuntimeHint, portalConfig } from '../portal/config';
+import { serviceDirectory } from '../portal/executable';
 import type { Connection } from '../chat/connection';
 import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
@@ -27,6 +28,22 @@ import {
 
 function defaultConfigPath(directory: string, settings: Settings) {
   return settings.portalConfigPath || path.join(directory, 'desktop-portal.toml');
+}
+
+function removeLegacyRuntimeHint(
+  directory: string,
+  config: string,
+  subagent: Record<string, unknown>,
+) {
+  if (subagent.append_system_prompt !== legacyTaskRuntimeHint) return false;
+  // A matching prompt alone does not establish ownership of an imported TOML.
+  const managed =
+    config === path.join(directory, 'desktop-portal.toml') ||
+    /^home-portal-[\da-f]{64}\.toml$/i.test(path.relative(directory, config)) ||
+    (path.basename(config) === 'portal.toml' &&
+      path.dirname(path.dirname(config)) === serviceDirectory(directory));
+  if (managed) delete subagent.append_system_prompt;
+  return managed;
 }
 
 async function readStoredSubagent(file: string): Promise<PrivateSubagent> {
@@ -149,9 +166,7 @@ async function writeSubagentPreferences(
   const explicitlyDisabled =
     connection?.homeAccountId && previous.enabled === false && !previous.desktop_retry_sync;
   if (sync === 'startup' && explicitlyDisabled) return { configPath: config, changed: false };
-  const needsRuntimeHint =
-    (connection?.homeAccountId || config === path.join(directory, 'desktop-portal.toml')) &&
-    !('append_system_prompt' in previous);
+  const removedRuntimeHint = removeLegacyRuntimeHint(directory, config, previous);
   const { profiles, defaultId } = activateProfiles(
     document,
     previous,
@@ -200,7 +215,7 @@ async function writeSubagentPreferences(
     isDeepStrictEqual({ ...previous.model }, selected);
   if (
     sync &&
-    !needsRuntimeHint &&
+    !removedRuntimeHint &&
     verified &&
     isDeepStrictEqual(
       previous.self_hosted_gateway && { ...previous.self_hosted_gateway },
@@ -223,7 +238,6 @@ async function writeSubagentPreferences(
       (!profile || !active || (desktop_retry_sync === true && defaultUpdated)));
   document.subagent = {
     ...previousSettings,
-    ...(needsRuntimeHint && { append_system_prompt: taskRuntimeHint }),
     ...(primary.self_hosted ? { default_thinking: primary.thinking } : {}),
     ...(maxConcurrent !== undefined && { max_concurrent: maxConcurrent }),
     ...(defaultUpdated && shouldVerify ? { validated_at: Date.now() } : {}),
@@ -350,6 +364,7 @@ export async function setSubagentEnabled(
   }
   const document = parse(contents);
   const { desktop_retry_sync: _, ...previous } = record(document.subagent);
+  removeLegacyRuntimeHint(directory, config, previous);
   document.subagent = {
     ...previous,
     enabled: enabled === true,

@@ -12,6 +12,7 @@ export class ConnectionDraft {
       | 'changed'
       | 'toast'
       | 'snapshot'
+      | 'permissionMode'
       | 'form'
       | 'settingsOpen'
       | 'clientSettingsOpen'
@@ -59,7 +60,7 @@ export class ConnectionDraft {
     this.formBaseline = undefined;
     this.showSettings();
   };
-  syncPermissions(mode: SaveSettings['permissionMode']) {
+  syncPermissions() {
     const app = this.app;
     if (!app.form || !this.formBaseline) return;
     if (this.formIdentity !== this.connectionIdentity()) {
@@ -68,7 +69,7 @@ export class ConnectionDraft {
       return;
     }
     // External permission changes must not be undone by an unrelated draft save.
-    const permissionMode = mode ?? 'supervised';
+    const { permissionMode } = app;
     if (!this.permissionModeEdited) app.form = { ...app.form, permissionMode };
     this.formBaseline = { ...this.formBaseline, permissionMode };
   }
@@ -93,7 +94,7 @@ export class ConnectionDraft {
       autoStart: s.autoStart,
       backgroundEnabled: Boolean(s.backgroundEnabled),
       allowExec: s.allowExec,
-      permissionMode: s.permissionMode ?? 'supervised',
+      permissionMode: app.permissionMode,
       kitsEnabled: s.kitsEnabled,
       portalConfigPath: s.portalConfigPath,
       portalEnvironmentPath: s.portalEnvironmentPath,

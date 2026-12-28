@@ -1,13 +1,16 @@
 import { t } from '../../locales/work';
+import { t as commonText } from '../../shared/locales/common';
 import { localized, localeTag } from '../../../shared/i18n';
 import { useState, type FormEvent } from 'react';
-import type { WorkProject } from '../../../shared/work/types';
+import type { WorkArtifactSource, WorkProject } from '../../../shared/work/types';
+import { pendingDelivery, workArtifactFolders } from '../../../shared/work/artifacts';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import material from './materials.module.scss';
 import {
   workLatestDelivery,
   workAcceptedDelivery,
+  workDirectoryKey,
   workReviewExecution,
   type WorkItem,
 } from '../../../shared/work/domain';
@@ -95,6 +98,10 @@ export function WorkTaskMaterials({
   );
 }
 
+function focusArtifactSource(element: HTMLDivElement | null) {
+  element?.focus();
+}
+
 export function WorkMaterialEditor({
   item,
   work,
@@ -109,7 +116,21 @@ export function WorkMaterialEditor({
   const value = work.items.taskTextDrafts.get(item.id)?.link || '';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [checked, setChecked] = useState<WorkArtifactSource>();
+  const link = /^https?:/i.test(value.trim());
+  const { directory, projectDirectory } =
+    checked ||
+    workArtifactFolders(
+      item,
+      { tasks: work.snapshot?.tasks || [], projects: work.projects },
+      work.results.entries,
+    );
+  const different =
+    directory &&
+    projectDirectory &&
+    workDirectoryKey(directory) !== workDirectoryKey(projectDirectory);
   function setValue(link: string) {
+    setError('');
     work.items.taskTextDrafts.set(item.id, { ...work.items.taskTextDrafts.get(item.id), link });
     work.changed();
   }
@@ -120,43 +141,92 @@ export function WorkMaterialEditor({
     setSaving(true);
     setError('');
     try {
-      await work.workRequest('items/' + item.id + '/artifacts', 'POST', { value: value.trim() });
+      const base = 'items/' + item.id;
+      if (!link && !checked) {
+        const source = await work.workRequest<WorkArtifactSource>(
+          base + '/artifact-source',
+          'POST',
+          {
+            value: value.trim(),
+          },
+        );
+        if (endpoint === work.endpoint) setChecked(source);
+        return;
+      }
+      await work.workRequest(base + '/artifacts', 'POST', {
+        value: value.trim(),
+        confirmed: checked,
+      });
       if (endpoint !== work.endpoint) return;
       setValue('');
       await work.refresh({ changed: true });
       close();
     } catch (failure) {
-      if (endpoint === work.endpoint) setError((failure as Error).message);
+      if (endpoint === work.endpoint) {
+        setChecked(undefined);
+        setError((failure as Error).message);
+      }
     } finally {
       setSaving(false);
     }
   }
   return (
     <form className={material.form} onSubmit={save}>
-      <label>
-        {t('artifactLinkOrPath')}
-        <input
-          className={styles.textField}
-          aria-label={t('artifactLinkOrPath')}
-          placeholder={t('artifactPathPlaceholder')}
-          autoFocus
-          required
-          readOnly={saving}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </label>
+      {checked ? (
+        <div className={material.fileSource} role="status" tabIndex={-1} ref={focusArtifactSource}>
+          {t('artifactSource')}
+          <bdi dir="ltr">{checked.source}</bdi>
+        </div>
+      ) : (
+        <label>
+          {t('artifactLinkOrPath')}
+          <input
+            className={styles.textField}
+            aria-label={t('artifactLinkOrPath')}
+            placeholder={t('artifactPathPlaceholder')}
+            autoFocus
+            required
+            readOnly={saving}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+      )}
+      {!link && (
+        <div className={material.folders}>
+          {different && <strong>{t('artifactFolderMismatch')}</strong>}
+          {directory ? (
+            <>
+              {t('workingFolder')}
+              <bdi dir="ltr">{directory}</bdi>
+            </>
+          ) : (
+            t('artifactNeedsFolder')
+          )}
+          {different && (
+            <>
+              {t('projectFolder')}
+              <bdi dir="ltr">{projectDirectory}</bdi>
+            </>
+          )}
+          {!checked && pendingDelivery(item)?.deliveryDirectory && t('deliveryPathHint')}
+        </div>
+      )}
       {error && (
         <p className={material.alert} role="alert">
           {error}
         </p>
       )}
       <div className={material.actions}>
-        <button type="button" disabled={saving} onClick={back}>
-          {t('back')}
+        <button
+          type="button"
+          disabled={saving}
+          onClick={checked ? () => setChecked(undefined) : back}
+        >
+          {checked ? commonText('cancel') : t('back')}
         </button>
         <button type="submit" disabled={saving || !value.trim()}>
-          {t('addArtifact')}
+          {checked ? t('confirmArtifact') : link ? t('addArtifact') : t('checkArtifactSource')}
         </button>
       </div>
     </form>

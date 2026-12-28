@@ -8,7 +8,7 @@ hidden = [] if mac else ["pynput.mouse._win32", "pynput.keyboard._win32", "pynpu
 excluded = ["keyring", "PySide6.QtWebEngineCore", "PySide6.QtQml", "PySide6.QtQuick"]
 if mac:
     excluded.extend(["pynput", "pyperclip", "mss"])
-name = "being-skydive"
+name = "beingdive"
 icon = "docs/being.png"
 entitlements = None
 if mac:

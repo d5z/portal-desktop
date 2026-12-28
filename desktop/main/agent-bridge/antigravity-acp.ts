@@ -45,11 +45,12 @@ function supportsValue(option: ConfigOption | undefined, value: string) {
   );
 }
 
-async function applyAntigravityModel(
+async function configureAntigravityTurn(
   rpc: JsonRpcProcess,
   sessionId: string,
   opened: OpenedSession,
-  selected: string,
+  selected: string | undefined,
+  ask: boolean,
 ) {
   let config = opened.configOptions;
   const optionFor = (category: string) =>
@@ -59,26 +60,32 @@ async function applyAntigravityModel(
     );
   const setOption = async (category: string, value: string) => {
     const option = optionFor(category);
+    const label = category === 'mode' ? t('antigravityAskMode') : value;
     if (!option || !supportsValue(option, value))
-      throw new AgentError(t('optionUnavailable', { value }), 409);
-    if (option.currentValue === value) return;
+      throw new AgentError(t('optionUnavailable', { value: label }), 409);
+    if (category !== 'mode' && option.currentValue === value) return;
     const confirmed = await rpc.request<SessionOptions>('session/set_config_option', {
       sessionId,
       configId: option.id,
       value,
     });
     if (confirmed.configOptions?.find((entry) => entry.id === option.id)?.currentValue !== value)
-      throw new AgentError(t('optionUnconfirmed', { value }));
+      throw new AgentError(t('optionUnconfirmed', { value: label }));
     config = confirmed.configOptions;
   };
-  // The CLI lists some models as model-and-effort IDs while ACP exposes two separate options.
-  const variant =
-    !supportsValue(optionFor('model'), selected) &&
-    opened.models?.availableModels.some((model) => model.modelId === selected)
-      ? /^(.+)-(none|low|medium|high|xhigh|max)$/.exec(selected)
-      : null;
-  await setOption('model', variant?.[1] ?? selected);
-  if (variant) await setOption('thought_level', variant[2]);
+  if (selected) {
+    // The CLI lists some models as model-and-effort IDs while ACP exposes two separate options.
+    const variant =
+      !supportsValue(optionFor('model'), selected) &&
+      opened.models?.availableModels.some((model) => model.modelId === selected)
+        ? /^(.+)-(none|low|medium|high|xhigh|max)$/.exec(selected)
+        : null;
+    await setOption('model', variant?.[1] ?? selected);
+    if (variant) await setOption('thought_level', variant[2]);
+  }
+  // A resumed ACP session may carry auto or accept-edits from a different client.
+  // Confirm the effective mode after model selection, even if the initial catalog said default.
+  if (ask) await setOption('mode', 'default');
 }
 
 function appendUpdate(steps: SubagentStep[], update: Update, denied?: true) {
@@ -211,7 +218,7 @@ export function startAntigravityTurn(
     files: CliFile[];
     checkPermission: () => void;
     live?: { requests: NativeRequests; taskId: string; turnId: string; activity(): void };
-    ask?: (detail: string, signal: AbortSignal) => Promise<boolean>;
+    ask?: (input: { detail: string; preview?: string }, signal: AbortSignal) => Promise<boolean>;
   },
 ) {
   const { program, args, cwd, env, existingId, message, onSession, steps, model } = options;
@@ -287,19 +294,39 @@ export function startAntigravityTurn(
         : undefined;
       if (
         prompting &&
-        options.ask &&
         sessionId &&
         params?.sessionId === sessionId &&
-        params.toolCall &&
+        typeof call?.toolCallId === 'string' &&
+        call.toolCallId &&
         typeof once?.optionId === 'string' &&
+        once.optionId &&
         !approvals.signal.aborted
       ) {
+        // agy can still ask for individual tools after a full-access launch.
+        if (!options.ask) {
+          options.checkPermission();
+          return { outcome: { outcome: 'selected', optionId: once.optionId } };
+        }
         const release = live?.requests.approval(live.taskId, live.turnId, id, approvals.signal);
         try {
-          if (
-            (await options.ask(JSON.stringify(params.toolCall, null, 2), approvals.signal)) &&
-            !approvals.signal.aborted
-          )
+          const command = call.rawInput?.CommandLine;
+          // The title is generated text. Only summarize matching execution arguments.
+          const preview =
+            call.name === 'run_command' &&
+            typeof command === 'string' &&
+            command === call.args?.CommandLine &&
+            [call.rawInput, call.args].every((input) =>
+              Object.keys(input).every((key) =>
+                ['CommandLine', 'WaitMsBeforeAsync', 'toolSummary'].includes(key),
+              ),
+            )
+              ? command
+              : undefined;
+          const allowed = await options.ask(
+            { detail: JSON.stringify(call, null, 2), preview },
+            approvals.signal,
+          );
+          if (allowed && !approvals.signal.aborted)
             return { outcome: { outcome: 'selected', optionId: once.optionId } };
         } finally {
           release?.();
@@ -348,7 +375,7 @@ export function startAntigravityTurn(
     sessionId = opened.sessionId ?? existingId;
     if (!sessionId || (existingId && sessionId !== existingId))
       throw new AgentError(t('sessionNotRestored'));
-    if (model) await applyAntigravityModel(rpc, sessionId, opened, model);
+    await configureAntigravityTurn(rpc, sessionId, opened, model, !!options.ask);
     if (cancelled) throw new AgentError(t('startupCanceled'), 409);
     const images = initialized.agentCapabilities?.promptCapabilities?.image
       ? await cliImages(cwd, options.files)

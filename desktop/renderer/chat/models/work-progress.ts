@@ -99,7 +99,9 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
               ? t('viewPrerequisite')
               : state?.kind === 'starting'
                 ? t('viewProgress')
-                : t('manageTask');
+                : state?.kind === 'delivery_failed'
+                  ? t('viewTask')
+                  : t('manageTask');
   const signal =
     state?.kind === 'check'
       ? 'unknown'
@@ -137,6 +139,34 @@ export function workTaskProgress(task: WorkTaskOverview, live?: SceneTask): Work
         ? t('noDeliveryReadyForReview')
         : undefined);
   return { ...base, status, runStatus, signal, action, detail };
+}
+
+// Keep confirmed plans and goals scoped to their own steps. A direct batch can be
+// followed by independent runs in the same scene without another chat receipt.
+export function workDockStepIds(
+  context: { id: string; stepIds?: string[] } | null | undefined,
+  progress: WorkSceneProgress | null | undefined,
+  rows: WorkProgressRow[],
+  sceneId?: string,
+) {
+  const steps = context?.stepIds;
+  if (!steps || !context.id.startsWith('work_') || !progress || !sceneId) return steps;
+  const ids = new Set(steps);
+  const batch = progress.targets.filter((task) => ids.has(task.id));
+  const lastCreated = Math.max(...batch.map((task) => task.createdAt));
+  for (const { task, signal } of rows) {
+    if (
+      task &&
+      task.createdAt > lastCreated &&
+      task.sourceSceneId === sceneId &&
+      !task.chatSource &&
+      !task.goalId &&
+      !task.goalIds?.length &&
+      signal !== 'finished'
+    )
+      ids.add(task.id);
+  }
+  return [...ids];
 }
 
 export function workProgressRows(

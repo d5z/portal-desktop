@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -7,6 +7,15 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
 import { antigravityQuestion } from '../../desktop/main/agent-bridge/antigravity-question';
 import { WorkNetwork } from '../../desktop/main/work/network';
+import { WorkModel } from '../../desktop/renderer/work/models/work';
+import { WorkItems } from '../../desktop/main/work/items';
+import { openBlockers } from '../../desktop/main/work/queries/tasks';
+import { shouldPromptWorkBlocker } from '../../desktop/shared/work/domain';
+import {
+  withoutWorkOutputDirectory,
+  workInputReceipt,
+  workOutputDirectoryPrompt,
+} from '../../desktop/shared/work/prompts';
 
 async function launchCodex() {
   const cwd = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-native-question-')));
@@ -98,25 +107,194 @@ async function launchCodex() {
   const route = 'work/items/' + item.id;
   const launch = await request(route + '/runs', { scene_id: 'scene' });
   expect(launch.status, await launch.clone().text()).toBe(201);
-  return { adapter, bridge, network, request, rpc, thread, turns, calls, route };
-}
-
-it.each([false, true])(
-  'only resumes the Codex turn that asked the question (native thread advanced = %s)',
-  async (advanced) => {
-    const { bridge, network, request, rpc, thread, turns, calls } = await launchCodex();
-    const [turn] = turns;
-    turn.status = 'completed';
+  const prompts: boolean[] = [];
+  network.onBlockersChanged = (_, show) => prompts.push(show);
+  async function finish(message: object, status = 'completed') {
+    const turn = turns.at(-1)!;
+    turn.status = status;
     turn.completedAt = turn.startedAt;
-    turn.items.push({
-      type: 'agentMessage',
-      text: 'Which format?\n1. PDF\n2. HTML\nWORK_NEEDS_INPUT',
-    });
+    turn.items.push({ type: 'agentMessage', id: 'question', ...message });
     thread.status.type = 'idle';
     thread.updatedAt = turn.completedAt;
     rpc.notification('turn/completed', { threadId: thread.id, turn });
     await network.collectResults();
-    const [blocker] = await (await request('work/blockers')).json();
+    return (await request('work/blockers')).json();
+  }
+  return { adapter, bridge, network, request, rpc, thread, turns, calls, route, prompts, finish };
+}
+
+it('binds a native image-only follow-up to its own output directory and preserves the attachment', async () => {
+  const { network, request, route, finish, calls, thread } = await launchCodex();
+  await finish({ text: 'First delivery' });
+  const native = (method: string, body: object) =>
+    network.native(
+      new Request('beings://codex/' + method, {
+        method: 'POST',
+        headers: { 'X-Being-Endpoint': 'being', 'X-Work-Scene': 'scene' },
+        body: JSON.stringify({ threadId: thread.id, ...body }),
+      }),
+    );
+  const image = { type: 'image', url: 'data:image/png;base64,AQID' };
+  expect((await native('thread/resume', {})).status).toBe(200);
+  expect((await native('turn/start', { input: [image] })).status).toBe(200);
+  const item = await (await request(route)).json();
+  const directory = item.activeRun.deliveryDirectory;
+  expect(directory).toBeTruthy();
+  expect(directory).not.toBe(item.executions[0].deliveryDirectory);
+  expect(calls.mock.calls.findLast(([method]) => method === 'turn/start')![1]).toMatchObject({
+    input: [image, { type: 'text', text: workOutputDirectoryPrompt(directory) }],
+  });
+  const source = path.join(directory, 'report.md');
+  await writeFile(source, 'From image');
+  await finish({ text: '[Report](<' + source + '>)' });
+  const saved = await (await request(route)).json();
+  expect(saved.executions.at(-1)).toMatchObject({
+    deliveryDirectory: directory,
+    deliveryVersion: 2,
+    files: [{ source }],
+  });
+});
+
+it.each([
+  { text: 'Which month?' },
+  { text: 'Please choose a format:\n1. PDF\n2. HTML' },
+  { text: 'Which month?\nWORK_NEEDS_INPUT' },
+  { text: 'Looking into it\nWORK_PROGRESS' },
+  { text: 'In progress', phase: 'commentary' },
+  { text: 'Which format?\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT' },
+  {
+    text: 'Which format?',
+    delivery: 'async',
+    questions: [{ title: 'Which format?\nA. PDF\nB. HTML', options: null }],
+  },
+])('never prompts for choices inferred from Codex text "$text"', async (message) => {
+  const { finish, prompts, request, route } = await launchCodex();
+  const blockers = await finish(message);
+  expect(prompts).not.toContain(true);
+  expect(blockers.some(shouldPromptWorkBlocker)).toBe(false);
+  const task = await (await request(route)).json();
+  expect(task.inputRequest).toBeUndefined();
+  expect(blockers).toEqual([]);
+  expect(task).toMatchObject({
+    stage: 'review',
+    executions: [{ status: 'done', deliveryVersion: 1 }],
+  });
+});
+
+it.each(['failed', 'interrupted'])(
+  'keeps native %s status and retries the original Codex input without the legacy instructions',
+  async (status) => {
+    const { finish, request, route, turns, calls } = await launchCodex();
+    const original = { type: 'localImage', path: '/tmp/example.png' };
+    turns[0].items.push({
+      type: 'userMessage',
+      content: [{ type: 'text', text: 'Check the image\n' + workInputReceipt }, original],
+    });
+    const [blocker] = await finish({ text: 'Done\nWORK_DELIVERED' }, status);
+    const task = await (await request(route)).json();
+    expect(task).toMatchObject({ stage: 'blocked', executions: [{ status }] });
+    expect(task.executions[0].deliveryVersion).toBeUndefined();
+    const retry = await request('work/blockers', { id: blocker.id, action: 'retry' });
+    expect(retry.status, await retry.clone().text()).toBe(200);
+    const starts = calls.mock.calls.filter(([method]) => method === 'turn/start');
+    expect(starts).toHaveLength(2);
+    expect(starts[1][1]).toMatchObject({
+      input: [
+        {
+          type: 'text',
+          text: 'Test questions' + workOutputDirectoryPrompt(task.executions[0].deliveryDirectory),
+        },
+        { type: 'text', text: 'Check the image' },
+        original,
+      ],
+    });
+  },
+);
+
+it.each([false, true])(
+  'retries only the failed turn shown in the session (native thread advanced = %s)',
+  async (advanced) => {
+    const { network, turns, finish, calls } = await launchCodex();
+    const [blocker] = await finish({ text: 'Failed' }, 'failed');
+    const work = new WorkModel();
+    work.configure('being');
+    work.snapshot = await network.snapshot();
+    work.selectedId = blocker.taskId;
+    const task = work.selected!.tasks.at(-1)!;
+    work.details = [await network.detail(task, 'being')];
+    expect(task.latestTurnId).toBe('agent_codex_thread:turn');
+    if (advanced)
+      turns.push({
+        ...turns[0],
+        id: 'external',
+        items: [{ type: 'userMessage', content: [{ type: 'text', text: 'Different task' }] }],
+      });
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      network.handle(new Request(url, init)),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const retry = work.retry(task, 'scene');
+    if (advanced) await expect(retry).rejects.toThrow('409');
+    else await retry;
+    const starts = calls.mock.calls.filter(([method]) => method === 'turn/start');
+    expect(starts).toHaveLength(advanced ? 1 : 2);
+    if (!advanced)
+      expect(starts[1][1]).toMatchObject({
+        input: [{ type: 'text', text: expect.stringContaining('Test questions') }],
+      });
+  },
+);
+
+it('keeps native Codex forms across reload without restoring inferred choices or text fields', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'town-saved-questions-'));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const prompt = 'Which format?';
+  const options = ['PDF', 'HTML'];
+  const list = prompt + '\nA. PDF\nB. HTML';
+  const store = new WorkItems(directory);
+  await store.update('being', (data) => {
+    data.blockers = [];
+    for (const [index, summary] of [prompt, list, prompt, list].entries()) {
+      const id = String(index);
+      const row = {
+        id,
+        taskId: id,
+        title: 'Report',
+        sceneId: 'scene',
+        executor: 'codex',
+        needsInput: true as const,
+      };
+      data.results.push({ ...row, at: index, status: 'done', summary });
+      data.blockers.push({
+        ...row,
+        reason: summary,
+        inputRequest:
+          index === 3
+            ? undefined
+            : { id, questions: [{ prompt, options: index === 2 ? [] : options }] },
+      });
+    }
+  });
+  const saved = await new WorkItems(directory).read('being');
+  const rows = openBlockers(saved);
+  expect(rows.map(shouldPromptWorkBlocker)).toEqual([true, false, false, false]);
+  expect(rows.map((row) => row.inputRequest?.id)).toEqual(['0', undefined, undefined, undefined]);
+  expect(saved.results.map((row) => row.summary)).toEqual([prompt, list, prompt, list]);
+});
+
+it.each([false, true])(
+  'only resumes the Codex turn that asked the question (native thread advanced = %s)',
+  async (advanced) => {
+    const { bridge, request, thread, turns, calls, finish, prompts, route } = await launchCodex();
+    const [turn] = turns;
+    const [blocker] = await finish({
+      delivery: 'async',
+      questions: [{ title: 'Which format?', options: ['PDF', 'HTML'] }],
+      text: 'Which format?',
+    });
+    expect(prompts).toEqual([true]);
     expect(blocker.inputRequest.questions[0].options).toEqual(['PDF', 'HTML']);
     const [cached] = await bridge.selectedTasks([blocker.taskId]);
     expect(cached.latestTurnId).toBe('agent_codex_thread:turn');
@@ -128,18 +306,43 @@ it.each([false, true])(
       answers: ['HTML'],
     });
     const started = calls.mock.calls.filter(([method]) => method === 'turn/start');
+    const saved = await (await request(route)).json();
+    const initial =
+      'Test questions' + workOutputDirectoryPrompt(saved.executions[0].deliveryDirectory);
+    expect(started[0][1]).toMatchObject({ input: [{ type: 'text', text: initial }] });
     expect(started).toHaveLength(advanced ? 1 : 2);
     expect(answer.status).toBe(advanced ? 409 : 200);
     if (advanced) {
       expect(await (await request('work/blockers')).json()).toMatchObject([{ id: blocker.id }]);
     } else {
+      const answerText = (started[1][1] as { input: { text: string }[] }).input[0].text;
+      expect(withoutWorkOutputDirectory(answerText)).toBe('HTML');
+      expect(answerText).not.toContain(saved.executions[0].deliveryDirectory);
       expect(started[1][1]).toMatchObject({
         threadId: thread.id,
-        input: [{ type: 'text', text: expect.stringMatching(/^HTML\n/) }],
+        input: [{ type: 'text', text: answerText }],
       });
     }
   },
 );
+
+it('leaves a free-text async Codex message in the conversation while the turn continues', async () => {
+  const { bridge, network, rpc, request, route, thread, turns } = await launchCodex();
+  const [turn] = turns;
+  const item = {
+    type: 'agentMessage',
+    id: 'write-in',
+    delivery: 'async',
+    questions: [{ title: 'Which format?\nA. PDF\nB. HTML', options: null }],
+    text: 'Which format?\nA. PDF\nB. HTML',
+  };
+  turn.items.push(item);
+  rpc.notification('item/completed', { threadId: thread.id, turnId: turn.id, item });
+  await network.collectResults();
+  expect(bridge.nativeRequests.waiting('agent_codex_thread')).toBeUndefined();
+  const task = await (await request(route)).json();
+  expect(task.questions ?? []).toEqual([]);
+});
 
 it.each([false, true])(
   'answers an async Codex message only on its active turn (steer rejected = %s)',
@@ -535,4 +738,66 @@ it('limits a Being delegation to one live native choice and sends its original o
     },
   });
   expect(calls.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
+});
+
+it.each(['', 'Try another approach'])(
+  'does not replay a newer native failure for an earlier blocker (note %j)',
+  async (note) => {
+    const { finish, request, turns, calls } = await launchCodex();
+    const [blocker] = await finish({ text: 'First failure' }, 'failed');
+    turns.push({
+      ...turns[0],
+      id: 'elsewhere',
+      items: [{ type: 'userMessage', content: [{ type: 'text', text: 'Another request' }] }],
+    });
+    const reply = await request('work/blockers', { id: blocker.id, action: 'retry', note });
+    expect(reply.status).toBe(409);
+    expect(calls.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
+    expect(await (await request('work/blockers')).json()).toEqual([blocker]);
+  },
+);
+
+it('keeps decisions scoped to the source scene even in full access', async () => {
+  const { finish, request, network } = await launchCodex();
+  network.permissionMode = () => 'full-access';
+  const [blocker] = await finish({ text: 'Failed' }, 'failed');
+  expect(await (await request('work/blockers', undefined, 'other')).json()).toEqual([]);
+  for (const action of ['ignore', 'abandon', 'retry']) {
+    expect((await request('work/blockers', { id: blocker.id, action }, 'other')).status).toBe(409);
+  }
+  expect(await (await request('work/blockers')).json()).toEqual([blocker]);
+});
+
+it('isolates identical file change IDs across threads and rejects consent after a permission change', async () => {
+  const { adapter, rpc, thread } = await launchCodex();
+  const event = {
+    threadId: thread.id,
+    turnId: 'turn',
+    item: { type: 'fileChange', id: 'change', changes: [
+      {kind: {type: 'add'}, path: '/demo/own.txt', diff: 'one\ntwo'},
+    ] },
+  };
+  rpc.notification('item/started', event);
+  rpc.notification('item/completed', { ...event, threadId: 'other' });
+  const prompt = vi.fn(async () => {
+    adapter.permission = () => 'ask';
+    return true;
+  });
+  adapter.confirmApproval = prompt;
+  const decision = await rpc.serverRequest(
+    'item/fileChange/requestApproval',
+    {
+      threadId: thread.id,
+      turnId: 'turn',
+      itemId: 'change',
+    },
+    42,
+  );
+  expect(prompt).toHaveBeenCalledWith(
+    expect.objectContaining({
+      detail: expect.stringContaining('one\\ntwo'),
+      preview: expect.stringContaining('own.txt\n"/demo/own.txt"\n\none\ntwo'),
+    }),
+  );
+  expect(decision).toEqual({ decision: 'decline' });
 });

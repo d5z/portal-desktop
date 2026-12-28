@@ -133,13 +133,14 @@ export async function readItem(
         questions: item.questions?.map(pluginWorkQuestion),
         hasSource: !!(item.chatSource || item.sourceSceneId),
         subtaskProgress: workSubtaskProgress(data.items, item.id),
-        ...(delivery?.status === 'done' && {
-          delivery: {
-            resultId: delivery.id,
-            deliveryVersion: delivery.deliveryVersion,
-            planVersion: delivery.planVersion,
-          },
-        }),
+        ...(delivery?.status === 'done' &&
+          !delivery.deliveryError && {
+            delivery: {
+              resultId: delivery.id,
+              deliveryVersion: delivery.deliveryVersion,
+              planVersion: delivery.planVersion,
+            },
+          }),
         dependencyWakeupStatus: wakeup?.kind === 'dependencies' ? wakeup.status : undefined,
         ...(wakeup &&
           wakeup.kind !== 'dependencies' && {
@@ -194,6 +195,8 @@ export async function readItem(
           needs_input: run.needsInput,
           no_output: run.noOutput,
           delivery_version: run.deliveryVersion,
+          delivery_error: workReadExcerpt(run.deliveryError, 500),
+          delivery_directory: run.deliveryDirectory,
           ...(run.resultId !== run.taskId && { turn_id: run.resultId }),
           ...(run.status !== 'done' && {
             reason: workReadExcerpt(

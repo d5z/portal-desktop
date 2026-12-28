@@ -14,48 +14,11 @@ import {
 } from '../../../shared/work/domain';
 import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
-import { applyWorkOutcome } from '../execution';
 import type { WorkState } from '../runtime';
-import { rootTaskId } from '../queries/tasks';
-
-export async function applyRunOutcome(
-  ctx: WorkState,
-  endpoint: string,
-  data: WorkData,
-  result?: WorkResult,
-  item?: WorkItem,
-) {
-  const worker = workLatestDelivery(item);
-  if (
-    result?.status === 'done' &&
-    item?.handoff?.runId === result.taskId &&
-    worker &&
-    worker.planVersion === (item.planHistory?.at(-1)?.version || 1)
-  ) {
-    const project = (await ctx.projects.list(endpoint, data)).find(
-      (row) => row.id === item.projectId,
-    );
-    return applyWorkOutcome(data, result, item, { worker, goalId: project?.goalId });
-  }
-  applyWorkOutcome(data, result, item);
-}
+import { awaitingResult, rootTaskId, workStageLocked } from '../queries/tasks';
 
 export function resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
   return !isActiveTaskStatus(status) && status !== 'unknown';
-}
-
-export function awaitingResult(item: WorkItem, data: WorkData) {
-  const active = item.activeRun;
-  return (
-    active &&
-    (active.taskId.startsWith('agent_')
-      ? data.pending.some(
-          (row) =>
-            row.taskId === active.taskId &&
-            (active.submittedAt === undefined || row.submittedAt === active.submittedAt),
-        )
-      : !data.results.some((row) => row.taskId === active.taskId))
-  );
 }
 
 // A fresh dispatch needs current inputs even if the task has run before.
@@ -72,13 +35,21 @@ export async function checkClose(
   data: WorkData,
   acceptance?: { acceptChangedInputs?: string },
 ) {
+  const closing = items.filter((item) => item.stage !== stage);
   if (
-    (stage === 'review' || stage === 'done') &&
-    items.some((item) => item.stage !== stage && workAwaitingContinuation(item.executions?.at(-1)))
+    stage === 'delivery_failed' &&
+    closing.some((item) => item.stage !== 'cancelled' || !item.executions?.at(-1)?.deliveryError)
   )
     throw new AgentError(t('waitForNewDelivery'), 409);
-  if (stage !== 'done' && stage !== 'cancelled') return;
-  const closing = items.filter((item) => item.stage !== stage);
+  if (
+    (stage === 'review' || stage === 'done') &&
+    closing.some((item) => {
+      const latest = item.executions?.at(-1);
+      return latest?.deliveryError || workAwaitingContinuation(latest);
+    })
+  )
+    throw new AgentError(t('waitForNewDelivery'), 409);
+  const terminal = stage === 'done' || stage === 'cancelled';
   for (const item of closing) {
     if (stage === 'done') {
       // A finished run is checked against its actual input snapshot below.
@@ -114,16 +85,19 @@ export async function checkClose(
     )
       throw new AgentError(t('waitForOrchestration'), 409);
     if (
-      ctx.startingItems.has(endpoint + ':' + item.id) ||
-      ['starting', 'unconfirmed'].includes(item.launches?.at(-1)?.status || '') ||
-      (item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now()) ||
-      awaitingResult(item, data)
+      workStageLocked(ctx, endpoint, item, data) ||
+      (terminal && item.dispatch && !item.dispatch.error && item.dispatch.expiresAt > Date.now())
     )
       throw new AgentError(
-        stage === 'cancelled' ? t('cancelAfterReceipt') : t('finishAfterReceipt'),
+        !terminal
+          ? t('moveAfterReceipt')
+          : stage === 'cancelled'
+            ? t('cancelAfterReceipt')
+            : t('finishAfterReceipt'),
         409,
       );
   }
+  if (!terminal) return;
   // Portal can continue a failed internal session before Work receives the new run.
   const internalRoots = new Set(
     closing.flatMap((item) => item.runIds.filter((id) => id.startsWith('sub_'))),

@@ -1,3 +1,4 @@
+import { withoutWorkOutputDirectory } from '../../desktop/shared/work/prompts';
 import { expect, it } from 'vitest';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { workCliCommand } from '../../desktop/main/work/commands';
@@ -84,30 +85,48 @@ async function nativeFixture(executor: string, review = false, notifyBeing = tru
   return { f, id, item, base, bridge, tasks, turns, collect, finish, run };
 }
 
-it.each(['codex', 'agv'])(
-  'keeps %s progress, follow-up and review bound to separate receipts',
+it('repeats the original request with only the new output directory on explicit retry after refusal', async () => {
+  const { f, turns, finish, item } = await nativeFixture('codex');
+  turns[0].steps.push({ kind: 'tool-result', at: Date.now(), denied: true, failed: true });
+  await finish('Access denied');
+  const [blocker] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: blocker.id, action: 'retry' });
+  expect(turns).toHaveLength(2);
+  expect(withoutWorkOutputDirectory(turns[1].steps[0].input!)).toBe(item.title);
+  await finish('Ready');
+  expect((await f.get(item)).stage).toBe('review');
+});
+
+it.each(['agv', 'deepseek'])(
+  'keeps %s tool refusal, follow-up and review bound to separate receipts',
   async (executor) => {
     const { f, id, item, base, turns, finish, run } = await nativeFixture(executor, true);
+    const at = Date.now();
+    turns[0].steps.push(
+      { kind: 'tool', name: 'write', callId: 'a', input: 'report.txt', at },
+      { kind: 'tool-result', callId: 'a', failed: true, denied: true, at },
+    );
     await finish('已核对首项\nWORK_PROGRESS');
     const first = turns[0].task.id;
     expect(await run('task get', { item_id: item.id })).toMatchObject({
       stage: 'blocked',
-      attention: { kind: 'continue_run', id },
+      attention: { kind: 'inspect_blocker', id: expect.any(String) },
       delivery: { status: 'none' },
-      latest_run: { result_id: first, progress_only: true },
+      latest_run: { result_id: first, no_output: true },
     });
     expect((await f.get(item)).handoff?.callback).toBeUndefined();
     expect(f.callbacks).toMatchObject([
       {
         event_id: first,
-        receipt: { item_id: item.id, result_id: first, outcome: 'progress_only' },
+        receipt: { item_id: item.id, result_id: first, outcome: 'no_output' },
       },
     ]);
     const send = { task_id: id, request_id: 'continue1', message: '继续核对' };
     await run('run send', send);
     await run('run send', send);
     expect(turns).toHaveLength(2);
-    await finish('核对完成\nWORK_DELIVERED');
+    expect(withoutWorkOutputDirectory(turns[1].steps[0].input!)).toBe(send.message);
+    await finish('核对完成');
     const second = turns[1].task.id;
     expect(f.callbacks).toHaveLength(2);
     expect(f.callbacks[1]).toMatchObject({
@@ -132,7 +151,7 @@ it.each(['codex', 'agv'])(
     const previous = (await run('delivery get', { result_id: first })).entries[0];
     expect(previous).toMatchObject({
       id: first,
-      progress_only: true,
+      no_output: true,
       collected_at: expect.any(Number),
       callback_ack_at: expect.any(Number),
     });
@@ -152,7 +171,7 @@ it.each([true, false])(
     const item = await f.make('核对');
     await f.api('work/items/' + item.id + '/automation', { scene_id: f.scene, handoff });
     await f.run(item);
-    await f.finish('需要格式\nWORK_NEEDS_INPUT');
+    await f.ask('需要格式', ['HTML', 'PDF']);
     await f.reopen().collectResults();
     expect(f.callbacks).toHaveLength(1);
     const taskId = f.tasks[0].id;
@@ -200,24 +219,69 @@ it('keeps the original warning across an incomplete list and resolves the exact 
   expect(f.callbacks).toMatchObject([{ receipt: { outcome: 'delivery' } }]);
 });
 
-it('continues an empty turn only on request without inventing reviewer feedback', async () => {
-  const { f, id, item, turns, finish, run } = await nativeFixture('codex', true);
+it.each(['codex', 'agv', 'gemini', 'deepseek', 'claude'])(
+  'keeps completed %s turns in review across an empty reply and a follow-up',
+  async (executor) => {
+    const { f, id, item, turns, finish, run } = await nativeFixture(executor, true);
+    await finish('');
+    const first = turns[0].task.id;
+    expect(await run('task get', { item_id: item.id })).toMatchObject({
+      stage: 'review',
+      latest_run: { id, status: 'done', result_id: first },
+      delivery: { id: first, version: 1, status: 'available' },
+    });
+    const send = { task_id: id, request_id: 'continue1', message: '继续核对' };
+    await run('run send', send);
+    await run('run send', send);
+    expect(turns).toHaveLength(2);
+    expect(withoutWorkOutputDirectory(turns[1].steps[0].input!)).toBe(send.message);
+    await finish('需要补充日期吗？\nWORK_NEEDS_INPUT');
+    await f.reopen().collectResults();
+    expect(await f.api('work/blockers')).toEqual([]);
+    expect(await f.get(item)).toMatchObject({
+      stage: 'review',
+      executions: [
+        { resultId: first, deliveryVersion: 1 },
+        { resultId: turns[1].task.id, deliveryVersion: 2 },
+      ],
+    });
+    expect(f.callbacks).toMatchObject(
+      turns.map(({ task }) => ({
+        event_id: task.id + ':being-review',
+        receipt: { item_id: item.id, result_id: task.id, outcome: 'review' },
+      })),
+    );
+  },
+);
+
+it('continues a failed AGV question with the exact answer in its original session', async () => {
+  const { f, id, item, turns, finish, run } = await nativeFixture('agv', true);
+  const at = Date.now();
+  turns[0].steps.push(
+    {
+      kind: 'tool',
+      name: 'ask_question',
+      callId: 'ask',
+      input: JSON.stringify({ question: 'Which format?', options: ['HTML', 'PDF'] }),
+      at,
+    },
+    { kind: 'tool-result', callId: 'ask', failed: true, at },
+  );
   await finish('');
   const [blocker] = await f.api('work/blockers');
   expect(await run('task get', { item_id: item.id })).toMatchObject({
     stage: 'blocked',
     delivery: { status: 'none' },
-    latest_run: { id, no_output: true },
+    latest_run: { id, needs_input: true },
   });
-  expect(f.callbacks).toMatchObject([{ receipt: { outcome: 'no_output' } }]);
+  expect(f.callbacks).toMatchObject([{ receipt: { outcome: 'needs_input' } }]);
   expect(turns).toHaveLength(1);
-  await f.api('work/blockers', { id: blocker.id, action: 'retry' });
+  await f.api('work/blockers', { id: blocker.id, action: 'retry', answers: ['PDF'] });
   expect(turns).toHaveLength(2);
-  expect(turns[1].steps[0].input).toMatch(/^请继续原任务。/);
-  expect(turns[1].steps[0].input).toContain('WORK_DELIVERED');
-  await finish('核对完成\nWORK_DELIVERED');
+  expect(withoutWorkOutputDirectory(turns[1].steps[0].input!)).toBe('PDF');
+  await finish('核对完成');
   expect((await f.get(item)).executions).toMatchObject([
-    { taskId: id, noOutput: true },
+    { taskId: id, needsInput: true },
     { taskId: id, deliveryVersion: 1 },
   ]);
 });
@@ -235,23 +299,23 @@ it('points a combined callback at the unfinished reviewer while keeping the work
     'PATCH',
   );
   await f.run(item);
-  await f.finish('一版报告\nWORK_DELIVERED');
+  await f.finish('一版报告');
   expect(f.callbacks).toHaveLength(0);
   const [worker, reviewer] = f.tasks;
   expect(reviewer).toBeDefined();
-  await f.finish('已核对一项\nWORK_PROGRESS');
+  await f.ask('请确认核对范围', ['摘要', '全文']);
   await f.reopen().collectResults();
   expect(f.callbacks).toMatchObject([
     {
       task_id: worker.id,
       event_id: worker.id + ':workflow',
       workflow: { work_id: item.id, review_task_id: reviewer.id },
-      receipt: { item_id: item.id, result_id: reviewer.id, outcome: 'progress_only' },
+      receipt: { item_id: item.id, result_id: reviewer.id, outcome: 'needs_input' },
     },
   ]);
   const saved = await f.get(item);
   expect(saved.executions).toMatchObject([
     { deliveryVersion: 1 },
-    { taskId: reviewer.id, progressOnly: true },
+    { taskId: reviewer.id, needsInput: true },
   ]);
 });

@@ -29,7 +29,7 @@ async function chain(reviewer: 'internal' | 'being', mode?: 'resumed' | 'during-
   expect(f.tasks.at(-1)?.brief).toContain('A=20');
   if (mode === 'resumed') {
     const original = f.tasks.at(-1)!;
-    await f.finish('已读数据\nWORK_PROGRESS');
+    await f.deny();
     const [blocker] = await f.api('work/blockers');
     await f.api('work/blockers', { id: blocker.id, action: 'retry', note: '继续核对原始数据' });
     expect(f.tasks.at(-1)?.parentTaskId).toBe(original.id);
@@ -69,7 +69,7 @@ async function chain(reviewer: 'internal' | 'being', mode?: 'resumed' | 'during-
 }
 
 it.each(['reopened', 'replaced', 'replanned', 'resumed', 'during-work', 'unchanged'])(
-  'commits a late review pass only against the original accepted inputs (%s)',
+  'requires explicit acceptance after a late review and checks the original inputs (%s)',
   async (mode) => {
     const { f, a, b, c, source, target, change, review, worker, claim, confirmation } = await chain(
       'internal',
@@ -95,7 +95,12 @@ it.each(['reopened', 'replaced', 'replanned', 'resumed', 'during-work', 'unchang
     expect(saved.executions?.at(-1)?.taskId).toBe(review.id);
     if (mode === 'unchanged') {
       expect(await confirmation()).toBeUndefined();
-      expect(workAcceptedDelivery(saved)).toEqual(worker);
+      expect(saved.stage).toBe('review');
+      expect(workAcceptedDelivery(saved)).toBeUndefined();
+      expect((await f.get(c)).runIds).toHaveLength(0);
+      await f.accept(b);
+      await f.network.collectResults();
+      expect(workAcceptedDelivery(await f.get(b))).toEqual(worker);
       expect((await f.get(c)).runIds).toHaveLength(1);
       expect(f.tasks.at(-1)?.brief).toContain('B=20');
       return;
@@ -167,6 +172,9 @@ it('takes a fresh input snapshot for a separate rework run', async () => {
   const next = workLatestDelivery(await f.get(b))!;
   expect(next.deliveryVersion).toBe(2);
   await f.finish('WORK_REVIEW_PASS ' + next.resultId);
+  expect((await f.get(c)).runIds).toHaveLength(0);
+  await f.accept(b);
+  await f.network.collectResults();
   expect((await f.get(c)).runIds).toHaveLength(1);
   expect(f.tasks.at(-1)?.brief).toContain('B=99');
 });

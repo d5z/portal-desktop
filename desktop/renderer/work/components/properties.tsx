@@ -373,7 +373,7 @@ export function WorkPropertySelect({
   choices: readonly WorkChoice[];
   value: string;
   search?: string;
-  context?: string;
+  context?: ReactNode;
   actions: PropertyActions;
   onSave: (value: string) => Promise<unknown>;
 }) {
@@ -385,7 +385,7 @@ export function WorkPropertySelect({
         if (selection !== value) actions.save(() => onSave(selection));
       }}
     >
-      {context && <p className={styles.context}>{context}</p>}
+      {context && <div className={styles.context}>{context}</div>}
       <WorkChoiceList
         label={label}
         options={choices}

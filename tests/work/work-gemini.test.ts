@@ -1,21 +1,97 @@
-import { workInputReceipt } from '../../desktop/shared/work/prompts';
+import { withoutWorkOutputDirectory, workInputReceipt } from '../../desktop/shared/work/prompts';
 import { workTaskList, workThreads } from '../../desktop/shared/work/view';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { startAntigravityTurn } from '../../desktop/main/agent-bridge/antigravity-acp';
+import { JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
 import { GeminiAdapter, googleCLIAdapters } from '../../desktop/main/agent-bridge/gemini';
 import { WorkItems } from '../../desktop/main/work/items';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 
+it.each([
+  ['session/new', true],
+  ['session/resume', true],
+  ['session/resume', false],
+] as const)('requires confirmed ask mode on %s with mode offered %s', async (method, supported) => {
+  const mode = { id: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }] };
+  vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+  const request = vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async action => {
+    if (action === 'initialize') return { protocolVersion: 1 };
+    if (action === method) return { sessionId: 'current', configOptions: supported ? [mode] : [] };
+    if (action === 'session/set_config_option')
+      return { configOptions: [{ ...mode, currentValue: 'auto' }] };
+    throw Error(action);
+  });
+  const onSession = vi.fn(async () => {});
+  try {
+    const turn = startAntigravityTurn({
+      program: 'agy', args: [], cwd: process.cwd(), env: {}, message: 'read', files: [], steps: [],
+      existingId: method === 'session/resume' ? 'current' : undefined,
+      onSession, checkPermission() {}, ask: async () => true,
+    });
+    await expect(turn.ready).rejects.toThrow('按需询问');
+    expect(await turn.done).toMatchObject({status:'failed'});
+    expect(onSession).not.toHaveBeenCalled();
+    expect(request.mock.calls.map(([action]) => action)).toEqual(
+      supported ? ['initialize', method, 'session/set_config_option'] : ['initialize', method],
+    );
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('limits full-access Antigravity approvals to once per tool in the active session', async () => {
+  let rpc!: JsonRpcProcess;
+  let finish!: () => void;
+  const prompt = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(function (this: JsonRpcProcess) {
+    rpc = this;
+  });
+  vi.spyOn(JsonRpcProcess.prototype, 'request').mockImplementation(async method => {
+    if (method === 'initialize') return { protocolVersion: 1 };
+    if (method === 'session/new') return { sessionId: 'current' };
+    if (method === 'session/prompt') await prompt;
+    return { stopReason: 'end_turn' };
+  });
+  const checkPermission = vi.fn(() => {});
+  const turn = startAntigravityTurn({
+    program: 'agy', args: [], cwd: process.cwd(), env: {}, message: 'read', files: [], steps: [],
+    onSession: async () => {}, checkPermission,
+  });
+  const always = { kind: 'allow_always', optionId: 'permanent' };
+  const request = (overrides = {}) => rpc.serverRequest('session/request_permission', {
+    sessionId: 'current', toolCall: { toolCallId: 'read' },
+    options: [always, { kind: 'allow_once', optionId: 'temporary' }], ...overrides,
+  }, 'request');
+  const cancelled = { outcome: { outcome: 'cancelled' } };
+  try {
+    expect(await request()).toEqual(cancelled);
+    await turn.ready;
+    expect(await request()).toEqual({ outcome: { outcome: 'selected', optionId: 'temporary' } });
+    expect(await request({ sessionId: 'other' })).toEqual(cancelled);
+    expect(await request({ options: [always] })).toEqual(cancelled);
+    expect(await request({ toolCall: { toolCallId: 'interaction_1', title: 'Choice?' } })).toEqual(cancelled);
+    checkPermission.mockImplementation(() => { throw Error('revoked'); });
+    await expect(request()).rejects.toThrow('revoked');
+    turn.stop();
+    expect(await request()).toEqual(cancelled);
+  } finally {
+    finish();
+    await turn.done;
+    vi.restoreAllMocks();
+  }
+});
+
 it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replays the exact native session inside Work', async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
   const denied = 'Your current account is not eligible for Gemini Code Assist for individuals because it is not currently available in your location.';
-  const initialPrompt = '任务：ACP task\n' + workInputReceipt;
+  const initialPrompt = 'ACP task';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
   const adapter = new GeminiAdapter(path.join(directory, 'sessions'), '', undefined, [directory, path.dirname(process.execPath)]);
   adapter.permissionMode = () => 'full-access';
@@ -46,6 +122,7 @@ let running;
 const config = [
   { id: 'model', category: 'model', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'gemini-example' }] },
   { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low' }, { value: 'high' }] },
+  { id: 'mode', category: 'mode', type: 'select', currentValue: 'auto', options: [{ value: 'default' }, { value: 'auto' }] },
 ];
 createInterface({input:process.stdin}).on('line', line => {
   const {id,method,params,result} = JSON.parse(line);
@@ -92,10 +169,10 @@ createInterface({input:process.stdin}).on('line', line => {
   if (method === 'session/load') {
     if (params.sessionId !== nativeId || params.cwd !== process.cwd()) process.exit(45);
     const fs = require('node:fs');
-    const textInput = fs.existsSync('first-input') ? fs.readFileSync('first-input','utf8') : ${JSON.stringify(initialPrompt)};
+    const textInput = fs.existsSync('first-input') ? fs.readFileSync('first-input','utf8') : fs.readFileSync('task-input','utf8');
     const history = [['user_message_chunk',textInput],['agent_message_chunk','Native ACP history']];
     if (fs.existsSync('denied-history') && !fs.existsSync('first-input')) {
-      history.push(['user_message_chunk','denied'],['agent_message_chunk','⚠ ' + ${JSON.stringify(denied)}]);
+      history.push(['user_message_chunk',fs.readFileSync('denial-input','utf8')],['agent_message_chunk','⚠ ' + ${JSON.stringify(denied)}]);
       history.push(['user_message_chunk','external'],['agent_message_chunk','⚠ PERMISSION_DENIED (code 403): Access denied']);
     }
     for (const [sessionUpdate,text] of history)
@@ -118,22 +195,27 @@ createInterface({input:process.stdin}).on('line', line => {
       }
       if (fs.existsSync('retry-input') && fs.readFileSync('retry-input','utf8') !== params.prompt[0].text) process.exit(53);
     }
-    if (params.prompt[0].text === 'ask' || params.prompt[0].text === 'decline') {
-      if (process.argv.includes('--dangerously-skip-permissions')) process.exit(48);
+    const command = params.prompt[0].text.split('\\n', 1)[0];
+    if (command === 'ACP task') require('node:fs').writeFileSync('task-input',params.prompt[0].text);
+    if (command === 'denied') require('node:fs').writeFileSync('denial-input',params.prompt[0].text);
+    if (command === 'ask' || command === 'decline') {
+      if (process.argv.includes('--dangerously-skip-permissions') || config.find(row => row.id === 'mode').currentValue !== 'default') process.exit(48);
       running=id;
-      const approval = params.prompt[0].text === 'ask' ? 'test-approval' : 'test-denial';
-      return emit({id:approval,method:'session/request_permission',params:{sessionId:nativeId,toolCall:{toolCallId:'write',title:'write test file'},options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});
+      const approval = command === 'ask' ? 'test-approval' : 'test-denial';
+      const toolCall = {toolCallId:'write',title:'write test file',name:'run_command',
+        args:{CommandLine:'echo hello'},rawInput:{CommandLine:command === 'ask' ? 'echo hello' : 'echo different'}};
+      return emit({id:approval,method:'session/request_permission',params:{sessionId:nativeId,toolCall,options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});
     }
-    if (params.prompt[0].text === 'question-protected') {
+    if (command === 'question-protected') {
       running=id;
       return emit({id:'test-protected',method:'elicitation/create',params:{
         sessionId:nativeId,mode:'form',message:'Enter the password',
         requestedSchema:{properties:{token:{type:'string',format:'password',title:'Enter the password'}}}
       }});
     }
-    if (params.prompt[0].text === 'question-form' || params.prompt[0].text === 'question-write-in') {
+    if (command === 'question-form' || command === 'question-write-in') {
       running=id;
-      const custom = params.prompt[0].text === 'question-write-in';
+      const custom = command === 'question-write-in';
       emit({method:'session/update',params:{sessionId:nativeId,
         update:{sessionUpdate:'tool_call',title:custom?'Run ask_question':'ask_question',toolCallId:'form-call',status:'pending'}}});
       return emit({id:custom?'test-write-in':'test-form',method:custom?'elicitation/create':'_antigravity/elicitation/create',params:{
@@ -146,35 +228,35 @@ createInterface({input:process.stdin}).on('line', line => {
         }}
       }});
     }
-    if (params.prompt[0].text === 'question-choice') {
+    if (command === 'question-choice') {
       running=id;
       return emit({id:'test-choice',method:'session/request_permission',params:{
         sessionId:nativeId,toolCall:{toolCallId:'interaction_1',title:'Choose a color.'},
         options:[{kind:'allow_once',optionId:'blue',name:'Blue'}]
       }});
     }
-    if (params.prompt[0].text === 'question-ended') {
+    if (command === 'question-ended') {
       emit({method:'session/update',params:{sessionId:nativeId,update:{
         sessionUpdate:'tool_call',title:'Run ask_question',toolCallId:'ask-layout',status:'failed',
         rawInput:{question:'Which layout?',options:['Grid','List']},
       }}});
       return reply({stopReason:'end_turn'});
     }
-    if (params.prompt[0].text.startsWith('Grid') && resumed) {
+    if (command === 'Grid' && resumed) {
       emit({method:'session/update',params:{sessionId:nativeId,update:{
-        sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Grid layout applied.\\nWORK_DELIVERED'},
+        sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Grid layout applied.'},
       }}});
       return reply({stopReason:'end_turn'});
     }
     if (!process.argv.includes('--dangerously-skip-permissions')) process.exit(50);
-    if (params.prompt[0].text === 'hold') { running = id; return; }
+    if (command === 'hold') { running = id; return; }
     const update = update => emit({method:'session/update',params:{sessionId:nativeId,update}});
-    if (params.prompt[0].text === 'denied') {
+    if (command === 'denied') {
       for (const text of ['\\n⚠ ', ${JSON.stringify(denied)}, '\\n'])
         update({sessionUpdate:'agent_message_chunk',messageId:'warning',content:{type:'text',text}});
       return reply({stopReason:'end_turn'});
     }
-    if (params.prompt[0].text === 'discuss') {
+    if (command === 'discuss') {
       update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'The server said HTTP 403 Forbidden. Example: ⚠ ' + ${JSON.stringify(denied)}}});
       return reply({stopReason:'end_turn'});
     }
@@ -201,6 +283,8 @@ createInterface({input:process.stdin}).on('line', line => {
     const resource = `subagent/tasks/${task_id}`;
     const turn = async () => (await (await request(resource)).json()).turns.at(-1);
     await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'), { timeout: 5000 });
+    const firstInput = (await turn()).steps[0].input;
+    expect(withoutWorkOutputDirectory(firstInput)).toBe(initialPrompt);
     expect((await turn()).steps).toMatchObject([
       { kind: 'started' }, { kind: 'tool', name: 'read' }, { kind: 'tool-result', callId: 'tool-1' },
       { kind: 'message', output: 'New ACP answer' },
@@ -210,7 +294,7 @@ createInterface({input:process.stdin}).on('line', line => {
     const opening = await request(route, undefined, 'POST');
     expect(opening.status, await opening.clone().text()).toBe(200);
     expect(await opening.json()).toMatchObject({ task_id, openInWork: true, detail: { turns: [{ task: { id: (await turn()).task.id },
-      steps: [{ kind: 'started', input: initialPrompt }, { kind: 'message', output: 'Native ACP history' }] }] } });
+      steps: [{ kind: 'started', input: firstInput }, { kind: 'message', output: 'Native ACP history' }] }] } });
     expect(open).not.toHaveBeenCalled();
     expect((await request('work/sessions/agent_agv_unrelated/open', undefined, 'POST')).status).toBe(404);
     expect((await request(`${resource}/messages`, { message: 'continue' })).status).toBe(200);
@@ -225,7 +309,8 @@ createInterface({input:process.stdin}).on('line', line => {
     expect((await request(`${resource}/messages`, { message: 'denied' })).status).toBe(200);
     const failure = { status: 'failed', error: 'HTTP 403 · ' + denied };
     await vi.waitFor(async () => expect((await turn()).task).toMatchObject(failure));
-    expect((await turn()).steps).toMatchObject([{kind:'started',input:'denied'}]);
+    expect((await turn()).steps).toMatchObject([{kind:'started'}]);
+    expect(withoutWorkOutputDirectory((await turn()).steps[0].input)).toBe('denied');
     const id = task_id.slice('agent_agv_'.length);
     const file = path.join(directory, 'sessions', id + '.json');
     const saved = JSON.parse(await readFile(file, 'utf8'));
@@ -273,6 +358,13 @@ createInterface({input:process.stdin}).on('line', line => {
     await network.context('send-with-files', undefined, 'scene', {task_id:attached.task_id, message:'inspect retry'});
     await vi.waitFor(async () => expect((await attachedTurn()).task.status).toBe('failed'));
     const failedInput = (await attachedTurn()).steps[0];
+    // Simulate a failed turn saved before Work stopped adding receipt instructions.
+    const sessionFile = path.join(directory, 'sessions', attached.task_id.slice('agent_agv_'.length) + '.json');
+    const legacy = JSON.parse(await readFile(sessionFile, 'utf8'));
+    const failedTurn = legacy.turns.at(-1);
+    failedTurn.task.userMessage += '\n' + workInputReceipt;
+    failedTurn.steps[0].input = failedTurn.task.userMessage;
+    await writeFile(sessionFile, JSON.stringify(legacy));
     const textCopy = path.join(path.dirname(failedInput.attachments[0].path), '2-报告 1.txt');
     await writeFile(textCopy, 'other');
     expect((await request(attachedResource + '/retry', {})).status).toBe(409);
@@ -286,7 +378,7 @@ createInterface({input:process.stdin}).on('line', line => {
     await network.bridge.setPermission('agv','ask');
     expect((await request(`${resource}/messages`,{message:'ask'})).status).toBe(200);
     await vi.waitFor(async()=>expect((await turn()).task.status).toBe('done'),{timeout:5000});
-    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({detail:expect.stringContaining('write test file')}));
+    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({preview:'echo hello',detail:expect.stringContaining('write test file')}));
     for (const [message, question, requestId, answer] of [
       ['question-form', 'Which month?', 'test-form', 'December'],
       ['question-write-in', 'Which month?', 'test-write-in', 'August'],
@@ -338,6 +430,9 @@ createInterface({input:process.stdin}).on('line', line => {
     expect((await request(`${resource}/messages`, {message:'decline'})).status).toBe(200);
     await vi.waitFor(async () => expect((await turn()).task.status).toBe('done'));
     const deniedTurn = await turn();
+    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({
+      preview:undefined, detail:expect.stringContaining('echo different'),
+    }));
     expect(deniedTurn.steps.at(-1)).toMatchObject({kind:'tool-result',callId:'write',failed:true});
     network.bridge.invalidate();
     await network.collectResults();
@@ -359,6 +454,14 @@ createInterface({input:process.stdin}).on('line', line => {
     expect((await network.snapshot()).items?.find(row=>row.id===item.id)?.stage).toBe('review');
     expect(adapter.confirmApproval).not.toHaveBeenCalledWith(expect.objectContaining({detail:expect.stringContaining('Grid')}));
 
+    expect((await request(resource+'/messages',{message:'question-form'})).status).toBe(200);
+    await vi.waitFor(async () => expect((await turn()).task.waiting?.kind).toBe('input'));
+    await network.collectResults();
+    adapter.close();
+    await vi.waitFor(async () => expect((await turn()).task.status).toBe('interrupted'));
+    network.bridge.invalidate();
+    await network.collectResults();
+    expect((await network.snapshot()).items?.find(row=>row.id===item.id)?.stage).toBe('blocked');
   } finally {
     network.bridge.close();
     await rm(directory, { recursive: true, force: true });
@@ -392,9 +495,10 @@ const { readFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('0.32.1'); process.exit(0); }
 if (!args.includes('stream-json') || !args.includes('yolo')) process.exit(42);
-const message = readFileSync(0, 'utf8');
-if (message.includes('legacy.txt')) {
-  const file = JSON.parse(message.trim().split('\\n').at(-1)).path;
+const prompt = readFileSync(0, 'utf8');
+const message = prompt.split('\\n', 1)[0];
+if (prompt.includes('legacy.txt')) {
+  const file = JSON.parse(prompt.trim().split('\\n').at(-1)).path;
   if (readFileSync(file, 'utf8') !== 'legacy content') process.exit(52);
 }
 if (message === 'auth error') { console.error('Please set an Auth method in fixture-private-path'); process.exit(41); }
@@ -444,7 +548,9 @@ else {
     const resource = `subagent/tasks/${task_id}`;
     const lastTurn = async () => (await (await request(resource)).json()).turns.at(-1);
     await vi.waitFor(async () => expect((await lastTurn()).task.status).toBe('done'));
+    expect(withoutWorkOutputDirectory((await lastTurn()).steps[0].input)).toBe(item.title);
     expect((await lastTurn()).steps).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'started' }),
       expect.objectContaining({ kind: 'tool', callId: 'read-1', input: JSON.stringify({ cwd: directory }) }),
       expect.objectContaining({ kind: 'message', output: 'New Gemini result' }),
     ]));
@@ -463,7 +569,8 @@ else {
     network.bridge.invalidate();
     await network.context('send-with-files', undefined, 'scene', {task_id});
     await vi.waitFor(async () => expect((await lastTurn()).task.status).toBe('done'));
-    expect((await lastTurn()).steps[0]).toMatchObject({input:'请查看附件。', attachments:[{type:'file',name:'legacy.txt'}]});
+    expect(withoutWorkOutputDirectory((await lastTurn()).steps[0].input)).toBe('legacy.txt');
+    expect((await lastTurn()).steps[0]).toMatchObject({attachments:[{type:'file',name:'legacy.txt'}]});
     expect((await request(`${resource}/messages`, { message: 'wait' })).status).toBe(200);
     expect((await request(`${resource}/cancel`, {})).status).toBe(200);
     expect((await lastTurn()).task.status).toBe('cancelled');

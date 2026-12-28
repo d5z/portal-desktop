@@ -3,6 +3,18 @@ import { translator } from '../../shared/i18n';
 export const messages = {
   expectedDirectory: { en: 'Expected folder', zh: '预计工作目录' },
   actualDirectory: { en: 'Last run folder', zh: '执行目录' },
+  deliveryDirectory: { en: 'Delivery folder', zh: '交付目录' },
+  deliveryFolderPath: { en: 'View full path', zh: '查看完整路径' },
+  copyDeliveryDirectory: { en: 'Copy delivery folder path', zh: '复制交付目录路径' },
+  archiveFailed: {
+    en: 'Run complete. Delivery files could not be archived.',
+    zh: '执行已完成，交付归档失败',
+  },
+  retryArchive: { en: 'Retry archiving', zh: '重试归档' },
+  retryArchiveHint: {
+    en: 'Retry uses the original file paths and does not run the task again.',
+    zh: '重试会按原有路径重新归档文件，不会重新执行任务。',
+  },
   taskSubfolder: { en: 'A new task folder under {root}', zh: '在 {root} 下为任务创建独立目录' },
   taskPlanEditor: { en: 'Task orchestration', zh: '任务编排' },
   planTemplates: { en: 'Templates', zh: '编排模板' },
@@ -926,6 +938,14 @@ export const messages = {
     en: 'Subtasks move with the task.',
     zh: '分配项目时会一并移动子任务。',
   },
+  assignedTaskFolder: {
+    en: 'Follow-ups and reruns will use the original folder. Files will stay there.',
+    zh: '归入项目后，续聊和重跑仍使用原执行目录，文件不会移入项目。',
+  },
+  assignedSubtaskFolders: {
+    en: 'Subtasks that have already run will keep their own folders.',
+    zh: '已执行的子任务会沿用各自的原执行目录。',
+  },
   currentProject: { en: 'Current project · {projectTitle}', zh: '当前所属项目 · {projectTitle}' },
   currentParentTaskParent: { en: 'Current parent task · {parent}', zh: '当前父任务 · {parent}' },
   availableInProjecttitle: { en: 'Available in · {projectTitle}', zh: '可选范围 · {projectTitle}' },
@@ -1269,9 +1289,24 @@ export const messages = {
   relatedMaterials: { en: 'Related materials', zh: '相关资料' },
   artifactLinkOrPath: { en: 'Artifact link or path', zh: '产物链接或路径' },
   artifactPathPlaceholder: {
-    en: 'Link or file path within the project',
-    zh: '链接或项目内文件路径',
+    en: 'HTTPS link or path in the working folder',
+    zh: 'HTTPS 链接或工作目录内的文件路径',
   },
+  deliveryPathHint: {
+    en: 'For files in the delivery folder, paste the absolute path.',
+    zh: '添加本轮交付目录中的文件时，请粘贴绝对路径。',
+  },
+  artifactNeedsFolder: {
+    en: 'To add a file, run the task or link a project folder first. You can add an HTTPS link now.',
+    zh: '添加文件前请先执行任务或关联项目目录。现在可以添加 HTTPS 链接。',
+  },
+  artifactFolderMismatch: {
+    en: 'The working folder differs from the project folder. Relative paths start in the working folder. Check the source file.',
+    zh: '工作目录与项目目录不同。相对路径从工作目录查找，请核对来源文件。',
+  },
+  artifactSource: { en: 'Source file', zh: '来源文件' },
+  checkArtifactSource: { en: 'Check source', zh: '核对来源' },
+  confirmArtifact: { en: 'Confirm and add', zh: '确认添加' },
   back: { en: 'Back', zh: '返回' },
   addArtifact: { en: 'Add artifact', zh: '添加产物' },
   projectMaterialsAndResults: { en: 'Project materials and results', zh: '项目资料与成果' },
@@ -1282,21 +1317,9 @@ export const messages = {
     zh: '查看 {title} v{deliveryVersion}',
   },
   adopted: { en: 'Adopted', zh: '已采纳' },
-  reworkLocations: {
-    en: 'Check these locations from earlier deliveries in this session and stay within existing permissions.\n\n{locations}',
-    zh: '请核对原会话中交付过的位置，只在已授权范围内操作。\n\n{locations}',
-  },
   draftFeedbackHint: {
     en: 'Draft feedback in the original session',
     zh: '在原执行会话中起草修改意见',
-  },
-  reworkRequest: {
-    en: 'Please revise the delivery{version} for “{title}”.',
-    zh: '请修改「{title}」的交付{version}。',
-  },
-  reworkFeedback: {
-    en: 'These items did not meet requirements v{planVersion}.\n\n{feedback}',
-    zh: '以下是按要求 v{planVersion} 核对后退回的项目。\n\n{feedback}',
   },
   changesNeeded: { en: 'Changes needed:', zh: '需要调整的内容：' },
   addReworkFeedback: {
@@ -1332,7 +1355,7 @@ export const messages = {
   linesRemoved: { en: 'Lines removed: {removed}', zh: '删除 {removed} 行' },
   openVDeliveryversion: { en: 'Open v{deliveryVersion}', zh: '打开 v{deliveryVersion}' },
   versionActions: { en: 'Version actions', zh: '版本操作' },
-  saveACopyToTheProject: { en: 'Save a copy to the project', zh: '另存此版到项目' },
+  saveVersionBesideOriginal: { en: 'Save a copy beside the original', zh: '另存此版到原件目录' },
   savedAs: { en: 'Saved as', zh: '已另存为' },
   loadingFileChanges: { en: 'Loading file changes…', zh: '正在读取文件差异…' },
   thisFileIsEmpty: { en: 'This file is empty.', zh: '文件为空。' },
@@ -1553,7 +1576,6 @@ export const messages = {
     en: 'Being is set to Ask every time. This choice cannot grant more access.',
     zh: 'Being 当前为「每次询问」，此设置无法放宽权限。',
   },
-  agentDefaultPolicy: { en: 'Default policy', zh: '默认策略' },
   localExecutors: { en: 'Defaults', zh: '默认设置' },
   runningDiagnostics: { en: 'Running diagnostics…', zh: '正在诊断…' },
   runDiagnosticsAgain: { en: 'Refresh', zh: '刷新' },

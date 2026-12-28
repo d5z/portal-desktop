@@ -37,7 +37,7 @@ export function serviceLabel(directory: string) {
   return `town.beings.portal-desktop.portal.${hash(path.resolve(directory))}`;
 }
 
-// Bind a queued Skydive launch to its account even when two logins share an endpoint.
+// Bind a queued beingdive launch to its account even when two logins share an endpoint.
 export function deliveryScope(connection: Connection) {
   if (connection.homeAccountId)
     return chatCacheScope(connection.endpoint, {

@@ -25,12 +25,12 @@ try {
   const resources = await app.evaluate(() => process.resourcesPath);
   if (['darwin', 'win32'].includes(process.platform)) {
     const mac = process.platform === 'darwin';
-    const skydive = path.join(resources, mac ? 'being-skydive.app/Contents' : 'being-skydive');
+    const skydive = path.join(resources, mac ? 'beingdive.app/Contents' : 'beingdive');
     const notices = path.join(skydive, mac ? 'Resources' : '_internal', 'notices');
     assert.match(await readFile(path.join(notices, 'UPSTREAM.txt'), 'utf8'),
       /github\.com\/wpyNJU\/being-computer-use\/tree\/[0-9a-f]{40}/);
     assert.match(await readFile(path.join(notices, 'Silero-VAD-LICENSE.txt'), 'utf8'), /Silero Team/);
-    const executable = path.join(skydive, mac ? 'MacOS/being-skydive' : 'being-skydive.exe');
+    const executable = path.join(skydive, mac ? 'MacOS/beingdive' : 'beingdive.exe');
     const options = {
       timeout: 60000,
       env: { ...process.env, HOME: profile, APPDATA: profile, LOCALAPPDATA: profile, QT_QPA_PLATFORM: 'offscreen' },

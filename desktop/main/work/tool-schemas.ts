@@ -156,7 +156,7 @@ const fields = {
     description:
       'Run in a managed task folder when the project only groups tasks. Incompatible with isolated.',
   },
-  stage,
+  stage: choice(...Object.keys(workStages).filter((name) => name !== 'delivery_failed')),
   priority,
   labels: { ...array(label), maxItems: 20 },
   dueDate,
@@ -284,7 +284,12 @@ export const toolInputs: Record<string, ReturnType<typeof object> & SchemaObject
   artifact: object(
     {
       item_id,
-      value: { ...nonblank, maxLength: 2048, description: 'Project file path or URL.' },
+      value: {
+        ...nonblank,
+        maxLength: 2048,
+        description:
+          'HTTPS link or working folder file. Use an absolute path if the project folder differs.',
+      },
       result_id: resultId,
     },
     'item_id',
@@ -439,6 +444,7 @@ export const toolInputs: Record<string, ReturnType<typeof object> & SchemaObject
   'read-deliveries': object({ item_id, cursor }),
   'read-item-deliveries': itemPage,
   'read-delivery': object({ result_id: resultId, cursor }, 'result_id'),
+  'retry-archive': object({ item_id, resultId }, 'item_id', 'resultId'),
   'review-start': object(review, 'item_id', 'resultId', 'expectedVersion'),
   'review-criterion': object(
     {

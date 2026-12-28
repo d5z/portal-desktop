@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import type { SceneTask } from '../../../shared/subagent/tasks';
 import {
   workCompletion,
-  workStages,
   type WorkStage,
   type WorkAttentionEntry,
   type WorkItem,
@@ -12,6 +11,7 @@ import {
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { WorkModel } from '../models/work';
 import {
+  canMoveTaskStage,
   canSetTaskParent,
   showTaskField,
   taskGroupChange,
@@ -22,7 +22,12 @@ import {
 import { WorkChoiceList, WorkPopover } from '../components/picker';
 import { WorkPriorityMark, WorkStageMark } from './stage-mark';
 import { WorkParentMove } from './subtasks';
-import { WorkTaskRow, type WorkTaskMenu, type WorkTaskMenuAction } from './task-row';
+import {
+  WorkTaskRow,
+  workStageChoices,
+  type WorkTaskMenu,
+  type WorkTaskMenuAction,
+} from './task-row';
 import { WorkTaskLabelPicker } from './task-labels';
 import { WorkButton, WorkIconButton } from '../components/controls';
 import styles from './task-board.module.scss';
@@ -140,6 +145,8 @@ export function WorkTaskGroups({
     visible.flatMap((group) => group.rows.filter((row) => byId.has(row.id)).map((row) => row.id)),
   );
   const selectedTaskIds = [...checked].filter((id) => matching.has(id));
+  const canMoveSelection = (stage: WorkStage) =>
+    selectedTaskIds.every((id) => canMoveTaskStage(byId.get(id)!, stage));
 
   const focusTask = (id: string) =>
     requestAnimationFrame(() => {
@@ -324,16 +331,18 @@ export function WorkTaskGroups({
               value={batchStage}
               onChange={(event) => setBatchStage(event.target.value as WorkStage)}
             >
-              {Object.entries(workStages).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
+              {workStageChoices
+                .filter(({ value }) => value !== 'delivery_failed')
+                .map(({ value, label }) => (
+                  <option key={value} value={value} disabled={!canMoveSelection(value)}>
+                    {label}
+                  </option>
+                ))}
             </select>
             <WorkButton
               compact
               variant="secondary"
-              disabled={disabled || !selectedTaskIds.length}
+              disabled={disabled || !selectedTaskIds.length || !canMoveSelection(batchStage)}
               onClick={() => applyBatch({ stage: batchStage })}
             >
               {t('applyStatus')}

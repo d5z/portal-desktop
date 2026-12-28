@@ -625,7 +625,7 @@ review: try {
   await chat.getByRole('button',{name:'添加附件和工具',exact:true}).click();
   await chat.getByRole('menuitem',{name:'事项',exact:true}).click();
   assert.equal(await taskComposer.evaluate(el=>el.editor.getMarkdown()),'/work 请安排项目验收');
-  await page.waitForFunction(()=>window.fixtureApp.view==='work' && window.fixtureApp.chatSplitOpen && window.fixtureApp.work.panel==='items');
+  assert.equal(await page.evaluate(()=>window.fixtureApp.view),'chat');
   for (const [index, title] of itemTitles.entries()) {
     await chat.getByRole('button',{name:title,exact:true}).click();
     await page.waitForFunction(id => window.fixtureApp.view==='work' && window.fixtureApp.chatSplitOpen && window.fixtureApp.work.itemId===id, itemIds[index]);
@@ -1065,11 +1065,23 @@ review: try {
   },extraTask);
   await dock.getByRole('button',{name:'任务进度，1 项需要你'}).waitFor();
   await detail.getByRole('region',{name:'需要你处理'}).getByRole('button',{name:'在事项中打开「补写交付说明」'}).waitFor();
-  await application.evaluate(async (_,scene)=>{
+  await assert.rejects(application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;
     await work.context('update '+JSON.stringify({...homeTask,item_id:homeTask.id,stage:'review'}),undefined,scene);
-  },original);
+  },original),/请等派发或执行回执/);
+  await application.evaluate(async (_,item)=>{
+    await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'review'}));
+  },extraTask);
   await detail.getByText('暂无可审核交付').waitFor();
+  await application.evaluate(async ()=>{
+    const {work}=globalThis.fixture;
+    const task=(await work.readTasks()).tasks.find(row=>row.id==='sub_dock_0');
+    task.status='done';
+    task.endedAt=Date.now();
+    work.readDetails=async (_,ids)=>ids.includes(task.id)
+      ? [{taskId:task.id,steps:[{kind:'message',at:task.endedAt,output:'已完成首页。'}]}] : [];
+    await work.collectResults();
+  });
   await application.evaluate(async (_,item)=>{
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'todo'}));
   },extraTask);
@@ -1126,6 +1138,7 @@ review: try {
   await chat.locator('#send-btn').click();
   const interview=chat.getByRole('region',{name:'Being 工作计划'}).last();
   await interview.getByRole('heading',{name:'整理访谈纪要'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.fixtureApp.view),'chat');
   assert.equal(await interview.getByRole('region',{name:'初始任务'}).count(),0);
   await interview.getByRole('button',{name:'编辑任务'}).click();
   await interview.getByLabel('计划标题').fill('访谈摘要');

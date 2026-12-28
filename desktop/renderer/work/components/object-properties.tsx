@@ -19,6 +19,7 @@ import {
 } from './properties';
 import styles from './properties.module.scss';
 import { WorkPriorityMark } from '../tasks/stage-mark';
+import { TaskAssignmentDirectory } from '../tasks/task-directory';
 import { WorkTaskLabelChoices } from '../tasks/task-labels';
 
 const priorities = (Object.keys(workPriorities) as WorkItem['priority'][])
@@ -123,10 +124,11 @@ export function WorkTaskProperties({
       ),
     });
   if (!compact || projectName || columns?.project) {
+    const hasSubtasks = () => items.some((row) => row.parentId === item.id);
     const projectLocked = !!(
       item.parentId ||
       item.workspace ||
-      (item.projectId && (item.runIds.length || items.some((row) => row.parentId === item.id)))
+      (item.projectId && (item.runIds.length || hasSubtasks()))
     );
     fields.push({
       id: 'projectId',
@@ -141,31 +143,37 @@ export function WorkTaskProperties({
       editor:
         projectLocked || !projects.length
           ? undefined
-          : (actions) => (
-              <WorkPropertySelect
-                label={t('parentProject')}
-                search={t('searchProjects')}
-                choices={relationChoices(
-                  [
-                    { value: '', label: t('noProject') },
-                    ...projects.map((row) => ({
-                      value: row.id,
-                      label: row.name,
-                      detail: row.directory || undefined,
-                    })),
-                  ],
-                  'project',
-                )}
-                value={item.projectId}
-                context={
-                  !item.projectId && items.some((row) => row.parentId === item.id)
-                    ? t('subtasksMoveWithTheTask')
-                    : t('currentProject', { projectTitle })
-                }
-                actions={actions}
-                onSave={(projectId) => work.items.updateTaskFields(item, { projectId })}
-              />
-            ),
+          : (actions) => {
+              const moveSubtasks = !item.projectId && hasSubtasks();
+              return (
+                <WorkPropertySelect
+                  label={t('parentProject')}
+                  search={t('searchProjects')}
+                  choices={relationChoices(
+                    [
+                      { value: '', label: t('noProject') },
+                      ...projects.map((row) => ({
+                        value: row.id,
+                        label: row.name,
+                        detail: row.directory || undefined,
+                      })),
+                    ],
+                    'project',
+                  )}
+                  value={item.projectId}
+                  context={
+                    <>
+                      {moveSubtasks
+                        ? t('subtasksMoveWithTheTask')
+                        : t('currentProject', { projectTitle })}
+                      <TaskAssignmentDirectory item={item} hasSubtasks={moveSubtasks} />
+                    </>
+                  }
+                  actions={actions}
+                  onSave={(projectId) => work.items.updateTaskFields(item, { projectId })}
+                />
+              );
+            },
     });
   }
   if (!compact || parentTitle || columns?.parent)

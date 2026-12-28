@@ -17,6 +17,7 @@ import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { deliveryText } from '../hooks/use-delivery-summary';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkDeliveryChecks, WorkDeliveryRow } from './task-delivery';
+import { TaskDirectoryRow } from './task-directory';
 import { RequirementReading } from './task-requirements';
 import type { WorkTaskOperation } from './types';
 import styles from '../work.module.scss';
@@ -30,6 +31,8 @@ export function WorkTaskReview({
   currentDelivery,
   accepted,
   pending,
+  canRetryArchive,
+  copyDirectory,
   automaticReview,
   latestSummary,
   summaryNotice,
@@ -45,6 +48,8 @@ export function WorkTaskReview({
   currentDelivery?: WorkExecutionVersion;
   accepted: boolean;
   pending: boolean;
+  canRetryArchive: boolean;
+  copyDirectory: (directory: string) => void;
   automaticReview: boolean;
   latestSummary: string;
   summaryNotice?: string;
@@ -126,6 +131,31 @@ export function WorkTaskReview({
         </header>
       )}
       <div className={styles.latestDelivery}>
+        {run.deliveryError && (
+          <section
+            className={detailStyles.taskDecision}
+            data-archive-failure=""
+            aria-label={t('archiveFailed')}
+          >
+            <h3>{t('archiveFailed')}</h3>
+            <p role="status">
+              <WorkIcon name="error" width="14" height="14" />
+              {run.deliveryError}
+            </p>
+            {canRetryArchive && <p>{t('retryArchiveHint')}</p>}
+          </section>
+        )}
+        {run.deliveryDirectory && (
+          <dl className={styles.routeFacts}>
+            <TaskDirectoryRow
+              delivery
+              label={t('deliveryDirectory')}
+              directory={run.deliveryDirectory}
+              copyLabel={t('copyDeliveryDirectory')}
+              copyDirectory={copyDirectory}
+            />
+          </dl>
+        )}
         <WorkDeliveryRow
           current
           historical={run !== currentDelivery}
@@ -257,12 +287,21 @@ export function WorkTaskReview({
           editable={pending}
           discuss={pending && !automaticReview && discuss}
           draftRework={
-            deliveryThread?.tasks.at(-1)?.status === 'done'
+            (pending || canRetryArchive) && deliveryThread?.tasks.at(-1)?.status === 'done'
               ? (message) => draftRework(deliveryThread.id, message)
               : undefined
           }
         >
-          {automaticReview && !decision && acceptDelivery ? (
+          {canRetryArchive ? (
+            <WorkButton
+              variant="primary"
+              icon="refresh"
+              disabled={busy}
+              onClick={() => void perform(() => work.items.retryArchive(item.id, run.resultId))}
+            >
+              {t('retryArchive')}
+            </WorkButton>
+          ) : automaticReview && !decision && acceptDelivery ? (
             <details>
               <summary className={styles.detailDisclosure}>{t('manualAcceptance')}</summary>
               {acceptDelivery}

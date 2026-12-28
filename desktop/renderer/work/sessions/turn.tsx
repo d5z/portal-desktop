@@ -1,4 +1,3 @@
-import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -15,6 +14,7 @@ import type { PlaceTarget } from '../../shared/lib/navigation';
 import { ChatActivity } from '../../shared/components/chat-activity';
 import type { ActivityEntry, Run } from '../../shared/models/chat-activity';
 import { workStatus } from '../../../shared/work/view';
+import { withoutWorkReceiptInstructions, workReceiptMarker } from '../../../shared/work/prompts';
 import { WorkAttachmentTile } from './attachment';
 import styles from '../work.module.scss';
 
@@ -87,20 +87,31 @@ export const WorkTurn = memo(
           <ChatMessageMarkdown
             sent
             inlineFileLinks
-            content={text}
+            content={withoutWorkReceiptInstructions(text)}
             className={styles.bubble}
             onPlace={onPlace}
           />
         )}
       </div>
     );
+    const hasLegacyReceipt = (text?: string) =>
+      !!text && withoutWorkReceiptInstructions(text) !== text;
+    const legacyReceipt =
+      hasLegacyReceipt(task.userMessage || task.brief) ||
+      steps.some((step) => step.kind === 'started' && hasLegacyReceipt(step.input));
+    const messageText = (step: SubagentStep) => {
+      const text = cleanContent(step.output || '');
+      return legacyReceipt && step.kind === 'message'
+        ? text.replace(workReceiptMarker, '').trimEnd()
+        : text;
+    };
     const isProgressText = (step: SubagentStep, index: number) =>
       !codex && step.kind === 'message' && (active || index < lastToolIndex);
     let lastTrace = -1;
     let pendingTool: ActivityEntry | undefined;
     const trace = steps.map((step, index): ActivityEntry | undefined => {
       if (step.kind === 'thinking' || isProgressText(step, index)) {
-        const text = cleanContent(step.output || '');
+        const text = messageText(step);
         if (!text) return undefined;
         lastTrace = index;
         return { type: 'think', id: step.itemId, text };
@@ -182,7 +193,7 @@ export const WorkTurn = memo(
           entries.push(entry);
           continue;
         }
-        const reply = step.kind === 'message' ? cleanContent(step.output || '') : '';
+        const reply = step.kind === 'message' ? messageText(step) : '';
         if (!reply && step.kind !== 'started') continue;
         if (entries.length) {
           messages.push(
@@ -227,7 +238,7 @@ export const WorkTurn = memo(
       );
       steps.forEach((step, index) => {
         if (step.kind !== 'message' || isProgressText(step, index)) return;
-        const reply = cleanContent(step.output || '');
+        const reply = messageText(step);
         if (reply)
           messages.push(
             <ChatMessageMarkdown
@@ -277,7 +288,6 @@ export const WorkTurn = memo(
             className={codex ? styles.codexHistory : styles.assistantMessage}
             aria-label={codex ? undefined : t('subagentMessage')}
           >
-            {task.runPolicy && <WorkRunPolicyDetails policy={task.runPolicy} />}
             {messages}
             {notice}
           </div>

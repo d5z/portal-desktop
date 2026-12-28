@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { unresolvedToolDenial } from '../agent-bridge/denial';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import {
+  hasWorkChoices,
   workAwaitingContinuation,
-  workInputs,
   workLatestDelivery,
   workRunRoot,
   workRunQuestions,
@@ -17,7 +17,7 @@ import {
   type WorkStage,
 } from '../../shared/work/domain';
 import type { WorkData } from './items';
-import { textInputQuestions, toolInputQuestions } from './input-questions';
+import { toolInputQuestions } from './input-questions';
 
 export function setWorkStage(
   item: WorkItem,
@@ -79,21 +79,9 @@ export function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['ac
   item.activeRun = active;
 }
 
-// i18n-data: Legacy executors can ask for clarification without an outcome marker.
-const noFileEdits =
-  /(?:没有|未)(?:修改|改动|更改)(?:过)?(?:任何)?(?:文件|代码)(?=[\s。！.，,]|$)|\b(?:(?:haven['’]t|have not|didn['’]t|did not) (?:changed?|modif(?:y|ied)|edit(?:ed)?) (?:any )?files?|no (?:files (?:were )?(?:changed|modified)|changes (?:were )?made))\b/i;
-const asksForDetails =
-  /^(?:请(?:先|再|您|你)?(?:补充|提供|明确|说明|告诉我|指出)|(?:please|could you|can you) (?:clarify|specify|provide)\b|(?:具体|需要|要|是|哪|怎么|如何|what|which|where)[^\n。！!]*[?？]$)/i;
-// i18n-data: A standalone denial only counts when the last tool actually failed.
-const deniedOperation =
-  /^(?:(?:拒绝访问|访问被拒绝|操作被拒绝?|权限不足)(?:[，,。]\s*无法(?:完成|执行|继续)(?:操作|任务)?)?|(?:access|permission) denied|operation (?:denied|rejected))[。.]?$/i;
-
-export const workReceiptMarker =
-  /(?:^|\n)[ \t]*`?(WORK_NEEDS_INPUT|WORK_DELIVERED|WORK_PROGRESS)`?$/;
-
-/** Only a closing message can deliver work. Earlier text may just announce a tool call. */
+/** Only use a closing message as the report. Earlier text may just announce a tool call. */
 export function workTurnOutput(
-  task: Pick<SceneTask, 'status' | 'error'>,
+  task: Pick<SceneTask, 'status' | 'error' | 'executor'>,
   steps: SubagentStep[],
 ): Pick<WorkResult, 'summary' | 'needsInput' | 'noOutput' | 'inputQuestions'> {
   if (task.status !== 'done')
@@ -108,101 +96,31 @@ export function workTurnOutput(
     (step) => step.kind === 'message' || step.kind === 'tool' || step.kind === 'tool-result',
   );
   const summary = last?.kind === 'message' && last.phase !== 'commentary' ? last.output || '' : '';
-  if (unresolvedToolDenial(steps, summary))
-    return {
-      noOutput: true,
-      summary: summary.replace(workReceiptMarker, '').trim() || t('noAnswerAfterToolFailure'),
-    };
-  const call = steps.findLast(
-    (step) =>
-      step.kind === 'tool' &&
-      /^(?:ask_question|ask_user_question|AskUserQuestion|request_user_input(?:_async)?)$/.test(
-        step.name || '',
-      ),
-  );
+  const codex = task.executor === 'codex';
+  if (unresolvedToolDenial(steps))
+    return { noOutput: true, summary: summary.trim() || t('noAnswerAfterToolFailure') };
+  const questionTool = codex
+    ? /^request_user_input(?:_async)?$/
+    : /^(?:ask_question|ask_user_question|AskUserQuestion|request_user_input(?:_async)?)$/;
+  const call = steps.findLast((step) => step.kind === 'tool' && questionTool.test(step.name || ''));
   if (call) {
     const reply = steps.findLast(
       (step) => step.kind === 'tool-result' && step.callId === call.callId,
     );
-    if (!reply || reply.failed || !reply.output?.trim()) {
+    if (!reply || (!codex && reply.failed)) {
       const questions = toolInputQuestions(call.input);
+      const showForm = codex ? hasWorkChoices(questions) : questions.length > 0;
       return {
         needsInput: true,
         summary: questions.map((question) => question.prompt).join('\n') || summary,
-        ...(questions.length && { inputQuestions: questions }),
+        ...(showForm && { inputQuestions: questions }),
       };
     }
-  }
-  if (!summary.trim() && task.error) return { noOutput: true, summary: task.error };
-  const terminalTool = steps.findLast((step) => step.kind === 'tool-result');
-  if (terminalTool?.failed) {
-    const text = summary.trim();
-    const marker = workReceiptMarker.exec(text);
-    const report = marker?.[1] === 'WORK_DELIVERED' ? text.slice(0, marker.index).trim() : text;
-    if (!report || deniedOperation.test(report))
-      return { noOutput: true, summary: report || t('noAnswerAfterToolFailure') };
   }
   return { summary };
 }
 
-function clarification(prompt: string) {
-  const choices = textInputQuestions(prompt);
-  if (choices.length) return choices;
-  if (prompt && prompt.length <= 1000) return [{ prompt, options: [] }];
-}
-
-function turnReceipt(
-  previous: WorkExecutionVersion | undefined,
-  result: WorkResult,
-  requireReceipt: boolean,
-) {
-  const summary = result.summary.trim();
-  const receipt = workReceiptMarker.exec(summary);
-  if (receipt) result.summary = summary.slice(0, receipt.index).trimEnd();
-  if (result.needsInput) return 'input';
-  if (result.noOutput) return 'empty';
-  if (receipt?.[1] === 'WORK_PROGRESS') return 'progress';
-  if (receipt?.[1] === 'WORK_NEEDS_INPUT') {
-    result.inputQuestions = clarification(result.summary);
-    return 'input';
-  }
-  if (!result.summary.trim() && !result.files?.length) return 'empty';
-  if (result.deliveryError) return 'input';
-  if (receipt?.[1] === 'WORK_DELIVERED' && result.summary) return 'delivery';
-  if (!result.files?.length && summary.includes('\n')) {
-    const questions = textInputQuestions(summary, true);
-    if (questions.length) {
-      result.inputQuestions = questions;
-      return 'input';
-    }
-  }
-  // A legacy first-turn document can itself start with a question or request.
-  if (!previous && !requireReceipt && (result.files?.length || summary.includes('\n')))
-    return 'delivery';
-
-  let hasNewFile = false;
-  for (const file of result.files ?? []) {
-    const old = previous?.files?.find((entry) => entry.source === file.source);
-    if (!old) hasNewFile = true;
-    else if (old.sha256 !== file.sha256) return 'delivery';
-  }
-  // A link to a different file may just illustrate the executor's question.
-  if (asksForDetails.test(summary)) {
-    result.inputQuestions = clarification(summary);
-    return 'input';
-  }
-  if (previous && noFileEdits.test(summary)) return 'input';
-  if (result.files?.length) return hasNewFile ? 'delivery' : 'input';
-  // Ordinary follow-ups can still deliver a revised text without a protocol marker.
-  return requireReceipt ? 'input' : 'delivery';
-}
-
-export function recordWorkExecution(
-  item: WorkItem,
-  result: WorkResult,
-  request?: string,
-  submittedAt?: number,
-) {
+export function recordWorkExecution(item: WorkItem, result: WorkResult, submittedAt?: number) {
   const executions = (item.executions ??= []);
   let run = executions.find((row) => row.resultId === result.id);
   if (!run) {
@@ -218,6 +136,7 @@ export function recordWorkExecution(
     run = {
       submittedAt,
       resultId: result.id,
+      deliveryDirectory: result.deliveryDirectory,
       taskId: result.taskId,
       status: result.status,
       runPolicy: result.runPolicy,
@@ -234,36 +153,37 @@ export function recordWorkExecution(
     }
     // Classify once. A replay may arrive after the handoff has been replaced.
     if (result.status === 'done') {
-      const review = isReviewRun(item, result.taskId);
-      const previous = review ? undefined : workLatestDelivery(item);
       const questions = workRunQuestions(item).filter((q) => q.resume?.taskId === result.taskId);
       if (questions.some((question) => question.status !== 'answered')) {
         result.needsInput = true;
         delete result.noOutput;
       }
-      const requireReceipt =
-        !review &&
-        ((request?.includes('WORK_DELIVERED') && request.includes('WORK_NEEDS_INPUT')) ||
-          (!!previous && questions.length > 0));
-      const outcome = turnReceipt(previous, result, requireReceipt);
-      if (outcome === 'input') run.needsInput = true;
-      else if (outcome === 'progress') run.progressOnly = true;
-      else if (outcome === 'empty') run.noOutput = true;
-      else if (!review) run.deliveryVersion = (previous?.deliveryVersion ?? 0) + 1;
+      if (result.needsInput) run.needsInput = true;
+      else if (result.noOutput) run.noOutput = true;
+      else if (result.progressOnly) run.progressOnly = true;
+      else if (result.deliveryError) run.deliveryError = result.deliveryError;
+      else if (!isReviewRun(item, result.taskId))
+        run.deliveryVersion = (workLatestDelivery(item)?.deliveryVersion ?? 0) + 1;
     }
     if (run.deliveryVersion && result.files?.length) run.files = result.files;
     executions.push(run);
   } else {
     run.planVersion ??= result.planVersion;
     run.goalRevision ??= result.goalRevision;
+    run.deliveryDirectory ??= result.deliveryDirectory;
   }
   if (workAwaitingContinuation(run)) {
+    delete result.deliveryError;
     if (run.needsInput) result.needsInput = true;
     else if (run.progressOnly) result.progressOnly = true;
     else result.noOutput = true;
     delete result.files;
+  } else if (run.deliveryError) {
+    result.deliveryError = run.deliveryError;
+    delete result.files;
   } else if (run.deliveryVersion) {
     // A replay cannot replace the file list bound to an existing result ID.
+    delete result.deliveryError;
     result.files = run.files;
     result.deliveryVersion = run.deliveryVersion;
   }
@@ -313,6 +233,7 @@ export function supplementWorkDelivery(
     summary: result.summary,
     title: result.title,
     workdir: result.workdir,
+    deliveryDirectory: result.deliveryDirectory,
     archivedWorkdir: result.archivedWorkdir,
     read: true,
     deferCallback: true,
@@ -340,46 +261,18 @@ export function queueBlocker(
   });
 }
 
-/** Mutate the current WorkItems transaction. Project lookup and publication stay with WorkNetwork. */
-export function applyWorkOutcome(
-  data: WorkData,
-  result: WorkResult | undefined,
-  item: WorkItem | undefined,
-  review?: { worker: WorkExecutionVersion; goalId?: string },
-) {
-  // Standalone sessions have no item on which to record an execution.
-  if (!item && result?.status === 'done' && !result.noOutput && !result.needsInput) {
-    const summary = result.summary.trim();
-    const receipt = workReceiptMarker.exec(summary);
-    if (receipt?.[1] === 'WORK_NEEDS_INPUT') {
-      result.summary = summary.slice(0, receipt.index).trimEnd();
-      result.needsInput = true;
-      result.inputQuestions = clarification(result.summary);
-    }
-  }
+export function applyWorkOutcome(data: WorkData, result: WorkResult | undefined, item?: WorkItem) {
   const waitingForContinuation =
     result?.status === 'done' && !!item && workRunQuestions(item).length > 0;
-  let stage: WorkStage = !result
+  const stage: WorkStage = !result
     ? 'in_progress'
     : result.status === 'done' && !workAwaitingContinuation(result) && !waitingForContinuation
-      ? 'review'
+      ? result.deliveryError
+        ? 'delivery_failed'
+        : 'review'
       : result.status === 'cancelled'
         ? 'cancelled'
         : 'blocked';
-  if (stage === 'review' && review && result && item && !item.handoff?.requireHumanAcceptance) {
-    const { worker, goalId } = review;
-    const goal = data.goals?.find((row) => row.id === goalId);
-    if (worker.goalRevision?.goalId === goalId && worker.goalRevision?.version === goal?.version) {
-      const verdict = result.summary.trim().split('\n').at(-1)?.trim();
-      if (
-        verdict === 'WORK_REVIEW_PASS ' + worker.resultId &&
-        !worker.reviews?.some((check) => check.verdict !== 'pass') &&
-        !workInputs(item, worker.taskId, data.items).some((input) => input.changed)
-      )
-        stage = 'done';
-      if (verdict === 'WORK_REVIEW_REVISE ' + worker.resultId) stage = 'blocked';
-    }
-  }
   if (item) {
     if (
       stage === 'review' &&
@@ -392,7 +285,7 @@ export function applyWorkOutcome(
       item.handoff.status = 'armed';
       delete item.handoff.runId;
     }
-    setWorkStage(item, stage, stage === 'done' ? review?.worker : undefined);
+    setWorkStage(item, stage);
   }
   if (data.blockers)
     data.blockers = data.blockers.filter(
@@ -412,8 +305,6 @@ export function applyWorkOutcome(
       result.deferCallback = true;
       return;
     }
-    // Only a revision verdict sends work back to its author. Finish an incomplete review in place.
-    const retryWorker = workAwaitingContinuation(result) ? undefined : review?.worker;
     const fallback = {
       budget_exhausted: t('runBudgetExhausted'),
       timeout: t('runTimedOut'),
@@ -424,23 +315,21 @@ export function applyWorkOutcome(
       data,
       {
         itemId: item?.id,
-        taskId: retryWorker?.taskId || result.taskId,
+        taskId: result.taskId,
         title: item?.title || result.title,
-        executor: retryWorker?.executor || result.executor,
+        executor: result.executor,
         sceneId: result.sceneId,
-        reason:
-          result.deliveryError ??
-          (result.progressOnly
-            ? t('progressOnly', { message: result.summary.trim() }).trim()
-            : result.needsInput
-              ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
-              : result.summary.trim() ||
-                (result.noOutput
-                  ? t('noFinalOutput')
-                  : fallback[result.status as keyof typeof fallback])),
+        reason: result.progressOnly
+          ? t('progressOnly', { message: result.summary.trim() }).trim()
+          : result.needsInput
+            ? t('reworkNeedsInput', { message: result.summary.trim() }).trim()
+            : result.summary.trim() ||
+              (result.noOutput
+                ? t('noFinalOutput')
+                : fallback[result.status as keyof typeof fallback]),
         needsInput: result.needsInput,
       },
-      result.needsInput && !result.deliveryError ? result.inputQuestions : undefined,
+      result.needsInput ? result.inputQuestions : undefined,
     );
   }
 }

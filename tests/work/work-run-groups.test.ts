@@ -1,5 +1,11 @@
+import { withoutWorkOutputDirectory } from '../../desktop/shared/work/prompts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { workTaskProgress } from '../../desktop/renderer/chat/models/work-progress';
+import type { WorkSceneProgress } from '../../desktop/shared/work/split';
+import { taskStageChoices } from '../../desktop/renderer/work/tasks/task-row';
+import { ApprovalDialogs } from '../../desktop/main/chat/approval-dialogs';
+import { workItemSignal } from '../../desktop/shared/work/domain';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { workRunGroupSummary } from '../../desktop/main/work/run-groups';
 import { t } from '../../desktop/renderer/locales/work';
@@ -29,6 +35,7 @@ async function dispatch(f: Fixture, executor = 'internal') {
   const send = (id = root) => f.api('subagent/tasks/' + id + '/messages', { message: 'Continue' });
   return {
     a,
+    b,
     parent,
     root,
     get,
@@ -56,19 +63,17 @@ function member(run: WorkRunGroupView['runs'][number], item: WorkItem, ...destin
 }
 
 it.each([
-  ['progress_only', 'Working\nWORK_PROGRESS', 'continue_run', 'parallelAwaitingContinuation'],
-  ['needs_input', 'Choose a format\nWORK_NEEDS_INPUT', 'answer_executor', 'awaitingReply'],
-  ['no_output', '', 'inspect_blocker', 'noFinalOutput'],
+  ['needs_input', 'answer_executor', 'awaitingReply'],
+  ['no_output', 'inspect_blocker', 'noFinalOutput'],
 ] as const)(
-  'tracks Pi %s through a follow-up, delivery and restart',
-  async (flag, text, kind, label) => {
+  'tracks Pi %s through a group follow-up, delivery and restart',
+  async (flag, kind, label) => {
     const f = await createDeliveryFixture();
     const { a, parent, get, replay, root, send, finishOther } = await dispatch(f);
     await finishOther();
-    await f.finish(
-      text,
-      f.tasks.find((task) => task.id === root),
-    );
+    const task = f.tasks.find((task) => task.id === root)!;
+    if (flag === 'needs_input') await f.ask('Choose a format', ['HTML', 'PDF'], task);
+    else await f.deny(task);
     const initial = await get();
     expect(initial).toMatchObject({ status: 'attention', attention: true });
     const first = initial.runs[0];
@@ -102,7 +107,7 @@ it.each([
     expect(member(running.runs[0], await f.get(a), root, continued)).toContain(t('running'));
     f.reopen();
     expect(await get()).toEqual(running);
-    await f.finish('First delivered\nWORK_DELIVERED');
+    await f.finish('First delivered');
     const delivered = await get();
     expect(delivered).toMatchObject({ status: 'done', attention: false });
     expect(delivered.runs[0]).toMatchObject({
@@ -131,16 +136,40 @@ it.each([
     ).toMatchObject(delivered);
     await send(continued);
     expect(await get()).toEqual(delivered);
-    await f.finish('Another question\nWORK_NEEDS_INPUT');
+    await f.ask('Another question', ['Yes', 'No']);
     expect(await get()).toEqual(delivered);
+  },
+);
+
+it.each(['Working\nWORK_PROGRESS', 'Which format?\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT', ''])(
+  'closes the Pi group on native completion with output %j',
+  async (output) => {
+    const f = await createDeliveryFixture();
+    const { a, get, root, finishOther } = await dispatch(f);
+    await finishOther();
+    await f.finish(
+      output,
+      f.tasks.find((task) => task.id === root),
+    );
+    expect(await get()).toMatchObject({
+      status: 'done',
+      attention: false,
+      runs: [
+        { run_id: root, status: 'done', delivery_version: 1 },
+        { status: 'done', delivery_version: 1 },
+      ],
+    });
+    expect((await f.get(a)).stage).toBe('review');
+    expect(await f.api('work/blockers')).toEqual([]);
   },
 );
 
 it('keeps the group running while another member needs an answer and scopes the question to its task', async () => {
   const f = await createDeliveryFixture();
   const { a, get, root } = await dispatch(f);
-  await f.finish(
-    'Choose a format\nWORK_NEEDS_INPUT',
+  await f.ask(
+    'Choose a format',
+    ['HTML', 'PDF'],
     f.tasks.find((task) => task.id === root),
   );
   const { id } = await f.api('work/items/' + a.id + '/questions', {
@@ -204,7 +233,16 @@ it('selects the expected native turn when a single session resumes and pins its 
   ]);
   f.network.bridge = bridge;
   onTestFinished(() => bridge.close());
-  async function finish(output: string) {
+  function ask(prompt: string, options: string[]) {
+    turns.at(-1)!.steps.push({
+      kind: 'tool',
+      name: 'request_user_input_async',
+      callId: 'question',
+      input: JSON.stringify({ questions: [{ prompt, options }] }),
+      at: Date.now(),
+    });
+  }
+  async function finish(output?: string) {
     const turn = turns.at(-1)!;
     const endedAt = Date.now();
     Object.assign(turn.task, { status: 'done', endedAt });
@@ -214,19 +252,23 @@ it('selects the expected native turn when a single session resumes and pins its 
       activeTurnId: undefined,
       latestTurnId: turn.task.id,
     });
-    turn.steps.push({ kind: 'message', output, at: endedAt });
+    if (output !== undefined) turn.steps.push({ kind: 'message', output, at: endedAt });
     bridge.invalidate();
     await f.network.collectResults();
   }
   const { get, a, send, finishOther } = await dispatch(f, 'codex');
   await finishOther();
-  await finish('Checking\nWORK_PROGRESS');
+  ask('Which format?', ['TXT', 'HTML']);
+  await finish();
   expect((await get()).runs[0]).toMatchObject({
     run_id: id,
     result_id: id + ':turn1',
-    progress_only: true,
+    needs_input: true,
+    attention: { kind: 'answer_executor' },
   });
-  await send();
+  const [question] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: question.id, action: 'retry', answers: ['HTML'] });
+  expect(withoutWorkOutputDirectory(turns[1].steps[0].input!)).toBe('HTML');
   const active = await get();
   expect(active).toMatchObject({ status: 'running', attention: false });
   expect(active.runs[0]).toMatchObject({ run_id: id, expected_turn_id: id + ':turn2' });
@@ -234,17 +276,23 @@ it('selects the expected native turn when a single session resumes and pins its 
   expect(member(active.runs[0], await f.get(a), id, id + ':turn2')).toContain(t('running'));
   f.reopen().bridge = bridge;
   expect(await get()).toEqual(active);
-  await finish('Ready\nWORK_DELIVERED');
+  await finish('Checking\nWORK_PROGRESS');
   const pinned = await get();
   expect(pinned).toMatchObject({ status: 'done', attention: false });
-  expect(pinned.runs[0]).toMatchObject({ result_id: id + ':turn2', delivery_version: 1 });
+  expect(pinned.runs[0]).toMatchObject({
+    result_id: id + ':turn2',
+    delivery_version: 1,
+    output: 'Checking\nWORK_PROGRESS',
+  });
   await send();
   await finish('Revised\nWORK_DELIVERED');
   expect((await f.get(a)).executions?.at(-1)?.deliveryVersion).toBe(2);
   expect(await get()).toEqual(pinned);
   await send();
-  await finish('Which version?\nA. First\nB. Revised\nWORK_NEEDS_INPUT');
+  ask('Which version?', ['First', 'Revised']);
+  await finish('Ready\nWORK_DELIVERED');
   const [issue] = await f.api('work/blockers');
+  expect(issue.inputRequest.questions[0].options).toEqual(['First', 'Revised']);
   const reply = { id: issue.id, action: 'retry', answers: ['Revised'] };
   tasks[0].latestTurnId = id + ':outside';
   bridge.invalidate();
@@ -254,7 +302,7 @@ it('selects the expected native turn when a single session resumes and pins its 
   bridge.invalidate();
   await f.api('work/blockers', reply);
   expect(turns).toHaveLength(5);
-  expect(turns.at(-1)?.steps[0].input).toMatch(/^Revised\n\n/);
+  expect(withoutWorkOutputDirectory(turns.at(-1)!.steps[0].input!)).toBe('Revised');
   expect(await get()).toEqual(pinned);
 });
 
@@ -306,4 +354,107 @@ it('ignores late Pi receipts, a new dispatch and questions unrelated to the canc
   });
   child.questions = [{ id: 'new', prompt: 'Unrelated', options: [], status: 'open' }];
   expect(view()).toEqual(pinned);
+});
+
+it('shows every Pi approval in its own group member and keeps both runs attached until settlement', async () => {
+  const f = await createDeliveryFixture({ workChecks: true });
+  const { a, b, get, root } = await dispatch(f);
+  const dialogs = new ApprovalDialogs(
+    () => {},
+    undefined,
+    () => 'fixture',
+  );
+  f.network.approvalWaitSince = (endpoint, task) => dialogs.taskWaitSince(endpoint, task);
+  const [first, second] = (await get()).runs;
+  const ask = (taskId: string) =>
+    dialogs.request({
+      taskId,
+      title: 'File',
+      message: 'Write',
+      detail: 'report.txt',
+      signal: new AbortController().signal,
+    });
+  const one = ask(root);
+  const two = ask(second.run_id!);
+  expect(dialogs.taskWaitSince('other', root)).toBeUndefined();
+  await f.network.collectResults();
+  await f.network.collectResults();
+  const pending = await get();
+  expect(pending).toMatchObject({ status: 'running', attention: true });
+  for (const [index, row] of pending.runs.entries()) {
+    expect(row).toMatchObject({ check_kind: 'approval', attention: { kind: 'check_run' } });
+    const item = await f.get(index === 0 ? a : b);
+    expect(member(row, item, row.run_id!, row.run_id!)).toContain('等待审批');
+    expect(workItemSignal(item, [item])?.label).toBe('等待审批');
+  }
+  const progress: WorkSceneProgress = await f.api('work/progress');
+  const target = progress.targets.find((item) => item.id === a.id)!;
+  expect(workTaskProgress(target)).toMatchObject({ signal: 'waiting', status: '等待审批' });
+  const locked = (await f.network.snapshot()).items!.find((item) => item.id === a.id)!;
+  expect(taskStageChoices(locked).map((option) => option.value)).toEqual(['in_progress']);
+  expect(f.checks.map((row) => row.kind)).toEqual(['approval', 'approval']);
+  expect((await f.request('work/items/' + a.id, { stage: 'review' }, 'PATCH')).status).toBe(409);
+  expect(
+    (await f.request('work/items/order', { id: a.id, before: '', stage: 'blocked' })).status,
+  ).toBe(409);
+  expect(
+    (await f.request('work/items/batch', { ids: [first.item_id, second.item_id], stage: 'todo' }))
+      .status,
+  ).toBe(409);
+  dialogs.answer(dialogs.current()!.id, true);
+  expect(await one).toBe(true);
+  await f.network.collectResults();
+  const next = await get();
+  expect(next.runs[0].attention).toBeUndefined();
+  expect(next.runs[1].check_kind).toBe('approval');
+  dialogs.answer(dialogs.current()!.id, false);
+  expect(await two).toBe(false);
+  await f.deny(f.tasks.find((task) => task.id === second.run_id)!);
+  await f.finish(
+    'Done',
+    f.tasks.find((task) => task.id === root),
+  );
+  const settled = await get();
+  expect(settled).toMatchObject({ status: 'attention', attention: true });
+  expect(settled.runs[0].delivery_version).toBe(1);
+  const unlocked = (await f.network.snapshot()).items!.find((item) => item.id === a.id)!;
+  expect(taskStageChoices(unlocked).some((option) => option.value === 'done')).toBe(true);
+  expect(settled.runs[1]).toMatchObject({
+    no_output: true,
+    attention: { kind: 'inspect_blocker' },
+  });
+  expect(settled.runs[1].delivery_version).toBeUndefined();
+  expect(f.tasks).toHaveLength(2);
+});
+
+it('identifies a failed archive by its native result in the group and task views', async () => {
+  const f = await createDeliveryFixture();
+  const child = { ...(await f.make('Report')), executor: 'codex' };
+  const taskId = 'agent_codex_session';
+  const resultId = taskId + ':turn2';
+  child.runIds = [taskId];
+  child.stage = 'delivery_failed';
+  child.executions = [
+    {
+      taskId,
+      resultId,
+      status: 'done',
+      executor: 'codex',
+      at: 2,
+      deliveryError: 'Missing report.md',
+    },
+  ];
+  const group = workRunGroupSummary(
+    { items: [child], results: [], pending: [], since: 0 },
+    'parent',
+    { id: 'pair', launchId: 'dispatch', sceneId: f.scene, runs: [{ itemId: child.id }] },
+    false,
+    () => ({ status: 'started', task_id: taskId }),
+  );
+  expect(group.runs[0]).toMatchObject({
+    status: 'done',
+    result_id: resultId,
+    attention: { kind: 'check_delivery', id: resultId, reason: 'Missing report.md' },
+  });
+  expect(member(group.runs[0], child, child.id)).toContain('交付归档失败');
 });

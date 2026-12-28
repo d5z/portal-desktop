@@ -20,6 +20,7 @@ import { AgentError, agentTaskId } from './protocol';
 import {
   cliAttachments,
   cliPrompt,
+  matchesCliPrompt,
   stageCliFiles,
   verifyReplayFiles,
   type CliFile,
@@ -72,7 +73,12 @@ type Session = {
   turns: NonNullable<SubagentTaskDetail['turns']>;
   files?: Record<string, CliFile[]>;
 };
-type ActiveRun = { session?: Session; stop?: () => void; done?: Promise<void> };
+type ActiveRun = {
+  session?: Session;
+  stop?: () => void;
+  stopReason?: 'cancelled' | 'interrupted';
+  done?: Promise<void>;
+};
 
 function accessible(program: string, mode: number) {
   return access(program, mode).then(
@@ -465,7 +471,7 @@ export class GeminiAdapter implements AgentAdapter {
       const matched = session.turns.findIndex(
         ({ task }, position) =>
           position >= next &&
-          cliPrompt(task.userMessage ?? '', session.files?.[task.id] ?? []) === message,
+          matchesCliPrompt(message, task.userMessage ?? '', session.files?.[task.id] ?? []),
       );
       const error = takeAntigravityFailure(steps);
       const answer = steps.findLast((step) => step.kind === 'message');
@@ -606,16 +612,17 @@ export class GeminiAdapter implements AgentAdapter {
         steps[0].attachments = cliAttachments(workdir, files);
       }
       session.turns.push({ task, steps });
-      active.session = session;
       if (directory || isGeminiHistoryId(id))
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
       const recordRun = async () => {
         checkPermission();
         await this.save(id, session);
+        active.session = session;
         discardFiles = undefined;
         await onCreated?.(id);
       };
-      if (!session.model) await recordRun();
+      const confirmSession = ask || !!session.model;
+      if (!confirmSession) await recordRun();
 
       const options = {
         program,
@@ -628,7 +635,7 @@ export class GeminiAdapter implements AgentAdapter {
         onSession: async (nativeId: string) => {
           const changed = session.geminiId !== nativeId;
           session.geminiId = nativeId;
-          if (session.model) await recordRun();
+          if (confirmSession) await recordRun();
           else if (changed) await this.save(id, session);
         },
       };
@@ -649,7 +656,7 @@ export class GeminiAdapter implements AgentAdapter {
                 },
               },
               ask: ask
-                ? async (detail, signal) => {
+                ? async ({ detail, preview }, signal) => {
                     checkPermission();
                     const approved = await this.confirmApproval?.({
                       title: this.name,
@@ -657,6 +664,7 @@ export class GeminiAdapter implements AgentAdapter {
                       taskId: agentTaskId(this.id, id),
                       turnId: task.id,
                       detail,
+                      preview,
                       signal,
                     });
                     checkPermission();
@@ -666,9 +674,13 @@ export class GeminiAdapter implements AgentAdapter {
             })
           : this.startGeminiTurn(options);
       active.stop = transport.stop;
-      if (session.model && 'ready' in transport) await transport.ready;
+      if (confirmSession && 'ready' in transport) await transport.ready;
       active.done = transport.done
         .then(async ({ status, error }) => {
+          if (status === 'cancelled' && active.stopReason === 'interrupted') {
+            status = 'interrupted';
+            error = t('clientExited');
+          }
           const finished = { task: { ...task, status, error, endedAt: Date.now() }, steps };
           const answer = steps.findLast((step) => step.kind === 'message');
           if (answer && status === 'done') answer.phase = 'final_answer';
@@ -822,11 +834,16 @@ export class GeminiAdapter implements AgentAdapter {
 
   async cancel(id: string) {
     const active = this.active.get(id);
-    active?.stop?.();
-    await active?.done;
+    if (!active) return;
+    active.stopReason ??= 'cancelled';
+    active.stop?.();
+    await active.done;
   }
 
   close() {
-    for (const active of this.active.values()) active.stop?.();
+    for (const active of this.active.values()) {
+      active.stopReason ??= 'interrupted';
+      active.stop?.();
+    }
   }
 }

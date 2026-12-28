@@ -10,10 +10,11 @@ it('offers only full access and ask every time, defaulting legacy automatic revi
   expect(permissionChoices.map(c => [c.value, c.title])).toEqual([
     ['full-access', '完全访问'], ['supervised', '每次询问'],
   ]);
-  for (const value of [undefined, 'auto-review', 'read-only', 'supervised']) {
+  for (const value of ['auto-review', 'read-only', 'supervised']) {
     expect(permissionMode(value)).toBe('supervised');
   }
   expect(permissionMode('full-access')).toBe('full-access');
+  expect(permissionMode(undefined)).toBe('full-access');
   const markup = renderToStaticMarkup(createElement(PermissionPicker, {value:'supervised',onChange:()=>{}}));
   expect(markup).toContain('每次询问');
   expect(markup).not.toContain('帮我批准');

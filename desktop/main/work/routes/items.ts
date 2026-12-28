@@ -1,16 +1,24 @@
 import { t } from '../../locales/work';
 import { t as subagentText } from '../../locales/subagent';
-import { rootTaskId } from '../queries/tasks';
+import { awaitingResult, rootTaskId } from '../queries/tasks';
 import { pluginWorkQuestion } from '../plugin-views';
 import { randomUUID } from 'node:crypto';
 import { constants, copyFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
 import { localFileReference } from '../../../shared/files/local';
+import {
+  pendingDelivery,
+  workArtifactFolders,
+  workFileVersionKey,
+} from '../../../shared/work/artifacts';
+import type { WorkArtifactSource } from '../../../shared/work/types';
 import { workRequestId } from '../../../shared/work/location';
 import { normalizeTownDisplay, validTownIdentity } from '../../../shared/town/identity';
 import {
-  workAwaitingContinuation,
+  workDirectoryKey,
+  workDispatchStatus,
+  workRunQuestions,
   beingReviewState,
   workLatestDelivery,
   workReviewExecution,
@@ -24,10 +32,15 @@ import {
   type WorkQuestion,
   type WorkStage,
 } from '../../../shared/work/domain';
-import { directoryProject } from '../../agent-bridge/project-identity';
-import { archiveWorkDelivery, compareWorkFiles, workDeliveryFileLimit } from '../deliveries';
+import {
+  archiveWorkDelivery,
+  archiveWorkResult,
+  compareWorkFiles,
+  inDeliveryScope,
+  workDeliveryFileLimit,
+} from '../deliveries';
 import { AgentError } from '../../agent-bridge/protocol';
-import { queueBlocker, setWorkStage, supplementWorkDelivery } from '../execution';
+import { applyWorkOutcome, queueBlocker, setWorkStage, supplementWorkDelivery } from '../execution';
 import { workSnapshot } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { startItem } from '../runs/dispatch';
@@ -50,13 +63,6 @@ import { saveTask } from './save-task';
 import { readItem } from './read-item';
 import { choiceAnswers, choiceTarget, delegateChoice, isChoiceGrant } from '../delegation';
 import { answerBlocker } from './blockers';
-
-// Only a pending delivery can be revised. After acceptance, attachments are task materials.
-function pendingDelivery(item: WorkItem) {
-  const last = item.executions?.at(-1);
-  if (item.stage === 'review' && last?.status === 'done' && !workAwaitingContinuation(last))
-    return workLatestDelivery(item);
-}
 
 export async function itemRequest(
   ctx: WorkState,
@@ -235,6 +241,52 @@ export async function itemRequest(
   const input = await request.json().catch(() => {
     throw new AgentError(t('submitAValidJsonBody'), 400);
   });
+  if (action === 'retry-archive') {
+    if (typeof input?.resultId !== 'string' || !input.resultId || Object.keys(input).length !== 1)
+      throw new AgentError(t('archiveResultRequired'), 400);
+    const target = (state: typeof data) => {
+      const owner = state.items.find((row) => row.id === id);
+      const run = owner?.executions?.at(-1);
+      const result = state.results.find((row) => row.id === input.resultId);
+      if (
+        !owner ||
+        owner.stage !== 'delivery_failed' ||
+        !run?.deliveryError ||
+        run.resultId !== input.resultId ||
+        run.deliveryVersion ||
+        result?.workItemId !== id ||
+        result.status !== 'done' ||
+        !result.deliveryError ||
+        run.taskId !== result.taskId ||
+        workRunQuestions(owner).length ||
+        ctx.startingItems.has(endpoint + ':' + id) ||
+        workDispatchStatus(owner) ||
+        awaitingResult(owner, state)
+      )
+        throw new AgentError(t('deliveryStatusChanged'), 409);
+      return { owner, run, result };
+    };
+    const original = target(data);
+    // Copy outside the ledger lock. An overlapping retry, dispatch or cancellation
+    // can win the race, so bind the manifest only after rechecking the same turn.
+    const archived = await archiveWorkResult(ctx.projectDirectory, original.result, original.owner);
+    const receipt = await ctx.updateRequest(endpoint, request, (state) => {
+      const { owner, run, result } = target(state);
+      if (archived.deliveryError) {
+        result.deliveryError = run.deliveryError = archived.deliveryError;
+        owner.updatedAt = Date.now();
+        return { error: archived.deliveryError };
+      }
+      delete result.deliveryError;
+      delete run.deliveryError;
+      result.files = run.files = archived.files;
+      result.deliveryVersion = run.deliveryVersion =
+        (workLatestDelivery(owner)?.deliveryVersion ?? 0) + 1;
+      applyWorkOutcome(state, result, owner);
+      return { id, resultId: result.id, stage: owner.stage, deliveryVersion: run.deliveryVersion };
+    });
+    return Response.json(receipt, { status: 'error' in receipt ? 409 : 200, headers });
+  }
   // A note or question and its retry receipt must commit in the same WorkItems update.
   const appendRequest =
     input?.request_id !== undefined &&
@@ -519,9 +571,11 @@ export async function itemRequest(
     const file = run?.files?.find((row) => row.source === input?.source);
     if (!run || !file) throw new AgentError(t('fileVersionNotFound'), 404);
     if (action === 'file-diff') {
-      const before = item.executions
-        ?.find((row) => row.resultId === input.from)
-        ?.files?.find((row) => row.source === file.source);
+      const previous = item.executions?.find((row) => row.resultId === input.from);
+      const key = workFileVersionKey(run, file.source);
+      const before = previous?.files?.find(
+        (row) => workFileVersionKey(previous, row.source) === key,
+      );
       if (input.from !== null && !before) throw new AgentError(t('comparisonVersionMissing'), 404);
       return Response.json(await compareWorkFiles(before, file), { headers });
     }
@@ -534,7 +588,11 @@ export async function itemRequest(
       item.executionDirectory?.directory ||
       item.workspace?.directory ||
       (item.useWorkDirectory ? undefined : project?.directory);
-    if (!directory || !folder || !directoryProject([{ directory }], folder))
+    if (
+      !directory ||
+      !folder ||
+      !inDeliveryScope(folder, directory, run.deliveryDirectory, ctx.projectDirectory)
+    )
       throw new AgentError(t('originalFolderMoved'), 409);
     const { name, ext } = path.parse(file.source);
     const target = path.join(folder, name + '.v' + run.deliveryVersion + ext);
@@ -582,7 +640,13 @@ export async function itemRequest(
     });
     return Response.json({ id }, { headers });
   }
-  if (action === 'notes' || action === 'artifacts') {
+  const preview = action === 'artifact-source';
+  if (
+    (preview || (action === 'artifacts' && input?.confirmed !== undefined)) &&
+    (!local || request.headers.has('X-Work-Scene') || overview)
+  )
+    return new Response(null, { status: 403, headers });
+  if (action === 'notes' || action === 'artifacts' || preview) {
     let value = typeof input?.value === 'string' ? input.value.trim() : '';
     if (!value || value.length > (action === 'notes' ? 8000 : 2048))
       throw new AgentError(t('enterValidContent'), 400);
@@ -594,30 +658,61 @@ export async function itemRequest(
       input.result_id !== delivery?.resultId
     )
       throw new AgentError(t('latestRunOnly'), 409);
-    if (action === 'artifacts') {
+    if (action === 'artifacts' || preview) {
       if (/^file:/i.test(value)) value = localFileReference(value) || value;
       const url = path.isAbsolute(value) ? null : URL.parse(value);
       if (url) {
-        if (url.protocol !== 'https:' || url.username || url.password)
+        if (
+          preview ||
+          input.confirmed !== undefined ||
+          url.protocol !== 'https:' ||
+          url.username ||
+          url.password
+        )
           throw new AgentError(t('invalidArtifact'), 400);
         value = url.href;
       } else {
         const snapshot = await workSnapshot(ctx);
-        const projectId = snapshot.items?.find((owner) => owner.id === id)?.projectId;
-        const project = snapshot.projects.find((row) => row.id === projectId);
-        const taskId = delivery?.taskId || item.activeRun?.taskId || item.runIds.at(-1);
-        const directory =
-          data.results.find((result) => result.id === delivery?.resultId)?.workdir ||
-          snapshot.tasks.find((task) => task.id === taskId)?.workdir ||
-          item.executionDirectory?.directory ||
-          item.workspace?.directory ||
-          (item.useWorkDirectory ? undefined : project?.directory);
+        const owner = snapshot.items?.find((row) => row.id === id);
+        if (!owner) throw new AgentError(t('workItemNotFound'), 404);
+        const { directory, projectDirectory } = workArtifactFolders(owner, snapshot, data.results);
         if (!directory) throw new AgentError(t('artifactFolderRequired'), 400);
         const file = await realpath(path.resolve(directory, value)).catch(() => '');
-        if (!file || !directoryProject([{ directory }], file) || !(await stat(file)).isFile())
+        if (
+          !file ||
+          !inDeliveryScope(file, directory, delivery?.deliveryDirectory, ctx.projectDirectory) ||
+          !(await stat(file)).isFile()
+        )
           throw new AgentError(t('existingFileRequired'), 400);
-        value = file;
+        // The archive parser must not reinterpret a literal filename as a line reference.
+        if (delivery && localFileReference(file) !== file)
+          throw new AgentError(t('invalidArtifact'), 400);
         ctx.checkRequest(endpoint, request.signal);
+        const source: WorkArtifactSource = {
+          directory,
+          projectDirectory,
+          source: file,
+          resultId: delivery?.resultId ?? null,
+        };
+        if (preview) return Response.json(source, { headers });
+        const confirmed = input.confirmed;
+        if (confirmed !== undefined) {
+          if (
+            confirmed?.source !== file ||
+            confirmed.directory !== directory ||
+            confirmed.projectDirectory !== projectDirectory ||
+            confirmed.resultId !== source.resultId
+          )
+            throw new AgentError(t('artifactSourceChanged'), 409);
+        } else if (
+          projectDirectory &&
+          workDirectoryKey(projectDirectory) !== workDirectoryKey(directory) &&
+          workDirectoryKey(value) !== workDirectoryKey(file)
+        ) {
+          // Non-interactive callers can identify the intended file by its absolute path.
+          throw new AgentError(t('explicitArtifactSourceRequired'), 409);
+        }
+        value = file;
         if (delivery) {
           if (
             delivery.files &&
@@ -632,6 +727,7 @@ export async function itemRequest(
             path.join(ctx.projectDirectory, 'deliveries'),
             directory,
             file,
+            delivery.deliveryDirectory,
           );
         }
       }
@@ -649,6 +745,13 @@ export async function itemRequest(
           };
       } else {
         // The file copy runs outside the ledger transaction. Check its target again before commit.
+        if (
+          input.confirmed !== undefined &&
+          (saved.projectId !== item.projectId ||
+            saved.executionDirectory?.directory !== item.executionDirectory?.directory ||
+            pendingDelivery(saved)?.resultId !== delivery?.resultId)
+        )
+          throw new AgentError(t('artifactSourceChanged'), 409);
         if (archive || input.result_id !== undefined) {
           const pending = pendingDelivery(saved);
           if (

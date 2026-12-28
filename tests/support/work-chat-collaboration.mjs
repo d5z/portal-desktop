@@ -422,7 +422,11 @@ export async function runWorkChatCollaboration({ app, page, bookModel, callWork,
   await shot('05-unavailable-narrow');
   await entryFor(items[1]).getByRole('button', { name: '答复问题' }).click();
   await preview.getByText('当前连接不可用，显示上次确认的事项。').waitFor();
-  assert.equal(await preview.getByRole('button', { name: '提交答复' }).count(), 0);
+  const cached = preview.getByRole('region', { name: '将安排放在周六还是周日？' });
+  for (const name of ['周六','周日','提交答复'])
+    assert(await cached.getByRole('button', { name, exact: true }).isDisabled());
+  assert.equal(await cached.getByRole('textbox').getAttribute('readonly'), '');
+  assert.equal(await cached.getByRole('button', { name: '让 Being 选' }).count(), 0);
   await preview.getByRole('button', { name: '关闭任务小窗' }).click();
   await app.evaluate(() => { globalThis.fixtureProgressUnavailable = false; });
   await toggle.click();

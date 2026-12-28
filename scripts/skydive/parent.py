@@ -239,7 +239,7 @@ def main():
         except OSError:
             return 2
     app = QApplication([])
-    app.setApplicationName("being-skydive")
+    app.setApplicationName("beingdive")
     app.setQuitOnLastWindowClosed(False)
     if smoke:
         # The runtime falls back to volume detection on missing assets. Catch packaging errors here.
@@ -252,9 +252,10 @@ def main():
         try:
             reader, sink = pipes()
             being, scope, settings, theme = read_login(reader)
-            directory = (Path.home() / "Library/Preferences/being-skydive" if host
-                         else QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation))
-            control = DesktopControl(directory, scope, host)
+            # Keep the original profile directory for grants, model choices and diagnostics.
+            preferences = (Path.home() / "Library/Preferences" if host else
+                           Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation)).parent)
+            control = DesktopControl(preferences / "being-skydive", scope, host)
         except (OSError, ValueError, UserError):
             return 2
 

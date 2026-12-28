@@ -178,14 +178,8 @@ try {
   const taskPreview = chat.getByRole('dialog', {name: '任务小窗', exact: true});
   const deliveryFiles = taskPreview.getByRole('list', {name: '交付文件', exact: true});
   const markdownLink = deliveryFiles.getByRole('button', {name: 'plan-week1.md', exact: true});
-  const policy = taskPreview.getByText('沿用 Codex · 审批 on-request · 帮我批准 · 沙箱 workspace-write · 网络关闭');
-  await policy.waitFor({state:'attached'});
-  assert.equal(await policy.isVisible(),false);
-  const permissionDetails = taskPreview.getByText('权限详情',{exact:true});
-  await permissionDetails.click();
-  await policy.waitFor();
-  await permissionDetails.press('Space');
-  await policy.waitFor({state:'hidden'});
+  await taskPreview.waitFor();
+  assert.equal(await taskPreview.getByText(/权限详情|审批 on-request|沙箱 workspace-write/).count(), 0);
   assert.equal(await markdownLink.getAttribute('data-local-file'), markdownFile);
   await markdownLink.waitFor();
   await deliveryFiles.getByRole('button', {name: '八字排盘工具.html', exact: true}).waitFor();

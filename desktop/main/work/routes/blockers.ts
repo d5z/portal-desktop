@@ -1,9 +1,8 @@
 import { t } from '../../locales/work';
-import { t as workText } from '../../../shared/locales/work';
-import { workLatestDelivery } from '../../../shared/work/domain';
+import { workRunExecution } from '../../../shared/work/domain';
+import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
 import { AgentError } from '../../agent-bridge/protocol';
-import { isReviewRun, setWorkStage } from '../execution';
-import { executorPrompt } from '../prompts';
+import { setWorkStage } from '../execution';
 import { openBlockers } from '../queries/tasks';
 import { startItem } from '../runs/dispatch';
 import { checkClose } from '../runs/lifecycle';
@@ -28,7 +27,8 @@ export async function answerBlocker(
   try {
     const data = await ctx.items.read(endpoint);
     const row = openBlockers(data).find((row) => row.id === id);
-    if (!row || ctx.current().endpoint !== endpoint)
+    const scene = request.headers.get('X-Work-Scene');
+    if (!row || (scene !== null && row.sceneId !== scene) || ctx.current().endpoint !== endpoint)
       throw new AgentError(t(answers === undefined ? 'approvalExpired' : 'answerChanged'), 409);
     if (row.checkOnly && action !== 'ignore')
       throw new AgentError(t('checkExecutorStatusFirst'), 409);
@@ -46,9 +46,7 @@ export async function answerBlocker(
         questions.length === 1
           ? answers[0].trim()
           : questions
-              .map(({ prompt }, index) =>
-                t('executorAnswer', { prompt, answer: answers[index].trim() }),
-              )
+              .map(({ prompt }, index) => prompt + '\n' + answers[index].trim())
               .join('\n\n');
     }
     const item = data.items.find((item) => item.id === row.itemId);
@@ -73,6 +71,16 @@ export async function answerBlocker(
           },
         );
       } else {
+        // A native session can advance outside Work, even to another failed turn.
+        const execution = item && workRunExecution(item, row.taskId);
+        const previous = data.results.findLast((result) => result.taskId === row.taskId);
+        const inputTurn = row.taskId?.startsWith('agent_')
+          ? (execution?.resultId ?? previous?.id)
+          : undefined;
+        const repeat = !reply && (execution ?? previous)?.status === 'done';
+        // A completed turn cannot use the failed-turn retry endpoint. An explicit
+        // retry without a note resends the original request in the same session.
+        let message = reply;
         if (row.taskId?.startsWith('sub_')) {
           const ledger = await ctx.host.readTasks();
           if (
@@ -80,35 +88,29 @@ export async function answerBlocker(
             ledger.tasks.some((task) => task.parentTaskId === row.taskId)
           )
             throw new AgentError(t('blockerStatusChanged'), 409);
+          if (repeat) {
+            const task = ledger.tasks.find((task) => task.id === row.taskId);
+            const [detail] = await ctx.host.readDetails(endpoint, [row.taskId]);
+            message =
+              task?.userMessage ||
+              detail?.steps.find((step) => step.kind === 'started')?.input ||
+              '';
+          }
+        } else if (repeat && row.taskId) {
+          const [task] =
+            (await ctx.host.bridge?.selectedTasks([row.taskId], { strict: true })) ?? [];
+          const turn = task && (await ctx.host.bridge!.read(task)).turns?.at(-1);
+          if (!turn || turn.task.id !== inputTurn)
+            throw new AgentError(t('blockerStatusChanged'), 409);
+          message =
+            turn.task.userMessage ||
+            turn.steps.find((step) => step.kind === 'started')?.input ||
+            '';
         }
-        const previous = data.results.findLast((result) => result.taskId === row.taskId);
-        // Native clients may have advanced the same session outside Work.
-        const inputTurn =
-          row.inputRequest && row.taskId?.startsWith('agent_')
-            ? (item?.executions?.at(-1)?.resultId ?? previous?.id)
-            : undefined;
-        const rework = previous?.status === 'done';
-        const reviewTarget =
-          item && row.taskId && isReviewRun(item, row.taskId)
-            ? workLatestDelivery(item)
-            : undefined;
-        // i18n-ignore: Continue an unfinished turn in the original session.
-        const message = reviewTarget
-          ? [reply, executorPrompt.review(reviewTarget, item?.handoff?.requireHumanAcceptance)]
-              .filter(Boolean)
-              .join('\n\n')
-          : row.needsInput || previous?.progressOnly || previous?.noOutput
-            ? [reply || '请继续原任务。', workText('reworkReceipt')].join('\n\n')
-            : [
-                // i18n-ignore: Retry instruction sent to the original executor.
-                rework
-                  ? '请根据审核意见返工：\n' + row.reason
-                  : note.trim() && '请重试上一轮任务。',
-                // i18n-ignore: Part of the same executor instruction.
-                note.trim() && '补充说明：' + note.trim(),
-              ]
-                .filter(Boolean)
-                .join('\n\n');
+        if (repeat) {
+          message = withoutWorkReceiptInstructions(message);
+          if (!message) throw new AgentError(t('originalInstructionsMissing'), 409);
+        }
         response = await ctx.host.handle(
           new Request(
             `beings://desktop/api/subagent/tasks/${row.taskId}/${message ? 'messages' : 'retry'}`,
@@ -119,7 +121,7 @@ export async function answerBlocker(
                 'X-Work-Scene': row.sceneId,
                 'Content-Type': 'application/json',
               },
-              body: JSON.stringify(message ? { message, input_turn_id: inputTurn } : {}),
+              body: JSON.stringify({ message: message || undefined, input_turn_id: inputTurn }),
               signal: request.signal,
             },
           ),

@@ -64,6 +64,10 @@ export function WorkTaskRunSettings({
   const wakeup = item.wakeup;
   const projectExecutor = itemProject?.rules?.executor;
   const folder = taskDirectory(work.snapshot?.workspace, itemProject?.directory, item, item);
+  const deliveryDirectory =
+    item.activeRun?.deliveryDirectory ||
+    (item.activeRun && item.runDeliveryDirectories?.[item.activeRun.taskId]) ||
+    item.deliveryDirectory;
   const sharedFolder =
     folder &&
     itemProject?.directory &&
@@ -79,6 +83,7 @@ export function WorkTaskRunSettings({
   const ready = work.canExecute(launchExecutor);
   const showDirectStart =
     item.stage === 'todo' ||
+    item.stage === 'delivery_failed' ||
     (item.stage === 'blocked' && !item.inputRequest) ||
     (item.stage === 'in_progress' && !item.runIds.length);
   const waitingForDependency = showDirectStart && progressWait;
@@ -155,6 +160,15 @@ export function WorkTaskRunSettings({
                       ? t('copyWorktreePath')
                       : t('copyFolder')
                 }
+              />
+            )}
+            {item.stage === 'in_progress' && deliveryDirectory && (
+              <TaskDirectoryRow
+                delivery
+                label={t('deliveryDirectory')}
+                directory={deliveryDirectory}
+                copyLabel={t('copyDeliveryDirectory')}
+                copyDirectory={copyDirectory}
               />
             )}
             {itemProject &&

@@ -1,3 +1,4 @@
+import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
 import { t } from '../../locales/work';
 import { t as subagentText } from '../../locales/subagent';
 import { submitRunRequest, type RunSubmission } from '../runs/requests';
@@ -106,7 +107,8 @@ export async function sessionRequest(
       item.runIds = [id];
       const collecting =
         !result && latest.id.startsWith('sub_') && latest.endedAt && latest.endedAt >= data.since;
-      if (result || collecting) item.activeRun = { taskId: latest.id };
+      if (result || collecting)
+        item.activeRun = { taskId: latest.id, deliveryDirectory: result?.deliveryDirectory };
       if (collecting) item.stage = 'in_progress';
       if (latest.id !== id) item.runRoots = { [latest.id]: id };
       if (result) {
@@ -264,13 +266,18 @@ export async function subagentRequest(
     if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
       throw new AgentError(t('waitForRunStatus'), 409);
     if (input.input_turn_id !== undefined) {
-      if (!task.executor || action !== 'messages' || typeof input.input_turn_id !== 'string')
+      if (
+        !task.executor ||
+        !['messages', 'retry'].includes(action) ||
+        typeof input.input_turn_id !== 'string'
+      )
         throw new AgentError(t('invalidQuestionId'), 400);
       // A native client can advance the thread without changing the summary's updatedAt second.
       if (
         task.status === 'running' ||
         (task.latestTurnId && task.latestTurnId !== input.input_turn_id) ||
-        (await taskDetail(ctx, task, endpoint)).turns?.at(-1)?.task.id !== input.input_turn_id
+        (action === 'messages' &&
+          (await taskDetail(ctx, task, endpoint)).turns?.at(-1)?.task.id !== input.input_turn_id)
       )
         throw new AgentError(t('answerChanged'), 409);
     }
@@ -308,6 +315,8 @@ export async function subagentRequest(
       const last = task.executor
         ? (await taskDetail(ctx, task, runtime.endpoint)).turns?.at(-1)
         : undefined;
+      if (input.input_turn_id !== undefined && last?.task.id !== input.input_turn_id)
+        throw new AgentError(t('answerChanged'), 409);
       const status = last?.task.status ?? task.status;
       if (!resultStatus(status) || status === 'done')
         throw new AgentError(t('retryUnsuccessfulOnly'), 409);
@@ -320,7 +329,7 @@ export async function subagentRequest(
           runtime.endpoint,
           task,
           task.sceneId || request.headers.get('X-Work-Scene') || '',
-          message || '',
+          withoutWorkReceiptInstructions(message || ''),
           request,
           { retryTurnId: last.task.id },
         );
@@ -379,10 +388,24 @@ export async function subagentRequest(
       async (owner, goal, answers) => {
         const versions =
           action === 'retry'
-            ? { planVersion: owner?.runPlans?.[task.id], goalRevision: owner?.runGoals?.[task.id] }
+            ? {
+                planVersion: owner?.runPlans?.[task.id],
+                goalRevision: owner?.runGoals?.[task.id],
+                deliveryDirectory: owner?.runDeliveryDirectories?.[task.id],
+              }
             : continuationVersions(owner, goal, request);
-        if (action === 'messages' && typeof input.message === 'string')
-          input.message = followUpMessage(input.message, answers);
+        if (action === 'messages' && typeof input.message === 'string') {
+          const prompt = await followUpMessage(
+            ctx,
+            endpoint,
+            owner,
+            continuing,
+            input.message,
+            answers,
+          );
+          input.message = prompt.text;
+          versions.deliveryDirectory = prompt.deliveryDirectory;
+        }
         if (deferContinuationCallback(owner)) input.defer_callback = true;
         const response = await portalRequest(
           ctx,

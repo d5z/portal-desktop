@@ -41,7 +41,7 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
   );
   const close = vi.fn();
   const prompt = vi.fn(async (_input: ApprovalPrompt) => true);
-  const settings = { allowExec: true, permissionMode };
+  const settings = { allowExec: true, permissionMode, liveComputerMode: false };
   const approvals = new ToolApproval(() => settings.permissionMode, prompt);
   const current = vi.fn(() => true);
   const publish = vi.fn<ConstructorParameters<typeof ComputerPreview>[0]>();
@@ -515,6 +515,23 @@ it.each([{}, subagent])('follows the effective permission on each call for %o', 
   await invoke('observe', app, source);
   expect(prompt).toHaveBeenCalledOnce();
   expect(prompt.mock.calls[0][0].livePermissionMode).toBe(true);
+  computer.close();
+});
+
+it('uses a saved live change for main chat while preserving task and execution restrictions', async () => {
+  const { invoke, prompt, settings, computer } = setup('full-access', true);
+  await invoke('observe', app);
+  expect(prompt).toHaveBeenCalledOnce();
+  settings.liveComputerMode = true;
+  await invoke('observe', app);
+  expect(prompt).toHaveBeenCalledOnce();
+  settings.allowExec = false;
+  await expect(invoke('click', click)).rejects.toThrow('命令执行已关闭');
+  await invoke('observe', app, subagent);
+  expect(prompt).toHaveBeenCalledTimes(2);
+  settings.permissionMode = 'supervised';
+  await invoke('observe', app);
+  expect(prompt).toHaveBeenCalledTimes(3);
   computer.close();
 });
 

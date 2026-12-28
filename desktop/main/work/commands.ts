@@ -184,6 +184,11 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     path: '/api/work/items/:item_id/criteria',
     args: t('reviewFields'),
   },
+  'retry-archive': {
+    method: 'POST',
+    path: '/api/work/items/:item_id/retry-archive',
+    args: 'resultId',
+  },
   accept: {
     method: 'POST',
     path: '/api/work/items/:item_id/acceptance',
@@ -547,6 +552,11 @@ const workCliGroups = localized(
                 evidence: t('reviewEvidenceExample'),
               },
             },
+          ],
+          'retry-archive': [
+            'retry-archive --input',
+            t('retryArchiveHelp'),
+            { input: { item_id, resultId } },
           ],
           accept: [
             'accept --input',

@@ -197,7 +197,7 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
               {t('permissions')}
             </h3>
             <PermissionPicker
-              value={form?.permissionMode ?? 'supervised'}
+              value={form?.permissionMode ?? app.permissionMode}
               onChange={(mode) => app.editForm('permissionMode', mode)}
             />
             <p className="permission-note">{t('theMainAssistantSubagentsAndRoutine')}</p>

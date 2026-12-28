@@ -25,6 +25,11 @@ export class ApprovalDialogs {
     if (this.pending.size && this.owner !== this.endpoint()) this.cancel('settings-change');
     return this.pending.values().next().value?.view ?? null;
   }
+  // Include queued cards. Work only needs the wait time, never the approval token.
+  taskWaitSince(endpoint: string, taskId: string) {
+    if (this.owner !== endpoint || endpoint !== this.endpoint()) return;
+    for (const { view } of this.pending) if (view.taskId === taskId) return view.requestedAt;
+  }
   request(input: ApprovalPrompt): Promise<boolean> {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
@@ -36,6 +41,7 @@ export class ApprovalDialogs {
         computer,
         view: {
           ...fields,
+          ...(computer && { allowOnFullAccess: computer.followsPortal() }),
           ...(computer?.allowTurn ? { canAllowTurn: true } : {}),
           id: randomUUID(),
           requestedAt: Date.now(),
@@ -80,10 +86,11 @@ export class ApprovalDialogs {
   renewScope(fullAccessRequestId?: string) {
     const current = this.current();
     const pending = this.pending.values().next().value;
-    // Only the computer card whose device menu saved full access can release
-    // its own request. Other pending approvals must still be confirmed.
+    // Saving the device policy answers only the card that initiated the save.
     const release =
-      current && current.id === fullAccessRequestId && pending?.computer?.followsPortal();
+      current &&
+      current.id === fullAccessRequestId &&
+      (pending?.computer?.followsPortal() ?? current.allowOnFullAccess);
     for (const entry of this.pending) {
       if (entry.view.livePermissionMode && !(release && entry === pending))
         entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };

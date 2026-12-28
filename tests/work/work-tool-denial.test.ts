@@ -82,16 +82,19 @@ it('requires evidence beyond final prose when Codex refused the operation', () =
   expect(run([rejected, retry, rejected], 'Done.')).toMatchObject({ noOutput: true });
 });
 
-it('does not reject unrelated turns, successful replacements, diagnostic reports or explicit pauses', () => {
+it('uses the Codex operation status even if the reply mentions diagnostics or an old pause marker', () => {
   for (const items of [[], [diagnostic], [rejected, retry]])
     expect(run(items, 'Test failed for the documented reason.')).toEqual({
       summary: 'Test failed for the documented reason.',
     });
   const report = 'The file is read-only and access was denied.';
-  expect(run([rejected], report, 'Explain the permission failure')).toEqual({ summary: report });
+  expect(run([rejected], report, 'Explain the permission failure')).toEqual({
+    summary: report,
+    noOutput: true,
+  });
   for (const marker of ['WORK_PROGRESS', 'WORK_NEEDS_INPUT']) {
     const summary = 'Approval is required.\n' + marker;
-    expect(run([rejected], summary)).toEqual({ summary });
+    expect(run([rejected], summary)).toEqual({ summary, noOutput: true });
   }
 });
 
@@ -102,7 +105,10 @@ it('binds a DeepSeek approval decision to the journaled tool in that turn only',
     ['approval/asked', { id: 'approval', callId: 'a' }],
     ['approval/decided', { id: 'approval', outcome: 'rejected' }],
     ['tool/result', { message: { toolCallId: 'a', isError: true } }],
-    ['assistant/message', { message: { content: [{ type: 'text', text: 'Report generated.' }] } }],
+    [
+      'assistant/message',
+      { message: { content: [{ type: 'text', text: 'Report generated.\nWORK_NEEDS_INPUT' }] } },
+    ],
     ['turn/end', { reason: { kind: 'completed' } }],
     ['turn/start', {}],
     ['tool/call', { callId: 'a', name: 'write' }],
@@ -115,7 +121,7 @@ it('binds a DeepSeek approval decision to the journaled tool in that turn only',
     records.map(([type, data], seq) => ({ event: { type, data, seq, time: seq } })),
   ).turns!;
   expect(turns.map(({ task, steps }) => workTurnOutput(task, steps))).toEqual([
-    { summary: 'Report generated.', noOutput: true },
+    { summary: 'Report generated.\nWORK_NEEDS_INPUT', noOutput: true },
     { summary: 'Report generated.' },
   ]);
 });

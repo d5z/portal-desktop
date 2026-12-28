@@ -12,7 +12,7 @@ import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker } from '../execution';
 import { needsBeingFollowUp } from '../queries/results';
 import { startItem } from './dispatch';
-import { awaitingResult } from './lifecycle';
+import { awaitingResult } from '../queries/tasks';
 import { dispatchRules } from './automation';
 import { publishRunChecks } from './checks';
 import { sendPortalCallback } from './send-callback';

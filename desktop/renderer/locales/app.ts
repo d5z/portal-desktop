@@ -114,6 +114,10 @@ export const messages = {
   computerAccess: { en: 'Computer access', zh: '电脑操作权限' },
   runOnThisComputer: { en: 'Run on this computer', zh: '在此电脑上运行' },
   switching: { en: 'Switching…', zh: '正在切换…' },
+  fullAccessAllowsCurrent: {
+    en: 'Choosing Full access also allows this operation. Other pending requests still need your approval.',
+    zh: '选择「完全访问」会同时允许本次操作。其他等待中的请求仍需逐一确认。',
+  },
   theNewSettingAppliesToQueued: {
     en: 'Pending operations still need confirmation. The new setting applies to future operations.',
     zh: '新设置适用于后续操作，等待中的操作仍需逐一确认。',
@@ -606,8 +610,8 @@ export const messages = {
     zh: '原对话不可用，未发送请求。',
   },
   skydiveChatChanged: {
-    en: 'The conversation changed. The being-skydive summary was not sent.',
-    zh: '对话已切换，未发送 being-skydive 记录。',
+    en: 'The conversation changed. The beingdive summary was not sent.',
+    zh: '对话已切换，未发送 beingdive 记录。',
   },
   openThisPageInBeing: {
     en: 'Open this page in the Being desktop app.',

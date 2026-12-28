@@ -81,11 +81,12 @@ export function WorkGoalList({
   const groups = group
     ? goalStatuses
         .map((status) => ({
+          status,
           label: goalStateLabel()[status],
           rows: visible.filter((goal) => goal.status === status),
         }))
         .filter((section) => section.rows.length)
-    : [{ label: '', rows: visible }];
+    : undefined;
   const renderRows = (rows: WorkGoal[]) => (
     <ul className={list.rows}>
       {rows.map((goal) => {
@@ -213,27 +214,25 @@ export function WorkGoalList({
       </WorkPopover>
       {visible.length ? (
         <section className={styles.taskGroups} aria-label={t('goals')}>
-          {groups.map(({ label, rows }) =>
-            label ? (
-              <Collapsible.Root
-                asChild
-                key={label}
-                {...work.collapsible('goal-group:' + label, true)}
-              >
-                <section aria-label={label} className={list.group}>
-                  <h2>
-                    <Collapsible.Trigger type="button">
-                      <WorkIcon name="chevron-right" width="12" height="12" />
-                      {label}
-                    </Collapsible.Trigger>
-                  </h2>
-                  <Collapsible.Content>{renderRows(rows)}</Collapsible.Content>
-                </section>
-              </Collapsible.Root>
-            ) : (
-              renderRows(rows)
-            ),
-          )}
+          {groups
+            ? groups.map(({ status, label, rows }) => (
+                <Collapsible.Root
+                  asChild
+                  key={status}
+                  {...work.collapsible('goal-group:' + status, true)}
+                >
+                  <section aria-label={label} className={list.group}>
+                    <h2>
+                      <Collapsible.Trigger type="button">
+                        <WorkIcon name="chevron-right" width="12" height="12" />
+                        {label}
+                      </Collapsible.Trigger>
+                    </h2>
+                    <Collapsible.Content>{renderRows(rows)}</Collapsible.Content>
+                  </section>
+                </Collapsible.Root>
+              ))
+            : renderRows(visible)}
         </section>
       ) : work.goals.length ? (
         <EmptyResults

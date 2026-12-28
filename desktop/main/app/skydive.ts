@@ -95,8 +95,8 @@ export function createSkydiveLauncher(
     }
     const mac = platform === 'darwin';
     const relative = mac
-      ? path.join('being-skydive.app', 'Contents/MacOS/being-skydive')
-      : path.join('being-skydive', 'being-skydive.exe');
+      ? path.join('beingdive.app', 'Contents/MacOS/beingdive')
+      : path.join('beingdive', 'beingdive.exe');
     const executable = path.join(resources, relative);
     const info = await stat(executable).catch(() => undefined);
     if (

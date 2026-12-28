@@ -2,7 +2,40 @@
   gap: var(--space-lg);
 
   section + section {
-    margin-top: var(--space-xs);
+    margin-top: calc(var(--space-lg) + var(--space-xs));
+  }
+}
+
+.dialogFields {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.context {
+  color: var(--dialogue-secondary);
+  font-size: var(--font-ui);
+  line-height: var(--lh-body);
+
+  p,
+  strong {
+    font-size: inherit;
+    line-height: inherit;
+    white-space: pre-line;
+  }
+
+  a[href] {
+    color: var(--dialogue-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  code {
+    padding: 1px 4px;
+    border-radius: var(--radius-xs);
+    background: var(--dialogue-inset);
+    font-size: 0.93em;
+    white-space: pre-wrap;
   }
 }
 

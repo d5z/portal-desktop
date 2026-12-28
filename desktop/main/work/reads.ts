@@ -127,6 +127,7 @@ export function workReadTask(
         : session?.status || 'submitted'
       : recorded?.status || session?.status || (runId ? 'unknown' : 'not_started');
   const accepted = workAcceptedDelivery(item);
+  const failed = item.stage === 'delivery_failed' ? item.executions?.at(-1) : undefined;
   const delivery = accepted ?? workLatestDelivery(item);
   const inputs = workInputs(
     item,
@@ -188,9 +189,15 @@ export function workReadTask(
                         ? null
                         : item.stage === 'review' && delivery
                           ? { kind: 'review_delivery' as const, id: delivery.resultId }
-                          : pendingDelivery
-                            ? { kind: 'check_delivery' as const, id: runId }
-                            : null;
+                          : failed
+                            ? {
+                                kind: 'check_delivery' as const,
+                                id: failed.resultId,
+                                reason: workReadExcerpt(failed.deliveryError, 200),
+                              }
+                            : pendingDelivery
+                              ? { kind: 'check_delivery' as const, id: runId }
+                              : null;
   return {
     id: item.id,
     title: workReadExcerpt(item.title, 120),
@@ -261,15 +268,23 @@ export function workReadTask(
           undefined,
       ...(recorded && !active && !dispatch && { result_id: recorded.resultId }),
     },
-    delivery: delivery
+    delivery: failed
       ? {
-          status: accepted ? 'accepted' : 'available',
-          id: delivery.resultId,
-          run_id: delivery.taskId,
-          version: delivery.deliveryVersion,
-          plan_version: delivery.planVersion,
+          status: 'failed',
+          id: failed.resultId,
+          run_id: failed.taskId,
+          error: workReadExcerpt(failed.deliveryError, 500),
+          directory: failed.deliveryDirectory,
         }
-      : { status: pendingDelivery ? 'pending' : 'none' },
+      : delivery
+        ? {
+            status: accepted ? 'accepted' : 'available',
+            id: delivery.resultId,
+            run_id: delivery.taskId,
+            version: delivery.deliveryVersion,
+            plan_version: delivery.planVersion,
+          }
+        : { status: pendingDelivery ? 'pending' : 'none' },
     attention,
   };
 }
@@ -280,6 +295,8 @@ export function workReadDelivery(result: WorkResult) {
     run_id: result.taskId,
     item_id: result.workItemId,
     status: result.status,
+    delivery_error: workReadExcerpt(result.deliveryError, 500),
+    delivery_directory: result.deliveryDirectory,
     needs_input: result.needsInput,
     progress_only: result.progressOnly,
     no_output: result.noOutput,

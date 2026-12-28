@@ -35,7 +35,7 @@ export function WorkStageMark({ stage }: { stage: WorkStage }) {
       {(stage === 'todo' || stage === 'done') && (
         <path data-work-stage-check="" d="m5.1 8 2 2 3.8-4" strokeWidth="1.6" pathLength="1" />
       )}
-      {stage === 'blocked' && <path d="M8 5v3.3m0 2.4h.01" />}
+      {(stage === 'blocked' || stage === 'delivery_failed') && <path d="M8 5v3.3m0 2.4h.01" />}
       {stage === 'cancelled' && <path d="M5.7 8h4.6" />}
     </svg>
   );

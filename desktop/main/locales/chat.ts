@@ -375,10 +375,6 @@ export const messages = {
   cannotRenameTheMainConversation: { en: 'Cannot rename the main chat.', zh: '主对话不能改名。' },
   cannotDeleteTheMainConversation: { en: 'Cannot delete the main chat.', zh: '主对话不能删除。' },
   invalidToolApprovalRequest: { en: 'Invalid tool approval request.', zh: '无效的工具审批请求' },
-  permissionsChanged: {
-    en: 'Permission mode changed. Check computer access permissions and retry.',
-    zh: '权限模式已更改，请检查电脑操作权限后重新发起操作',
-  },
   operationTooLong: {
     en: 'This operation is too long to display in full. Split it into smaller requests.',
     zh: '操作过长，无法完整展示审批内容，请拆分操作',

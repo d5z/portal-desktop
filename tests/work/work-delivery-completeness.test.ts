@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { archiveWorkDeliveries } from '../../desktop/main/work/deliveries';
+import { withoutWorkOutputDirectory } from '../../desktop/shared/work/prompts';
 import { createDeliveryFixture } from './delivery-fixture';
 
 async function chain(requirement: string, review = false) {
@@ -17,37 +18,39 @@ async function chain(requirement: string, review = false) {
   });
   await run(item);
   const accept = (resultId: string) => fixture.request('work/items/' + item.id + '/acceptance', { resultId, expectedVersion: 1 });
-  async function blocked(...missing: string[]) {
+  async function archiveFailed(...missing: string[]) {
     await fixture.reopen().collectResults();
     const saved = await fixture.get(item);
     const receipt = saved.executions!.at(-1)!;
     expect((await accept(receipt.resultId)).status).toBe(409);
-    expect(saved.stage).toBe('blocked');
+    expect(saved.stage).toBe('delivery_failed');
+    expect(receipt.status).toBe('done');
+    expect(receipt.needsInput).toBeUndefined();
     expect(receipt.deliveryVersion).toBeUndefined();
     expect(receipt.files).toBeUndefined();
-    const [blocker] = await api('work/blockers');
-    for (const name of missing) expect(blocker.reason).toContain(name);
+    expect(await api('work/blockers')).toEqual([]);
+    for (const name of missing) expect(receipt.deliveryError).toContain(name);
     await fixture.reopen().collectResults();
     expect((await fixture.get(item)).acceptedResultId).toBeUndefined();
     expect((await fixture.get(next)).stage).toBe('todo');
     expect(fixture.tasks).toHaveLength(1);
     return receipt.resultId;
   }
-  return { fixture, item, blocked, accept };
+  return { fixture, item, archiveFailed, accept };
 }
 
 it.each(['`B/report.txt`', '[签到表](B/report.txt)'])('never substitutes another task’s %s for a missing or repaired output', async other => {
-  const { fixture: f, item, blocked, accept } = await chain('必须交 A/report.txt', true);
+  const { fixture: f, item, archiveFailed, accept } = await chain('必须交 A/report.txt', true);
   await mkdir(path.join(f.project, 'B'));
   await writeFile(path.join(f.project, 'B/report.txt'), 'OTHER');
   const reply = '本轮交付：[报告](A/report.txt)。其他任务：' + other + '。';
   await f.finish(reply);
-  const old = await blocked('A/report.txt', '不存在');
+  const old = await archiveFailed('A/report.txt', '不存在');
 
   await mkdir(path.join(f.project, 'A'));
   await writeFile(path.join(f.project, 'A/report.txt'), 'INTENDED');
   await f.run(item);
-  await f.finish(reply + '\nWORK_DELIVERED');
+  await f.finish(reply);
   await f.network.collectResults();
   const delivery = (await f.get(item)).executions![1];
   expect(delivery.deliveryVersion).toBe(1);
@@ -58,6 +61,10 @@ it.each(['`B/report.txt`', '[签到表](B/report.txt)'])('never substitutes anot
   expect(f.tasks).toHaveLength(3);
   await f.finish('WORK_REVIEW_PASS ' + delivery.resultId);
   await f.reopen().collectResults();
+  expect((await f.get(item)).stage).toBe('review');
+  expect(f.tasks).toHaveLength(3);
+  await f.accept(item);
+  await f.network.collectResults();
   expect(await f.get(item)).toMatchObject({ stage: 'done', acceptedResultId: delivery.resultId });
   expect(f.tasks).toHaveLength(4);
   expect(f.tasks.at(-1)!.brief).toContain(file.path);
@@ -67,6 +74,8 @@ it.each([
   ['交一份议程', '本轮交付：[议程](missing.html)。', 'missing.html'],
   ['必须给可打开的 board.csv，只有说明不算交付。', '网络错误，请稍后重试。', 'board.csv'],
   ['必须交 A/report.txt', '已完成\nWORK_DELIVERED', 'A/report.txt'],
+  ['必须交 A/report.txt', '正在核实\nWORK_PROGRESS', 'A/report.txt'],
+  ['必须交 A/report.txt', '请提供日期。\nWORK_NEEDS_INPUT', 'A/report.txt'],
   ['必须交 A/report.txt', '交付物：[另一份](report.txt)', 'A/report.txt'],
   ['必须交 report.txt 和 b.txt', '交付物：[报告](report.txt) [附录](b.txt)', 'b.txt'],
   ['必须交 report.txt 和 b.txt', '交付物：[报告](report.txt)', 'b.txt'],
@@ -76,20 +85,20 @@ it.each([
   ['提交报告', '交付物：file.bin', 'file.bin'],
   ['提交报告', '交付物：\n\n[报告](missing.bin)', 'missing.bin'],
   ['必须交 report.txt，必须交 extra.csv', '交付物：report.txt', 'extra.csv'],
-])('blocks incomplete results for %s with reply %s through the acceptance API', async (requirement, reply, missing) => {
-  const { fixture: f, blocked } = await chain(requirement);
+])('prevents acceptance of incomplete results for %s with reply %s', async (requirement, reply, missing) => {
+  const { fixture: f, archiveFailed } = await chain(requirement);
   await writeFile(path.join(f.project, 'report.txt'), 'FIRST');
   await f.finish(reply);
-  await blocked(missing);
+  await archiveFailed(missing);
 });
 
 it.each([[19, false], [20, false], [21, false], [21, true]] as const)('checks every one of %i files (first missing: %s) before waking the next task', async (count, gap) => {
-  const { fixture: f, item, blocked } = await chain('交齐所有文件');
+  const { fixture: f, item, archiveFailed } = await chain('交齐所有文件');
   const files = Array.from({ length: count }, (_, i) => 'p' + (i + 1) + '.txt');
   for (const name of files.slice(gap ? 1 : 0)) await writeFile(path.join(f.project, name), name);
   await f.finish('交付物：' + files.map(name => '[件](' + name + ')').join(' '));
   if (count > 20) {
-    await blocked('p21.txt', '20', ...(gap ? ['p1.txt'] : []));
+    await archiveFailed('p21.txt', '20', ...(gap ? ['p1.txt'] : []));
     return;
   }
   await f.accept(item);
@@ -149,57 +158,57 @@ it('explains a directory, oversized file and unreadable file without falling bac
   await expect(archiveWorkDeliveries(root, project, '[文件](folder.txt) 和 `other.txt`')).rejects.toThrow(/目录/);
 });
 
-it.each(['WORK_PROGRESS', 'WORK_NEEDS_INPUT'])('keeps %s and its explanation when the file is not due yet', async marker => {
+it('defers file checks for an unanswered executor question', async () => {
   const { fixture: f, item } = await chain('必须交 agenda.txt');
   const popups: boolean[] = [];
   f.network.onBlockersChanged = (_, showWindow) => popups.push(showWindow);
-  await f.finish('请提供日期。\n' + marker);
-  expect(popups).toEqual([marker === 'WORK_NEEDS_INPUT']);
+  await f.ask('请提供日期。', ['今天', '明天']);
+  expect(popups).toEqual([true]);
   await f.reopen().collectResults();
   const [blocker] = await f.api('work/blockers');
   expect(blocker.reason).toContain('请提供日期。');
-  expect(!!blocker.progressOnly).toBe(marker === 'WORK_PROGRESS');
+  expect(blocker.inputRequest.questions).toMatchObject([{ prompt: '请提供日期。', options: ['今天', '明天'] }]);
   const page = await f.api('work/attention?view=summary&scope=all');
-  expect(page.entries.find((row: { id:string }) => row.id === item.id)?.attention.kind)
-    .toBe(marker === 'WORK_PROGRESS' ? 'continue_run' : 'answer_executor');
+  expect(page.entries.find((row: { id:string }) => row.id === item.id)?.attention.kind).toBe('answer_executor');
   expect((await f.get(item)).executions![0].deliveryVersion).toBeUndefined();
   expect(f.tasks).toHaveLength(1);
 });
 
-it.each(['', '   ', 'WORK_DELIVERED'])('rejects an empty receipt %j after reopening and blocks automatic review', async output => {
-  const { fixture: f, item, blocked } = await chain('请提供简短的文字总结', true);
+it.each(['', '   ', 'WORK_DELIVERED'])('preserves a completed turn with %j after reopening', async output => {
+  const { fixture: f, item } = await chain('请提供简短的文字总结');
   await f.finish(output);
-  await blocked('没有最终回复');
-  expect((await f.get(item)).executions?.[0]).toMatchObject({ status:'done', noOutput:true });
+  await f.reopen().collectResults();
+  expect(await f.get(item)).toMatchObject({ stage: 'review', executions: [{ status: 'done', deliveryVersion: 1 }] });
+  expect(await f.api('work/blockers')).toEqual([]);
 });
 
-it.each(['', '第二步完成一半。\nWORK_PROGRESS'])('keeps a prior version readable but not reviewable while %j awaits continuation', async output => {
+it.each(['question', 'denial'])('keeps a prior version readable but not reviewable after a native %s', async reason => {
   const { fixture: f, item, accept } = await chain('交一份简短的文字报告');
   await f.finish('第一版报告');
   const first = (await f.get(item)).executions![0];
   await f.run(item);
-  await f.finish(output);
+  if (reason === 'question') await f.ask('需要哪个月份？', ['一月', '二月']);
+  else await f.deny();
   await f.reopen().collectResults();
   const base = 'work/items/' + item.id;
   expect((await f.get(item)).executions![0]).toEqual(first);
   expect((await accept(first.resultId)).status).toBe(409);
   expect((await f.request(base, { stage: 'review' }, 'PATCH')).status).toBe(409);
   expect((await f.request(base, { stage: 'done' }, 'PATCH')).status).toBe(409);
-  await f.run(item);
-  await f.finish('第二版完整报告\nWORK_DELIVERED');
+  const [blocker] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: blocker.id, action: 'retry', note: '二月' });
+  expect(withoutWorkOutputDirectory(f.tasks.at(-1)!.brief!)).toBe('二月');
+  await f.finish('第二版完整报告');
   await f.accept(item);
   expect(await f.get(item)).toMatchObject({ stage: 'done', acceptedDeliveryVersion: 2 });
 });
 
-it.each([
-  ['已核对一项。\nWORK_PROGRESS', 'progressOnly'],
-  ['审核时间范围？\nWORK_NEEDS_INPUT', 'needsInput'],
-  ['', 'noOutput'],
-] as const)('continues the reviewer on the original delivery after %j', async (output, flag) => {
+it.each(['needsInput', 'noOutput'])('continues the reviewer on the original delivery after %s', async flag => {
   const { fixture: f, item, accept } = await chain('交一份简短的文字报告', true);
   await f.finish('唯一一版报告');
   const [worker, reviewer] = f.tasks;
-  await f.finish(output);
+  if (flag === 'needsInput') await f.ask('审核时间范围？', ['三月', '四月']);
+  else await f.deny();
   await f.reopen().collectResults();
   const saved = await f.get(item);
   expect(saved.stage).toBe('blocked');
@@ -211,14 +220,14 @@ it.each([
   expect((await accept(worker.id)).status).toBe(409);
   const [blocker] = await f.api('work/blockers');
   expect(blocker.taskId).toBe(reviewer.id);
-  expect(!!blocker.progressOnly).toBe(flag === 'progressOnly');
   expect(f.tasks).toHaveLength(2);
   await f.api('work/blockers', { id: blocker.id, action: 'retry', note: '继续审核三月的报告。' });
   const resumed = f.tasks[2];
   expect(resumed.parentTaskId).toBe(reviewer.id);
-  expect(resumed.brief).toContain('WORK_REVIEW_PASS ' + worker.id);
-  expect(resumed.brief).not.toContain('WORK_DELIVERED');
+  expect(resumed.brief).toBe('继续审核三月的报告。');
   await f.finish('核对通过\nWORK_REVIEW_PASS ' + worker.id);
+  expect((await f.get(item)).stage).toBe('review');
+  await f.accept(item);
   expect(await f.get(item)).toMatchObject({
     stage: 'done', acceptedResultId: worker.id, acceptedDeliveryVersion: 1,
     handoff: { runId: resumed.id },
@@ -234,14 +243,13 @@ it('retains mandatory human acceptance when resuming a review', async () => {
   });
   await f.run(item);
   await f.finish('报告正文');
-  await f.finish('已核对一项。\nWORK_PROGRESS');
+  await f.ask('审核范围？', ['全文', '摘要']);
   const [worker, reviewer] = f.tasks;
   const [blocker] = await f.api('work/blockers');
-  await f.api('work/blockers', { id: blocker.id, action: 'retry' });
+  await f.api('work/blockers', { id: blocker.id, action: 'retry', answers: ['全文'] });
   const resumed = f.tasks[2];
   expect(resumed.parentTaskId).toBe(reviewer.id);
-  expect(resumed.brief).toContain('由用户确认');
-  expect(resumed.brief).not.toContain('WORK_REVIEW_PASS');
+  expect(resumed.brief).toBe('全文');
   await f.finish('WORK_REVIEW_PASS ' + worker.id);
   expect((await f.get(item)).stage).toBe('review');
   await f.accept(item);
@@ -263,11 +271,11 @@ it('keeps an unlabelled primary link alongside a separately labelled attachment'
 });
 
 it('does not substitute a reference for an invalid declared target', async () => {
-  const { fixture: f, blocked } = await chain('交付议程');
+  const { fixture: f, archiveFailed } = await chain('交付议程');
   await writeFile(path.join(f.project, 'other.txt'), 'OTHER');
   await mkdir(path.join(f.project, 'agenda'));
   await f.finish('本轮交付：[议程](agenda/)。其他任务：`other.txt`。');
-  await blocked('agenda/');
+  await archiveFailed('agenda/');
 });
 
 it('takes an explicit file requirement from the launch title and preserves quoted spaces', async () => {
@@ -275,9 +283,10 @@ it('takes an explicit file requirement from the launch title and preserves quote
   const item = await f.make('必须交付 `report final.csv` 文件');
   await f.run(item);
   await f.finish('网络错误，请稍后重试。');
-  expect((await f.get(item)).stage).toBe('blocked');
-  const [blocker] = await f.api('work/blockers');
-  expect(blocker.reason).toContain('report final.csv');
+  const saved = await f.get(item);
+  expect(saved.stage).toBe('delivery_failed');
+  expect(saved.executions![0].deliveryError).toContain('report final.csv');
+  expect(await f.api('work/blockers')).toEqual([]);
   await writeFile(path.join(f.project, 'report final.csv'), 'SUBMITTED');
   await f.run(item);
   await f.finish('交付物：[报告](report%20final.csv)');

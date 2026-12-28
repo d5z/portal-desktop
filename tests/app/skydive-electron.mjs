@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
-if (process.platform !== 'darwin') throw new Error('Run the packaged being-skydive test on macOS.');
+if (process.platform !== 'darwin') throw new Error('Run the packaged beingdive test on macOS.');
 const profile = await mkdtemp(path.join(os.tmpdir(), 'town-skydive-'));
 const token = (being) => 'skydive-fixture-token-' + being;
 let app;
@@ -47,7 +47,7 @@ async function until(label, check) {
 }
 
 function waitForExit(pid) {
-  return until('being-skydive to exit', () => {
+  return until('beingdive to exit', () => {
     try { process.kill(pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return true; throw error; }
     return false;
@@ -75,7 +75,7 @@ try {
       if (typeof devices[method] !== 'function') throw new Error('Missing native method ' + method);
     }
     if (!devices.skydiveDisplay().every(size => size > 0)) throw new Error('Missing main screen');
-    const helper = process.resourcesPath + '/being-skydive.app/Contents/MacOS/being-skydive';
+    const helper = process.resourcesPath + '/beingdive.app/Contents/MacOS/beingdive';
     globalThis.skydiveRuns = [];
     process.getBuiltinModule('node:diagnostics_channel').subscribe('child_process', ({ process: child }) => {
       child.once('spawn', () => {
@@ -87,7 +87,7 @@ try {
     });
   });
   const panel = page.locator('#chat-frame');
-  const button = panel.getByRole('button', { name: '打开 being-skydive', exact: true });
+  const button = panel.getByRole('button', { name: '打开 beingdive', exact: true });
   const prompt = page.getByRole('dialog', { name: '同步到 Being？', exact: true });
   const preview = prompt.getByRole('region');
   const input = panel.locator('#input');
@@ -117,7 +117,7 @@ try {
     const login = { being, token: token(being), controlScope: '0'.repeat(64), theme };
     assert.equal(run.bytes, Buffer.byteLength(JSON.stringify(login) + '\n'));
     const command = execFileSync('/bin/ps', ['-wwE', '-p', String(run.pid), '-o', 'command='], { encoding: 'utf8' });
-    assert.ok(command.includes('/MacOS/being-skydive --town-session') && command.includes('HOME='));
+    assert.ok(command.includes('/MacOS/beingdive --town-session') && command.includes('HOME='));
     assert.ok(!command.includes('skydive-fixture-token-'), 'Credential in helper arguments or environment');
     return run;
   }
@@ -160,7 +160,7 @@ try {
     const summary = await preview.textContent();
     assert.equal(await preview.locator('li').count(), batches.flat().filter(event => event.type === 'task').length);
     assert.equal(sends.length, 0);
-    assert.ok(summary.startsWith('being-skydive 任务摘要，仅供记录，请勿重复执行。'));
+    assert.ok(summary.startsWith('beingdive 任务摘要，仅供记录，请勿重复执行。'));
     assert.match(summary, /整理报表/);
     assert.doesNotMatch(summary, /禁止同步的|旧 Being 任务/);
     return summary;
@@ -304,7 +304,7 @@ try {
   assert.deepEqual(JSON.parse(await readFile(shutdown, 'utf8')), { desktopClosed: true, inputEnded: true });
   await waitForExit(final.pid);
   assert.equal(sends.length, 1);
-  console.log('PASS: packaged being-skydive, shell visibility, Being isolation and one confirmed multi-task summary.');
+  console.log('PASS: packaged beingdive, shell visibility, Being isolation and one confirmed multi-task summary.');
 } finally {
   await app?.close();
   server.closeAllConnections();

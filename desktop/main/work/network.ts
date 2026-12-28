@@ -38,6 +38,7 @@ import {
   pendingTurn,
   recordContinuation,
   withContinuation,
+  continuationOutput,
   continuationVersions,
 } from './runs/continuation';
 import { itemRequest } from './routes/items';
@@ -47,7 +48,7 @@ import { portalRequest } from './portal';
 import { workContext } from './context';
 import { executionDirectory } from './runs/sessions';
 import { sessionRequest, subagentRequest } from './routes/sessions';
-import { type WorkEndpoint, workErrorResponse, WorkState } from './runtime';
+import { type RunVersions, type WorkEndpoint, workErrorResponse, WorkState } from './runtime';
 import { agentRequest, importRequest } from './routes/agents';
 import { resultRequest } from './routes/results';
 
@@ -72,7 +73,7 @@ const workResources = [
   workProjectPath,
   workResultPath,
   new RegExp(`^/api/work/items/work_[0-9a-f-]+/run-groups(?:/${workRequestIdPattern})?$`),
-  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|automation|assignee|goals|acceptance|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
+  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|artifact-source|automation|assignee|goals|acceptance|retry-archive|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
   /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
 ];
 
@@ -117,6 +118,7 @@ export class WorkNetwork {
   onChanged?: (endpoint: string) => void;
   onBlockersChanged?: (endpoint: string, newRequest: boolean) => void;
   readTasks!: () => Promise<SceneTaskSnapshot>;
+  approvalWaitSince?: (endpoint: string, taskId: string) => number | undefined;
   readDetails!: (endpoint: string, ids: string[]) => Promise<SubagentTaskDetail[]>;
   contactDirectory!: (signal: AbortSignal) => Promise<Response>;
   openNativeSession?: (launch: Extract<AgentSessionLaunch, { kind: 'codex' }>) => Promise<void>;
@@ -356,11 +358,13 @@ export class WorkNetwork {
           if (!sceneId || !this.sceneIds().includes(sceneId)) return (await submit()).response;
           const root = agentTaskId(adapter.id, nativeId);
           return withContinuation(ctx, endpoint, root, async (owner, goal) => {
-            const versions = request.headers.has(workPlanVersionHeader)
+            const versions: RunVersions = request.headers.has(workPlanVersionHeader)
               ? continuationVersions(owner, goal, request)
               : {};
+            versions.deliveryDirectory = await continuationOutput(ctx, endpoint, owner, root);
+            ctx.checkRequest(endpoint, request.signal);
             const submittedAt = Date.now();
-            const { response, receipt } = await submit();
+            const { response, receipt } = await submit(versions.deliveryDirectory);
             if (receipt && response.ok) {
               await recordContinuation(ctx, endpoint, root, root, versions, {
                 taskId: root,
@@ -567,8 +571,14 @@ export class WorkNetwork {
         return Response.json(await sceneProgress(ctx, runtime.endpoint, scene), { headers });
       }
       if (url.pathname === '/api/work/blockers') {
-        if (request.method === 'GET')
-          return Response.json(openBlockers(await ctx.items.read(runtime.endpoint)), { headers });
+        if (request.method === 'GET') {
+          const scene = request.headers.get('X-Work-Scene');
+          const rows = openBlockers(await ctx.items.read(runtime.endpoint));
+          return Response.json(
+            scene === null ? rows : rows.filter((row) => row.sceneId === scene),
+            { headers },
+          );
+        }
         if (request.method === 'POST')
           return await answerBlocker(ctx, runtime.endpoint, request, headers);
         return new Response(null, { status: 405, headers });

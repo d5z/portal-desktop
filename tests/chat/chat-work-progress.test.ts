@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import type { WorkTaskOverview } from '../../desktop/shared/work/split';
-import { workProgressRows } from '../../desktop/renderer/chat/models/work-progress';
+import { workDockStepIds, workProgressRows } from '../../desktop/renderer/chat/models/work-progress';
 
 const task = (id: string, fields: Partial<WorkTaskOverview> = {}): WorkTaskOverview => ({
   id: 'work_' + id, title: id, stage: 'todo', createdAt: 1, ...fields,
@@ -112,4 +112,22 @@ it('keeps checks, automatic reviews and real questions distinct from a manual re
     { status: '自动审核中', action: '查看审核进度', signal: 'running' },
     { status: '待答复', action: '答复问题', signal: 'attention' },
   ]);
+});
+
+it('keeps later independent activity visible without mixing goals, older items, or other chat receipts', () => {
+  const extra = { createdAt: 5, sourceSceneId: 'one', stage: 'blocked' } as const;
+  const targets = [
+    task('first'), task('second', { createdAt: 3 }),
+    task('later', extra), task('older', { ...extra, createdAt: 2 }),
+    task('another', { ...extra, sourceSceneId: 'two' }),
+    task('other_turn', { ...extra, chatSource: { sceneId: 'one', seq: 6 } }),
+    task('goal', { ...extra, goalIds: ['goal_site'] }),
+    task('closed', { ...extra, stage: 'done' }),
+  ];
+  const progress = { targets, records: [] };
+  const rows = workProgressRows(progress, [], 'one');
+  const stepIds = ['work_first', 'work_second'];
+  expect(workDockStepIds({ id: 'work_first', stepIds }, progress, rows, 'one'))
+    .toEqual([...stepIds, 'work_later']);
+  expect(workDockStepIds({ id: 'goal_site', stepIds }, progress, rows, 'one')).toEqual(stepIds);
 });

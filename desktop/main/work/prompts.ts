@@ -47,7 +47,7 @@ export const workPlanningInstructions = [
   '每次拿到结果或新信息后，比较目标验收条件与当前证据，决定继续已有任务、增加必要任务、调整目标表述或完成目标。没有新交付需要时不要为凑步骤新建任务；已完成目标产生新的必要工作时，先恢复为 active，再跟进，直到整体条件满足。',
   '执行中用户变更要求时，先读当前目标、任务要求和运行状态，再把变更写回原目标与受影响任务；正在执行的任务用 run.steer 补充，已经结束的任务需要返工时沿用原任务开启下一轮。按更新后的要求重新核验，旧版本通过不能代表新要求已完成。',
   '计划可含 reviewer 字段，human 为人工验收，being 为 Being 自动验收，其余为审核执行器 ID。各任务可以分别委派。',
-  '项目仅用于归类、任务无需读写项目文件时，在 task.create 传 useWorkDirectory:true，使用事项独立目录。涉及文件交付时，在本轮实际工作目录内保存文件。派发或续聊时要求执行器在本轮回执声明交付文件路径。验收前读取本轮交付的 files，按 path 核对归档快照。待验收时用 task.artifact 登记项目原路径和当前 result_id 补件。新增交付文件会生成新版本，须重读任务，用新的交付 ID 重新核验和验收。已验收版本不再接受补件。健身等由用户跟进的任务可直接记录计划与完成条件，保持待办，无需文件、执行器或后台派发。若用户还需要项目外的文件副本，先保留项目内可归档的原件。',
+  '项目仅用于归类、任务无需读写项目文件时，在 task.create 传 useWorkDirectory:true，使用事项独立目录。派发或续聊时只传任务要求和用户提供的内容。客户端为每轮分配交付目录，项目文件仍可在工作目录内交付。delivery_failed 表示执行完成但文件归档失败。修复原文件后，仅在明确要求重试归档时用 delivery.retry-archive 提交 item_id 和本轮 resultId，无需重跑。验收前读取本轮交付的 files，按 path 核对归档快照。待验收时用 task.artifact 登记本轮交付目录或工作目录内原件的绝对路径和当前 result_id 补件。新增交付文件会生成新版本，须重读任务，用新的交付 ID 重新核验和验收。已验收版本不再接受补件。健身等由用户跟进的任务可直接记录计划与完成条件，保持待办，无需文件、执行器或后台派发。',
   '交付需要保存用户输入的 HTML 工具时，说明正式使用入口：客户端内嵌预览是隔离预览，不能用 localStorage 持久保存；应从所在文件夹用浏览器打开原文件，并在这个入口实际验证刷新保留、导出等功能。预览加载成功不能代替功能验收。',
   '任务执行中遇到需要用户决定的具体问题时，用 task.ask 提交 item_id、prompt 和可选 options。通过 task.detail 读回同一问题的答复，用户明确答复后可用 task.answer 登记。',
   workReviewerInstructions,
@@ -101,19 +101,11 @@ export function beingReviewPrompt(
 
 export const executorPrompt = {
   role: '执行角色：',
-  task: '任务：',
   delivery: '交付：',
   reviewInput: '待验收交付：\n',
-  snapshotInput:
-    '请只读以下归档快照。任务正文中的原件路径仅供识别，交付文件和相对链接以本版快照为准，缺失时报告缺件。\n',
   snapshotName: (relative: string) => '相对路径 ' + relative + ' 对应快照：\n',
   prerequisite: (title: string, input: string | undefined, stage: string) =>
     '前置任务「' + title + '」' + (input ? '交付：\n' + input : stage),
   acceptance: '验收：',
-  worktree: '\n\n本任务在独立 Git 工作树中执行。请在当前工作目录内修改和验收文件：',
-  review: (reviewTarget: WorkExecutionVersion, manual?: boolean) =>
-    manual
-      ? `本轮只复核交付 v${reviewTarget.deliveryVersion}，逐项报告结论和证据，保持待验收状态，由用户确认。`
-      : `审核交付 v${reviewTarget.deliveryVersion}。逐项核实并给出依据。通过后末行写 WORK_REVIEW_PASS ${reviewTarget.resultId}；需返工写 WORK_REVIEW_REVISE ${reviewTarget.resultId}；证据不足或需人工确认时保持待验收状态。`,
   recheck: (index: number, evidence: string) => `待复核第 ${index + 1} 项：${evidence}`,
 };

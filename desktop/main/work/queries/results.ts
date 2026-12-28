@@ -82,6 +82,7 @@ export function portalCallbackState(
   const waitingReview =
     combined &&
     !receipt &&
+    !result.deliveryError &&
     result.taskId === workflow.workerTaskId &&
     result.status === 'done' &&
     !workAwaitingContinuation(result) &&
@@ -93,7 +94,11 @@ export function portalCallbackState(
   if (receipt?.delivered || result.delivered) portalCallback = 'sent';
   else if (error) portalCallback = retryAt ? 'retrying' : 'failed';
   else if (waitingReview) portalCallback = 'waiting_review';
-  else if (combined || beingReview || (owner && needsBeingFollowUp(owner, result)))
+  else if (
+    (combined && !result.deliveryError) ||
+    beingReview ||
+    (owner && needsBeingFollowUp(owner, result))
+  )
     portalCallback = 'pending';
   else if (result.status === 'cancelled' || result.deferCallback) portalCallback = 'suppressed';
   else

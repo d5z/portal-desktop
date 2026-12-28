@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parse } from 'smol-toml';
 import { parseConnection } from '../../desktop/main/chat/connection';
+import { legacyTaskRuntimeHint } from '../../desktop/main/portal/config';
 const { launch, probe } = vi.hoisted(() => ({ launch: vi.fn(), probe: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../desktop/main/subagent/probe', () => ({ probeSubagentModel: probe }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: launch }));
@@ -70,7 +71,7 @@ it('configures the default gateway with the current Loom identity and no upstrea
   expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
   const file = path.join(directory, 'desktop-portal.toml');
   const document = parse(await readFile(file, 'utf8')) as any;
-  expect(document.subagent.append_system_prompt).toContain('pnpm');
+  expect(document.subagent).not.toHaveProperty('append_system_prompt');
   expect(document.subagent).toMatchObject({ enabled: true, inherit_model: true, model_source: 'loom', model: {
     provider: 'portal-custom', model: 'glm5.3flash', base_url: 'https://101.132.86.87/llm/being-one/v1',
     api: 'openai-completions', thinking: 'medium', api_key: connection.token,
@@ -201,20 +202,35 @@ it('enables the saved custom model at startup without replacing or probing it', 
   expect(probe).not.toHaveBeenCalled();
 });
 
-it('adds the runtime hint once to legacy Desktop custom models without revalidating or replacing prompts', async () => {
+it.each([
+  ['desktop', 'desktop-portal.toml'],
+  ['home', 'home-portal-' + 'a'.repeat(64) + '.toml'],
+  ['service', 'portal-service/old/portal.toml'],
+  ['imported', 'imported.toml'],
+])('migrates only the managed runtime hint in a %s config without revalidating the model', async (kind, name) => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-runtime-hint-'));
-  const file = await saveSubagentPreferences(directory, settings, input, connection);
-  const before = await readFile(file, 'utf8');
-  const legacy = before.replace(/^append_system_prompt = .*\n/m, '').replace(/^validated_at = .*$/m, 'validated_at = 123');
+  const file = path.join(directory, name);
+  await mkdir(path.dirname(file), { recursive: true });
+  const config = { ...settings, portalConfigPath: file };
+  const owner = kind === 'home' ? { ...connection, homeAccountId: 'fixture' } : connection;
+  await saveSubagentPreferences(directory, config, input, owner);
+  const before = (await readFile(file, 'utf8')).replace(/^validated_at = .*$/m, 'validated_at = 123');
+  expect(before).not.toContain('append_system_prompt');
+  const withPrompt = (prompt: string) => before.replace('[subagent]\n', `[subagent]\nappend_system_prompt = ${JSON.stringify(prompt)}\n`);
+  const legacy = withPrompt(legacyTaskRuntimeHint);
   await writeFile(file, legacy);
   probe.mockClear();
-  expect(await syncSubagentModel(directory, settings, connection)).toBe(true);
-  const after = parse(await readFile(file, 'utf8'));
-  expect(after.subagent).toEqual({ ...parse(legacy).subagent as object, append_system_prompt: expect.stringContaining('pnpm') });
-  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  await writeFile(file, before.replace(/^append_system_prompt = .*$/m, 'append_system_prompt = "my prompt"'));
-  expect(await syncSubagentModel(directory, settings, connection)).toBe(false);
-  expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({ append_system_prompt: 'my prompt' });
+  expect(await syncSubagentModel(directory, config, owner)).toBe(kind !== 'imported');
+  expect(await readFile(file, 'utf8')).toBe(kind === 'imported' ? legacy : before);
+  expect(await syncSubagentModel(directory, config, owner)).toBe(false);
+  const custom = withPrompt(legacyTaskRuntimeHint + ' My instructions.');
+  await writeFile(file, custom);
+  expect(await syncSubagentModel(directory, config, owner)).toBe(false);
+  expect(await readFile(file, 'utf8')).toBe(custom);
+  await writeFile(file, legacy);
+  await setSubagentEnabled(directory, config, false);
+  const expected = parse(kind === 'imported' ? legacy : before);
+  expect(parse(await readFile(file, 'utf8')).subagent).toEqual({ ...expected.subagent as object, enabled: false });
   expect(probe).not.toHaveBeenCalled();
 });
 

@@ -2,6 +2,7 @@ import { translator } from '../i18n';
 
 export const messages = {
   runNeedsCheck: { en: 'Check run', zh: '执行待核查' },
+  awaitingToolApproval: { en: 'Awaiting approval', zh: '等待审批' },
   runWaitingApproval: {
     en: 'Waiting for approval in the original permission dialog.',
     zh: '正在等待审批，请在原权限窗口处理。',
@@ -19,21 +20,17 @@ export const messages = {
     en: 'The expected turn could not be confirmed. Check the original session.',
     zh: '暂时无法确认本轮状态，请核查原会话。',
   },
-  runPolicy: {
-    en: 'Approval {policy} · {reviewer} · Sandbox {sandbox} · Network {network}',
-    zh: '审批 {policy} · {reviewer} · 沙箱 {sandbox} · 网络{network}',
-  },
-  runNetworkOn: { en: 'on', zh: '开启' },
-  runNetworkOff: { en: 'off', zh: '关闭' },
-  runNoReview: { en: 'No review', zh: '无需审批' },
-  runAutoReview: { en: 'Auto review', zh: '帮我批准' },
-  runUserReview: { en: 'Manual review', zh: '人工审批' },
-  runInherited: { en: 'From {name}', zh: '沿用 {name}' },
   dependencyTitle: { en: '“{title}”', zh: '「{title}」' },
   backlog: { en: 'Backlog', zh: '待规划' },
   toDo: { en: 'To do', zh: '待办' },
   inProgress: { en: 'In progress', zh: '进行中' },
   inReview: { en: 'In review', zh: '待验收' },
+  archiveFailed: { en: 'Delivery archive failed', zh: '交付归档失败' },
+  inspectArchive: { en: 'Ask Being to check the files', zh: '让 Being 核对交付文件' },
+  inspectArchiveDraft: {
+    en: 'Check why the files for “{task}” could not be archived. Keep the original run.',
+    zh: '请核对「{task}」的交付文件为何归档失败，保留原执行记录。',
+  },
   blocked: { en: 'Blocked', zh: '已阻塞' },
   completed: { en: 'Completed', zh: '已完成' },
   cancelled: { en: 'Cancelled', zh: '已取消' },
@@ -185,8 +182,6 @@ export const messages = {
     en: 'Work request failed ({status}): {value}',
     zh: '事项请求失败（{status}）：{value}',
   },
-  pleaseReviewTheAttachments: { en: 'Please review the attachments.', zh: '请查看附件。' },
-  pleaseReviewTheAttachedImages: { en: 'Please review the attached images.', zh: '请查看附图。' },
   claudeSetup: {
     en: 'Sign in through Claude Code, then return here to refresh your connection.',
     zh: '在 Claude Code 中完成登录后，返回这里刷新连接。',

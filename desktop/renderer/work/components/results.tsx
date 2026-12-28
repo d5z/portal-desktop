@@ -135,7 +135,12 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
   const rows = [...entries.values()].sort(compareWorkResults).flatMap((entry) => {
     const execution = executions.get(entry.id);
     const status = entry.result?.status ?? execution?.run.status;
-    if (workAwaitingContinuation(entry.result ?? execution?.run) || (status && status !== 'done'))
+    const receipt = execution?.run ?? entry.result;
+    if (
+      receipt?.deliveryError ||
+      workAwaitingContinuation(receipt) ||
+      (status && status !== 'done')
+    )
       return [];
     const source = sessions.get(entry.taskId);
     const root = source?.tasks.find((row) => row.id === source.id);
@@ -528,7 +533,7 @@ export function WorkResultsPanel({
               ...(row.owner && source
                 ? [
                     {
-                      label: t('saveACopyToTheProject'),
+                      label: t('saveVersionBesideOriginal'),
                       icon: 'copy' as const,
                       run: () => void saveCopy(row.owner!.id, row.id, source).catch(reportError),
                     },

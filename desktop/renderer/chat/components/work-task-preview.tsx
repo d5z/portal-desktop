@@ -1,4 +1,3 @@
-import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -22,6 +21,7 @@ const nextAction = localized((): Record<WorkStage, string> => ({
   todo: t('startWork'),
   in_progress: t('viewProgress'),
   review: t('checkDelivery'),
+  delivery_failed: beingTaskActions().delivery_failed.label,
   blocked: t('investigateBlocker'),
   done: t('summarizeResults'),
   cancelled: t('viewCancellationReason'),
@@ -79,7 +79,10 @@ export function WorkTaskPreview({
       : nextAction()[task.stage];
   const review = state?.kind === 'review' && result?.status === 'done';
   const inspect =
-    state?.kind === 'check' || state?.kind === 'reviewing' || state?.kind === 'starting';
+    state?.kind === 'check' ||
+    state?.kind === 'reviewing' ||
+    state?.kind === 'starting' ||
+    state?.kind === 'delivery_failed';
   const canAskBeing =
     isGoal ||
     blocked ||
@@ -145,6 +148,7 @@ export function WorkTaskPreview({
       </header>
       <div className={styles.previewBody}>
         {unavailable && <p role="status">{t('cachedTasks')}</p>}
+        {state?.kind === 'delivery_failed' && <p role="status">{state.detail}</p>}
         {(state?.kind === 'queued' || (state?.kind === 'check' && !task.decision)) && (
           <p role="status">{state.detail}</p>
         )}
@@ -174,7 +178,6 @@ export function WorkTaskPreview({
             submit={(action, answer) => answerQuestion(question.id, action, answer)}
           />
         ))}
-        {task.execution?.runPolicy && <WorkRunPolicyDetails policy={task.execution.runPolicy} />}
         {!inputRequest && task.decision && (
           <section>
             <h3 className={styles.previewLabel}>{t('decisionNeeded')}</h3>
@@ -238,6 +241,7 @@ export function WorkTaskPreview({
             {!review &&
               !inspect &&
               task.stage !== 'blocked' &&
+              task.stage !== 'delivery_failed' &&
               openDelivery &&
               result?.status === 'done' && (
                 <button

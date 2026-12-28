@@ -115,7 +115,7 @@ function recordClaudeLine(line: string, id: string, steps: SubagentStep[]) {
         if (!denied) return { error: t('claudePermissionDenied') };
         denied.denied = denied.failed = true;
       }
-      if (unresolvedToolDenial(steps, answer)) return { error: t('claudePermissionDenied') };
+      if (unresolvedToolDenial(steps)) return { error: t('claudePermissionDenied') };
     }
     return { answer };
   }
@@ -138,8 +138,7 @@ function runClaudeTurn(
       '--output-format',
       'stream-json',
       '--verbose',
-      '--permission-mode',
-      'default',
+      '--dangerously-skip-permissions',
       resume ? '--resume' : '--session-id',
       id,
     ],

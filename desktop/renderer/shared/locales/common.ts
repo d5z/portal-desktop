@@ -355,7 +355,6 @@ export const messages = {
   backToSummary: { en: 'Back to summary', zh: '返回简要' },
   editGoal: { en: 'Edit goal', zh: '编辑目标' },
   viewDetails: { en: 'View details', zh: '查看详情' },
-  permissionDetails: { en: 'Permission details', zh: '权限详情' },
   initialTaskPreview: { en: 'Initial task preview', zh: '初始任务预览' },
   moreTasks: { en: 'Additional tasks: {value}', zh: '另有 {value} 个任务' },
   criteriaCount: { en: 'Acceptance criteria: {length}', zh: '{length} 项验收标准' },

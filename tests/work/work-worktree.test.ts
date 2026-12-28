@@ -55,9 +55,12 @@ it('dispatches independent website tasks in separate Git branches and keeps thei
       expect(await readFile(path.join(workspace.directory, 'index.html'), 'utf8')).toBe('baseline');
       await writeFile(path.join(workspace.directory, 'index.html'), item.title);
       expect(await prepareTaskWorktree(project, { ...item, title: '改名后验收' })).toEqual(workspace);
-      const artifact = await request('work/items/' + item.id + '/artifacts', 'POST', { value: 'index.html' });
+      const add = (value: string) => request('work/items/' + item.id + '/artifacts', 'POST', { value });
+      expect((await add('index.html')).status).toBe(409);
+      const artifact = await add(path.join(workspace.directory, 'index.html'));
+      expect(artifact.status).toBe(201);
       expect((await artifact.json()).artifacts).toContain(path.join(workspace.directory, 'index.html'));
-      const moved = await request('work/items/' + item.id, 'PATCH', { ...item, isolated: false });
+      const moved = await request('work/items/' + item.id, 'PATCH', { isolated: false });
       expect(moved.status).toBe(409);
     }
     expect(await readFile(path.join(project, 'index.html'), 'utf8')).toBe('local edits');

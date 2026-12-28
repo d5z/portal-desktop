@@ -19,7 +19,13 @@ import { managedNativeSessions, nativeSourceScenes } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import { mergeProjects } from '../../agent-bridge/registry';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
-import { rootTaskId, recordedTaskStatus, openBlockers, withCurrentLaunch } from './tasks';
+import {
+  rootTaskId,
+  recordedTaskStatus,
+  openBlockers,
+  withCurrentLaunch,
+  workStageLocked,
+} from './tasks';
 import { portalCallbackState, resultPage } from './results';
 import { portalCapability } from '../portal';
 import type { WorkState } from '../runtime';
@@ -256,6 +262,8 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
         };
     }
     if (result) item = { ...item, latestCallback: portalCallbackState(result, item, data.results) };
+    if (workStageLocked(ctx, snapshot.endpoint, item, data, resultsById))
+      item = { ...item, stageLocked: true };
     const issue = blockers.get(item.id);
     if (issue) item = { ...item, reason: issue.reason, inputRequest: issue.inputRequest };
     if (item.executions?.some((run) => run.files?.length))

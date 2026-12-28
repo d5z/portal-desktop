@@ -1,5 +1,10 @@
 import { t } from '../locales/subagent';
-import { codexPolicy } from './codex-policy';
+import {
+  codexPolicy,
+  verifyCodexPolicy,
+  type CodexThreadPolicy,
+  type CodexTurnPermission,
+} from './codex-policy';
 import {
   isUnsupportedCodexMethod,
   type ExecutorPermission,
@@ -27,6 +32,10 @@ import type { NativeRequests } from './native-requests';
 import type { WorkProject } from '../../shared/work/types';
 import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
 import type { WorkAttachment } from '../../shared/work/attachments';
+import {
+  appendWorkOutputDirectory,
+  withoutWorkReceiptInstructions,
+} from '../../shared/work/prompts';
 import { codexDirectoryProjectId, directoryProject } from './project-identity';
 import { localFileReference } from '../../shared/files/local';
 import { JsonRpcError, JsonRpcProcess } from './json-rpc';
@@ -78,6 +87,38 @@ type Thread = {
   turns: Turn[];
 };
 type Project = { id: string; name: string; roots: { path: string }[]; createdAt: number };
+
+function fileChangePreview(changes: unknown) {
+  if (!Array.isArray(changes)) return;
+  const files: string[] = [];
+  for (const change of changes) {
+    const kind = change?.kind;
+    if (
+      !kind ||
+      typeof change.path !== 'string' ||
+      typeof change.diff !== 'string' ||
+      !['add', 'delete', 'update'].includes(kind.type) ||
+      kind.movePath ||
+      kind.move_path
+    )
+      return;
+    const label =
+      kind.type === 'add'
+        ? 'codexAddFile'
+        : kind.type === 'delete'
+          ? 'codexDeleteFile'
+          : 'codexUpdateFile';
+    files.push(
+      [
+        t(label, { name: path.basename(change.path) }),
+        JSON.stringify(change.path),
+        '',
+        change.diff,
+      ].join('\n'),
+    );
+  }
+  return files.join('\n\n');
+}
 
 function codexQuestions(input: unknown): NativeQuestion[] {
   if (!Array.isArray(input)) return [];
@@ -131,7 +172,8 @@ function asyncQuestions(item: Item): NativeQuestion[] {
       options: options.map((option) => option.trim()),
     });
   }
-  return questions;
+  // An async message can continue without a reply. Only surface an explicit choice.
+  return questions.some((question) => question.options.length) ? questions : [];
 }
 
 function codexTurnStatus(turn?: Turn, threadStatus?: string): SceneTask['status'] {
@@ -312,7 +354,7 @@ export class CodexAdapter implements AgentAdapter {
   // Only renderer submissions split thread preparation and turn submission across requests.
   readonly permissionOptions = ['follow', 'ask', 'auto-review', 'full-access'] as const;
   permission: () => ExecutorPermission = () => 'follow';
-  private prepared = new Map<string, ExecutorPermission>();
+  private prepared = new Map<string, CodexTurnPermission>();
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
@@ -324,7 +366,12 @@ export class CodexAdapter implements AgentAdapter {
   private connecting?: Promise<void>;
   private active = new Map<
     string,
-    Turn & { runPolicy: WorkRunPolicy; lastActivityAt?: number; child?: NativeWait }
+    Turn & {
+      choice: ExecutorPermission;
+      runPolicy: WorkRunPolicy;
+      lastActivityAt?: number;
+      child?: NativeWait;
+    }
   >();
   private submitting = new Map<string, Promise<{ turn: Turn }>>();
   private starting = new Set<string>();
@@ -372,6 +419,9 @@ export class CodexAdapter implements AgentAdapter {
       },
       this.env,
     );
+    // Item IDs belong to a turn. Concurrent threads can reuse the same local ID.
+    const itemKey = (thread: string, turn: string, item: string) =>
+      JSON.stringify([thread, turn, item]);
     const fileChanges = new Map<string, unknown>();
     const pending = new Map<
       string | number,
@@ -398,7 +448,7 @@ export class CodexAdapter implements AgentAdapter {
           const item = params.item;
           if (method === 'item/completed' && item?.id && this.nativeRequests) {
             const questions = asyncQuestions(item);
-            const key = 'async:' + item.id;
+            const key = 'async:' + itemKey(threadId, active.id, item.id);
             if (questions.length && !pending.has(key)) {
               const controller = new AbortController();
               pending.set(key, { thread: threadId, turn: active.id, controller });
@@ -407,7 +457,7 @@ export class CodexAdapter implements AgentAdapter {
                 .ask(
                   taskId,
                   taskId + ':' + active.id,
-                  key,
+                  'async:' + item.id,
                   questions,
                   controller.signal,
                   check,
@@ -420,7 +470,9 @@ export class CodexAdapter implements AgentAdapter {
                     );
                   },
                 )
-                .finally(() => pending.delete(key))
+                .finally(() => {
+                  if (pending.get(key)?.controller === controller) pending.delete(key);
+                })
                 .catch(() => controller.abort());
             }
           }
@@ -452,8 +504,9 @@ export class CodexAdapter implements AgentAdapter {
         (this.active.get(params.threadId)?.id === params.turnId ||
           this.starting.has(params.threadId))
       )
-        fileChanges.set(params.item.id, params.item.changes);
-      if (method === 'item/completed') fileChanges.delete(params.item.id);
+        fileChanges.set(itemKey(threadId, params.turnId, params.item.id), params.item.changes);
+      if (method === 'item/completed')
+        fileChanges.delete(itemKey(threadId, params.turnId, params.item.id));
       if (method === 'serverRequest/resolved') {
         const request = pending.get(params.requestId);
         if (request && (!threadId || request.thread === threadId)) request.controller.abort();
@@ -492,8 +545,8 @@ export class CodexAdapter implements AgentAdapter {
       try {
         const starting = this.submitting.get(params.threadId);
         if (starting) await starting.catch(() => undefined);
-        if (controller.signal.aborted || this.active.get(params.threadId)?.id !== params.turnId)
-          return;
+        const active = this.active.get(params.threadId);
+        if (controller.signal.aborted || !active || active.id !== params.turnId) return;
         check();
         if (input) {
           const answers = await this.nativeRequests?.ask(
@@ -511,10 +564,13 @@ export class CodexAdapter implements AgentAdapter {
             ),
           };
         }
-        if (!this.confirmApproval) return denied;
+        if (!this.confirmApproval || active.choice !== this.permission()) return denied;
         if (params.availableDecisions && !params.availableDecisions.includes('accept'))
           return { decision: 'cancel' };
         release = this.nativeRequests?.approval(taskId, turnId, id, controller.signal);
+        const changes = fileChange
+          ? fileChanges.get(itemKey(params.threadId, params.turnId, params.itemId))
+          : undefined;
         const allowed = await this.confirmApproval({
           taskId,
           turnId,
@@ -525,16 +581,13 @@ export class CodexAdapter implements AgentAdapter {
             : fileChange
               ? t('codexFileChange')
               : t('codexAction'),
-          detail: JSON.stringify(
-            { ...params, changes: fileChange ? fileChanges.get(params.itemId) : undefined },
-            null,
-            2,
-          ),
+          preview: !params.grantRoot && !params.reason ? fileChangePreview(changes) : undefined,
+          detail: JSON.stringify({ ...params, changes }, null, 2),
           scope: permissions ? 'turn' : undefined,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
-        if (!allowed) return denied;
+        if (!allowed || active.choice !== this.permission()) return denied;
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
         return permissions
           ? {
@@ -643,9 +696,6 @@ export class CodexAdapter implements AgentAdapter {
       this.rpc.request('thread/list', { limit: 1 }),
     ]);
     return {
-      ...(this.permissionMode() === 'full-access' && {
-        runPolicy: codexPolicy(this.permission()).runPolicy,
-      }),
       name: 'Codex App Server',
       version,
       loginCommand: workCLILoginCommand(this.binary, ['login']),
@@ -693,24 +743,17 @@ export class CodexAdapter implements AgentAdapter {
   ) {
     if (params.threadId) this.prepared.delete(params.threadId);
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const permission = this.permission();
-    const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = codexPolicy(permission);
-    const result = await this.rpc.request<{
-      thread: Thread;
-      approvalPolicy?: string;
-      approvalsReviewer?: string;
-      sandbox?: { type: string; networkAccess?: boolean };
-    }>(method, { ...params, approvalPolicy, approvalsReviewer, sandbox: runPolicy.sandbox });
-    // Older servers may silently ignore reviewer overrides.
+    const choice = this.permission();
+    const expected = codexPolicy(choice);
+    const result = await this.rpc.request<{ thread: Thread } & CodexThreadPolicy>(method, {
+      ...params,
+      ...expected,
+    });
+    const permission = verifyCodexPolicy(choice, expected, result);
     if (
+      !permission ||
       !result?.thread?.id ||
-      (params.threadId && result.thread.id !== params.threadId) ||
-      result.approvalPolicy !== approvalPolicy ||
-      (approvalsReviewer && result.approvalsReviewer !== approvalsReviewer) ||
-      result.sandbox?.type !== sandboxPolicy.type ||
-      (runPolicy.networkAccess
-        ? result.sandbox.networkAccess === false
-        : result.sandbox.networkAccess !== false)
+      (params.threadId && result.thread.id !== params.threadId)
     ) {
       if (result?.thread?.id)
         await this.rpc
@@ -718,7 +761,7 @@ export class CodexAdapter implements AgentAdapter {
           .catch(() => {});
       throw new AgentError(t('codexApprovalUnavailable'), 409);
     }
-    return { result, permission, runPolicy };
+    return { result, permission };
   }
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const method = new URL(request.url).pathname.slice(1);
@@ -775,11 +818,12 @@ export class CodexAdapter implements AgentAdapter {
       const permission = this.prepared.get(id);
       this.prepared.delete(id);
       if (!permission) throw new AgentError(t('codexApprovalUnavailable'), 409);
-      const submit = async () => {
+      const submit = async (deliveryDirectory?: string) => {
         if (this.active.has(id) || this.starting.has(id))
           throw new AgentError(t('waitForSession'), 409);
         this.starting.add(id);
         try {
+          appendWorkOutputDirectory(params.input, deliveryDirectory);
           const { result, runPolicy } = await this.submitTurn(id, params.input, permission);
           const turnId = result.turn?.id;
           return {
@@ -1085,14 +1129,13 @@ export class CodexAdapter implements AgentAdapter {
     const {
       result: { thread },
       permission,
-      runPolicy,
     } = await this.prepareThread('thread/start', {
       cwd: directory,
       ...(projectId && { projectId }),
       ephemeral: false,
       model: modelSelection?.model,
     });
-    await onCreated?.(thread.id, runPolicy);
+    await onCreated?.(thread.id, permission.runPolicy);
     await this.turn(thread.id, message, permission);
     return thread.id;
   }
@@ -1112,7 +1155,7 @@ export class CodexAdapter implements AgentAdapter {
   private async turn(
     id: string,
     message: string,
-    permission?: ExecutorPermission,
+    permission?: CodexTurnPermission,
     replayTurnId?: string,
   ) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -1130,7 +1173,12 @@ export class CodexAdapter implements AgentAdapter {
             throw new AgentError(t('runChanged'), 409);
           input = original.items
             .filter((item) => item.type === 'userMessage')
-            .flatMap((item) => item.content || []);
+            .flatMap((item) => item.content || [])
+            .map((part) =>
+              part.type === 'text' && part.text
+                ? { ...part, text: withoutWorkReceiptInstructions(part.text) }
+                : part,
+            );
           if (!input.length) throw new AgentError(t('originalMissing'), 409);
         }
         if (detail.turns?.at(-1)?.task.status === 'running')
@@ -1146,10 +1194,11 @@ export class CodexAdapter implements AgentAdapter {
   private async submitTurn(
     threadId: string,
     input: Item['content'],
-    permission: ExecutorPermission,
+    permission: CodexTurnPermission,
   ) {
-    if (permission !== this.permission()) throw new AgentError(t('codexApprovalUnavailable'), 409);
-    const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = codexPolicy(permission);
+    if (permission.choice !== this.permission())
+      throw new AgentError(t('codexApprovalUnavailable'), 409);
+    const { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy } = permission;
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     const submission = this.rpc.request<{ turn: Turn }>('turn/start', {
       threadId,
@@ -1162,7 +1211,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       const result = await submission;
       if (result.turn?.status === 'inProgress')
-        this.active.set(threadId, { ...result.turn, runPolicy });
+        this.active.set(threadId, { ...result.turn, choice: permission.choice, runPolicy });
       return { result, runPolicy };
     } finally {
       this.submitting.delete(threadId);

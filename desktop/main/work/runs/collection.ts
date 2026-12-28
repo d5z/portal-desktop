@@ -1,24 +1,24 @@
 import { t } from '../../locales/work';
+import { withoutWorkOutputDirectory } from '../../../shared/work/prompts';
 import { rootTaskId } from '../queries/tasks';
-import path from 'node:path';
 import {
   workTitleFromMessage,
   type WorkBlocker,
   type WorkResult,
 } from '../../../shared/work/domain';
-import { archiveWorkDeliveries } from '../deliveries';
-import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
+import { archiveWorkResult } from '../deliveries';
+import { agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { agentSnapshotCacheMs } from '../../agent-bridge/registry';
 import {
+  applyWorkOutcome,
   isReviewRun,
   queueBlocker,
   recordWorkExecution,
   setContinuedRun,
-  workReceiptMarker,
   workTurnOutput,
 } from '../execution';
 import { taskDetail } from '../queries/snapshot';
-import { applyRunOutcome, resultStatus } from './lifecycle';
+import { resultStatus } from './lifecycle';
 import { publishResults } from './callbacks';
 import { planRunChecks, workQuietMs } from './checks';
 import type { WorkEndpoint, WorkState } from '../runtime';
@@ -77,8 +77,20 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       existing.has(task.id) &&
       existing.get(task.id)?.internalCallback !== task.callback,
   );
+  // A very short follow-up can finish before Portal returns its task ID. Wait
+  // for recordContinuation to bind that ID to its own output folder.
+  const internalById = new Map(internal.tasks.map((task) => [task.id, task]));
+  const submitting = new Set(
+    data.items
+      .filter((item) => ctx.startingItems.has(endpoint + ':' + item.id))
+      .flatMap((item) => item.runIds),
+  );
   const uncollected = internal.tasks.filter(
-    (task) => task.endedAt && task.endedAt >= data.since && !known.has(task.id),
+    (task) =>
+      task.endedAt &&
+      task.endedAt >= data.since &&
+      !known.has(task.id) &&
+      !(task.parentTaskId && submitting.has(rootTaskId(task.id, internalById))),
   );
   const completed = uncollected.filter((task) => task.status === 'done').slice(0, 200);
   const details = completed.length
@@ -99,7 +111,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       sceneId: task.sceneId,
       executor: 'internal',
       status: task.status,
-      title: task.brief || t('builtInSubagent'),
+      title: withoutWorkOutputDirectory(task.brief || '') || t('builtInSubagent'),
       ...workTurnOutput(task, detail?.steps ?? []),
       at: task.endedAt!,
       ...(task.callback && { internalCallback: task.callback }),
@@ -117,7 +129,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
         : [],
     ),
   );
-  const nativeSubmissions = new Map<string, { submittedAt: number; message?: string }>();
+  const nativeSubmissions = new Map<string, number>();
   for (const pending of data.pending) {
     const task = visibleNative.get(pending.taskId);
     if (!task) continue;
@@ -195,24 +207,19 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     if (observing) observed.set(task.id, turn.task);
     if (known.has(turn.task.id)) continue;
     known.add(turn.task.id);
-    nativeSubmissions.set(turn.task.id, {
-      submittedAt: pending.submittedAt,
-      message:
-        pending.message ||
-        turn.task.userMessage ||
-        turn.steps.find((step) => step.kind === 'started')?.input,
-    });
+    nativeSubmissions.set(turn.task.id, pending.submittedAt);
     results.push({
       id: turn.task.id,
       taskId: task.id,
       sceneId: pending.sceneId,
+      deliveryDirectory: pending.deliveryDirectory,
       runPolicy: pending.runPolicy,
       executor: task.runtimeExecutor || task.executor!,
       planVersion: pending.planVersion,
       goalRevision: pending.goalRevision,
       deferCallback: pending.deferCallback,
       status: turn.task.status,
-      title: task.brief || task.runtimeExecutor || task.executor!,
+      title: withoutWorkOutputDirectory(task.brief || '') || task.runtimeExecutor || task.executor!,
       at: turn.task.endedAt || Date.now(),
       ...workTurnOutput(turn.task, turn.steps),
       executorFailure:
@@ -258,12 +265,18 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   // accounting and heartbeat records invalidate the cache without resetting the timer.
   const activity = new Map<string, { revision: string; at: number }>();
   const quiet = internal.tasks.filter((task) => {
-    if (
-      !monitored.has(task.id) ||
-      task.status !== 'running' ||
-      Date.now() - (task.lastActivityAt ?? task.createdAt) < workQuietMs
-    )
+    if (!monitored.has(task.id) || task.status !== 'running') return false;
+    // Pi remains running while its desktop approval is open, including behind another card.
+    const since = ctx.host.approvalWaitSince?.(endpoint, task.id);
+    if (since !== undefined) {
+      observed.set(task.id, {
+        ...task,
+        activeTurnId: task.id,
+        waiting: { kind: 'approval', turnId: task.id, requestId: task.id, since },
+      });
       return false;
+    }
+    if (Date.now() - (task.lastActivityAt ?? task.createdAt) < workQuietMs) return false;
     const cached = ctx.runActivity?.endpoint === endpoint && ctx.runActivity.tasks.get(task.id);
     if (
       !cached ||
@@ -297,7 +310,12 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
   const checks = planRunChecks(data, runs, observed, unavailableTurns, bridge?.nativeRequests);
   // Portal can continue an internal run directly, without going through the Work route.
   const followups = internal.tasks
-    .filter((task) => task.parentTaskId && task.status !== 'unknown')
+    .filter(
+      (task) =>
+        task.parentTaskId &&
+        task.status !== 'unknown' &&
+        !submitting.has(rootTaskId(task.id, runs)),
+    )
     .sort((a, b) => b.createdAt - a.createdAt);
   const resumedParents = new Set(followups.map((task) => task.parentTaskId));
   const supersededBlocker = (row: WorkBlocker) =>
@@ -313,8 +331,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       : [];
   });
   const continuations = data.items.flatMap((item) => {
-    if (item.stage !== 'blocked' && item.stage !== 'in_progress' && item.stage !== 'review')
-      return [];
+    if (!['blocked', 'in_progress', 'review', 'delivery_failed'].includes(item.stage)) return [];
     const previous = item.activeRun?.taskId || item.runIds.at(-1);
     if (!previous?.startsWith('sub_')) return [];
     const next = followups.find(
@@ -363,28 +380,20 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
               ? undefined
               : projects.find((row) => row.id === item?.projectId)?.directory);
           result.workdir = directory;
+          if (result.executor === 'internal') {
+            result.deliveryDirectory = item?.runDeliveryDirectories?.[result.taskId];
+            if (!result.deliveryDirectory && result.taskId === root && session)
+              result.deliveryDirectory = item?.launches?.find(
+                (launch) => launch.recovery && session === `work-${launch.recovery.key}`,
+              )?.recovery?.deliveryDirectory;
+          }
           if (
             (!item && (!directory || !ctx.projects.ownsExecutionDirectory(endpoint, directory))) ||
             (item && isReviewRun(item, root))
           )
             return;
           if (result.needsInput || result.noOutput) return;
-          const marker = workReceiptMarker.exec(result.summary.trim())?.[1];
-          if (marker && marker !== 'WORK_DELIVERED') return;
-          const version = result.planVersion ?? item?.runPlans?.[result.taskId];
-          const plan = item?.planHistory?.find((row) => row.version === version) ?? item;
-          try {
-            const files = await archiveWorkDeliveries(
-              path.join(ctx.projectDirectory, 'deliveries'),
-              directory,
-              result.summary,
-              plan,
-            );
-            if (files.length) result.files = files;
-          } catch (error) {
-            if (!(error instanceof AgentError)) throw error;
-            result.deliveryError = error.message;
-          }
+          Object.assign(result, await archiveWorkResult(ctx.projectDirectory, result, item));
         }),
     );
   }
@@ -400,7 +409,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     continuationRoots.length ||
     data.blockers?.some(supersededBlocker)
   )
-    await ctx.items.update(endpoint, async (current) => {
+    await ctx.items.update(endpoint, (current) => {
       for (const item of current.items) checks.get(item.id)?.(item);
       // Once an original request has been matched, future polls address that exact turn.
       for (const pending of current.pending) {
@@ -478,19 +487,9 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           result.planVersion ??= owner.runPlans?.[result.taskId];
           if (result.executor === 'internal')
             result.goalRevision ??= owner.runGoals?.[result.taskId];
-          const request =
-            result.executor === 'internal'
-              ? (runs.get(result.taskId)?.userMessage ??
-                byTask.get(result.taskId)?.steps.find((step) => step.kind === 'started')?.input)
-              : nativeSubmissions.get(result.id)?.message;
-          recordWorkExecution(
-            owner,
-            result,
-            request,
-            nativeSubmissions.get(result.id)?.submittedAt,
-          );
+          recordWorkExecution(owner, result, nativeSubmissions.get(result.id));
         }
-        if (!owner) await applyRunOutcome(ctx, endpoint, current, result);
+        if (!owner) applyWorkOutcome(current, result);
         current.results.push(result);
       }
       current.pending = current.pending.filter(
@@ -506,7 +505,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
             outcome.goalRevision ??= item.runGoals?.[active.taskId];
             recordWorkExecution(item, outcome);
           }
-          await applyRunOutcome(ctx, endpoint, current, outcome, item);
+          applyWorkOutcome(current, outcome, item);
           continue;
         }
         if (item.stage !== 'in_progress') continue;
@@ -516,11 +515,11 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
             active
               ? result.taskId === active.taskId &&
                 (active.submittedAt === undefined ||
-                  nativeSubmissions.get(result.id)?.submittedAt === active.submittedAt)
+                  nativeSubmissions.get(result.id) === active.submittedAt)
               : rootTaskId(result.taskId, runs) === root,
           )
           .sort((a, b) => b.at - a.at)[0];
-        if (outcome) await applyRunOutcome(ctx, endpoint, current, outcome, item);
+        if (outcome) applyWorkOutcome(current, outcome, item);
       }
     });
 }

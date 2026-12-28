@@ -13,11 +13,16 @@ import {
 import { nativeSourceScenes, type PendingWorkResult } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { AgentTurn } from '../../agent-bridge/types';
-import { recordWorkExecution, setContinuedRun } from '../execution';
-import { applyRunOutcome, requireCollectedRun } from './lifecycle';
+import { applyWorkOutcome, isReviewRun, recordWorkExecution, setContinuedRun } from '../execution';
+import { requireCollectedRun } from './lifecycle';
+import { allocateDeliveryDirectory, bindDeliveryDirectory } from './output';
 import type { RunVersions, WorkState } from '../runtime';
 import type { RunSubmission } from './requests';
 import { sessionPromptError } from '../../../shared/work/attachments';
+import {
+  withoutWorkOutputDirectory,
+  workOutputDirectoryPrompt,
+} from '../../../shared/work/prompts';
 
 export function pendingTurn(root: string, turn: AgentTurn) {
   return 'turnId' in turn
@@ -37,11 +42,11 @@ export async function recordContinuation(
   endpoint: string,
   root: string,
   taskId: string,
-  { planVersion, goalRevision }: RunVersions,
+  { planVersion, goalRevision, deliveryDirectory }: RunVersions,
   pending?: PendingWorkResult,
   submission?: RunSubmission,
 ) {
-  await ctx.items.update(endpoint, async (data) => {
+  await ctx.items.update(endpoint, (data) => {
     submission?.record(data, taskId, true, pending?.expectedTurn);
     const item = data.items.find((row) => row.runIds.includes(root));
     if (data.blockers)
@@ -56,20 +61,24 @@ export async function recordContinuation(
         deferCallback: deferContinuationCallback(item),
         planVersion,
         goalRevision,
+        deliveryDirectory,
         sceneId: nativeSourceScenes(data).get(taskId) || pending.sceneId,
       });
     if (!item) return;
+    if (deliveryDirectory)
+      bindDeliveryDirectory(item, deliveryDirectory, pending ? undefined : taskId);
     if (taskId !== root) (item.runRoots ??= {})[taskId] = root;
     if (!pending && planVersion) (item.runPlans ??= {})[taskId] = planVersion;
     if (!pending && goalRevision) (item.runGoals ??= {})[taskId] = goalRevision;
-    setContinuedRun(item, { taskId, submittedAt: pending?.submittedAt });
+    setContinuedRun(item, { taskId, submittedAt: pending?.submittedAt, deliveryDirectory });
     const outcome = pending ? undefined : data.results.find((result) => result.taskId === taskId);
     if (outcome) {
       outcome.planVersion ??= planVersion;
       outcome.goalRevision ??= goalRevision;
+      outcome.deliveryDirectory ??= deliveryDirectory;
       recordWorkExecution(item, outcome);
     }
-    await applyRunOutcome(ctx, endpoint, data, outcome, item);
+    applyWorkOutcome(data, outcome, item);
   });
 }
 
@@ -111,11 +120,7 @@ export async function withContinuation<T>(
       question &&
       workRunQuestions(owner)
         .filter((row) => row.status === 'answered')
-        .map(
-          (row) =>
-            // i18n-ignore: Resume the original conversation with the recorded answer.
-            `用户对「${row.prompt}」的答复：${row.answer}`,
-        )
+        .map((row) => row.prompt + '\n' + row.answer)
         .join('\n\n');
     return await submit(
       owner,
@@ -139,11 +144,33 @@ export function continuationVersions(
   return { planVersion, goalRevision: workGoalRevision(goal) };
 }
 
-export function followUpMessage(message: string, answers?: string) {
-  const text = answers ? `${answers}\n\n${message}` : message;
+export async function continuationOutput(
+  ctx: WorkState,
+  endpoint: string,
+  owner: WorkItem | undefined,
+  root: string,
+) {
+  if (owner && !isReviewRun(owner, root))
+    return allocateDeliveryDirectory(ctx.projectDirectory, endpoint, owner.id);
+}
+
+export async function followUpMessage(
+  ctx: WorkState,
+  endpoint: string,
+  owner: WorkItem | undefined,
+  root: string,
+  message: string,
+  answers?: string,
+) {
+  let text = answers ? `${answers}\n\n${message}` : message;
+  const deliveryDirectory = text.trim()
+    ? await continuationOutput(ctx, endpoint, owner, root)
+    : undefined;
+  if (deliveryDirectory)
+    text = withoutWorkOutputDirectory(text) + workOutputDirectoryPrompt(deliveryDirectory);
   const error = sessionPromptError('messages', Buffer.byteLength(text));
   if (error) throw new AgentError(error, 400);
-  return text;
+  return { text, deliveryDirectory };
 }
 
 export async function continueNative(
@@ -166,10 +193,16 @@ export async function continueNative(
     endpoint,
     task.id,
     async (owner, goal, answers) => {
-      const versions = retryTurnId
-        ? owner?.executions?.filter((run) => run.taskId === task.id).at(-1) || {}
+      const versions: RunVersions = retryTurnId
+        ? owner?.executions?.find(
+            (run) => run.taskId === task.id && run.resultId === retryTurnId,
+          ) || {}
         : continuationVersions(owner, goal, request);
-      if (!retryTurnId) message = followUpMessage(message, answers);
+      if (!retryTurnId) {
+        const prompt = await followUpMessage(ctx, endpoint, owner, task.id, message, answers);
+        message = prompt.text;
+        versions.deliveryDirectory = prompt.deliveryDirectory;
+      }
       ctx.checkRequest(endpoint, request.signal);
       const submittedAt = Date.now();
       const turn = await ctx.uploads.submit(

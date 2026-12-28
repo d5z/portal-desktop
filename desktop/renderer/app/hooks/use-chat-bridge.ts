@@ -152,18 +152,11 @@ export function useChatBridge(
   useEffect(() => {
     app.post({
       type: 'beings:permission-state',
-      mode: app.snapshot?.settings.permissionMode ?? 'supervised',
+      mode: app.permissionMode,
       open: app.permissionSettingsOpen,
       revision: host?.revision,
     });
-  }, [
-    app,
-    host,
-    app.chatLoading,
-    app.snapshot?.settings.permissionMode,
-    app.permissionSettingsOpen,
-    app.chatSource,
-  ]);
+  }, [app, host, app.chatLoading, app.permissionMode, app.permissionSettingsOpen, app.chatSource]);
   const sceneIds = app.snapshot?.chatSessions?.map((scene) => scene.scene_id).join('|');
   useEffect(() => {
     if (app.homeOnly) return;
@@ -793,7 +786,7 @@ export function useChatBridge(
       if (message.type === 'beings:permission-state-request') {
         app.post({
           type: 'beings:permission-state',
-          mode: app.snapshot?.settings.permissionMode ?? 'supervised',
+          mode: app.permissionMode,
           open: app.permissionSettingsOpen,
           revision: message.revision,
         });
@@ -837,12 +830,6 @@ export function useChatBridge(
       if (message.type === 'beings:open-place' && validPlaceTarget(message)) {
         if (message.view === 'work') app.openWork(message.id, true, message.resultId);
         else app.navigate(message.view, message.id);
-        if (
-          'fromFloatingComposer' in message &&
-          message.fromFloatingComposer === true &&
-          app.floatingComposerOpen
-        )
-          void app.run(async () => app.api.showFloatingComposerChat?.());
         return;
       }
       if (message.type === 'beings:search-index') {

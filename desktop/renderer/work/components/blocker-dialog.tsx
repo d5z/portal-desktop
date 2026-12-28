@@ -4,7 +4,7 @@ import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { WorkBlocker } from '../../../shared/work/domain';
+import { shouldPromptWorkBlocker, type WorkBlocker } from '../../../shared/work/domain';
 import { externalExecutorNames } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
 import { workDraftLink } from '../../shared/lib/navigation';
@@ -22,7 +22,7 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
   const dismissed = useRef(new Set<string>());
   const request =
     requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ??
-    requests.find((row) => !row.progressOnly && !dismissed.current.has(row.id));
+    requests.find((row) => shouldPromptWorkBlocker(row) && !dismissed.current.has(row.id));
   useEffect(() => {
     let revision = 0;
     const refresh = () => {
@@ -178,24 +178,22 @@ function Decision({
             <WorkIcon name="close" width="16" />
           </button>
         </header>
-        <div className={local.replyBody}>
-          <WorkInputForm
-            key={input.id}
-            request={input}
-            {...(request.itemId && app.work.choiceProps(request.itemId, input.id))}
-            drafts={app.work.items.answerDrafts}
-            later={close}
-            submit={async (answers) => {
-              setBusy(true);
-              try {
-                await app.work.answerInput(input.id, answers);
-                close();
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-        </div>
+        <WorkInputForm
+          key={input.id}
+          request={input}
+          {...(request.itemId && app.work.choiceProps(request.itemId, input.id))}
+          drafts={app.work.items.answerDrafts}
+          later={close}
+          submit={async (answers) => {
+            setBusy(true);
+            try {
+              await app.work.answerInput(input.id, answers);
+              close();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
       </Dialog>
     );
   }

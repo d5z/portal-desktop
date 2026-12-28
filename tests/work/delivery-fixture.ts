@@ -3,7 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, onTestFinished } from 'vitest';
 import { WorkNetwork } from '../../desktop/main/work/network';
-import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
+import type {
+  SceneTask,
+  SubagentStep,
+  SubagentTaskDetail,
+} from '../../desktop/shared/subagent/tasks';
 import type { WorkItem } from '../../desktop/shared/work/domain';
 
 // Exercise the real Work ledger, collection, dispatch and archive. Only Portal is a fixture.
@@ -96,12 +100,15 @@ export async function createDeliveryFixture({ workReceipts = true, workChecks = 
       executor: 'internal',
       request_id: 'run_' + ++launches,
     });
-  const finish = async (text: string, task = tasks.at(-1)!) => {
+  const finish = async (text: string | Omit<SubagentStep, 'at'>[], task = tasks.at(-1)!) => {
     task.endedAt = Date.now();
     task.status = 'done';
     details.set(task.id, {
       taskId: task.id,
-      steps: [{ kind: 'message', at: task.endedAt, output: text }],
+      steps:
+        typeof text === 'string'
+          ? [{ kind: 'message', at: task.endedAt, output: text }]
+          : text.map((step) => ({ ...step, at: task.endedAt! })),
     });
     await network.collectResults();
   };
@@ -127,6 +134,19 @@ export async function createDeliveryFixture({ workReceipts = true, workChecks = 
     get,
     run,
     finish,
+    ask: (question: string, options: string[] = [], task?: SceneTask) =>
+      finish(
+        [
+          {
+            kind: 'tool',
+            name: 'ask_question',
+            callId: 'ask',
+            input: JSON.stringify({ question, options }),
+          },
+        ],
+        task,
+      ),
+    deny: (task?: SceneTask) => finish([{ kind: 'tool-result', failed: true, denied: true }], task),
     accept,
     get network() {
       return network;

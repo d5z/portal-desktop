@@ -13,7 +13,7 @@ import {
 import { WorkIcon, type WorkIconName } from '../../shared/icons/work-icon';
 import { workStatus } from '../../../shared/work/view';
 import type { WorkModel } from '../models/work';
-import { showTaskField, type TaskDisplay } from '../models/task-view';
+import { canMoveTaskStage, showTaskField, type TaskDisplay } from '../models/task-view';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkButton, WorkIconButton } from '../components/controls';
 import { WorkFieldPicker } from '../components/picker';
@@ -36,8 +36,16 @@ export const workStageChoices = (Object.keys(workStages) as WorkStage[]).map((va
   icon: <WorkStageMark stage={value} />,
   danger: value === 'cancelled',
 }));
-const rowStageChoices = workStageChoices.filter((choice) => choice.value !== 'done');
-export function replyStageChoices(stage: WorkStage, choices = workStageChoices) {
+export function taskStageChoices(
+  item: Pick<WorkItem, 'stage' | 'stageLocked'>,
+  awaitingReply = false,
+  row = false,
+) {
+  const { stage } = item;
+  const choices = workStageChoices.filter(
+    ({ value }) => value === stage || ((!row || value !== 'done') && canMoveTaskStage(item, value)),
+  );
+  if (!awaitingReply) return choices;
   return choices.map((choice) =>
     choice.value === stage
       ? {
@@ -228,7 +236,7 @@ export function WorkTaskRow({
   const queued = taskSignal?.kind === 'queued';
   const signal = !queued && taskSignal?.label;
   const signalDetail = taskSignal?.detail;
-  const canComplete = !closed && !taskSignal && !item.runIds.length;
+  const canComplete = !item.stageLocked && !closed && !taskSignal && !item.runIds.length;
   const stageGroupedCard = !!(collection && card && stageGrouped && editable);
   const currentRun = run?.status ?? item.executions?.at(-1)?.status;
   const showExecution = !display || showTaskField(display, 'execution', false);
@@ -278,7 +286,8 @@ export function WorkTaskRow({
       label={t('taskStage')}
       className={styles.property}
       value={item.stage}
-      options={awaitingReply ? replyStageChoices(item.stage, rowStageChoices) : rowStageChoices}
+      options={taskStageChoices(item, awaitingReply, true)}
+      disabled={item.stageLocked}
       onChange={(stage) => work.moveItems([item.id], stage)}
     >
       {awaitingReply ? (
@@ -314,7 +323,7 @@ export function WorkTaskRow({
   }
 
   const signalMark = signal &&
-    !(awaitingReply && stagePicker) &&
+    !(awaitingReply && stagePicker && !subtask) &&
     (!stageGrouped || signal !== workStages[item.stage]) && (
       <span
         className={styles.judgment}

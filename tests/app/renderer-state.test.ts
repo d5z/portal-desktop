@@ -774,6 +774,17 @@ describe("React desktop state lifecycle", () => {
     expect(app.portalNameHelp).toContain("保留你填写的名称");
     app.closeSettings();
   });
+  it('defaults a loaded connection without a permission choice to full access', () => {
+    const app = new AppModel(api().value);
+    expect(app.permissionMode).toBe('supervised');
+    const snapshot = state();
+    delete snapshot.settings.permissionMode;
+    app.applySnapshot(snapshot);
+    app.openConnectionSettings('portal');
+    expect(app.permissionMode).toBe('full-access');
+    expect(app.form?.permissionMode).toBe('full-access');
+    app.closeSettings();
+  });
   it.each(['supervised', 'full-access'] as const)("saves other draft edits with the latest unedited permission: %s", async initialMode => {
     const initial = state();
     initial.settings.permissionMode = initialMode;
@@ -828,7 +839,9 @@ describe("React desktop state lifecycle", () => {
   });
   it("syncs hidden drafts without losing other edits and clears permission intent on discard", () => {
     const app = new AppModel(api().value);
-    app.applySnapshot(state());
+    const initial = state();
+    initial.settings.permissionMode = 'supervised';
+    app.applySnapshot(initial);
     app.openConnectionSettings('portal');
     app.editForm('portalName', 'edited-portal');
     app.editForm('workspace', '/edited-workspace');
@@ -842,7 +855,7 @@ describe("React desktop state lifecycle", () => {
     app.discardConnectionDraft();
     expect(app.form?.permissionMode).toBe('full-access');
     expect(app.hasConnectionDraft).toBe(false);
-    app.applySnapshot(state());
+    app.applySnapshot(initial);
     expect(app.form?.permissionMode).toBe('supervised');
     expect(app.hasConnectionDraft).toBe(false);
     app.closeSettings();

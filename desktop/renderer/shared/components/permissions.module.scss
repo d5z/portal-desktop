@@ -259,6 +259,13 @@
   font-weight: 500;
 }
 
+.preview summary {
+  margin-block: 8px;
+  cursor: pointer;
+  color: var(--secondary);
+  font-size: var(--font-caption);
+}
+
 .request {
   margin: 0;
   padding: 16px;

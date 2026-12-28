@@ -354,7 +354,7 @@ class TownOverlay(Overlay):
         divider.setObjectName("divider")
         divider.setFixedSize(1, 16)
         row.addWidget(divider)
-        self.quit = _button("close", "退出 being-skydive", self.quit_requested.emit, size=18)
+        self.quit = _button("close", "退出 beingdive", self.quit_requested.emit, size=18)
         self.quit.setFixedSize(30, 30)
         row.addWidget(self.quit)
         for button in (self.gear, self.mode, self.send, self.quit):
@@ -464,7 +464,7 @@ class TownOverlay(Overlay):
     def _build_settings(self):
         dialog = self.settings_window = PermissionDialog(
             self, Qt.Tool | Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        dialog.setWindowTitle("being-skydive · 连接与权限")
+        dialog.setWindowTitle("beingdive · 连接与权限")
         dialog.setAttribute(Qt.WA_TranslucentBackground)
         dialog.setModal(True)
         dialog.setFixedWidth(min(408, self.screen().availableGeometry().width() - 16))

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { textInputQuestions, toolInputQuestions } from '../../desktop/main/work/input-questions';
+import { toolInputQuestions } from '../../desktop/main/work/input-questions';
 
 it('retains each question, option order, aligned descriptions and multi-select from headless tools', () => {
   const questions = [
@@ -63,38 +63,14 @@ it('never presents a partial, ambiguous or secret form as a valid choice', () =>
   expect(toolInputQuestions('{"questions":')).toEqual([]);
 });
 
-it('recognizes complete labelled lists in text, including quoted Markdown and contextual lines', () => {
-  const prompt = '要导出哪种格式？';
-  const question = { prompt, options: ['PDF', 'HTML'] };
-  expect(textInputQuestions(prompt + '\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT')).toEqual([question]);
-  expect(toolInputQuestions(JSON.stringify({ question: prompt + '\n1. PDF\n2. HTML' }))).toEqual([
-    question,
+it.each([
+  '要导出哪种格式？\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT',
+  '请选择格式（可多选）：\r\n1）PDF\r\n2）HTML',
+  '文档已排版。\n\n> **要导出哪种格式？**\n> - **PDF**：适合打印\n> - HTML',
+  '为什么出错？\n- 未配置网关\n- 没有权限',
+])('does not infer tool options from the question text %j', (prompt) => {
+  expect(toolInputQuestions(prompt)).toEqual([{ prompt, options: [] }]);
+  expect(toolInputQuestions(JSON.stringify({ question: prompt }))).toEqual([
+    { prompt, options: [] },
   ]);
-  expect(
-    textInputQuestions('文档已排版。\n\n> **' + prompt + '**\n> - **PDF**：适合打印\n> - HTML'),
-  ).toEqual([{ ...question, prompt: '文档已排版。\n' + prompt, descriptions: ['适合打印', ''] }]);
-  expect(textInputQuestions('请选择格式（可多选）：\r\n1）PDF\r\n2）HTML')).toEqual([
-    { ...question, prompt: '请选择格式（可多选）：', multiSelect: true },
-  ]);
-});
-
-it('leaves reports, code samples, incomplete lists and ambiguous prose as plain text', () => {
-  expect(textInputQuestions('为什么出错？\n- 未配置网关\n- 没有权限', true)).toEqual([]);
-  expect(textInputQuestions('我做了哪些工作？\n- 添加了测试\n- 更新了文档', true)).toEqual([]);
-  expect(textInputQuestions('保留哪些文件？ （可多选）\n- PDF\n- HTML', true)).toMatchObject([
-    { options: ['PDF', 'HTML'], multiSelect: true },
-  ]);
-  expect(textInputQuestions('要导出哪种格式？\nA. PDF\nB. HTML', true)).toEqual([
-    { prompt: '要导出哪种格式？', options: ['PDF', 'HTML'] },
-  ]);
-  for (const text of [
-    '交付完成：\n- PDF\n- HTML',
-    '选哪项？\nA. PDF',
-    '选哪项？\nA. PDF\nC. HTML',
-    'Which format?\n1. PDF\n2. HTML\nIt depends.',
-    'Pick one:\n- PDF\n2. HTML',
-    'Choose:\n  - PDF\n    - HTML',
-    '```\nWhich format?\n1. PDF\n2. HTML\n```',
-  ])
-    expect(textInputQuestions(text)).toEqual([]);
 });

@@ -183,6 +183,36 @@ it('keeps the active conversation when a different session finishes starting', a
   expect(work.sending).toBe(false);
 });
 
+it('keeps the original retry target when only the transcript identifies the native turn', async () => {
+  const work = new WorkModel();
+  work.configure('first');
+  const task = {
+    id: 'agent_deepseek_session',
+    executor: 'deepseek',
+    sceneId: 'main',
+    status: 'failed' as const,
+    createdAt: 1,
+  };
+  work.snapshot = { endpoint: 'first', tasks: [task] };
+  work.selectedId = task.id;
+  const request = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ error: 'denied' }, { status: 403 }),
+  );
+  vi.stubGlobal('fetch', request);
+  await expect(work.retry(task, 'main')).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+  const turn = (id: string) => ({ task: { ...task, id: task.id + ':' + id }, steps: [] });
+  work.details = [{ taskId: task.id, turns: [turn('1')], steps: [] }];
+  await expect(work.retry(task, 'main')).rejects.toThrow('403');
+  expect(JSON.parse(String(request.mock.calls[0][1].body))).toEqual({
+    input_turn_id: task.id + ':1',
+  });
+  const retry = work.submissionIssue!.retry!;
+  work.details = [{ taskId: task.id, turns: [turn('1'), turn('2')], steps: [] }];
+  await expect(retry()).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it.each(['createTask', 'send', 'retry'])(
   'isolates %s receipts and failures across visits to the same Being',
   async (operation) => {

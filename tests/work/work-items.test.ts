@@ -1,8 +1,8 @@
-import { workInputReceipt } from '../../desktop/shared/work/prompts';
+import { withoutWorkOutputDirectory } from '../../desktop/shared/work/prompts';
 import { execFileSync } from 'node:child_process';
 import { expect, it, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { archiveWorkDeliveries } from '../../desktop/main/work/deliveries';
@@ -16,6 +16,17 @@ import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagent/tasks';
 import { submittedWorkSplits } from '../../desktop/shared/work/split';
 import { workAcceptanceEffects, type WorkItem, type WorkItemFields } from '../../desktop/shared/work/domain';
+import { createDeliveryFixture } from './delivery-fixture';
+
+it.skipIf(process.platform === 'win32')('refuses a redirected output root before creating any child or launching the worker', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Use the output directory');
+  await symlink(f.project, path.join(f.root, 'work-projects', 'outputs'));
+  const response = await f.request('work/items/' + item.id + '/runs', { scene_id: f.scene });
+  expect(response.status).toBe(403);
+  expect(await readdir(f.project)).toEqual([]);
+  expect(f.tasks).toEqual([]);
+});
 
 it('archives the declared output without capturing a parallel task or its reference page', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-parallel-files-')));
@@ -347,7 +358,8 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(launch.status).toBe(504);
     if (executor === 'internal') expect(await launch.text()).toBe('accepted then gateway timed out');
     const launchedPrompt = executor === 'internal' ? JSON.parse(String(fetcher.mock.calls[0][1]?.body)).brief : nativeStart.mock.calls[0][1];
-    expect(launchedPrompt).toBe('任务：会议议程\n交付：离线浏览议程\n带分类筛选\n验收：有空态\n' + workInputReceipt);
+    const brief = '会议议程\n交付：离线浏览议程\n带分类筛选\n验收：有空态';
+    expect(withoutWorkOutputDirectory(launchedPrompt)).toBe(brief);
     const changedGoal = { ...goalFields, goal_id: goal.id, expectedVersion: 1, outcome: '增加无障碍筛选提示' };
     const invalidGoal = await request(`work/goals/${goal.id}`, 'PATCH', { ...changedGoal, acceptanceCriteria: ['首页可打开', '验'.repeat(134)] });
     expect(invalidGoal.status).toBe(400);
@@ -405,11 +417,11 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(followUp).toBe('');
     const continuation = { task_id: root, scene_id: 'scene', message: '增加标题搜索' };
     await network.context(`send ${JSON.stringify(continuation)}`, undefined, 'scene');
-    expect(followUp).toBe('增加标题搜索');
+    expect(withoutWorkOutputDirectory(followUp)).toBe(continuation.message);
     if (executor === 'internal') {
       const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
       expect(calls).toHaveLength(1);
-      expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ message: continuation.message });
+      expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ message: followUp });
     }
     expect((await request('work/items/batch', 'POST', { ids: [item.id], stage: 'done' })).status).toBe(409);
     const prematureCancel = await request('work/items/batch', 'POST', { ids: [item.id], stage: 'cancelled' });
@@ -807,7 +819,8 @@ it('allows a fresh launch only after the original Portal admission is proven abs
     const [blocker] = await (await request('work/blockers')).json();
     expect((await request('work/blockers', 'POST', { id: blocker.id, action: 'retry' })).status).toBe(200);
     expect(prompts[0]).toContain('保留现有文件，仅生成预览。');
-    expect(prompts[1]).toBe(prompts[0]);
+    expect(withoutWorkOutputDirectory(prompts[1])).toBe(withoutWorkOutputDirectory(prompts[0]));
+    expect(prompts[1]).not.toBe(prompts[0]);
     expect(await (await launch()).json()).toMatchObject({ task_id: 'sub_retried', status: 'started' });
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
@@ -1315,7 +1328,7 @@ it('keeps plans separate from runs, collects native results once and restores re
   const details = new Map<string, SubagentTaskDetail>();
   let nativeOnline = true;
   const steer = vi.fn(async () => {});
-  const send = vi.fn(async () => ({ turnId: 'followup' }));
+  const send = vi.fn<AgentAdapter['send']>(async () => ({ turnId: 'followup' }));
   const network = new WorkNetwork(() => 'beings://desktop/', runtime, async (url, init) => {
     expect(['http://127.0.0.1:4321/api/subagent/results', 'http://127.0.0.1:4321/api/work/questions/answered']).toContain(String(url));
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture');
@@ -1454,7 +1467,8 @@ it('keeps plans separate from runs, collects native results once and restores re
     expect(resumed?.questions?.find(q => q.id === question.id)?.resume?.resumedTaskId).toBe(receipt.task_id);
     // Edits after dispatch affect the next turn, including after a desktop restart.
     expect((await request('work/items/' + plan.id, 'PATCH', { notifyBeing: true })).status).toBe(200);
-    const followupPrompt = '用户对「选择导出格式」的答复：使用 HTML\n\n应用版式';
+    const followupPrompt = send.mock.calls.at(-1)![1];
+    expect(withoutWorkOutputDirectory(followupPrompt)).toBe('选择导出格式\n使用 HTML\n\n应用版式');
     expect(send).toHaveBeenLastCalledWith('fixture', followupPrompt, undefined);
     expect((await request(continuationRequest, 'POST', continuation)).status).toBe(409);
     expect((await network.snapshot()).items?.find(row => row.id === plan.id)?.stage).toBe('in_progress');
@@ -1566,7 +1580,7 @@ it('finds a late launch after the Being command stops waiting and replays the sa
   let release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const released = new Promise<void>(resolve => { release = resolve; });
-  const start = vi.fn(async () => {
+  const start = vi.fn<AgentAdapter['start']>(async () => {
     enter();
     await released;
     return 'late';
@@ -1590,6 +1604,7 @@ it('finds a late launch after the Being command stops waiting and replays the sa
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const first = network.context(run, caller.signal, 'scene');
     await entered;
+    expect(withoutWorkOutputDirectory(start.mock.calls[0][1])).toBe(plan.title);
     await vi.advanceTimersByTimeAsync(6000);
     const pending = JSON.parse(await first);
     caller.abort();
@@ -1712,6 +1727,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     await network.collectResults();
     expect(submitted).toHaveLength(1);
     expect(submitted[0].brief).toContain(quote);
+    expect(submitted[0].brief).not.toMatch(/WORK_|独立 Git 工作树|请在当前工作目录/);
     expect(submitted[0].brief).not.toContain('另一项任务');
     const assetNames = ['index.html', 'cases.html', 'cases.json', 'copy.md', 'site.css', 'site.js', 'release.zip'];
     for (const name of assetNames) await writeFile(path.join(submitted[0].workdir!, name), name);
@@ -1760,7 +1776,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(archivedZip).toBeDefined();
     expect(submitted[1].brief).toContain(archivedZip!.path);
     expect(submitted[3].brief).toContain(archivedZip!.path);
-    expect(submitted[3].brief).not.toContain('first result');
+    expect(submitted[3].brief).toContain('first result');
+    expect(submitted[3].brief).not.toContain('[release.zip](release.zip)');
     expect(submitted[3].brief).not.toContain('Reviewer evidence only');
     const config = await restarted.handle(new Request(`beings://desktop/api/subagent/projects/${project.id}`, {
       method: 'PATCH', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
@@ -1892,35 +1909,28 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect(workflowCallbacks.at(-1)).toMatchObject({status:'timeout', scene_id:'scene', workflow:{work_id:unsuccessful.id}});
     expect((await retry.snapshot()).items?.find(item => item.id === unsuccessful.id)?.stage).toBe('blocked');
 
-    for (const [verdict, stage] of [['WORK_REVIEW_PASS', 'done'], ['WORK_REVIEW_REVISE', 'blocked'], ['WORK_REVIEW_PASS', 'review']]) {
-      const task = await reviewCommand('create', { ...fields, title: verdict, executor: 'internal' });
-      if (stage === 'review') await reviewCommand('automate', { item_id: task.id, scene_id: 'scene',
-        handoff: { executor: 'codex', instruction: '核实文件', requireHumanAcceptance: true } });
+    for (const [verdict, executor, requireHumanAcceptance] of [
+      ['WORK_REVIEW_PASS', 'deepseek', false], ['WORK_REVIEW_REVISE', 'deepseek', false],
+      ['WORK_REVIEW_PASS', 'codex', true], ['WORK_REVIEW_REVISE', 'codex', false],
+    ] as const) {
+      const task = await reviewCommand('create', { ...fields, title: 'Review delivery', executor: 'internal' });
+      await reviewCommand('automate', { item_id: task.id, scene_id: 'scene',
+        handoff: { executor, instruction: '核实文件', requireHumanAcceptance } });
       await retry.context('run ' + JSON.stringify({ item_id: task.id }), undefined, 'scene');
       const work = submitted.at(-1)!;
       Object.assign(work, { status: 'done', endedAt: Date.now() });
       await retry.collectResults();
       const review = submitted.at(-1)!;
-      expect(review.brief).toContain(stage === 'review' ? '保持待验收状态，由用户确认' : 'WORK_REVIEW_PASS ' + work.id);
+      expect(review.executor).toBe(executor);
+      expect(review.brief).toBe('Review delivery\n核实文件\nInitial requirements\n待验收交付：\nWorker delivery');
       verdicts.set(review.id, verdict + ' ' + work.id);
       review.status = 'done';
       bridge.invalidate();
       await retry.collectResults();
       const result = (await retry.snapshot()).items?.find(row => row.id === task.id);
-      expect(result?.stage).toBe(stage);
+      expect(result?.stage).toBe('review');
+      expect(result?.acceptedResultId).toBeUndefined();
       expect(result?.executions?.filter(run => run.deliveryVersion)).toHaveLength(1);
-      if (stage === 'done') expect(result?.acceptedDeliveryVersion).toBe(1);
-      else if (stage === 'review') expect(result?.acceptedResultId).toBeUndefined();
-      else {
-        const request = (body?: object) => retry.handle(new Request('beings://desktop/api/work/blockers', {
-          method: body ? 'POST' : 'GET', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
-        }));
-        const blockers = await (await request()).json();
-        const blocker = blockers.find((row: { itemId: string }) => row.itemId === task.id);
-        expect((await request({ id: blocker.id, action: 'retry' })).status).toBe(200);
-        expect(submitted.at(-1)).toMatchObject({ parentTaskId: work.id, brief: expect.stringContaining(verdict) });
-        expect((await retry.snapshot()).items?.find(row => row.id === task.id)?.stage).toBe('in_progress');
-      }
     }
     const oldGoal = await reviewCommand('create-goal', { title: '旧目标', outcome: 'A', acceptanceCriteria: ['A'], status: 'active' });
     const newGoal = await reviewCommand('create-goal', { title: '新目标', outcome: 'B', acceptanceCriteria: ['B'], status: 'active' });
@@ -1981,6 +1991,7 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       }
       const resumed = submitted.at(-1)!;
       expect(resumed.parentTaskId).toBe(review.id);
+      if (via === 'Work') expect(resumed.brief).toBe('继续审核');
       const count = submitted.length;
       Object.assign(resumed, { status: 'done', endedAt: Date.now() });
       await retry.collectResults();

@@ -1,4 +1,4 @@
-export type PluginWorkStage = 'backlog' | 'todo' | 'in_progress' | 'review' | 'blocked' | 'done' | 'cancelled';
+export type PluginWorkStage = 'backlog' | 'todo' | 'in_progress' | 'delivery_failed' | 'review' | 'blocked' | 'done' | 'cancelled';
 export type PluginWorkLocation = { page: 'goals' | 'items' | 'attention' | 'results' | 'sessions' | 'imports'; id?: string; taskId?: string };
 export type PluginWorkSource = { kind: 'goal' | 'item' | 'session' | 'result'; id: string };
 
@@ -142,7 +142,7 @@ export interface PluginWorkRunReceipt {
   task_id?: string;
   request_id?: string;
   status?: string;
-  stage?: PluginWorkStage;
+  stage?: Exclude<PluginWorkStage, 'delivery_failed'>;
   error?: string;
 }
 

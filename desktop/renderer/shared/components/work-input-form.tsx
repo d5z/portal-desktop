@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { canDelegateWorkChoice, type WorkInputRequest } from '../../../shared/work/domain';
 import { WorkAnswerField, answerLimit } from './work-answer-field';
+import { Markdown } from './markdown';
 import { BeingChoiceButton } from './work-question';
 import { t } from '../locales/common';
 import card from './work-question.module.scss';
@@ -61,31 +62,45 @@ export function WorkInputForm({
 
   return (
     <div className={`${card.question} ${styles.form}`} data-inline>
-      {request.questions.map(({ prompt, options, descriptions, multiSelect }, index) => {
-        const id = prefix + '-' + index;
-        return (
-          <section key={draftKey(index)} className={card.answer} aria-labelledby={id}>
-            <div className={styles.heading}>
-              <strong id={id}>{prompt}</strong>
-              {multiSelect && options.length > 0 && <small>{t('chooseMultiple')}</small>}
-            </div>
-            <WorkAnswerField
-              options={options}
-              descriptions={descriptions}
-              multiSelect={multiSelect}
-              label={
-                answers.length === 1
-                  ? t('replyToExecutor')
-                  : t('replyToExecutorForQuestion', { number: index + 1 })
-              }
-              value={answers[index]}
-              onChange={(value) => update(index, value)}
-              busy={busy}
-              readOnly={readOnly}
-            />
-          </section>
-        );
-      })}
+      <div className={later ? styles.dialogFields : undefined}>
+        {request.questions.map(({ prompt, options, descriptions, multiSelect }, index) => {
+          const id = prefix + '-' + index;
+          // Text choices can include a progress report before the line introducing the options.
+          const questionStart = options.length ? prompt.lastIndexOf('\n') + 1 : 0;
+          const question = prompt.slice(questionStart);
+          return (
+            <section key={draftKey(index)} className={card.answer} aria-labelledby={id}>
+              {questionStart > 0 && (
+                <Markdown
+                  className={styles.context}
+                  content={prompt.slice(0, questionStart)}
+                  inlineFileLinks
+                />
+              )}
+              <div className={styles.heading}>
+                <strong id={id}>{question}</strong>
+                {multiSelect && options.length > 0 && !question.includes(t('chooseMultiple')) && (
+                  <small>{t('chooseMultiple')}</small>
+                )}
+              </div>
+              <WorkAnswerField
+                options={options}
+                descriptions={descriptions}
+                multiSelect={multiSelect}
+                label={
+                  answers.length === 1
+                    ? t('replyToExecutor')
+                    : t('replyToExecutorForQuestion', { number: index + 1 })
+                }
+                value={answers[index]}
+                onChange={(value) => update(index, value)}
+                busy={busy}
+                readOnly={readOnly}
+              />
+            </section>
+          );
+        })}
+      </div>
       {(tooLong || error) && <p role="alert">{error || t('answerTooLong')}</p>}
       <div className={card.actions}>
         {choose && !readOnly && canDelegateWorkChoice(request) && (

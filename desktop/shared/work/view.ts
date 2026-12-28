@@ -3,9 +3,8 @@ import { t } from '../locales/work';
 import type { SceneTask } from '../subagent/tasks';
 import type { WorkSnapshot } from './types';
 import {
-  workInputReceipt,
-  previousWorkInputReceipt,
-  legacyWorkInputReceipt,
+  withoutWorkOutputDirectory,
+  withoutWorkReceiptInstructions,
   legacyWorkPlanPrompt,
   workContinuationContext,
   workDeliveryInstruction,
@@ -33,6 +32,10 @@ export const beingTaskActions = localized(
       review: {
         label: t('askBeingToReviewTheResult'),
         draft: (task: string) => t('reviewResultDraft', { task }),
+      },
+      delivery_failed: {
+        label: t('inspectArchive'),
+        draft: (task: string) => t('inspectArchiveDraft', { task }),
       },
       blocked: {
         label: t('askBeingToInvestigate'),
@@ -68,13 +71,9 @@ export function workTurnRequest(
   goals: readonly WorkGoal[],
 ) {
   if (!request || !item) return request;
+  request = withoutWorkOutputDirectory(request);
   if (firstRunId && item.runIds.includes(firstRunId)) {
-    for (const receipt of [workInputReceipt, previousWorkInputReceipt, legacyWorkInputReceipt]) {
-      if (request.endsWith('\n' + receipt)) {
-        request = request.slice(0, -receipt.length - 1);
-        break;
-      }
-    }
+    request = withoutWorkReceiptInstructions(request);
     const version = item.runPlans?.[firstRunId];
     const plan =
       item.planHistory?.find((row) => row.version === version) ||

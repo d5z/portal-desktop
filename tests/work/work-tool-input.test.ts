@@ -56,7 +56,8 @@ it('publishes a compact index and a validated example for every Work operation',
       }
     }
   }
-  expect(operations.size).toBe(51);
+  expect(operations.has('delivery.retry-archive')).toBe(true);
+  expect(operations.size).toBe(52);
 });
 
 it('normalizes both ID forms and preserves positional CLI and no-input operations', () => {

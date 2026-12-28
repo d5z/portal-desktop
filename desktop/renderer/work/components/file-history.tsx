@@ -2,6 +2,7 @@ import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { parsePatch } from 'diff';
+import { workFileVersionKey } from '../../../shared/work/artifacts';
 import type {
   WorkDeliveryFile,
   WorkExecutionVersion,
@@ -35,9 +36,10 @@ export function WorkFileHistory({
     const history = new Map<string, FileVersion[]>();
     for (const run of item.executions || []) {
       for (const file of run.files || []) {
-        const versions = history.get(file.source);
+        const key = workFileVersionKey(run, file.source);
+        const versions = history.get(key);
         if (versions) versions.push({ run, file });
-        else history.set(file.source, [{ run, file }]);
+        else history.set(key, [{ run, file }]);
       }
     }
     return history;
@@ -295,7 +297,7 @@ function VersionDiff({
             </LocalFileLink>
           )}
           <button type="button" disabled={saving || !!copyPath} onClick={() => void copy()}>
-            {t('saveACopyToTheProject')}
+            {t('saveVersionBesideOriginal')}
           </button>
         </WorkPopover>
       </div>

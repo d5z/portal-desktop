@@ -231,6 +231,7 @@
   &[data-stage='review'] {
     color: var(--work-running, var(--yellow));
   }
+  &[data-stage='delivery_failed'],
   &[data-stage='blocked'] {
     color: var(--error, var(--red));
   }

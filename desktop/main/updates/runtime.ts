@@ -10,7 +10,7 @@ import { unixRunner, windowsRunner } from '../portal/runner';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { readPortalJson } from '../portal/read-json';
-import { portalConfig } from '../portal/config';
+import { legacyTaskRuntimeHint, portalConfig } from '../portal/config';
 import {
   ensurePortalRuntime,
   installedPortalRuntime,
@@ -256,15 +256,18 @@ export class RuntimeUpdater {
     // Refresh only an untouched client-generated config. Imported/edited files
     // keep their exact bytes, including an explicit screenshot opt-out.
     const defaults = portalConfig(settings);
-    const beforeRuntimeHint = defaults.replace(/^append_system_prompt = .*\n/m, '');
+    const withRuntimeHint = defaults.replace(
+      '\n\n[security]',
+      `\nappend_system_prompt = ${JSON.stringify(legacyTaskRuntimeHint)}\n\n[security]`,
+    );
     const generatedConfig =
       previous.generatedConfig !== false &&
       (!settings.portalConfigPath || settings.portalConfigPath === previous.configPath) &&
       (previous.generatedConfigHash
         ? contentHash(contents) === previous.generatedConfigHash
         : contents === defaults ||
-          contents === beforeRuntimeHint ||
-          contents === beforeRuntimeHint.replace('screenshot = true', 'screenshot = false'));
+          contents === withRuntimeHint ||
+          contents === defaults.replace('screenshot = true', 'screenshot = false'));
     const wasEnabled =
       installIntent?.services.find(
         (item) => item.service.root === previous.root && item.service.label === previous.label,

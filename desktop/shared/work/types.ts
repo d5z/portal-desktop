@@ -1,5 +1,12 @@
 import type { SceneTask, SceneTaskSnapshot } from '../subagent/tasks';
 
+export interface WorkArtifactSource {
+  directory: string;
+  projectDirectory: string;
+  source: string;
+  resultId: string | null;
+}
+
 export interface WorkProject {
   executor?: string;
   nativeId?: string;

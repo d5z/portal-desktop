@@ -1,4 +1,3 @@
-import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { t } from '../../locales/work';
 import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -9,6 +8,8 @@ import {
   workAcceptedDelivery,
   workAwaitingContinuation,
   workLatestDelivery,
+  workStages,
+  workRunCheckLabel,
   type WorkExecutionVersion,
   type WorkStage,
   type WorkItem,
@@ -166,7 +167,6 @@ export function WorkTaskExecutionDetails({
       task?.executor ||
       result?.executor ||
       (task ? 'internal' : undefined);
-    const policy = task?.runPolicy ?? (!task ? result?.runPolicy : undefined);
     const name =
       executor === 'internal'
         ? t('builtInSubagent')
@@ -198,7 +198,6 @@ export function WorkTaskExecutionDetails({
             </button>
           )}
         </div>
-        {policy && <WorkRunPolicyDetails policy={policy} />}
         {task?.error && <p className={detail.executionPreview}>{task.error}</p>}
         {directory &&
           (!taskFolder || workDirectoryKey(directory) !== workDirectoryKey(taskFolder)) && (
@@ -257,10 +256,16 @@ type GroupMember = WorkRunGroupView['runs'][number];
 
 function groupMemberStatus(run: GroupMember, child?: WorkItem) {
   if (run.question || run.attention?.kind === 'answer_executor') return t('awaitingReply');
-  if (run.attention?.kind === 'check_run') return t('verifyRunStatus');
+  if (run.attention?.kind === 'check_run') return workRunCheckLabel(run.check_kind);
   if (run.progress_only) return t('parallelAwaitingContinuation');
   if (run.needs_input) return t('requestedDetails');
   if (run.no_output) return t('noFinalOutput');
+  if (
+    run.attention?.kind === 'check_delivery' &&
+    child?.stage === 'delivery_failed' &&
+    run.result_id === child.executions?.at(-1)?.resultId
+  )
+    return workStages.delivery_failed;
   if (run.status === 'done' && !run.delivery_version) return t('verifyRunStatus');
   if (run.delivery_version && run.result_id) {
     const version = t('deliverySuffix', { delivery_version: run.delivery_version });
@@ -286,7 +291,12 @@ export function WorkGroupMember({
         type="button"
         disabled={run.status === 'removed'}
         onClick={() => {
-          if (!run.run_id || run.question || run.attention?.kind === 'answer_executor')
+          if (
+            !run.run_id ||
+            run.question ||
+            run.attention?.kind === 'answer_executor' ||
+            run.attention?.kind === 'check_delivery'
+          )
             return work.select(run.item_id);
           const turn =
             run.result_id ||

@@ -264,12 +264,15 @@ console.log('PROJECT_PATH_OK');`);
   assert.equal(await readFile(outside,'utf8'),'approved edit');
   allow = false;
   const escalated = {...externalCommand,sandbox_permissions:'require_escalated',justification:'Write the isolated external fixture'};
-  failed(await call('portal_exec',escalated));
-  assert.equal(await readFile(outside,'utf8'),'approved edit');
-  allow = true; ok(await call('portal_exec',escalated));
-  assert.equal(approvals.at(-1).isolation,'host-tool');
-  assert.equal(await readFile(outside,'utf8'),'host write');
-  allow = false; failed(await call('portal_exec',escalated));
+  const beforeEscalation = approvals.length;
+  for (allow of [false, true]) {
+    const deniedScope = await call('portal_exec',escalated);
+    failed(deniedScope);
+    assert.match(JSON.stringify(deniedScope),/Only the default execution scope is supported/);
+    assert.equal(await readFile(outside,'utf8'),'approved edit');
+  }
+  assert.equal(approvals.length,beforeEscalation,'Unsupported scopes cannot be approved');
+  allow = false;
   failed(await call('portal_tools_reload',{}));
   assert.equal(await exists(mcpMarker),false);
   allow = true; ok(await call('portal_tools_reload',{}));
@@ -278,7 +281,11 @@ console.log('PROJECT_PATH_OK');`);
   await start('auto-review'); allow = false;
   failed(await call('portal_file_write',{path:outside,content:'no automatic write'}));
   await start('full-access');
+  // The desktop transport still reviews resource access under full access.
   const beforeFull = approvals.length;
+  failed(await call('portal_file_write',{path:outside,content:'denied full file write'}));
+  assert.equal(await readFile(outside,'utf8'),'approved edit');
+  allow = true;
   ok(await call('portal_exec',shellArgs(chain(`${python} --version`,'node --version','pnpm --version'))));
   const fullAccessPath = await call('portal_exec',projectPath);ok(fullAccessPath);
   assert.match(JSON.stringify(fullAccessPath),/PROJECT_PATH_OK/);
@@ -286,9 +293,12 @@ console.log('PROJECT_PATH_OK');`);
     ok(await call('portal_exec',shellArgs(`$env:HEART_PORTAL_SANDBOX='1'; ${python} -I -c "import inspect,os; assert inspect.isbuiltin(os.mkdir)"`)));
   }
   ok(await call('portal_file_write',{path:outside,content:'full file write'}));
-  ok(await call('portal_exec',shellArgs(writeCommand(outside,'full shell write'))));
-  assert.equal(await readFile(outside,'utf8'),'full shell write');
-  assert.equal(approvals.length,beforeFull,'Full access must not ask through any file/shell path');
+  failed(await call('portal_exec',shellArgs(writeCommand(outside,'full shell write'))));
+  assert.equal(await readFile(outside,'utf8'),'full file write');
+  assert.deepEqual(approvals.slice(beforeFull).map(row=>row.tool),[
+    'portal_file_write','portal_exec','portal_exec',...(process.platform === 'win32' ? ['portal_exec'] : []),
+    'portal_file_write','portal_exec',
+  ]);
   assert.doesNotMatch(diagnostics,/Sandbox ACL cleanup failed/);
   // Desktop's background engine has no sidecar; the runtime lives elsewhere.
   // In particular, the Windows sandbox launcher must retain this explicit path.
@@ -322,7 +332,7 @@ console.log('PROJECT_PATH_OK');`);
     assert.match(JSON.stringify(nonExecutable),/Bundled interpreter is not executable/);
   }
   console.log('Runtime PATH and damaged installation checks passed.');
-  console.log('Portal native permissions: bundled Python/Node, automatic foreground/background environment, immutable runtime, per-call sandbox consent, exact external file grants, explicit host execution, denial, no grant reuse, MCP startup gate and full access passed.');
+  console.log('Portal native permissions: bundled Python/Node, automatic foreground/background environment, immutable runtime, per-call sandbox consent, exact external file grants, rejected host escalation, denial, no grant reuse, MCP startup gate and full access passed.');
 } finally {
   await stop(); for (const entry of pending.values()) clearTimeout(entry.timer);
   for (const socket of sockets.clients) socket.terminate();

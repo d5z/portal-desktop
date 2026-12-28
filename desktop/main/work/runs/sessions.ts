@@ -140,6 +140,7 @@ export async function startSession(
         sceneId: input.scene_id,
         submittedAt,
         message: input.brief,
+        deliveryDirectory: launch?.deliveryDirectory,
         planVersion: launch?.planVersion,
         goalRevision: launch?.goalRevision,
         deferCallback: launch?.deferCallback,

@@ -17,7 +17,8 @@ import { openWorkQuestion, workTaskProgress, type WorkProgressRow } from '../mod
 import styles from './work-run-dock.module.scss';
 
 const focusOrder = {
-  blocked: 6,
+  blocked: 7,
+  delivery_failed: 6,
   review: 5,
   in_progress: 4,
   todo: 3,

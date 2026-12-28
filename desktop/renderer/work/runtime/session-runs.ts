@@ -8,6 +8,7 @@ import {
 } from '../../../shared/work/domain';
 import { WorkSessionStartError, workSessionTransport } from '../../../shared/work/transport';
 import { checkWorkFiles } from '../../../shared/work/attachments';
+import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
 import { missingReworkFeedback, reworkBoundary } from '../models/rework-context';
 import type { SessionRunTarget, WorkModel } from '../models/work';
 
@@ -78,9 +79,10 @@ export class SessionRuns {
   }
   appendReworkDraft(threadId: string, message: string) {
     const draft = this.work.drafts[threadId] || '';
+    message = withoutWorkReceiptInstructions(message);
     if (draft.includes(message)) return;
     this.work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
-    this.reworkSources.set(threadId, reworkBoundary());
+    this.reworkSources.set(threadId, reworkBoundary(this.work.drafts[threadId]));
   }
   get missingReworkFeedback() {
     const selected = this.work.selected;
@@ -231,7 +233,14 @@ export class SessionRuns {
     if (!selected || this.work.sending) return;
     const task = selected.tasks.at(-1)!;
     const submittedDraft = this.work.drafts[selected.id] || '';
-    const draft = submittedDraft.trim();
+    const source = this.reworkSources.get(selected.id);
+    const draft =
+      source && submittedDraft.startsWith(source.before + source.placeholder)
+        ? (
+            source.before +
+            submittedDraft.slice(source.before.length + source.placeholder.length).trimStart()
+          ).trim()
+        : submittedDraft.trim();
     const files = this.draftAttachments;
     const steering = !cancel && task.status === 'running';
     if (
@@ -302,17 +311,29 @@ export class SessionRuns {
       this.finishSubmission(submission);
     }
   };
-  readonly retry = async (task: SceneTask, sceneId: string) => {
+  readonly retry = async (task: SceneTask, sceneId: string, turnId = task.latestTurnId) => {
     if (this.work.sending) return;
     const selected = this.work.selected;
-    const sessionId =
-      !task.executor && selected?.tasks.at(-1)?.id === task.id ? selected.id : undefined;
+    const latest = selected?.tasks.at(-1);
+    if (task.executor) {
+      // Native sessions reuse one task ID. Some executors identify the turn only in history.
+      const shown = this.work.details.find((row) => row.taskId === task.id)?.turns?.at(-1)?.task.id;
+      turnId ??= shown;
+      if (
+        !turnId ||
+        latest?.id !== task.id ||
+        (latest.latestTurnId && latest.latestTurnId !== turnId) ||
+        (shown && shown !== turnId)
+      )
+        throw new Error(t('runStatusChanged'));
+    }
+    const sessionId = !task.executor && latest?.id === task.id ? selected?.id : undefined;
     const submission = this.beginSubmission();
     try {
       const modelSelection = sessionId ? this.modelDrafts.get(sessionId) : undefined;
       await this.work.request(
         `/${task.id}/retry`,
-        { modelSelection },
+        { modelSelection, input_turn_id: task.executor ? turnId : undefined },
         'tasks',
         sceneId || undefined,
       );
@@ -327,7 +348,7 @@ export class SessionRuns {
           error instanceof WorkSubmissionRejected
             ? async () => {
                 if (submission !== this.submission) throw new Error(t('runStatusChanged'));
-                await this.retry(task, sceneId);
+                await this.retry(task, sceneId, turnId);
               }
             : undefined,
         executor: task.runtimeExecutor || task.executor || 'internal',

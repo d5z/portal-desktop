@@ -107,7 +107,14 @@ export function workRunGroupSummary(
       !terminal && currentId
         ? data.blockers?.find((row) => row.itemId === member.itemId && row.taskId === currentId)
         : undefined;
-    const reason = workReadExcerpt(question?.prompt || blocker?.reason || result?.summary, 200);
+    const reason = workReadExcerpt(
+      question?.prompt ||
+        blocker?.reason ||
+        current?.deliveryError ||
+        result?.deliveryError ||
+        result?.summary,
+      200,
+    );
     const check = !terminal && ownsActive && item?.stage === 'in_progress' && active.check;
     const attention = question
       ? { kind: 'answer_question' as const, id: question.id, reason }
@@ -120,7 +127,12 @@ export function workRunGroupSummary(
             : blocker || workAwaitingContinuation(current)
               ? { kind: 'inspect_blocker' as const, id: blocker?.id, reason }
               : !terminal && current?.status === 'done'
-                ? { kind: 'check_delivery' as const, id: currentId, reason }
+                ? {
+                    kind: 'check_delivery' as const,
+                    id:
+                      current.deliveryError || result?.deliveryError ? current.resultId : currentId,
+                    reason,
+                  }
                 : undefined;
     const error =
       result && result.status !== 'done'
@@ -155,6 +167,7 @@ export function workRunGroupSummary(
       status,
       run_id: root,
       current_run_id: currentId,
+      check_kind: check ? check.kind : undefined,
       expected_turn_id: collecting?.expectedTurn || (check ? check.turnId : undefined),
       result_id: current?.resultId,
       delivery_version: current?.deliveryVersion,

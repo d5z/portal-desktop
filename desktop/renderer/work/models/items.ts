@@ -225,6 +225,14 @@ export class WorkItems {
       if (endpoint === this.work.endpoint) await this.work.refresh({ changed: true });
     }
   };
+  async retryArchive(itemId: string, resultId: string) {
+    const endpoint = this.work.endpoint;
+    try {
+      await this.work.workRequest(`items/${itemId}/retry-archive`, 'POST', { resultId });
+    } finally {
+      if (endpoint === this.work.endpoint) await this.work.refresh({ changed: true });
+    }
+  }
   readonly moveItems = async (ids: string[], stage: WorkStage) => {
     const endpoint = this.work.endpoint;
     await this.work.workRequest('items/batch', 'POST', { ids, stage });

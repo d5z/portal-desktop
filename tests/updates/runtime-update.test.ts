@@ -7,7 +7,7 @@ import { type Command } from '../../desktop/main/portal/command';
 import { RuntimeUpdater, digest, type RuntimeBundle } from '../../desktop/main/updates/runtime';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import type { Settings } from '../../desktop/shared/types';
-import { portalConfig } from '../../desktop/main/portal/config';
+import { legacyTaskRuntimeHint, portalConfig } from '../../desktop/main/portal/config';
 import { ClientInstall } from '../../desktop/main/updates/client-install';
 import { PortalTakeover } from '../../desktop/main/portal/takeover';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
@@ -22,6 +22,12 @@ vi.mock('../../desktop/main/platform/file-operations', async importOriginal => (
   removeFile: rm,
 }));
 const dirs: string[] = [];
+function legacyConfig(settings: Settings, kind = 'runtime hint') {
+  const config = portalConfig(settings);
+  return kind === 'runtime hint'
+    ? config.replace(/^(max_concurrent = .*\n)/m, `$1append_system_prompt = ${JSON.stringify(legacyTaskRuntimeHint)}\n`)
+    : config.replace('screenshot = true', 'screenshot = false');
+}
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function fixture(platform: 'darwin' | 'win32' = 'darwin') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'town-upgrade-')); dirs.push(root);
@@ -251,9 +257,9 @@ for (const platform of ['darwin', 'win32'] as const) {
     await expect(readFile(path.join(f.profile, 'runtime-update.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it(`replaces a legacy service with the current client config when ownership metadata is missing (${platform})`, async () => {
+  it.each(['screenshot opt-out', 'runtime hint'])(`recognizes legacy %s defaults without ownership metadata (${platform})`, async kind => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
+    const legacy = legacyConfig(f.settings, kind);
     await writeFile(f.previous.configPath!, legacy);
     // This is the shape written by pre-generatedConfig clients.
     const old = { ...f.previous };
@@ -263,12 +269,13 @@ for (const platform of ['darwin', 'win32'] as const) {
     await f.updater().sync(f.binary, f.bundle, { ...f.settings, portalConfigPath: old.configPath }, f.connection);
     const service = f.background.installedService!;
     expect(service.generatedConfig).toBe(true);
-    expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = true');
+    expect(await readFile(service.configPath!, 'utf8')).toBe(portalConfig(f.settings));
+    expect(await readFile(old.configPath!, 'utf8')).toBe(legacy);
   });
 
   it(`refreshes untouched ${platform} client defaults during upgrade while preserving the previous file`, async () => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '').replace('screenshot = true', 'screenshot = false');
+    const legacy = legacyConfig(f.settings);
     await writeFile(f.previous.configPath!, legacy);
     await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(legacy)) });
     await f.updater().sync(f.binary, f.bundle, f.settings, f.connection);
@@ -276,13 +283,13 @@ for (const platform of ['darwin', 'win32'] as const) {
     expect(service.generatedConfig).toBe(true);
     expect(service.configPath).toBe(path.join(service.root, 'portal.toml'));
     expect(await readFile(service.configPath!, 'utf8')).toContain('screenshot = true');
-    expect(await readFile(service.configPath!, 'utf8')).toContain('pnpm');
+    expect(await readFile(service.configPath!, 'utf8')).not.toContain('append_system_prompt');
     expect(service.generatedConfigHash).toBe(digest(await readFile(service.configPath!)));
     expect(await readFile(f.previous.configPath!, 'utf8')).toBe(legacy);
   });
   it(`preserves an edited ${platform} default even if it matches the old screenshot policy`, async () => {
     const f = await fixture(platform);
-    const original = portalConfig(f.settings).replace(/^append_system_prompt = .*\n/m, '');
+    const original = portalConfig(f.settings);
     const edited = original.replace('screenshot = true', 'screenshot = false');
     await f.background.setService({ ...f.previous, generatedConfigHash: digest(Buffer.from(original)) });
     await writeFile(f.previous.configPath!, edited);
@@ -292,9 +299,9 @@ for (const platform of ['darwin', 'win32'] as const) {
     expect(current.configPath).toBe(f.previous.configPath);
     expect(await readFile(current.configPath!, 'utf8')).toBe(edited);
   });
-  it(`keeps an explicitly imported ${platform} screenshot opt-out intact during upgrade`, async () => {
+  it.each(['screenshot opt-out', 'runtime hint'])(`keeps an explicitly imported ${platform} %s intact during upgrade`, async kind => {
     const f = await fixture(platform);
-    const legacy = portalConfig(f.settings).replace('screenshot = true', 'screenshot = false');
+    const legacy = legacyConfig(f.settings, kind);
     await writeFile(f.previous.configPath!, legacy);
     // An imported config is not client-generated metadata.
     await f.background.setService({ ...f.background.installedService!, generatedConfig: false });

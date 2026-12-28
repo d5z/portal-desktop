@@ -21,7 +21,7 @@ import { preparePortalComputer } from './scripts/prepare-portal-computer.mjs';
 
 const binary = path.resolve('resources', process.platform === 'win32' ? 'heart-portal.exe' : 'heart-portal');
 const macWindowModule = path.resolve('resources/macos-window.node');
-const skydive = process.platform === 'darwin' ? 'being-skydive.app' : 'being-skydive';
+const skydive = process.platform === 'darwin' ? 'beingdive.app' : 'beingdive';
 const extraResource = [
   binary,
   path.resolve('LICENSE'),

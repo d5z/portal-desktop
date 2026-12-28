@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelSelection } from '../../shared/work/domain';
+import { appendWorkOutputDirectory } from '../../shared/work/prompts';
 import {
   deepseekUploadPath,
   type DeepSeekImageRef,
@@ -184,7 +185,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   private approvalsReady?: Promise<void>;
   private summaries = new Map<string, { revision: number; status: SceneTask['status'] }>();
   private starting = new Set<string>();
-  private workSessions = new Map<string, Set<string>>();
+  private workSessions = new Map<string, Map<string, ExecutorPermission>>();
   readonly permissionOptions = ['follow', 'ask', 'workspace-write', 'full-access'] as const;
   permission: () => ExecutorPermission = () => 'follow';
   constructor(readonly home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')) {}
@@ -304,7 +305,8 @@ export class DeepSeekAdapter implements AgentAdapter {
         !value.requestId)
     )
       throw new AgentError(t('invalidDeepSeekResume'), 400);
-    const submit = async () => {
+    const submit = async (deliveryDirectory?: string) => {
+      appendWorkOutputDirectory(value.content, deliveryDirectory);
       const auth = await this.connection();
       if (!readOnly && method !== 'session/cancel')
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -513,15 +515,13 @@ export class DeepSeekAdapter implements AgentAdapter {
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
         // Arguments live in the journal, so re-read them after the user returns.
         const turn = (await this.read(sessionId)).turns?.at(-1);
-        if (
-          !turn?.steps.some(
-            (step) =>
-              step.kind === 'started' &&
-              step.requestId &&
-              this.workSessions.get(sessionId)?.has(step.requestId),
-          )
-        )
-          return confirmed ? rejected : { kind: 'next' };
+        const requests = this.workSessions.get(sessionId);
+        const requestId = turn?.steps.find(
+          (step) => step.kind === 'started' && step.requestId && requests?.has(step.requestId),
+        )?.requestId;
+        if (!turn || !requestId) return confirmed ? rejected : { kind: 'next' };
+        if (turn.task.status !== 'running' || requests?.get(requestId) !== this.permission())
+          return rejected;
         const call = turn.steps.find(
           (step) => step.kind === 'tool' && step.callId === request.callId,
         );
@@ -569,11 +569,11 @@ export class DeepSeekAdapter implements AgentAdapter {
   private async withWorkSession<T>(id: string, requestId: string, submit: () => Promise<T>) {
     await this.followApprovals();
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const requests = this.workSessions.get(id) ?? new Set<string>();
+    const requests = this.workSessions.get(id) ?? new Map<string, ExecutorPermission>();
     this.workSessions.set(id, requests);
-    requests.add(requestId);
+    const choice = this.permission();
+    requests.set(requestId, choice);
     try {
-      const choice = this.permission();
       const preset =
         choice === 'follow' || choice === 'full-access'
           ? 'danger-full-access'

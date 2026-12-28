@@ -14,7 +14,7 @@ recipe = Path(__file__).resolve().parent
 with tarfile.open(archive) as source:
     source.extractall(filter="data")
 os.chdir("being-computer-use-" + commit)
-for name in ("parent.py", "surface.py", "mac_desktop.py", "being-skydive.spec"):
+for name in ("parent.py", "surface.py", "mac_desktop.py", "beingdive.spec"):
     shutil.copyfile(recipe / name, name)
 
 
@@ -31,7 +31,7 @@ def replace(module, before, after, *, until=None):
 
 # Town owns the connection and starts in text mode. Esc and spoken stop also end listening.
 for module in ("ui", "notices", "runtime", "diagnostics"):
-    replace(module, "Being", "being-skydive")
+    replace(module, "Being", "beingdive")
 replace("ui", "self.notice = Notice(self)\n        self.takeover = TakeoverBar(self)", "self._build_feedback()")
 for module in ("asr", "wire"):
     replace(module, "请检查 Being 链接中的 ID 和 Token", "请在客户端重新登录或更新 Being 链接")
@@ -138,7 +138,7 @@ notices.mkdir()
 shutil.copyfile(recipe / "Silero-VAD-LICENSE.txt", notices / "Silero-VAD-LICENSE.txt")
 (notices / "UPSTREAM.txt").write_text(
     f"Being Computer Use · https://github.com/wpyNJU/being-computer-use/tree/{commit}\n"
-    "Adapted for Town as being-skydive. Local changes cover naming, credential isolation, "
+    "Adapted for Town as beingdive. Local changes cover naming, credential isolation, "
     "task summaries, desktop control, speech input and shutting down with the desktop client.\n"
     "Silero VAD · https://github.com/snakers4/silero-vad/tree/v6.3 · see Silero-VAD-LICENSE.txt\n",
     encoding="utf-8")
@@ -153,4 +153,4 @@ for dist in distributions():
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file.locate(), dest)
 subprocess.run([sys.executable, "-I", "-m", "PyInstaller", "--noconfirm", "--log-level=WARN",
-                "--distpath", "../dist", "being-skydive.spec", "--", bundle_id, identity], check=True)
+                "--distpath", "../dist", "beingdive.spec", "--", bundle_id, identity], check=True)

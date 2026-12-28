@@ -9,6 +9,7 @@ import type { DesktopAPI } from '../../../shared/types';
 import {
   workAcceptanceNotice,
   workNeedsAttention,
+  workStages,
   type WorkAttentionEntry,
 } from '../../../shared/work/domain';
 import { localFileReference } from '../../../shared/files/local';
@@ -161,6 +162,8 @@ export function WorkAttention({
     visible?.find((row) => row.id === selection.id) ??
     visible?.[Math.min(selection.index, visible.length - 1)];
   const kinds = current ? attentionKinds(current) : [];
+  const checkLabel =
+    current?.stage === 'delivery_failed' ? workStages.delivery_failed : t('needsVerification');
   const task = current && work.snapshot?.items?.find((item) => item.id === current.id);
   const linkedGoals = task && attentionGoals(work.snapshot?.items ?? [], work.projects)(task);
   const prerequisite =
@@ -380,8 +383,8 @@ export function WorkAttention({
       </section>
     ),
     check: current.check && (
-      <section className={styles.section} aria-label={t('needsVerification')}>
-        <h3>{t('needsVerification')}</h3>
+      <section className={styles.section} aria-label={checkLabel}>
+        <h3>{checkLabel}</h3>
         <p>{current.check.reason}</p>
         {prerequisite && (
           <div className={styles.actions}>
@@ -513,7 +516,9 @@ export function WorkAttention({
                         {attentionKinds(item).map((kind) => (
                           <span className={styles.signal} data-kind={kind} key={kind}>
                             <WorkIcon name={signals()[kind].icon} width="12" height="12" />
-                            {signals()[kind].label}
+                            {kind === 'check' && item.stage === 'delivery_failed'
+                              ? workStages.delivery_failed
+                              : signals()[kind].label}
                           </span>
                         ))}
                         {item.project && (

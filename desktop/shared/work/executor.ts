@@ -33,7 +33,7 @@ export type WorkAgentDescriptor = {
   defaultAgent?: true;
 };
 
-// Display-only receipt. Native permission negotiation stays in the adapter.
+// Historical receipt. Native permission negotiation stays in the adapter.
 export type WorkRunPolicy = {
   inheritedFrom?: string;
   approvalPolicy: string;
@@ -41,24 +41,6 @@ export type WorkRunPolicy = {
   sandbox: string;
   networkAccess: boolean;
 };
-
-export function runPolicyLabel(policy: WorkRunPolicy) {
-  const permissions = t('runPolicy', {
-    policy: policy.approvalPolicy,
-    reviewer: t(
-      policy.reviewer === 'none'
-        ? 'runNoReview'
-        : policy.reviewer === 'manual'
-          ? 'runUserReview'
-          : 'runAutoReview',
-    ),
-    sandbox: policy.sandbox,
-    network: t(policy.networkAccess ? 'runNetworkOn' : 'runNetworkOff'),
-  });
-  return policy.inheritedFrom
-    ? [t('runInherited', { name: policy.inheritedFrom }), permissions].join(' · ')
-    : permissions;
-}
 
 export type ExecutorPermission =
   'follow' | 'supervised' | 'ask' | 'workspace-write' | 'auto-review' | 'full-access';
@@ -100,7 +82,6 @@ export type WorkAgentRuntime = {
   name: string;
   version?: string;
   loginCommand?: string;
-  runPolicy?: WorkRunPolicy;
 };
 
 export const workAgentGuides = localized(

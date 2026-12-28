@@ -59,26 +59,58 @@ export function TaskDirectoryPath({ name, directory }: { name: string; directory
   );
 }
 
+export function TaskAssignmentDirectory({
+  item,
+  hasSubtasks,
+}: {
+  item: WorkItem;
+  hasSubtasks: boolean;
+}) {
+  const actual = item.executionDirectory;
+  const retained = actual && actual.source !== 'project' && actual.directory;
+  if (item.projectId || (!retained && !hasSubtasks)) return null;
+  return (
+    <div role="status">
+      {hasSubtasks && <div>{t('assignedSubtaskFolders')}</div>}
+      {retained && (
+        <>
+          {t('assignedTaskFolder')}
+          <TaskDirectoryPath name={t('actualDirectory')} directory={retained} />
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TaskDirectoryRow({
   label,
   directory,
   name,
   copyDirectory,
   copyLabel,
+  delivery = false,
 }: {
   label: string;
   directory: string;
   name?: string;
   copyDirectory: (directory: string) => void;
   copyLabel: string;
+  delivery?: boolean;
 }) {
   return (
-    <div data-task-folder="">
+    <div
+      data-task-folder={delivery ? undefined : ''}
+      data-delivery-folder={delivery ? '' : undefined}
+    >
       <dt>{label}</dt>
       <dd>
         <TaskDirectoryPath
           directory={directory}
-          name={name || directory.split(/[\\/]/).filter(Boolean).at(-1) || directory}
+          name={
+            delivery
+              ? t('deliveryFolderPath')
+              : name || directory.split(/[\\/]/).filter(Boolean).at(-1) || directory
+          }
         />
       </dd>
       <dd className={styles.routeAction}>

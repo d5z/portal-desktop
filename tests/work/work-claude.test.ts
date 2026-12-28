@@ -1,3 +1,4 @@
+import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { t } from '../../desktop/main/locales/subagent';
 import { workCliCommand } from '../../desktop/main/work/commands';
 import { workTurnOutput } from '../../desktop/main/work/execution';
+import { defaultPermissionMode } from '../../desktop/shared/security';
 import { createDeliveryFixture } from './delivery-fixture';
 
 // Run a subprocess with Claude Code's print-mode wire format. No credentials, network or CLI install.
@@ -64,14 +66,14 @@ async function fixture(scenario = 'delivery') {
       reply('a',true);
       if (scenario==='unrelated') {call('b','Read',tool_input);reply('b',false);}
       if (scenario==='alternate') {call('b','Write',tool_input);reply('b',false);}
-      finish(scenario==='alternate'?'Alternative report':'Misleading answer\nWORK_DELIVERED',{
+      finish(scenario==='alternate'?'Alternative report':'Misleading answer\nWORK_PROGRESS',{
         permission_denials:[{tool_name,tool_input,tool_use_id:'a'}]
       });
     } else {
       message(text('checking'));
       call('read','Read',{file_path:'notes.txt'});
       reply('read',false);
-      const answer=scenario==='progress'?'checked one\nWORK_PROGRESS':'final\nWORK_DELIVERED';
+      const answer=scenario==='progress'?'checked one\nWORK_PROGRESS':'final';
       message(text(answer));
       finish(answer);
     }
@@ -88,7 +90,7 @@ async function fixture(scenario = 'delivery') {
       () => adapter.busy(),
     );
     const adapter = new ClaudeAdapter(records, cli);
-    adapter.permissionMode = () => 'full-access';
+    adapter.permissionMode = () => defaultPermissionMode;
     onTestFinished(async () => {
       adapter.close();
       await vi.waitFor(() => expect(adapter.busy()).toBe(false));
@@ -118,7 +120,7 @@ async function fixture(scenario = 'delivery') {
   };
 }
 
-it('follows the same Claude UUID through Work progress, resume, delivery, acceptance and offline history', async () => {
+it('uses Claude completion despite an old progress marker and retains the UUID through resume and acceptance', async () => {
   const { f, adapter, open, wait, calls, change, uninstall } = await fixture('progress');
   const bridge = new AgentBridge([adapter]);
   f.network.bridge = bridge;
@@ -136,13 +138,13 @@ it('follows the same Claude UUID through Work progress, resume, delivery, accept
     return (await f.get(item)).executions!;
   };
   const [first] = await collect();
-  expect(first).toMatchObject({ executor: 'claude', status: 'done', progressOnly: true });
-  expect(first.deliveryVersion).toBeUndefined();
+  expect(first).toMatchObject({ executor: 'claude', status: 'done', deliveryVersion: 1 });
+  expect(first.progressOnly).toBeUndefined();
   const id = first.taskId.slice('agent_claude_'.length);
   expect(id).toMatch(/^[a-f0-9-]{36}$/);
   expect(first.resultId).toMatch(new RegExp('^' + first.taskId + ':'));
   expect(f.callbacks).toMatchObject([
-    { event_id: first.resultId, receipt: { outcome: 'progress_only' } },
+    { event_id: first.resultId, receipt: { outcome: 'delivery' } },
   ]);
   change('delivery');
   const run = workCliCommand(
@@ -153,7 +155,7 @@ it('follows the same Claude UUID through Work progress, resume, delivery, accept
   if ('help' in run) throw new Error(run.help);
   await f.network.context(run.command, undefined, f.scene, run.workInput);
   const [, second] = await collect();
-  expect(second).toMatchObject({ taskId: first.taskId, status: 'done', deliveryVersion: 1 });
+  expect(second).toMatchObject({ taskId: first.taskId, status: 'done', deliveryVersion: 2 });
   expect(second.resultId).not.toEqual(first.resultId);
   expect(f.callbacks.map((row) => row.event_id)).toEqual([first.resultId, second.resultId]);
   await f.accept(item);
@@ -163,19 +165,21 @@ it('follows the same Claude UUID through Work progress, resume, delivery, accept
     '--output-format',
     'stream-json',
     '--verbose',
-    '--permission-mode',
-    'default',
+    '--dangerously-skip-permissions',
   ];
+  expect(first.deliveryDirectory).toBeTruthy();
+  expect(second.deliveryDirectory).toBeTruthy();
+  expect(first.deliveryDirectory).not.toBe(second.deliveryDirectory);
   expect(await calls()).toMatchObject([
     {
       cwd: f.project,
       args: [...flags, '--session-id', id],
-      prompt: expect.stringContaining('review notes'),
+      prompt: 'review notes' + workOutputDirectoryPrompt(first.deliveryDirectory!),
     },
     {
       cwd: f.project,
       args: [...flags, '--resume', id],
-      prompt: expect.stringContaining('continue'),
+      prompt: 'continue' + workOutputDirectoryPrompt(second.deliveryDirectory!),
     },
   ]);
   uninstall();
@@ -188,7 +192,7 @@ it('follows the same Claude UUID through Work progress, resume, delivery, accept
       nativeId: id,
       latestTurnId: second.resultId,
       turns: 2,
-      resultPreview: 'final\nWORK_DELIVERED',
+      resultPreview: 'final',
     },
   ]);
   const { detail } = await reopened.nativeSessionLaunch(id);
@@ -197,7 +201,7 @@ it('follows the same Claude UUID through Work progress, resume, delivery, accept
     { kind: 'message', phase: 'commentary', output: 'checking' },
     { kind: 'tool', callId: 'read', name: 'Read' },
     { kind: 'tool-result', callId: 'read', output: 'file contents' },
-    { kind: 'message', phase: 'final_answer', output: 'final\nWORK_DELIVERED' },
+    { kind: 'message', phase: 'final_answer', output: 'final' },
   ]);
   await expect(reopened.send(id, 'again')).rejects.toMatchObject({ status: 503 });
   await expect(reopened.read('../invocations')).rejects.toMatchObject({ status: 404 });
@@ -227,8 +231,8 @@ it.each(['api', 'aborted', 'nonzero', 'incomplete', 'foreign', 'deny'])(
 
 it.each([
   ['question', 'needs_input'],
-  ['empty', 'no_output'],
-])('keeps %s out of acceptance and sends a %s receipt', async (scenario, outcome) => {
+  ['empty', 'delivery'],
+])('reports Claude %s as %s using the native result', async (scenario, outcome) => {
   const { adapter, f, wait } = await fixture(scenario);
   const bridge = new AgentBridge([adapter]);
   f.network.bridge = bridge;
@@ -242,7 +246,7 @@ it.each([
   bridge.invalidate();
   await f.network.collectResults();
   const [run] = (await f.get(item)).executions!;
-  expect(run.deliveryVersion).toBeUndefined();
+  expect(run.deliveryVersion).toBe(outcome === 'delivery' ? 1 : undefined);
   expect(f.callbacks).toMatchObject([{ event_id: run.resultId, receipt: { outcome } }]);
 });
 
@@ -324,9 +328,10 @@ it('preserves workspace copies and verifies originals before replaying a Claude 
   expect(first.steps[0].attachments).toEqual([{ type: 'file', name: 'note.txt' }]);
   const prompt = (await calls())[0].prompt;
   const file = JSON.parse(prompt.split('\n').at(-1)).path;
+  expect(prompt).toBe('read\n\n' + JSON.stringify({ path: file, bytes: 3 }));
   await adapter.send(id, 'retry', first.task.id);
   await wait();
-  expect((await calls())[1].prompt).toContain(file);
+  expect((await calls())[1].prompt).toBe('retry\n\n' + JSON.stringify({ path: file, bytes: 3 }));
   await expect(adapter.send(id, 'stale', first.task.id)).rejects.toMatchObject({ status: 409 });
   const second = (await adapter.read(id)).turns![1];
   await writeFile(path.join(f.project, file), 'xyz');

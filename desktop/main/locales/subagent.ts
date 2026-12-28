@@ -30,6 +30,7 @@ export const messages = {
     en: 'This model is already saved for this endpoint. Edit it in the list.',
     zh: '此接口已添加该模型，请在列表中编辑。',
   },
+  antigravityAskMode: { en: 'manual approval mode', zh: '按需询问权限模式' },
   optionUnavailable: {
     en: 'The current Antigravity CLI session does not support {value}.',
     zh: 'Antigravity CLI 当前会话不支持此选项：{value}。',
@@ -61,6 +62,9 @@ export const messages = {
     en: 'Allow Codex these permissions for this turn?',
     zh: '允许 Codex 在本轮使用以下权限？',
   },
+  codexAddFile: { en: 'Create {name}', zh: '新建 {name}' },
+  codexDeleteFile: { en: 'Delete {name}', zh: '删除 {name}' },
+  codexUpdateFile: { en: 'Edit {name}', zh: '修改 {name}' },
   codexFileChange: {
     en: 'Allow Codex to apply these file changes?',
     zh: '允许 Codex 应用这次文件修改？',

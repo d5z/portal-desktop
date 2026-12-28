@@ -266,7 +266,7 @@ export class SkydiveDesktop {
       try {
         action();
       } catch {
-        console.warn('Being could not release a Skydive input resource.');
+        console.warn('Being could not release a beingdive input resource.');
       }
     }
   }

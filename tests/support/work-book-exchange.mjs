@@ -368,7 +368,8 @@ export async function runBookExchange({
   await offlineCheck.getByRole('button',{name:'通过',exact:true}).waitFor();
   await locationCheck.getByRole('button',{name:'记录结论'}).click();
   await checks.getByLabel('核对结论').selectOption('fail');
-  await checks.getByLabel('核对依据').fill('390px 手机首屏地点仍是一楼，需要改为二楼阅览室。');
+  const locationFeedback = '390px 手机首屏地点仍是一楼，需要改为二楼阅览室。';
+  await checks.getByLabel('核对依据').fill(locationFeedback);
   const panel = reviewDetail;
   const form = checks.locator('form');
   await page.setViewportSize({width:1840, height:1000});
@@ -437,9 +438,10 @@ export async function runBookExchange({
   await reopenChecks();
   await rework.click();
   const feedback = await composer.innerText();
-  assert(feedback.includes(note) && feedback.includes('交付 v1') && feedback.includes('按要求 v1'));
-  assert(feedback.includes('时间和地点在手机首屏') && feedback.includes('需要改为二楼阅览室'));
-  assert(!feedback.includes('断网也能打开'));
+  const source = before.executions.at(-1).files[0].source;
+  assert(feedback.includes(note) && feedback.includes(source));
+  assert(feedback.includes('时间和地点在手机首屏') && feedback.includes(locationFeedback));
+  assert.doesNotMatch(feedback, /断网也能打开|交付 v1|按要求 v1|WORK_/);
   assert.equal((await current(book)).stage, 'review');
   await backToTask.click();
   await reopenChecks();
@@ -450,8 +452,10 @@ export async function runBookExchange({
   await page.getByRole('button', {name: '发送', exact: true}).click();
   const response = await continued;
   assert.equal(response.status(), 200);
-  assert(response.request().postDataJSON().message.includes('需要改为二楼阅览室'));
+  assert.equal(response.request().postDataJSON().message,
+    note + '\n\n- `' + source + '`\n\n- 时间和地点在手机首屏\n  ' + locationFeedback);
   next = await response.json();
+  assert.equal(tasks.find(task => task.id === next.task_id).parentTaskId, first.task_id);
   await showGoal();
   await checkpoint(transcript.at(-1).message, ['done', 'in_progress', 'cancelled', 'todo']);
   await deliver(next.task_id, '现场指南.html', guide('二楼阅览室'));
@@ -516,7 +520,7 @@ export async function runBookExchange({
   await history.locator('summary').first().click();
   const prior = history.getByRole('region', {name:'分项验收', exact:true});
   await prior.getByRole('button',{name:/^分项验收/}).click();
-  await prior.getByText('390px 手机首屏地点仍是一楼，需要改为二楼阅览室。').waitFor();
+  await prior.getByText(locationFeedback).waitFor();
   assert.equal(await prior.getByRole('button').count(), 1, '历史验收只能展开查看');
   await history.locator('summary').first().click();
   await activityHistory.locator(':scope > summary').click();

@@ -22,6 +22,7 @@ import type { WorkModel } from '../models/work';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkPopover } from '../components/picker';
 import { WorkTaskRow, type WorkTaskMenu } from '../tasks/task-row';
+import { TaskAssignmentDirectory } from '../tasks/task-directory';
 import { WorkStageMark } from '../tasks/stage-mark';
 import { workResultRows } from '../components/results';
 import base from '../work.module.scss';
@@ -79,6 +80,8 @@ export function WorkProjectOverview({
       !item.workspace &&
       (!item.projectId || (!parentIds.has(item.id) && !item.runIds.length)),
   );
+  const movingTask =
+    organize === 'task' ? moveOptions.find((item) => item.id === selection) : undefined;
   const begin = (relation: 'goal' | 'task') => {
     setSelection(relation === 'goal' ? project.goalId || '' : '');
     setError('');
@@ -373,15 +376,15 @@ export function WorkProjectOverview({
             onSubmit={async (event) => {
               event.preventDefault();
               if (pending.current) return;
-              const task = moveOptions.find((item) => item.id === selection);
-              if (organize === 'task' && !task) return;
+              if (organize === 'task' && !movingTask) return;
               pending.current = true;
               setBusy(true);
               setError('');
               try {
                 if (organize === 'goal')
                   await work.linkProject(project.id, selection, project.goalId || '');
-                else if (task) await work.items.updateTaskFields(task, { projectId: project.id });
+                else if (movingTask)
+                  await work.items.updateTaskFields(movingTask, { projectId: project.id });
                 setOrganize(undefined);
               } catch (reason) {
                 setError((reason as Error).message);
@@ -409,6 +412,12 @@ export function WorkProjectOverview({
                 change={setSelection}
                 disabled={busy}
               />
+              {movingTask && (
+                <TaskAssignmentDirectory
+                  item={movingTask}
+                  hasSubtasks={parentIds.has(movingTask.id)}
+                />
+              )}
               {organize === 'goal' && selection && (
                 <WorkButton disabled={busy} onClick={() => setSelection('')}>
                   {t('clearGoal')}
@@ -434,7 +443,9 @@ export function WorkProjectOverview({
                   variant="primary"
                   icon={organize === 'goal' ? 'edit' : 'move'}
                   pending={busy}
-                  disabled={organize === 'goal' ? selection === (project.goalId || '') : !selection}
+                  disabled={
+                    organize === 'goal' ? selection === (project.goalId || '') : !movingTask
+                  }
                 >
                   {organize === 'goal'
                     ? selection

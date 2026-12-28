@@ -19,7 +19,7 @@ let resources: string;
 let directory: string;
 let store: SettingsStore;
 beforeEach(async () => {
-  resources = await mkdtemp(path.join(os.tmpdir(), 'Being & Skydive '));
+  resources = await mkdtemp(path.join(os.tmpdir(), 'Being & beingdive '));
   directory = await mkdtemp(path.join(resources, 'profile-'));
   store = new SettingsStore(
     directory,
@@ -53,8 +53,8 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin', profile = direct
   const program = path.join(
     resources,
     platform === 'darwin'
-      ? 'being-skydive.app/Contents/MacOS/being-skydive'
-      : 'being-skydive/being-skydive.exe',
+      ? 'beingdive.app/Contents/MacOS/beingdive'
+      : 'beingdive/beingdive.exe',
   );
   await mkdir(path.dirname(program), { recursive: true });
   await writeFile(program, 'test');
@@ -358,8 +358,8 @@ it('never falls back to a system app or follows a redirected resource', async ()
   await expect(open(deliveryScope(link))).rejects.toThrow(t('skydiveMissing'));
   const other = path.join(resources, 'other');
   await mkdir(other);
-  await writeFile(path.join(other, 'being-skydive.exe'), 'test');
-  await symlink(other, path.join(resources, 'being-skydive'), 'junction');
+  await writeFile(path.join(other, 'beingdive.exe'), 'test');
+  await symlink(other, path.join(resources, 'beingdive'), 'junction');
   await expect(open(deliveryScope(link))).rejects.toThrow(t('skydiveMissing'));
   expect(start).not.toHaveBeenCalled();
 });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { writeWorkJson } from './persist';
 import type { RunReceipt, RunSubmission } from './runs/requests';
 import {
+  hasWorkChoices,
   newWorkGoalFields,
   workLatestDelivery,
   workPrerequisites,
@@ -52,6 +53,7 @@ function migrateRunPolicy(row: {
 }
 
 export interface PendingWorkResult {
+  deliveryDirectory?: string;
   runPolicy?: WorkResult['runPolicy'];
   taskId: string;
   sceneId: string;
@@ -470,8 +472,55 @@ export class WorkItems {
           const saved = JSON.parse(text) as WorkData;
           saved.results.forEach(migrateRunPolicy);
           saved.pending.forEach(migrateRunPolicy);
+          // Older clients also saved forms inferred from prose. Only tool receipts
+          // stored the prompts alone in the summary, without the list of choices.
+          for (const row of saved.blockers ?? []) {
+            if (!row.inputRequest) continue;
+            const { questions } = row.inputRequest;
+            const run = saved.items.find((item) => item.id === row.itemId)?.executions?.at(-1);
+            const result = saved.results.findLast(
+              (entry) => entry.taskId === row.taskId && (!run || entry.id === run.resultId),
+            );
+            if (
+              (row.executor === 'codex' && !hasWorkChoices(questions)) ||
+              result?.summary !== questions.map((q) => q.prompt).join('\n')
+            )
+              delete row.inputRequest;
+          }
           for (const item of saved.items) {
             item.executions?.forEach(migrateRunPolicy);
+            // Older clients turned an archive error into an input request. Keep
+            // independent questions and unrelated blockers intact.
+            const last = item.executions?.at(-1);
+            if (
+              item.stage === 'blocked' &&
+              last?.status === 'done' &&
+              last.needsInput &&
+              !last.deliveryVersion &&
+              !workRunQuestions(item).length
+            ) {
+              const result = saved.results.find((row) => row.id === last.resultId);
+              const blocker = saved.blockers?.find((row) => row.itemId === item.id);
+              if (
+                result?.deliveryError &&
+                !result.inputQuestions?.length &&
+                (!blocker ||
+                  (blocker.taskId === last.taskId &&
+                    !blocker.inputRequest &&
+                    blocker.reason === result.deliveryError.slice(0, 2000)))
+              ) {
+                delete result.needsInput;
+                delete last.needsInput;
+                last.deliveryError = result.deliveryError;
+                item.stage = 'delivery_failed';
+                (item.stageHistory ??= []).push({
+                  from: 'blocked',
+                  to: item.stage,
+                  at: item.updatedAt,
+                });
+                if (blocker) saved.blockers = saved.blockers?.filter((row) => row !== blocker);
+              }
+            }
             const receipt = item.handoff?.callback;
             if (receipt?.startedAt && !receipt.followUp && item.stage === 'review') {
               const delivery = workLatestDelivery(item);

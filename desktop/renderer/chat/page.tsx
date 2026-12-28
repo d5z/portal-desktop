@@ -25,11 +25,10 @@ import type { IntelligentUIExamples, UIExampleId } from './components/intelligen
 import { WorkRunDock } from './components/work-run-dock';
 import { WorkTaskPreview } from './components/work-task-preview';
 import { isWorkProjectId, workDraftLink, type PlaceTarget } from '../shared/lib/navigation';
-import { runLabels, workProgressRows } from './models/work-progress';
+import { runLabels, workDockStepIds, workProgressRows } from './models/work-progress';
 import { currentWorkContext, splitSchedulingHint } from './models/scheduling';
 import {
   Component,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -233,12 +232,9 @@ export function ChatView({
     showReasoning,
     close,
   } = useChatBridge(view, layout, pendingReveal, changeScope);
-  const openPlace = useCallback(
-    (target: PlaceTarget, inPopup = false) => {
-      bridge.send({ type: 'beings:open-place', ...target, fromFloatingComposer: inPopup });
-    },
-    [bridge],
-  );
+  function openPlace(target: PlaceTarget) {
+    bridge.send({ type: 'beings:open-place', ...target });
+  }
   const [peek, setPeek] = useState<{ id: string; sceneId?: string }>();
   const peekTask =
     peek && peek.sceneId === state.currentScene.sceneId
@@ -352,7 +348,12 @@ export function ChatView({
                           key={workCardKey}
                           contextId={workContext?.id || ''}
                           messageId={workContext?.messageId}
-                          stepIds={workContext?.stepIds}
+                          stepIds={workDockStepIds(
+                            workContext,
+                            progress,
+                            workRows,
+                            state.currentScene.sceneId,
+                          )}
                           record={workContext?.record}
                           cardKey={workCardKey}
                           progress={progress ?? { records: [], targets: [] }}
@@ -481,7 +482,6 @@ export function ChatView({
                         progress={progress}
                         bindings={bindings}
                         toLatest={historyWindow.toLatest}
-                        openPlace={openPlace}
                         openFromFlow={openFromFlow}
                         openExamples={openExamples}
                       />

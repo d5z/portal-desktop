@@ -327,6 +327,7 @@
 
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 4px 8px 8px;
 
@@ -348,6 +349,26 @@
   }
 }
 
+.folders,
+.fileSource {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-xs);
+  color: var(--secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  strong,
+  bdi {
+    color: var(--text);
+  }
+}
+
+.fileSource bdi {
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
 @media (hover: none) {
   .row > .remove {
     opacity: 1;
@@ -356,6 +377,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }

@@ -12,6 +12,8 @@ import {
   type WorkPlanVersion,
   type WorkDeliveryFile,
   type WorkFileDiff,
+  type WorkItem,
+  type WorkResult,
 } from '../../shared/work/domain';
 import { directoryProject } from '../agent-bridge/project-identity';
 
@@ -144,11 +146,46 @@ function deliveryReferences(summary: string) {
   return { references: [...(explicit.size ? explicit : paths)], inferred: !explicit.size };
 }
 
+/** Dispatch snapshots separately so the accompanying text cannot point back to live outputs. */
+export function deliveryNotes(summary: string, files: WorkDeliveryFile[]) {
+  let notes = summary;
+  marked.walkTokens(marked.lexer(summary), (token) => {
+    if ((token.type === 'link' || token.type === 'image') && localFileReference(token.href, true))
+      notes = notes.replaceAll(token.raw, '');
+  });
+  for (const file of files) notes = notes.replaceAll(file.source, () => file.name);
+  return notes.trim();
+}
+
+/** Both collection and an explicit retry use the original turn's report, roots and plan. */
+export async function archiveWorkResult(
+  projectDirectory: string,
+  result: WorkResult,
+  item?: WorkItem,
+) {
+  const version = result.planVersion ?? item?.runPlans?.[result.taskId];
+  const plan = item?.planHistory?.find((row) => row.version === version) ?? item;
+  try {
+    const files = await archiveWorkDeliveries(
+      path.join(projectDirectory, 'deliveries'),
+      result.workdir,
+      result.summary,
+      plan,
+      result.deliveryDirectory,
+    );
+    return { files: files.length ? files : undefined };
+  } catch (error) {
+    if (!(error instanceof AgentError)) throw error;
+    return { deliveryError: error.message };
+  }
+}
+
 export async function archiveWorkDeliveries(
   directory: string,
   projectDirectory: string | undefined,
   summary: string,
   plan?: DeliveryPlan,
+  deliveryDirectory?: string,
 ) {
   // Choose the manifest before doing I/O. A failed link must never change which files we select.
   const { references, inferred } = deliveryReferences(summary);
@@ -163,17 +200,30 @@ export async function archiveWorkDeliveries(
   if (references.length > limit && !inferred)
     errors.push(t('deliveryFileLimit', { limit, files: references.slice(limit).join(', ') }));
   const files = new Map<string, WorkDeliveryFile>();
-  const missing = new Map(
-    [...required].map((file) => [workDirectoryKey(path.resolve(projectDirectory, file)), file]),
-  );
+  // Relative links retain their working-folder meaning. A relative requirement can
+  // also be satisfied by an explicit output link with the same full relative name.
+  const missing = new Set(required);
+  const requiredPaths = new Map<string, string[]>();
+  for (const name of required) {
+    for (const base of [projectDirectory, deliveryDirectory]) {
+      if (!base) continue;
+      const key = workDirectoryKey(path.resolve(base, name));
+      requiredPaths.set(key, [...(requiredPaths.get(key) ?? []), name]);
+    }
+  }
+  const match = (source: string) => {
+    const names = requiredPaths.get(workDirectoryKey(source));
+    for (const name of names ?? []) missing.delete(name);
+    return !!names;
+  };
   for (const value of references.slice(0, limit)) {
     try {
-      const file = await archiveWorkDelivery(directory, projectDirectory, value);
+      const file = await archiveWorkDelivery(directory, projectDirectory, value, deliveryDirectory);
       files.set(workDirectoryKey(file.source), file);
-      missing.delete(workDirectoryKey(file.source));
+      match(file.source);
     } catch (error) {
       if (!(error instanceof AgentError)) throw error;
-      const mandatory = missing.delete(workDirectoryKey(path.resolve(projectDirectory, value)));
+      const mandatory = match(path.resolve(projectDirectory, value));
       if (!inferred || mandatory) errors.push(error.message);
     }
   }
@@ -182,18 +232,39 @@ export async function archiveWorkDeliveries(
   return [...files.values()];
 }
 
+/** Check resolved files against the roots captured at dispatch, never a caller-supplied folder. */
+export function inDeliveryScope(
+  source: string,
+  workdir: string,
+  deliveryDirectory: string | undefined,
+  store: string,
+) {
+  // A registered project can contain the entire profile (e.g. a home directory).
+  // That must not make another task's or Being's output folder an eligible source.
+  if (deliveryDirectory && directoryProject([{ directory: deliveryDirectory }], source))
+    return true;
+  return (
+    !!directoryProject([{ directory: workdir }], source) &&
+    !directoryProject([{ directory: path.join(store, 'outputs') }], source)
+  );
+}
+
 export async function archiveWorkDelivery(
   directory: string,
   projectDirectory: string,
   value: string,
+  deliveryDirectory?: string,
 ): Promise<WorkDeliveryFile> {
   const reference = localFileReference(value);
   if (!reference) throw new AgentError(t('invalidArtifact'), 400);
   const file = { file: value };
   try {
     const source = await realpath(path.resolve(projectDirectory, reference));
-    if (!directoryProject([{ directory: projectDirectory }], source))
-      throw new AgentError(t('deliveryOutsideFolder', file), 400);
+    if (!inDeliveryScope(source, projectDirectory, deliveryDirectory, path.dirname(directory)))
+      throw new AgentError(
+        t(deliveryDirectory ? 'outsideDeliveryScope' : 'deliveryOutsideFolder', file),
+        400,
+      );
     const info = await stat(source);
     if (!info.isFile()) throw new AgentError(t('deliveryNotFile', file), 400);
     if (info.size > 32 * 1024 * 1024) throw new AgentError(t('deliveryTooLarge', file), 400);

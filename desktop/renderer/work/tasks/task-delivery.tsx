@@ -1,4 +1,3 @@
-import { WorkRunPolicyDetails } from '../../shared/components/work-run-policy-details';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useState, type ReactNode } from 'react';
@@ -54,7 +53,7 @@ export function WorkDeliveryChecks({
   )?.acceptanceCriteria;
   const returned =
     run.reviews?.filter((row) => row.verdict === 'fail').sort((a, b) => a.index - b.index) || [];
-  const canRework = editable && !!draftRework;
+  const canRework = !!draftRework;
   const actions = !draft && (children || canRework) && (
     <div className={styles.reviewActions} role="group" aria-label={t('taskActions')}>
       {discuss}
@@ -309,7 +308,7 @@ export function WorkDeliveryRow({
             <strong>{title}</strong>
             <span className={styles.deliveryMeta}>
               {versions && <span>{versions} · </span>}
-              <span>{state} · </span>
+              <span>{run.deliveryError ? t('archiveFailed') : state} · </span>
               {time}
             </span>
           </div>
@@ -320,7 +319,6 @@ export function WorkDeliveryRow({
           )}
         </div>
       )}
-      {run.runPolicy && <WorkRunPolicyDetails policy={run.runPolicy} />}
       {lead && <p className={detailStyles.resultLead}>{lead}</p>}
       {!!run.files?.length && (
         <Files>

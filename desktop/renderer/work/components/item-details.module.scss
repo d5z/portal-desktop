@@ -201,6 +201,7 @@
   &[data-value='review'] {
     --task-stage-ink: var(--work-running);
   }
+  &[data-value='delivery_failed'],
   &[data-value='blocked'] {
     --task-stage-ink: var(--error);
   }
@@ -212,9 +213,17 @@
   }
   &[data-value='done'],
   &[data-value='review'],
+  &[data-value='delivery_failed'],
   &[data-value='blocked'],
   &[data-value='in_progress'] {
     --task-stage-fill: color-mix(in srgb, var(--task-stage-ink) 9%, var(--bg));
+  }
+  &:disabled {
+    opacity: 1;
+    cursor: default;
+    > svg:last-child {
+      display: none;
+    }
   }
   &:is(:hover, [aria-expanded='true']):enabled {
     background: color-mix(in srgb, var(--task-stage-ink) 15%, var(--bg));
@@ -614,6 +623,20 @@
   gap: 8px;
   padding-block-start: var(--space-md);
   border-block-start: 1px solid var(--work-divider);
+
+  &[data-archive-failure] {
+    padding-block-start: 0;
+    border-block-start: 0;
+
+    > h3 {
+      color: var(--error);
+    }
+
+    > p[role='status'] {
+      white-space: pre-wrap;
+      user-select: text;
+    }
+  }
 
   > h3 {
     margin: 0;

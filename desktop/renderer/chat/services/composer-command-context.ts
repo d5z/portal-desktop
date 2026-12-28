@@ -34,6 +34,8 @@ const workStageInstructions = {
     `需要核对派发时用 run.status id=${id}；需要执行细节时对该任务用 run.list 和对应的 run.history。说明进展和待处理项。`,
   review: () =>
     '从摘要定位交付 ID，用 delivery.get 读取，按 task.get 的 requirements 取当前验收要求。核对 plan_version、goal_revision 和实际文件。逐项说明通过、未通过或无法核验，并列出证据和差距。只做评估，等我确认下一步。',
+  delivery_failed: () =>
+    '执行已完成，交付归档失败。核对本轮文件位置和失败原因，说明如何恢复归档。等我确认后再重试归档，不要重新派发或验收旧版本。',
   blocked: (id: string) =>
     `回执未确认时用 run.status id=${id}，需要失败证据时用 run.list 或对应的 run.history。只要求排查时，说明原因和恢复建议，等我确认再重试或改状态。${workResumeInstructions}`,
   done: () =>

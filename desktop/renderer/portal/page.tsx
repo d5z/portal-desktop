@@ -162,7 +162,7 @@ export function Portal({
             <Icon name="folder-flat" />
             <strong>{t('filesAndSearch')}</strong>
             <small>
-              {snapshot?.settings.permissionMode === 'full-access'
+              {app.permissionMode === 'full-access'
                 ? t('alwaysAllowReadingAndWritingFiles')
                 : t('askBeforeEachFileChange')}
             </small>
@@ -173,7 +173,7 @@ export function Portal({
             <small id="exec-label">
               {!snapshot?.settings.allowExec
                 ? commonText('disabled')
-                : snapshot.settings.permissionMode === 'full-access'
+                : app.permissionMode === 'full-access'
                   ? t('alwaysAllowCommands')
                   : t('askBeforeEachCommand')}
             </small>
@@ -183,7 +183,7 @@ export function Portal({
             <strong>{t('extensionTools')}</strong>
             <small id="kits-label">
               {snapshot?.settings.kitsEnabled
-                ? snapshot.settings.permissionMode === 'full-access'
+                ? app.permissionMode === 'full-access'
                   ? t('alwaysAllowExtensionTools')
                   : t('askBeforeEachCall')
                 : commonText('disabled')}

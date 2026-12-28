@@ -26,11 +26,47 @@ import {
   type WorkSceneProgress,
 } from '../../../shared/work/split';
 import type { WorkData } from '../items';
-import { textInputQuestions } from '../input-questions';
 import { AgentError } from '../../agent-bridge/protocol';
 import { readLiveStatus } from '../../agent-bridge/registry';
 import { workReadPage, workReadTask } from '../reads';
 import type { WorkState } from '../runtime';
+
+export function awaitingResult(
+  item: WorkItem,
+  data: WorkData,
+  resultsById?: ReadonlyMap<string, WorkResult>,
+) {
+  const active = item.activeRun;
+  return (
+    active &&
+    (active.taskId.startsWith('agent_')
+      ? data.pending.some(
+          (row) =>
+            row.taskId === active.taskId &&
+            (active.submittedAt === undefined || row.submittedAt === active.submittedAt),
+        )
+      : !(
+          resultsById?.has(active.taskId) ??
+          data.results.some((row) => row.taskId === active.taskId)
+        ))
+  );
+}
+
+export function workStageLocked(
+  ctx: WorkState,
+  endpoint: string,
+  item: WorkItem,
+  data: WorkData,
+  resultsById?: ReadonlyMap<string, WorkResult>,
+) {
+  const launch = item.launches?.at(-1);
+  return (
+    ctx.startingItems.has(endpoint + ':' + item.id) ||
+    launch?.status === 'starting' ||
+    launch?.status === 'unconfirmed' ||
+    !!awaitingResult(item, data, resultsById)
+  );
+}
 
 export function rootTaskId(taskId: string, tasks: Map<string, SceneTask>, stopAt?: string) {
   let task = tasks.get(taskId);
@@ -89,6 +125,7 @@ export function workTaskSummary(item: WorkItem, rules?: WorkProjectRules) {
     goalIds: item.goalIds || [],
     workspace: item.workspace,
     executionDirectory: item.executionDirectory,
+    deliveryDirectory: item.deliveryDirectory,
     isolated: item.isolated,
     useWorkDirectory: item.useWorkDirectory,
     parentId: parentId || undefined,
@@ -292,6 +329,7 @@ export async function sceneProgress(
       .filter(
         (item) =>
           item.stage === 'review' ||
+          item.stage === 'delivery_failed' ||
           item.stage === 'done' ||
           (item.stage === 'blocked' && workAwaitingContinuation(item.executions?.at(-1))),
       )
@@ -334,7 +372,9 @@ export async function sceneProgress(
             runId: row.activeRun && row.activeRun.taskId + ':' + (row.activeRun.submittedAt || ''),
             taskId: row.activeRun?.taskId || row.runIds.at(-1),
             progressOnly: recorded?.progressOnly,
+            deliveryError: delivery?.deliveryError,
             check: row.activeRun?.check && workRunCheckReason(row.activeRun.check),
+            checkKind: row.activeRun?.check?.kind,
             status: row.activeRun
               ? recorded?.status ||
                 runStatuses.get(row.activeRun.taskId)?.status ||
@@ -417,7 +457,7 @@ export async function sceneProgress(
 }
 
 export function openBlockers(data: WorkData) {
-  const visible = (data.blockers || []).flatMap<WorkBlocker>((row) => {
+  return (data.blockers || []).flatMap<WorkBlocker>((row) => {
     if (row.checkOnly && row.taskId)
       return data.pending.some(
         (pending) =>
@@ -442,16 +482,5 @@ export function openBlockers(data: WorkData) {
     return run?.progressOnly && run.taskId === row.taskId
       ? [{ ...row, progressOnly: true }]
       : [row];
-  });
-  // Older clients only saved the text. Match the exact turn when a session was reused.
-  return visible.map((row) => {
-    if (row.inputRequest || !row.needsInput || !row.taskId || row.checkOnly) return row;
-    const run = data.items.find((item) => item.id === row.itemId)?.executions?.at(-1);
-    const result = data.results.findLast(
-      (entry) => entry.taskId === row.taskId && (!run || entry.id === run.resultId),
-    );
-    if (!result?.needsInput || result.deliveryError || result.workItemId !== row.itemId) return row;
-    const questions = result.inputQuestions ?? textInputQuestions(result.summary);
-    return questions.length ? { ...row, inputRequest: { id: row.id, questions } } : row;
   });
 }

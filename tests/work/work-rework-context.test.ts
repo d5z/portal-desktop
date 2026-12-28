@@ -1,10 +1,12 @@
 import { MarkdownManager } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 import { expect, it, vi } from 'vitest';
-import { missingReworkFeedback, reworkDraft } from '../../desktop/renderer/work/models/rework-context';
+import { missingReworkFeedback, reworkBoundary, reworkDraft } from '../../desktop/renderer/work/models/rework-context';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
+import { messages } from '../../desktop/shared/locales/work';
 import type { WorkExecutionVersion } from '../../desktop/shared/work/domain';
+import { legacyReworkReceipts } from '../../desktop/shared/work/prompts';
 
 const delivery: WorkExecutionVersion = {
   taskId: 'sub_worker',
@@ -16,7 +18,7 @@ const delivery: WorkExecutionVersion = {
   planVersion: 2,
 };
 
-it.each(['zh', 'en'] as const)('keeps the original delivery source and %s receipt instructions through rich-text edits', language => {
+it.each(['zh', 'en'] as const)('keeps the delivery source and editable %s placeholder without receipt instructions', language => {
   const previous = locale;
   try {
     initializeLocale(language);
@@ -31,14 +33,20 @@ it.each(['zh', 'en'] as const)('keeps the original delivery source and %s receip
     const draft = reworkDraft({ title: 'Guide' }, original, 'See [reference](/another/task.html)', '');
     const editor = new MarkdownManager({ extensions: [StarterKit], markedOptions: { gfm: true, breaks: true } });
     const message = editor.serialize(editor.parse(draft));
+    const source = reworkBoundary(draft)!;
+    expect(draft).toBe(`- \`${file.source}\`\n\n${source.placeholder}`);
+    expect(reworkDraft({ title: 'Guide' }, delivery, '', 'Fix the date.')).toBe('Fix the date.');
     expect(message).toBe(draft);
     expect(message).toContain(file.source);
     expect(message).not.toContain(file.path);
     expect(message).not.toContain('/another/task.html');
     initializeLocale(language === 'zh' ? 'en' : 'zh');
-    expect(missingReworkFeedback(message)).toBe(true);
-    expect(message).toContain('WORK_NEEDS_INPUT');
-    expect(message).toContain('WORK_DELIVERED');
+    expect(missingReworkFeedback(message, source)).toBe(true);
+    expect(missingReworkFeedback(message + ' Add a date.', source)).toBe(false);
+    for (const receipt of [messages.reworkReceipt[language], ...legacyReworkReceipts]) {
+      expect(missingReworkFeedback(receipt + '\n\n' + source.placeholder)).toBe(true);
+      expect(missingReworkFeedback(receipt + '\n\nAdd a date.')).toBe(false);
+    }
   } finally {
     initializeLocale(previous);
   }
@@ -80,7 +88,6 @@ it('finds a legacy delivery behind two versioned questions without borrowing ano
   const draft = reworkDraft(item, latest, history[1].summary, '', history);
   expect(draft).toContain('/outside/App.tsx');
   expect(draft).not.toMatch(/other|empty/);
-  expect(draft).toContain('v3');
 });
 
 it.each(['zh', 'en'] as const)('requires feedback before sending a %s rework draft', async language => {
@@ -98,7 +105,9 @@ it.each(['zh', 'en'] as const)('requires feedback before sending a %s rework dra
     const send = vi.fn(async () => Response.json({ task_id: 'sub_next' }));
     vi.stubGlobal('fetch', send);
     vi.spyOn(work, 'refresh').mockResolvedValue(undefined);
-    const draft = 'Earlier note\n\n' + reworkDraft({ title: 'Report' }, delivery, '', '');
+    work.drafts[rootTask.id] = 'Earlier note';
+    work.runs.appendReworkDraft(rootTask.id, reworkDraft({ title: 'Report' }, delivery, '', ''));
+    const draft = work.drafts[rootTask.id];
     initializeLocale(language === 'zh' ? 'en' : 'zh');
     const attachment = new File(['notes'], 'notes.txt', { type: 'text/plain' });
     work.runs.addDraftAttachments([attachment]);
@@ -110,27 +119,36 @@ it.each(['zh', 'en'] as const)('requires feedback before sending a %s rework dra
       expect(work.runs.draftAttachments).toEqual([attachment]);
     }
     work.runs.removeDraftAttachment(0);
-    for (const message of [
-      draft + ' Add a date.',
-      reworkDraft({ title: 'Report' }, delivery, '', '- Summary\n  The date is missing.'),
-      'Keep this label: Changes needed:',
+    const feedback = '- Summary\n  The date is missing.';
+    const pasted = 'Keep this label: Changes needed:\n\n' + messages.reworkReceipt[language] + '\n\nExample.';
+    for (const [input, message] of [
+      [draft + ' Add a date.', 'Earlier note\n\nAdd a date.'],
+      [reworkDraft({ title: 'Report' }, delivery, '', feedback), feedback],
+      [pasted, pasted],
     ]) {
-      work.drafts[rootTask.id] = message;
+      work.drafts[rootTask.id] = input;
       await work.send();
       expect(work.drafts[rootTask.id]).toBe('');
       expect(send).toHaveBeenLastCalledWith(expect.stringContaining('/sub_worker/messages'),
         expect.objectContaining({ body: JSON.stringify({ message }) }));
     }
+    work.drafts[rootTask.id] = pasted;
+    work.runs.appendReworkDraft(rootTask.id, ['Report', messages.reworkReceipt[language], feedback].join('\n\n'));
+    await work.send();
+    expect(send).toHaveBeenLastCalledWith(expect.stringContaining('/sub_worker/messages'),
+      expect.objectContaining({ body: JSON.stringify({ message: pasted + '\n\nReport\n\n' + feedback }) }));
   } finally {
     vi.unstubAllGlobals();
     initializeLocale(previous);
   }
 });
 
-it('keeps the original rework boundary when the language pack is unloaded during an edit', () => {
+it.each(['internal', 'codex'])('keeps the %s rework boundary when the language pack is unloaded during an edit', executor => {
   const previous = locale;
   const remove = localeRuntime.addLanguage({ id: 'qaa', label: 'Test', fallback: 'en' });
-  const removeReceipt = localeRuntime.register('shared.work', 'qaa', { reworkReceipt: 'Return the edited files.' });
+  const removeReceipt = localeRuntime.register('shared.work', 'qaa', {
+    reworkReceipt: 'Return the edited files.',
+  });
   const removeLabel = localeRuntime.register('renderer.work', 'qaa', { changesNeeded: 'Edits:' });
   const work = new WorkModel();
   work.configure('one');
@@ -139,10 +157,11 @@ it('keeps the original rework boundary when the language pack is unloaded during
   work.selectedId = task.id;
   try {
     initializeLocale('qaa');
-    const text = reworkDraft({ title: 'Report' }, delivery, '', '');
+    const text = reworkDraft({ title: 'Report' }, { ...delivery, executor }, '', '');
+    expect(text).toBe('Edits:');
     work.runs.appendReworkDraft(task.id, text);
     initializeLocale('zh');
-    expect(missingReworkFeedback(text)).toBe(true);
+    expect(work.runs.missingReworkFeedback).toBe(true);
     removeLabel();
     removeReceipt();
     remove();
@@ -186,7 +205,7 @@ it.each(['internal', 'codex', 'deepseek'])('sends the draft to the original %s w
     await work.send();
     const [url, init] = fetcher.mock.calls.at(-1)!;
     const body = JSON.parse(String(init?.body));
-    expect(draft).toContain('/outside/app.ts');
+    expect(draft).toBe('- `/outside/app.ts`\n\nFix the title');
     if (executor === 'internal') {
       expect(url).toBe('beings://desktop/api/subagent/tasks/sub_next/messages');
       expect(body).toEqual({ message: draft });

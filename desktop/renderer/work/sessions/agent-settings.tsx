@@ -3,9 +3,8 @@ import { permissionChoices } from '../../shared/lib/permissions';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  runPolicyLabel,
   workAgentGuides,
   type ExecutorPermission,
   type WorkAgentConnection,
@@ -27,16 +26,17 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     action: AgentAction;
   }>();
   const [notice, setNotice] = useState<{ id: string; text: string; signIn?: boolean }>();
-  const beingMode = app.snapshot?.settings.permissionMode ?? 'supervised';
+  const beingMode = app.permissionMode;
+  const defaultRevision = useRef(0);
   useEffect(() => {
+    const currentDefault = defaultRevision.current;
     const controller = new AbortController();
     let poll: ReturnType<typeof setTimeout> | undefined;
-    setChecking(true);
     void workAgentRequest<WorkAgentConnection[]>(endpoint, '', { signal: controller.signal })
       .then(
         (rows) => {
           if (controller.signal.aborted) return;
-          setAgents(rows);
+          if (currentDefault === defaultRevision.current) setAgents(rows);
           if (rows.some((row) => row.installing || row.checkingUpdates))
             poll = setTimeout(() => setRevision((value) => value + 1), 5000);
         },
@@ -165,10 +165,12 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
           },
         );
         // A new default does not change which agents are ready to run.
-        if (action === 'defaultAgent')
+        if (action === 'defaultAgent') {
+          defaultRevision.current++;
           setAgents((rows) =>
             rows.map((row) => ({ ...row, defaultAgent: row.id === value ? true : undefined })),
           );
+        }
       }
       if (endpoint && app.work.endpoint === endpoint && action !== 'login')
         void app.work.refresh({ changed: true });
@@ -341,12 +343,6 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
               <dt>{t('invocationMethod')}</dt>
               <dd>{agent.runtime.name}</dd>
             </div>
-            {agent.runtime.runPolicy && (
-              <div>
-                <dt>{t('agentDefaultPolicy')}</dt>
-                <dd>{runPolicyLabel(agent.runtime.runPolicy)}</dd>
-              </div>
-            )}
             {!agent.source && agent.runtime.version && (
               <div>
                 <dt>{t('currentVersion')}</dt>

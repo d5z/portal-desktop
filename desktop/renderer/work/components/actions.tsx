@@ -361,12 +361,19 @@ export function useWorkActions(
         },
       });
       const reopen = item.stage === 'done' || item.stage === 'cancelled';
+      const restoreArchive = item.stage === 'cancelled' && item.executions?.at(-1)?.deliveryError;
       if (reopen || canCompleteTask(item, work.snapshot?.items ?? []))
         rows.push({
           label: reopen ? t('reopenTask') : t('completeTask'),
           icon: reopen ? 'refresh' : 'check',
           group: 'edit',
-          run: () => void app.run(() => work.moveItems([item.id], reopen ? 'todo' : 'done')),
+          run: () =>
+            void app.run(() =>
+              work.moveItems(
+                [item.id],
+                restoreArchive ? 'delivery_failed' : reopen ? 'todo' : 'done',
+              ),
+            ),
         });
       rows.push({
         label: t('editTaskRequirements'),

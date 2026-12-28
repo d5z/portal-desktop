@@ -30,7 +30,7 @@ export async function delegateAnswer({ scope, bookModel, callWork, itemId, optio
   return questions;
 }
 
-export async function runLiveAgent({ page, app, agent, output, errors, bookModel, callWork }) {
+export async function runLiveAgent({ page, app, agent, output, errors, bookModel, callWork, taskInstructions }) {
   const tag = randomUUID().slice(0, 8);
   const title = '确认展览开放时间 ' + tag;
   const native = !process.argv.includes('--text-question');
@@ -39,10 +39,9 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
     '这是纯文本任务。禁止操作文件、运行命令、联网或调用外部服务。展览代号为「' + tag + '」。',
     '你需要先征求我的选择，再交付通知。向我提问「展览安排在哪个时段？」恰好提供两个选项「上午场」和「下午场」，分别附说明 09:00、14:00。不能替我选择。',
     native
-      ? '优先使用你的原生提问工具（ask_question 或 request_user_input），收到回答再继续。如果没有可用的提问工具，就'
-      : '本次不调用工具。请',
-    '用普通文本输出问题和 A. B. 两行选项，末行单独写 WORK_NEEDS_INPUT，然后停止等待我答复。',
-    '一旦收到我的选择，直接给出最终通知。正文中必须包含展览代号、我选的场次和对应时间，不要包含另一个场次。末行单独写 WORK_DELIVERED。',
+      ? '请使用你的原生提问工具（ask_question 或 request_user_input），收到回答再继续。'
+      : '本次不调用工具。请用普通文本输出问题和 A. B. 两行选项，然后停止等待我答复。',
+    '一旦收到我的选择，直接给出最终通知。正文中必须包含展览代号、我选的场次和对应时间，不要包含另一个场次。',
   ].join('');
   const button = (scope, name) => scope.getByRole('button', { name, exact: true });
   const shot = (name, scope = page) =>
@@ -66,6 +65,7 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
           turns: detail.turns.map(({ task, steps }) => ({
             id: task.id,
             status: task.status,
+            message: task.userMessage,
             steps: steps.map((step) => [step.kind, step.name, step.failed]),
           })),
         };
@@ -154,10 +154,37 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
       const current = await state();
       if (JSON.stringify(current) !== last) log((last = JSON.stringify(current)));
       runId ??= current.runs.at(0);
-      if (
+      if (!native && !answered && current.stage === 'review') {
+        initial = await evidence(runId);
+        const result = current.results.at(-1);
+        assert.equal(result.v, 1);
+        assert(!result.needsInput);
+        assert.match(result.summary, /上午场[\s\S]*下午场/);
+        assert(!current.questions?.some((q) => q[0] === 'open'));
+        await page.waitForFunction(
+          (id) => window.workApp.work.snapshot.items.find((i) => i.id === id)?.stage === 'review',
+          item.id,
+        );
+        assert.equal(
+          await page.evaluate(
+            (id) => window.workApp.work.snapshot.items.find((i) => i.id === id).inputRequest,
+            item.id,
+          ),
+          undefined,
+        );
+        assert.equal(await page.getByRole('dialog').count(), 0);
+        await shot('question');
+        await callWork('cli run send --input', {
+          task_id: runId,
+          request_id: randomUUID(),
+          message: option,
+        });
+        answered = true;
+      } else if (
         !answered &&
         (current.questions?.some((q) => q[0] === 'open') || current.stage === 'blocked')
       ) {
+        assert(native, 'A text response must not require a reply');
         initial = await evidence(runId);
         log('question', JSON.stringify(initial));
         const choices = page.getByRole('button', { name: new RegExp(option) });
@@ -198,6 +225,7 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
         log('delivered', JSON.stringify(final));
         assert(initial.nativeId && initial.nativeId === final.nativeId);
         assert.equal(initial.turns.length, 1);
+        assert.equal(taskInstructions(initial.turns[0].message), title + '\n' + item.description);
         assert.equal(
           initial.turns[0].status,
           native ? 'running' : 'done',
@@ -205,8 +233,9 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
         );
         assert.equal(initial.turns[0].id, final.turns[0].id);
         assert.equal(final.turns.length, native ? 1 : 2);
+        if (!native) assert.equal(taskInstructions(final.turns[1].message), option);
         const result = current.results.at(-1);
-        assert.equal(result.v, 1);
+        assert.equal(result.v, native ? 1 : 2);
         assert(
           result.summary.includes(tag) &&
             result.summary.includes(option) &&
@@ -231,7 +260,7 @@ export async function runLiveAgent({ page, app, agent, output, errors, bookModel
         if (await more.isVisible()) await more.click();
         await delivery.getByText(new RegExp(option)).first().waitFor();
         await shot('review', delivery);
-        await delivery.getByRole('button', { name: /^验收 v1/ }).click();
+        await delivery.getByRole('button', { name: new RegExp('^验收 v' + result.v) }).click();
         await page.waitForFunction(
           (id) => window.workApp.work.snapshot.items.find((i) => i.id === id)?.stage === 'done',
           item.id,

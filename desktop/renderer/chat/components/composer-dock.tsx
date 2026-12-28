@@ -52,7 +52,6 @@ export function ComposerDock({
   progress,
   bindings,
   toLatest,
-  openPlace,
   openFromFlow,
   openExamples,
 }: {
@@ -63,7 +62,6 @@ export function ComposerDock({
   progress?: WorkSceneProgress | null;
   bindings: ReturnType<typeof useShortcutBindings>;
   toLatest(): void;
-  openPlace(target: PlaceTarget, inPopup?: boolean): void;
   openFromFlow(target: PlaceTarget): void;
   openExamples(inPopup?: boolean): void;
 }) {
@@ -162,7 +160,6 @@ export function ComposerDock({
       setComputerHelp(inPopup ? 'floating' : 'main');
       return;
     }
-    if (state.desktop && commands.includes('work')) openPlace({ view: 'work' }, inPopup);
     releaseAnchor();
     scrollLock.current = true;
     const floatingInput = inPopup ? popupComposerArea.current : null;
@@ -319,8 +316,7 @@ export function ComposerDock({
                   onReturnFocus={inPopup ? () => editor.current?.focus() : undefined}
                   onUpload={homeChat ? undefined : () => chooser.current?.click()}
                   uploadUnavailable={homeChat ? t('uploadsUnavailable') : undefined}
-                  onSelect={(command) => {
-                    if (command === 'work' && state.desktop) openPlace({ view: 'work' }, inPopup);
+                  onSelect={() => {
                     if (inPopup) editor.current?.focus();
                     else requestAnimationFrame(() => editor.current?.focus());
                   }}

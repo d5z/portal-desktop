@@ -4,11 +4,7 @@ import { ChatActionTooltip } from '../../shared/components/chat-action-tooltip';
 import { Icon } from '../../shared/icons/icon';
 import { clearMenuGlide, menuGlide } from '../../shared/components/react-bits/GlideSelectMotion';
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
-import {
-  availableComposerCommands,
-  insertComposerCommand,
-  type ComposerToolId,
-} from '../models/composer-commands';
+import { availableComposerCommands, insertComposerCommand } from '../models/composer-commands';
 import { ComposerMenuIcon } from '../../shared/icons/composer-menu';
 import type { ChatState } from '../models/chat';
 
@@ -23,7 +19,7 @@ export function ComposerAddMenu({
 }: {
   state: ChatState;
   onUpload?: () => void;
-  onSelect: (command: ComposerToolId) => void;
+  onSelect: () => void;
   uploadUnavailable?: string;
   floating?: boolean;
   onReturnFocus?: () => void;
@@ -189,7 +185,7 @@ export function ComposerAddMenu({
                 close();
                 state.draft = insertComposerCommand(state.draft, command.id);
                 state.changed();
-                onSelect(command.id);
+                onSelect();
               }}
             >
               <ComposerMenuIcon chat kind={command.id} />

@@ -34,7 +34,7 @@ export function PermissionSettings({
   const menu = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mode = app.snapshot?.settings.permissionMode ?? 'supervised';
+  const mode = app.permissionMode;
   useLayoutEffect(() => {
     const element = menu.current!;
     if (!open) {
@@ -148,7 +148,9 @@ export function PermissionSettings({
         {busy
           ? t('switching')
           : approval
-            ? t('theNewSettingAppliesToQueued')
+            ? approval.allowOnFullAccess && mode === 'supervised'
+              ? t('fullAccessAllowsCurrent')
+              : t('theNewSettingAppliesToQueued')
             : t('restartInterruptsTasks')}
       </div>
       {error && (
@@ -274,7 +276,7 @@ export function ToolApprovalDialog({
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
       await app.api.answerToolApproval(id, action === 'allow-turn' ? action : allowed);
-      if (inline && target && request && after) {
+      if (inline && target && request && !request.command && after) {
         inline.remember({
           id,
           scene: target.sceneId,
@@ -288,7 +290,7 @@ export function ToolApprovalDialog({
                     ? turnChoice.receipt
                     : t(allowed ? 'requestAllowed' : 'requestDenied')}
                 </strong>
-                <span>{request.command || request.message}</span>
+                <span>{request.message}</span>
                 <small>{commonText('viewDetails')}</small>
               </summary>
               <pre className={styles.request}>{request.detail}</pre>
@@ -391,7 +393,17 @@ export function ToolApprovalDialog({
           </p>
         )}
         {!inline && <strong className={styles.action}>{request?.message}</strong>}
-        {inline && request?.command ? (
+        {request?.preview ? (
+          <div className={styles.preview}>
+            <pre dir="ltr" className={styles.request}>
+              {request.preview}
+            </pre>
+            <details key={id}>
+              <summary>{t('approvalParameters')}</summary>
+              <pre className={styles.request}>{request.detail}</pre>
+            </details>
+          </div>
+        ) : inline && request?.command ? (
           <div className={styles.command}>
             <div>
               {request.isolation

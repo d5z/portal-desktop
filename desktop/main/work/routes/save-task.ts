@@ -12,9 +12,9 @@ import { AgentError } from '../../agent-bridge/protocol';
 import { requireWorkModel, workModelFields } from '../model-selection';
 import { setWorkStage } from '../execution';
 import { hasWorkProject } from '../queries/snapshot';
-import { workChildrenByParent } from '../queries/tasks';
+import { awaitingResult, workChildrenByParent } from '../queries/tasks';
 import { latestItemResult } from '../queries/results';
-import { awaitingResult, checkClose } from '../runs/lifecycle';
+import { checkClose } from '../runs/lifecycle';
 import type { WorkState } from '../runtime';
 
 export async function saveTask(
@@ -28,7 +28,12 @@ export async function saveTask(
   const input = await request.json().catch(() => null);
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new AgentError(t('provideTaskProperties'), 400);
-  if (['workdir', 'directory', 'cwd'].some((key) => Object.hasOwn(input, key)))
+  if (!id && input.stage === 'delivery_failed') throw new AgentError(t('invalidTaskFields'), 400);
+  if (
+    ['workdir', 'directory', 'cwd', 'deliveryDirectory', 'runDeliveryDirectories'].some((key) =>
+      Object.hasOwn(input, key),
+    )
+  )
     throw new AgentError(t('taskFolderOverride'), 400);
   const source = request.headers.has('X-Work-Scene') ? 'being' : 'user';
   const split =

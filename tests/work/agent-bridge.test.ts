@@ -1,6 +1,4 @@
 import { pendingTurn } from '../../desktop/main/work/runs/continuation';
-import { runPolicyLabel } from '../../desktop/shared/work/executor';
-import { codexWorkSandbox } from '../../desktop/main/agent-bridge/codex-policy';
 import { expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -15,7 +13,9 @@ import { CodexAdapter, codexDetail } from '../../desktop/main/agent-bridge/codex
 import { JsonRpcError, JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
 import { ApprovalDialogs } from '../../desktop/main/chat/approval-dialogs';
 import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge/deepseek';
+import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
+import { defaultPermissionMode } from '../../desktop/shared/security';
 import { workExecutors, workSessionTransport } from '../../desktop/shared/work/transport';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
@@ -127,15 +127,18 @@ it('diagnoses local connections independently and persists read-only execution p
 it('preserves request-based receipts for other adapters', () => {
   const runPolicy = { inheritedFrom:'Sample', reviewer:'manual', approvalPolicy:'ask', sandbox:'container', networkAccess:true } as const;
   expect(pendingTurn('sample:1',{requestId:'req',runPolicy})).toEqual({requestId:'req',runPolicy});
-  expect(runPolicyLabel(runPolicy)).toMatch(/Network on|网络开启/);
 });
 it('follows Being for new and resumed Codex turns and rejects unverified policy', async () => {
   const cwd = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-codex-policy-')));
   const thread = { id: 'local', cwd, createdAt: 1, updatedAt: 1, status: { type: 'idle' }, preview: 'Task' };
-  let mismatch: 'reviewer' | 'network' | 'sandbox' | undefined;
+  const workspace = {
+    type: 'workspaceWrite', writableRoots: [cwd], networkAccess: true,
+    excludeTmpdirEnvVar: true, excludeSlashTmp: false,
+  };
+  let mismatch: 'reviewer' | 'network' | 'sandbox' | 'roots' | undefined;
   const turns: object[] = [];
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => 'full-access';
+  adapter.permissionMode = () => defaultPermissionMode;
   const bridge = new AgentBridge([adapter], path.join(cwd, 'connections.json'));
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = bridge;
@@ -158,9 +161,16 @@ it('follows Being for new and resumed Codex turns and rejects unverified policy'
       case 'thread/list': return { data: turns.length ? [thread] : [], nextCursor: null } as never;
       case 'thread/turns/list': return { data: input.limit === 1 ? turns.slice(-1) : turns, nextCursor: null } as never;
       case 'thread/read': return { thread } as never;
-      case 'thread/start': case 'thread/resume':
-        return { thread, approvalPolicy: input.approvalPolicy, approvalsReviewer: mismatch === 'reviewer' ? 'user' : input.approvalsReviewer,
-          sandbox: { type: mismatch === 'sandbox' ? 'dangerFullAccess' : input.sandbox === 'danger-full-access' ? 'dangerFullAccess' : input.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite', networkAccess: input.sandbox === 'danger-full-access' ? undefined : mismatch === 'network' } } as never;
+      case 'thread/start': case 'thread/resume': {
+        const sandbox = mismatch === 'sandbox' || input.sandbox === 'danger-full-access'
+          ? { type:'dangerFullAccess' }
+          : input.sandbox === 'read-only'
+            ? { type:'readOnly', networkAccess: mismatch === 'network' }
+            : { ...workspace, ...(mismatch === 'network' && { networkAccess: undefined }),
+                ...(mismatch === 'roots' && { writableRoots: [42] }) };
+        return { thread, approvalPolicy: input.approvalPolicy,
+          approvalsReviewer: mismatch === 'reviewer' ? 'user' : input.approvalsReviewer, sandbox } as never;
+      }
       case 'turn/start': {
         thread.updatedAt++;
         const turn = { id: 'turn' + turns.length, status: 'completed', startedAt: Date.now()/1000, completedAt: Date.now()/1000,
@@ -188,20 +198,27 @@ it('follows Being for new and resumed Codex turns and rejects unverified policy'
       Array(3).fill({inheritedFrom:'Being',reviewer:'none',approvalPolicy:'never',sandbox:'danger-full-access',networkAccess:true})
     );
     await bridge.setPermission('codex','auto-review');
-    await renderer.send('local','restricted');
-    expect(rpc).toHaveBeenCalledWith('turn/start', expect.objectContaining({ approvalsReviewer:'auto_review', sandboxPolicy:codexWorkSandbox }));
-    for (mismatch of ['reviewer', 'network', 'sandbox'] as const) {
+    await renderer.send('local','online');
+    expect(rpc).toHaveBeenCalledWith('turn/start', expect.objectContaining({ approvalsReviewer:'auto_review', sandboxPolicy: { ...workspace } }));
+    workspace.networkAccess = false;
+    const offline = await adapter.send('local','offline');
+    expect(offline.runPolicy.networkAccess).toBe(false);
+    expect(rpc).toHaveBeenCalledWith('turn/start', expect.objectContaining({ approvalsReviewer:'auto_review', sandboxPolicy: workspace }));
+    for (mismatch of ['reviewer', 'network', 'sandbox', 'roots'] as const) {
       await expect(renderer.send('local','rejected')).rejects.toThrow('无法确认 Codex');
     }
+    await bridge.setPermission('codex','ask');
+    mismatch = 'network';
+    await expect(renderer.send('local','read only')).rejects.toThrow('无法确认 Codex');
     mismatch = undefined;
     const native = (body: object) => adapter.native(new Request('beings://codex/turn/start', { method:'POST', body:JSON.stringify({threadId:'local',input:[],...body}) }));
-    await expect(native({ approvalsReviewer:'auto_review', approvalPolicy:'on-request', sandboxPolicy:codexWorkSandbox })).rejects.toMatchObject({status:400});
+    await expect(native({ approvalsReviewer:'auto_review', approvalPolicy:'on-request', sandboxPolicy:workspace })).rejects.toMatchObject({status:400});
     await expect(native({})).rejects.toMatchObject({status:409});
     await bridge.setPermission('codex','full-access');
     await adapter.native(new Request('beings://codex/thread/resume',{method:'POST',body:JSON.stringify({threadId:'local'})}));
     await bridge.setPermission('codex','ask');
     await expect(native({})).rejects.toMatchObject({status:409});
-    expect(turns).toHaveLength(4);
+    expect(turns).toHaveLength(5);
     await bridge.setPermission('codex','full-access');
     adapter.permissionMode = () => 'supervised';
     await expect(adapter.send('local','blocked')).rejects.toMatchObject({status:409});
@@ -580,6 +597,22 @@ it('uploads an internal Subagent file before submitting its receipt with the pro
   });
 });
 
+it('uses the original file name for an attachment-only task and follow-up', async () => {
+  const image = new File(['image'], 'cover image.png', { type: 'image/png' });
+  const task = { id: 'sub_one', sceneId: 'scene-a', status: 'done', createdAt: 0 } as const;
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ task_id: task.id }));
+  const session = workSessionTransport(
+    'internal', 'being', task.sceneId, transport, async () => 'data:image/png;base64,aW1hZ2U=',
+  );
+  await session.start('', '', undefined, [image]);
+  await session.send(task, '', { action: 'messages', files: [image] });
+  const attachments = [{ name: image.name, mediaType: image.type, data: 'aW1hZ2U=' }];
+  expect(transport.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+    { brief: image.name, scene_id: task.sceneId, attachments },
+    { message: image.name, attachments },
+  ]);
+});
+
 it('checks the internal prompt budget before reading images or uploading files', async () => {
   const document = new File(['text'], 'report.txt', { type: 'text/plain' });
   const image = new File(['image'], 'image.png', { type: 'image/png' });
@@ -883,11 +916,30 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     await vi.waitFor(() => expect(decisions.get('other')).toEqual({ kind: 'next' }));
     expect(dialogs.current()).toBeNull();
     const original = (await adapter.read('website')).turns!.at(-1)!.task.id;
+    ask('permission-changed');
+    await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
     adapter.permission=()=> 'workspace-write';
+    dialogs.answer(dialogs.current()!.id, true);
+    await vi.waitFor(() => expect(decisions.get('permission-changed')).toEqual({ kind: 'result', value: 'rejected' }));
+    expect(bridge.nativeRequests.waiting('agent_deepseek_website')).toBeUndefined();
     await adapter.send('website', '', original);
     expect(presets).toEqual(['/permission danger-full-access','/permission workspace-write']);
     expect(prompt).toEqual([]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
+    const attachment = { type: 'file', receiptId: 'fixture' };
+    const native = (mode: 'queue' | 'steer') => adapter.native(new Request('beings://deepseek/api/session/prompt', {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'client-request', method: 'session/prompt',
+        payload: { args: { request: { sessionId: 'website', requestId: mode, mode,
+          content: [{ type: 'text', text: 'Write a report' }, attachment],
+        } } },
+      }),
+    }), { created: async () => {}, turn: async (_id, submit) => (await submit(home)).response });
+    expect((await native('queue')).ok).toBe(true);
+    expect(prompt).toEqual([{ type: 'text', text: 'Write a report' + workOutputDirectoryPrompt(home) }, attachment]);
+    expect((await native('steer')).ok).toBe(true);
+    expect(prompt).toEqual([{ type: 'text', text: 'Write a report' }, attachment]);
   } finally {
     bridge.close(); wss.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

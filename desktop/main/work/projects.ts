@@ -113,7 +113,10 @@ export class WorkProjects {
   isManagedDirectory(directory: string) {
     return (
       !!directory &&
-      (!!directoryProject([{ directory: this.legacyRoot }], directory) ||
+      (!!directoryProject(
+        [{ directory: this.legacyRoot }, { directory: path.join(this.directory, 'outputs') }],
+        directory,
+      ) ||
         this.folders.contains(directory))
     );
   }

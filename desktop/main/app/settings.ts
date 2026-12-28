@@ -21,7 +21,7 @@ import { homeConnection, parseConnection, type Connection } from '../chat/connec
 import { portalConfig } from '../portal/config';
 import { privateSubagent } from '../subagent/config';
 import type { Settings, SaveSettings } from '../../shared/types';
-import { permissionMode } from '../../shared/security';
+import { defaultPermissionMode, permissionMode } from '../../shared/security';
 
 export interface SecretStorage {
   isEncryptionAvailable(): boolean;
@@ -154,7 +154,7 @@ export class SettingsStore {
       backgroundEnabled: true,
       allowExec: true,
       kitsEnabled: true,
-      permissionMode: 'supervised',
+      permissionMode: defaultPermissionMode,
     };
   }
   get workspaceOwner() {
@@ -211,7 +211,11 @@ export class SettingsStore {
       being: connection.being,
       hasToken: true,
     };
-    settings.permissionMode = permissionMode(saved.settings.permissionMode);
+    // Earlier clients enforced supervised access without storing a mode.
+    settings.permissionMode =
+      saved.settings.permissionMode === undefined
+        ? 'supervised'
+        : permissionMode(saved.settings.permissionMode);
     // connection.json is the commit point. A crash can leave the staged TOML ahead of it.
     this.pendingWorkspace = undefined;
     const change = await readWorkspaceChange(this.directory);
@@ -294,6 +298,7 @@ export class SettingsStore {
       }
       const config = parse(raw.replace(/^\uFEFF/, ''));
       const tools = config.tools as Record<string, unknown> | undefined;
+      const security = config.security as Record<string, unknown> | undefined;
       const connection =
         !this.connection && typeof config.connect === 'string' && config.connect.trim()
           ? parseConnection(config.connect)
@@ -309,6 +314,10 @@ export class SettingsStore {
           ? { portalName: config.name }
           : {}),
         workspace: folder,
+        ...(!this.settings.hasToken &&
+          security?.permission_mode !== undefined && {
+            permissionMode: permissionMode(security.permission_mode),
+          }),
         ...(typeof tools?.exec === 'boolean' ? { allowExec: tools.exec } : {}),
         ...(typeof config.kits_enabled === 'boolean' ? { kitsEnabled: config.kits_enabled } : {}),
         ...(connection

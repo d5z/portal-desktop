@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import * as deliveries from '../../desktop/main/work/deliveries';
 import { recordWorkExecution } from '../../desktop/main/work/execution';
 import * as portal from '../../desktop/main/work/portal';
+import { workDispatchBytes } from '../../desktop/main/work/runtime';
 import {
   workAcceptedDelivery,
   workLatestDelivery,
@@ -31,6 +32,43 @@ async function report(name = 'report.txt') {
   };
   return { f, item, base, source, extra, downstream };
 }
+
+it('passes accepted notes alongside snapshots without sending the writable output link', async () => {
+  const { f, item, source, downstream } = await report('early hall.txt');
+  await f.run(item);
+  await f.finish('[报告](<' + source + '>) 早场 09:00 东门集合');
+  await f.accept(item);
+  await writeFile(source, 'REPLACEMENT');
+  const files = await downstream();
+  expect(files.map(row => row.text)).toEqual(['ONE']);
+  const brief = f.tasks.at(-1)!.brief!;
+  expect(brief).toContain(files[0].file + '\n早场 09:00 东门集合');
+  expect(brief).not.toContain(source);
+});
+
+it('reserves both snapshot references and notes before expanding long prerequisite reports', async () => {
+  const f = await createDeliveryFixture();
+  const first = await f.make('早场');
+  const second = await f.make('晚场');
+  const next = await f.make('汇总');
+  await f.api('work/items/' + next.id + '/automation', {
+    scene_id: f.scene,
+    dependsOn: [first.id, second.id],
+  });
+  for (const [item, file, note] of [[first, 'a.txt', '早场东门'], [second, 'b.txt', '晚场西门']] as const) {
+    await writeFile(path.join(f.project, file), note);
+    await f.run(item);
+    await f.finish('[' + file + '](' + file + ')\n' + '说明'.repeat(2500) + note);
+    await f.accept(item);
+  }
+  await f.run(next);
+  const brief = f.tasks.at(-1)!.brief!;
+  expect(Buffer.byteLength(brief)).toBeLessThanOrEqual(workDispatchBytes);
+  expect(brief).toContain('早场东门');
+  expect(brief).toContain('晚场西门');
+  for (const item of [first, second])
+    expect(brief).toContain(workAcceptedDelivery(await f.get(item))!.files![0].path);
+});
 
 it('keeps accepted files and the original receipt immutable across material edits, replay and restart', async () => {
   const { f, item, base, source, extra, downstream } = await report();
@@ -135,7 +173,7 @@ it('keeps the accepted version available when a new run submits revised files', 
   await f.api(base, { stage: 'todo' }, 'PATCH');
   await f.run(item);
   await writeFile(source, 'TWO');
-  await f.finish('[新版](report.txt) [附录](extra.txt)\nWORK_DELIVERED');
+  await f.finish('[新版](report.txt) [附录](extra.txt)');
   expect(
     (await f.request(base + '/acceptance', { resultId: first.resultId, expectedVersion: 1 }))
       .status,
@@ -246,8 +284,9 @@ it('never applies a stale automatic verdict to a supplemented delivery', async (
   await f.api(base + '/artifacts', { value: extra });
   await f.network.collectResults();
   const second = workLatestDelivery(await f.get(item))!;
-  expect(f.tasks[1].brief).toContain('WORK_REVIEW_PASS ' + second.resultId);
-  expect(f.tasks[1].brief).toContain(second.files![1].path);
+  expect(f.tasks[1].brief).toBe(
+    ['交一份报告', '核实文件', '待验收交付：', ...second.files!.map(file => file.path), '验收：核实报告内容'].join('\n'),
+  );
   await f.finish('WORK_REVIEW_PASS ' + first.resultId);
   await f.reopen().collectResults();
   expect((await f.get(item)).stage).toBe('review');
@@ -384,7 +423,7 @@ it.each(['overwrite', 'delete', 'manual'])(
     expect(review.brief).not.toContain(source);
     expect(review.brief).not.toContain(asset);
     expect(review.brief).toContain(relative);
-    expect(review.brief).toContain('归档快照');
+    expect(review.brief).not.toMatch(/请只读|WORK_REVIEW|逐项报告/);
     const files = review.brief!.split('\n').filter((line) => line.startsWith(f.root));
     expect(files).toEqual(delivery.files!.map((file) => file.path));
     if (mode === 'delete') await rm(source);
@@ -401,9 +440,9 @@ it.each(['overwrite', 'delete', 'manual'])(
     ]);
     await f.finish('WORK_REVIEW_PASS ' + delivery.resultId);
     await f.reopen().collectResults();
+    expect((await f.get(item)).stage).toBe('review');
+    expect(workAcceptedDelivery(await f.get(item))).toBeUndefined();
     if (mode === 'manual') {
-      expect((await f.get(item)).stage).toBe('review');
-      expect(workAcceptedDelivery(await f.get(item))).toBeUndefined();
       const preview = JSON.parse(
         await f.network.context(
           'delivery-file ' +
@@ -416,8 +455,8 @@ it.each(['overwrite', 'delete', 'manual'])(
       );
       expect(preview).toMatchObject({ path: source, snapshotPath: files[0] });
       expect(await readFile(preview.path, 'utf8')).toBe('TWO');
-      await f.accept(item);
     }
+    await f.accept(item);
     expect(workAcceptedDelivery(await f.get(item))).toEqual(delivery);
     expect(await downstream()).toEqual(read);
   },

@@ -16,8 +16,8 @@ export async function prepareSkydive(development) {
   const mac = process.platform === 'darwin';
   const identity = mac && !development && !useLocalMacSigning() ? signing.identity : '';
   const cache = path.resolve('output/skydive');
-  const name = mac ? 'being-skydive.app' : 'being-skydive';
-  const executable = mac ? 'Contents/MacOS/being-skydive' : 'being-skydive.exe';
+  const name = mac ? 'beingdive.app' : 'beingdive';
+  const executable = mac ? 'Contents/MacOS/beingdive' : 'beingdive.exe';
   const destination = path.resolve('resources', name);
   const recipe = path.resolve('scripts/skydive');
   const key = createHash('sha256')
@@ -26,7 +26,7 @@ export async function prepareSkydive(development) {
     .update(await readFile(path.join(recipe, 'requirements.txt')))
     .update(await readFile(path.join(recipe, 'Silero-VAD-LICENSE.txt')))
     .update(await readFile(path.join(recipe, 'build.py')))
-    .update(await readFile(path.join(recipe, 'being-skydive.spec')))
+    .update(await readFile(path.join(recipe, 'beingdive.spec')))
     .update(await readFile(path.join(recipe, 'parent.py')))
     .update(await readFile(path.join(recipe, 'mac_desktop.py')))
     .update(await readFile(path.join(recipe, 'surface.py')))

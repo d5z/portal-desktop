@@ -18,6 +18,7 @@ import {
 export type WorkTaskLayout = 'list' | 'board';
 export const taskListStages: WorkStage[] = [
   'review',
+  'delivery_failed',
   'blocked',
   'in_progress',
   'todo',
@@ -530,7 +531,8 @@ export function taskGroups(
       .filter(
         (stage) =>
           taskStageMatches(stage, filters) &&
-          (byValue.has(stage) || taskStageVisible(stage, display, filters)),
+          (byValue.has(stage) ||
+            (stage !== 'delivery_failed' && taskStageVisible(stage, display, filters))),
       )
       .map((stage) => ({
         id: stage,
@@ -609,15 +611,24 @@ function taskNesting(rows: WorkItem[], enabled?: boolean) {
   return { rows: ordered, depths };
 }
 
+export function canMoveTaskStage(item: Pick<WorkItem, 'stage' | 'stageLocked'>, to: WorkStage) {
+  return (
+    !item.stageLocked &&
+    to !== 'delivery_failed' &&
+    !(item.stage === 'delivery_failed' && (to === 'done' || to === 'review'))
+  );
+}
+
 export function taskGroupChange(
   item: WorkItem,
   target: TaskGroup,
   items: readonly WorkItem[],
 ): Partial<WorkItemFields> | undefined {
   const order = target.order;
-  if (target.stage) {
-    return item.stage !== target.stage ? { stage: target.stage } : undefined;
-  }
+  if (target.stage)
+    return item.stage !== target.stage && canMoveTaskStage(item, target.stage)
+      ? { stage: target.stage }
+      : undefined;
   if (target.create?.labels) {
     const label = target.create.labels[0];
     if (label && !item.labels.includes(label)) return { labels: [...item.labels, label] };

@@ -56,7 +56,7 @@ try {
   };
   const input = page.getByRole('textbox', { name: '消息输入框' });
   const picker = page.getByRole('listbox', { name: '斜杠功能' });
-  const launcher = { name: '打开 being-skydive' };
+  const launcher = { name: '打开 beingdive' };
   assert.equal(await page.getByRole('button', launcher).count(), 0);
   await input.fill('/');
   await picker.waitFor();
@@ -302,13 +302,13 @@ try {
   assert.deepEqual(await desktop.evaluate(() => window.launches), ['commands']);
   assert.equal(sends.length, 6, 'Cancelling the sync sends nothing');
   await desktopInput.fill('/sky');
-  assert.equal(await desktopPicker.count(), 0, 'Skydive is not a slash command');
+  assert.equal(await desktopPicker.count(), 0, 'beingdive is not a slash command');
   const draft = '任务草稿和附件要保留';
   await desktopInput.fill(draft);
   await desktop.locator('#file-input').setInputFiles('resources/branding/tray-black@2x.png');
   await desktop.locator('#pending-files.active').waitFor();
   await desktop.setViewportSize({ width: 320, height: 550 });
-  const summary = 'being-skydive 任务摘要，仅供记录，请勿重复执行。\n\n任务 · /computer use 整理报表\n结果 · 已生成月报';
+  const summary = 'beingdive 任务摘要，仅供记录，请勿重复执行。\n\n任务 · /computer use 整理报表\n结果 · 已生成月报';
   await desktop.evaluate(text => {
     const { state } = window.session;
     window.skydiveSummary = text;
@@ -353,5 +353,5 @@ try {
   assert.equal(staleSend, false, 'Switching chats drops the previous chat’s result');
   assert.equal(sends.length, 7);
   assert.deepEqual(errors, []);
-  console.log('PASS: slash commands, Chinese filtering, IME, + menu, transport context, responsive layout, Computer use and confirmed Skydive sync.');
+  console.log('PASS: slash commands, Chinese filtering, IME, + menu, transport context, responsive layout, Computer use and confirmed beingdive sync.');
 } finally { await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

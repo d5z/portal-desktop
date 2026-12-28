@@ -665,7 +665,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerShellIpc({
       skydive,
       showWindow: lifecycle.showWindow,
-      revokeComputerApprovals: commands.revokeComputerApprovals,
+      computerModeSaved: commands.computerModeSaved,
       handle,
       exclusive,
       directory,
@@ -849,6 +849,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       publishPluginEvent: (topic) => publishPluginEvent(topic),
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
+    workNetwork.approvalWaitSince = (endpoint, taskId) =>
+      approvalDialogs.taskWaitSince(endpoint, taskId);
     workNetwork.readDetails = chatIpc.taskDetails;
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);

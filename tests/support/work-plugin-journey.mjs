@@ -162,7 +162,8 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.equal(awakened.wakeup.status, 'started');
   assert.equal(awakened.runIds.length, 1);
   const actual = received.filter(row => row.path === '/api/subagent/tasks' && row.method === 'POST').map(row => JSON.parse(row.body));
-  assert.deepEqual(actual.map(row => row.brief.split('\n')[0]), [primaryTitle, primaryTitle, followerTitle].map(title => '任务：' + title));
+  assert.deepEqual(actual.map(row => row.brief.split('\n')[0]), [primaryTitle, primaryTitle, followerTitle]);
+  assert.equal(actual[0].brief, primaryTitle + '\n整理活动清单');
   assert(actual.every(row => row.workdir === projectDirectory && row.scene_id === 'scene-main'));
   assert(actual[1].brief.includes('增加紧急联系人'));
   const acceptedFile = (await currentTask(primary.id)).executions.find(run => run.resultId === secondRun).files[0];

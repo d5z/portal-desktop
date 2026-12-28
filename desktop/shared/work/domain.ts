@@ -6,6 +6,7 @@ export const workStages = localizedLabels({
   backlog: () => t('backlog'),
   todo: () => t('toDo'),
   in_progress: () => t('inProgress'),
+  delivery_failed: () => t('archiveFailed'),
   review: () => t('inReview'),
   blocked: () => t('blocked'),
   done: () => t('completed'),
@@ -250,6 +251,8 @@ export interface WorkRecentArtifact {
   deliveryVersion?: number;
 }
 export interface WorkExecutionVersion {
+  deliveryDirectory?: string;
+  deliveryError?: string;
   /** Native sessions can report an earlier turn after its successor. */
   submittedAt?: number;
   runPolicy?: import('./executor').WorkRunPolicy;
@@ -351,8 +354,13 @@ export interface WorkAssignee {
 export interface WorkItem extends WorkItemFields {
   /** Last admitted directory, retained across executor catalog cleanup. */
   executionDirectory?: WorkDirectory;
+  /** Managed output root. Each submission owns a separate folder under it. */
+  deliveryDirectory?: string;
+  runDeliveryDirectories?: Record<string, string>;
   /** Snapshot of the most recently finished run, independent of result pagination. */
   latestCallback?: WorkResult['portalCallback'];
+  /** Snapshot only. The main process checks the ledger again on every stage change. */
+  stageLocked?: boolean;
   /** Derived from the open blocker when reading a snapshot. */
   reason?: string;
   inputRequest?: WorkInputRequest;
@@ -388,7 +396,13 @@ export interface WorkItem extends WorkItemFields {
   };
   launches?: WorkLaunch[];
   runGroups?: WorkRunGroup[];
-  activeRun?: { taskId: string; submittedAt?: number; check?: WorkRunCheck; idleSince?: number };
+  activeRun?: {
+    taskId: string;
+    deliveryDirectory?: string;
+    submittedAt?: number;
+    check?: WorkRunCheck;
+    idleSince?: number;
+  };
   handoff?: WorkRule & {
     kind: 'review';
     requireHumanAcceptance?: boolean;
@@ -490,6 +504,7 @@ export function workReviewExecution(item: WorkItem | undefined) {
   const accepted = workAcceptedDelivery(item);
   if (accepted) return accepted;
   const latest = item?.executions?.at(-1);
+  if (latest?.deliveryError) return latest;
   // A report or a request for input leaves the previous delivery intact.
   if (workAwaitingContinuation(latest)) return workLatestDelivery(item);
   if (latest?.status === 'done' && !latest.deliveryVersion)
@@ -577,6 +592,7 @@ export function workNeedsAttention(
   if (item.stage === 'done' || item.stage === 'cancelled' || workQueuedLaunch(item)) return false;
   return (
     (item.stage === 'review' && !(item.reviewing ?? workReviewing(item, items))) ||
+    item.stage === 'delivery_failed' ||
     item.stage === 'blocked' ||
     item.reason !== undefined ||
     !!item.check ||
@@ -607,14 +623,19 @@ export function workTaskSignal(
   waiting?: string,
   beingReview?: ReturnType<typeof beingReviewState>,
   progressOnly?: boolean,
-  runCheck?: string,
+  runCheck?: { kind?: WorkRunCheck['kind']; reason: string },
+  deliveryError?: string,
 ) {
   if (stage === 'done' || stage === 'cancelled') return;
   if (dispatch === 'queued' && !waiting)
     return { kind: 'queued', label: t('queued'), detail: workQueueNotice() } as const;
   if (question) return { kind: 'question', label: t('awaitingReply'), detail: question } as const;
   if (stage === 'in_progress' && runCheck)
-    return { kind: 'waiting', label: t('runNeedsCheck'), detail: runCheck } as const;
+    return {
+      kind: 'waiting',
+      label: workRunCheckLabel(runCheck.kind),
+      detail: runCheck.reason,
+    } as const;
   if (dispatch === 'unconfirmed')
     return {
       kind: 'check',
@@ -629,6 +650,8 @@ export function workTaskSignal(
     } as const;
   if (stage === 'blocked' && progressOnly && !dispatch)
     return { kind: 'waiting', label: t('awaitingContinuation'), detail: reason } as const;
+  if (stage === 'delivery_failed')
+    return { kind: 'delivery_failed', label: t('archiveFailed'), detail: deliveryError } as const;
   if (stage === 'blocked' || reason || dispatch === 'failed')
     return {
       kind: 'blocked',
@@ -664,8 +687,16 @@ export function workItemSignal(item: WorkItem, items: WorkItem[], attention?: Wo
     workPendingDependency(item, items),
     beingReviewState(item, items),
     item.executions?.at(-1)?.progressOnly,
-    item.activeRun?.check && workRunCheckReason(item.activeRun.check),
+    item.activeRun?.check && {
+      kind: item.activeRun.check.kind,
+      reason: workRunCheckReason(item.activeRun.check),
+    },
+    item.executions?.at(-1)?.deliveryError ?? attention?.check?.reason,
   );
+}
+
+export function workRunCheckLabel(kind?: WorkRunCheck['kind']) {
+  return t(kind === 'approval' ? 'awaitingToolApproval' : 'runNeedsCheck');
 }
 
 export function workRunCheckReason(check: WorkRunCheck) {
@@ -719,6 +750,8 @@ export function workAcceptanceNotice(id: string, items: WorkItem[]) {
 
 export function workAttentionCheck(item: WorkItem, items: WorkItem[]): WorkAttentionEntry['check'] {
   if (item.stage === 'done' || item.stage === 'cancelled') return;
+  if (item.stage === 'delivery_failed')
+    return { reason: item.executions?.at(-1)?.deliveryError || t('archiveFailed') };
   if (workDispatchStatus(item) === 'unconfirmed') return { reason: t('checkOriginalReceipt') };
   const check = item.activeRun?.check;
   if (check && item.stage === 'in_progress') {
@@ -793,10 +826,13 @@ export function workPendingDependency(item: WorkItem, items: WorkItem[]) {
   return workDependencyWait(item, items);
 }
 
+export function hasWorkChoices(questions: WorkInputQuestion[]) {
+  return questions.length > 0 && questions.every((row) => row.options.length > 0);
+}
+
 /** A live native field can be answered separately. A finished turn needs all fields. */
 export function canDelegateWorkChoice(request: WorkQuestion | WorkInputRequest) {
-  if ('questions' in request)
-    return request.questions.length > 0 && request.questions.every((row) => row.options.length > 0);
+  if ('questions' in request) return hasWorkChoices(request.questions);
   const resume = request.resume;
   return (
     request.status === 'open' &&
@@ -924,6 +960,7 @@ export function workGoalEvidence(goal: WorkGoal, tasks: WorkItem[], items: WorkI
 }
 
 interface WorkLaunchRecovery {
+  deliveryDirectory?: string;
   checkCallback?: WorkCallbackReceipt;
   executionDirectory?: WorkDirectory;
   inputs?: WorkInputVersion[];
@@ -991,6 +1028,7 @@ export interface WorkRunGroupView {
     run_id?: string;
     current_run_id?: string;
     expected_turn_id?: string;
+    check_kind?: WorkRunCheck['kind'];
     result_id?: string;
     delivery_version?: number;
     progress_only?: true;
@@ -1121,7 +1159,14 @@ export interface WorkBlocker {
   instruction?: string;
 }
 
+/** Unstructured requests from older sessions remain available for manual follow-up. */
+export function shouldPromptWorkBlocker(row: WorkBlocker) {
+  return !row.progressOnly && (!row.needsInput || !!row.inputRequest);
+}
+
 export interface WorkResult {
+  /** Original output folder for this turn, distinct from both cwd and immutable snapshots. */
+  deliveryDirectory?: string;
   inputQuestions?: WorkInputQuestion[];
   runPolicy?: import('./executor').WorkRunPolicy;
   workdir?: string;

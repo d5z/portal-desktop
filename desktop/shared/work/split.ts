@@ -8,6 +8,7 @@ import {
   type WorkInputRequest,
   type WorkItem,
   type WorkResult,
+  type WorkRunCheck,
   type WorkStage,
 } from './domain';
 
@@ -56,7 +57,9 @@ export interface WorkTaskOverview extends WorkSplitTarget {
     taskId?: string;
     status?: SceneTask['status'];
     progressOnly?: true;
+    deliveryError?: string;
     check?: string;
+    checkKind?: WorkRunCheck['kind'];
     relatedIds?: string[];
     reviewer?: string;
     reviewing: boolean;
@@ -91,7 +94,10 @@ export function workOverviewSignal(task: WorkTaskOverview) {
     task.waitingFor,
     task.execution?.beingReview,
     task.execution?.progressOnly,
-    task.execution?.check,
+    task.execution?.check
+      ? { kind: task.execution.checkKind, reason: task.execution.check }
+      : undefined,
+    task.execution?.deliveryError,
   );
 }
 

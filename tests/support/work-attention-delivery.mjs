@@ -594,7 +594,7 @@ export async function runAttentionDelivery({ app, page, callWork, exchange, task
   const attachments = results.locator(`article[data-result-id="${old.resultId}"]`);
   await attachments.getByRole('button', { name: '预览文件：' + file.name, exact: true }).click({ button: 'right' });
   const copied = page.waitForResponse(response => response.url().endsWith('/file-copy') && response.request().method() === 'POST');
-  await page.getByRole('menu', { name: '文件操作', exact: true }).getByRole('menuitem', { name: '另存此版到项目', exact: true }).click();
+  await page.getByRole('menu', { name: '文件操作', exact: true }).getByRole('menuitem', { name: '另存此版到原件目录', exact: true }).click();
   const copyResponse = await copied;
   assert.equal(copyResponse.status(), 201);
   assert.equal(await readFile((await copyResponse.json()).path, 'utf8'), await readFile(file.path, 'utf8'));
@@ -667,13 +667,15 @@ export async function runAttentionDelivery({ app, page, callWork, exchange, task
   });
   worker.status = 'done';
   await openPanel('attention');
-  await filters.getByRole('radio', { name: '已阻塞', exact: true }).click();
+  await filters.getByRole('radio', { name: '待核查', exact: true }).click();
   await row(agenda).click();
   await detail.getByText(/文件不存在.*agenda\.html/).first().waitFor();
   assert.equal(await detail.getByRole('button', { name: /^验收 v/ }).count(), 0);
   const blocked = await current(agenda);
   const receipt = blocked.executions.at(-1);
-  assert.equal(blocked.stage, 'blocked');
+  assert.equal(blocked.stage, 'delivery_failed');
+  assert.equal(receipt.status, 'done');
+  assert.match(receipt.deliveryError, /agenda\.html/);
   assert.equal(receipt.files, undefined);
   const status = await page.evaluate(async ({ id, resultId }) => {
     const response = await fetch('beings://desktop/api/work/items/' + id + '/acceptance', {
@@ -685,5 +687,5 @@ export async function runAttentionDelivery({ app, page, callWork, exchange, task
   assert.equal(status, 409);
   assert.equal((await current(agenda)).acceptedResultId, undefined);
   await capture('10-missing-delivery');
-  console.log('PASS 缺失的议程显示阻塞原因，未归档旁件，强制验收返回 409');
+  console.log('PASS 缺失的议程显示归档失败原因，未归档旁件，强制验收返回 409');
 }

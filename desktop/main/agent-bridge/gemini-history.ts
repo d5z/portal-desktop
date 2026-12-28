@@ -9,7 +9,7 @@ import { geminiExecutor } from '../../shared/work/executor';
 import { workDirectoryKey } from '../../shared/work/domain';
 import type { WorkProject } from '../../shared/work/types';
 import { t } from '../locales/subagent';
-import { cliPrompt, type CliFile } from './attachments';
+import { matchesCliPrompt, type CliFile } from './attachments';
 import { historyProject } from './project-identity';
 import { AgentError, agentTaskId } from './protocol';
 import type { AgentSnapshot } from './types';
@@ -55,14 +55,19 @@ export function mergeGeminiHistory(
     return;
   let cursor = 0;
   for (const { task, steps } of saved) {
-    const prompt = cliPrompt(task.userMessage ?? '', files?.[task.id] ?? []).trim();
     const matched = native[cursor];
+    const promptMatches = matchesCliPrompt(
+      matched?.task.userMessage,
+      task.userMessage ?? '',
+      files?.[task.id] ?? [],
+      true,
+    );
     // Launch failures and cancellations can leave a Work receipt without a CLI turn.
     if (task.status !== 'done') {
-      if (matched?.task.status === task.status && matched.task.userMessage === prompt) cursor++;
+      if (matched?.task.status === task.status && promptMatches) cursor++;
       continue;
     }
-    if (!prompt || matched?.task.status !== 'done' || matched.task.userMessage !== prompt) return;
+    if (matched?.task.status !== 'done' || !matched.task.userMessage || !promptMatches) return;
     const answer = steps.findLast((s) => s.kind === 'message')?.output?.trim();
     if (!answer || matched.steps.at(-1)?.output !== answer) return;
     cursor++;

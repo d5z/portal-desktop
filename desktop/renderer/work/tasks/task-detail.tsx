@@ -27,7 +27,7 @@ import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { useDeliverySummary } from '../hooks/use-delivery-summary';
 import { hasWorkRequirements } from '../models/requirements';
-import { WorkTaskAssignment, WorkTaskRow, workStageChoices, replyStageChoices } from './task-row';
+import { WorkTaskAssignment, WorkTaskRow, taskStageChoices } from './task-row';
 import { WorkSubtasks } from './subtasks';
 import { WorkTaskRequirementHistory, WorkTaskRequirements } from './task-requirements';
 import { WorkTaskActivity } from './task-activity';
@@ -207,8 +207,8 @@ export function WorkTaskDetail({
               : detailStyles.documentStage
           }
           value={item.stage}
-          options={awaitingReply ? replyStageChoices(item.stage) : workStageChoices}
-          disabled={busy}
+          options={taskStageChoices(item, !!awaitingReply)}
+          disabled={busy || item.stageLocked}
           onChange={(stage) => work.moveItems([item.id], stage)}
         >
           {awaitingReply ? (
@@ -404,6 +404,13 @@ export function WorkTaskDetail({
               currentDelivery={currentDelivery}
               accepted={shownDelivery === acceptedDelivery}
               pending={pendingReview}
+              canRetryArchive={
+                item.stage === 'delivery_failed' &&
+                shownDelivery === currentDelivery &&
+                !dispatch &&
+                !runQuestions.length
+              }
+              copyDirectory={copyDirectory}
               automaticReview={automaticReview}
               latestSummary={latestSummary}
               summaryNotice={summaryNotice}

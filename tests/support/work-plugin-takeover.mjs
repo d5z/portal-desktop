@@ -51,8 +51,9 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
     return `请查看[接管验收任务](beings://work/${item.id})。`;
   };
   await send(source);
-  await waitForLocation('items');
   const link = chat.locator('.message.being').getByText('接管验收任务', { exact: true });
+  await link.waitFor();
+  assert.equal(await page.evaluate(() => window.workApp.view), 'chat');
   await link.click();
   await waitForLocation('items', item.id);
   assert.deepEqual((await callWork('item', { item_id: item.id })).chatSource, { sceneId: 'scene-main', seq: 1 });
@@ -135,9 +136,10 @@ export async function runWorkPluginTakeover({ page, bookModel, callWork, tasks, 
   await rail.click();
   await page.getByRole('heading', { name: item.title, exact: true }).first().waitFor();
   await page.evaluate(() => window.workApp.closePlace());
-  bookModel.respond = async () => '已打开内置事项。';
-  await send('/work 查看内置事项');
-  await page.getByRole('region', { name: '任务列表', exact: true }).waitFor();
+  bookModel.respond = async () => '接管验收任务已交付。';
+  await send('/work 查看任务进度');
+  await chat.getByText('接管验收任务已交付。', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.workApp.view), 'chat');
   await link.click();
   await chat.getByRole('dialog', { name: '任务小窗' }).getByRole('button', { name: '打开交付与验收' }).click();
   await page.waitForFunction(id => window.workApp.work.deliveryResultId === id, runId);

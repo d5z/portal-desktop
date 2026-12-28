@@ -15,7 +15,7 @@ import {
 import type { WorkData } from '../items';
 import type { WorkEndpoint, WorkState } from '../runtime';
 import { launchStatus } from './dispatch';
-import { awaitingResult } from './lifecycle';
+import { awaitingResult } from '../queries/tasks';
 import { sendPortalCallback } from './send-callback';
 
 export const workQuietMs = 15 * 60_000;

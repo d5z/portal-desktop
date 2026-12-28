@@ -1,22 +1,8 @@
 import { expect, it } from 'vitest';
+import { withoutWorkOutputDirectory, workInputReceipt, workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { workCapability } from '../../desktop/main/work/capability';
-import type { SubagentStep } from '../../desktop/shared/subagent/tasks';
 import { workLatestDelivery } from '../../desktop/shared/work/domain';
 import { createDeliveryFixture } from './delivery-fixture';
-
-async function finishSteps(
-  f: Awaited<ReturnType<typeof createDeliveryFixture>>,
-  steps: Omit<SubagentStep, 'at'>[],
-) {
-  const task = f.tasks.at(-1)!;
-  task.endedAt = Date.now();
-  task.status = 'done';
-  f.details.set(task.id, {
-    taskId: task.id,
-    steps: steps.map((step) => ({ ...step, at: task.endedAt! })),
-  });
-  await f.network.collectResults();
-}
 
 it('restores an unanswered tool request and resumes its original session exactly once with all answers', async () => {
   const f = await createDeliveryFixture();
@@ -33,7 +19,7 @@ it('restores an unanswered tool request and resumes its original session exactly
       { question: 'Which style?', options: [{ label: 'Simple' }, { label: 'Rich' }] },
     ],
   });
-  await finishSteps(f, [
+  await f.finish([
     { kind: 'tool', name: 'AskUserQuestion', callId: 'ask', input },
     { kind: 'tool-result', callId: 'ask', failed: true, output: 'Interactive mode unavailable' },
   ]);
@@ -82,10 +68,11 @@ it('restores an unanswered tool request and resumes its original session exactly
   expect(saved.stage).toBe('in_progress');
   expect(saved.notes).toHaveLength(1);
   const reply = saved.notes[0].text;
-  expect(reply).toMatch(/Which formats\?.*\nPDF\nHTML\n\n.*Which style\?.*\nRich$/);
-  expect(resumed.brief?.startsWith(reply + '\n\n')).toBe(true);
-  expect(resumed.brief).toContain('WORK_NEEDS_INPUT');
-  expect(resumed.brief).toContain('WORK_DELIVERED');
+  expect(reply).toBe('Which formats?\nPDF\nHTML\n\nWhich style?\nRich');
+  const output = saved.runDeliveryDirectories![resumed.id];
+  expect(output).toBeTruthy();
+  expect(output).not.toBe(saved.runDeliveryDirectories![original.id]);
+  expect(resumed.brief).toBe(reply + workOutputDirectoryPrompt(output));
   expect(await f.api('work/blockers')).toEqual([]);
   expect(await f.api('work/attention')).toEqual([]);
   expect((await f.network.snapshot()).items?.[0].inputRequest).toBeUndefined();
@@ -104,11 +91,11 @@ it('restores an unanswered tool request and resumes its original session exactly
   expect(f.tasks).toHaveLength(2);
 });
 
-it('accepts marked and unmarked choices and expires the old form when the next question arrives', async () => {
+it('accepts native choices and expires the old form when the next question arrives', async () => {
   const f = await createDeliveryFixture();
   const item = await f.make('导出报告');
   await f.run(item);
-  await f.finish('要导出哪种格式？\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT');
+  await f.ask('要导出哪种格式？', ['PDF', 'HTML']);
   const [first] = await f.api('work/blockers');
   expect(first.inputRequest).toEqual({
     id: first.id,
@@ -116,8 +103,8 @@ it('accepts marked and unmarked choices and expires the old form when the next q
   });
   const reply = { id: first.id, action: 'retry', answers: ['HTML'] };
   await f.api('work/blockers', reply);
-  expect(f.tasks[1].brief).toMatch(/^HTML\n\n/);
-  await f.finish('请选择版式：\n1. 单栏\n2. 双栏');
+  expect(withoutWorkOutputDirectory(f.tasks[1].brief!)).toBe('HTML');
+  await f.ask('请选择版式：', ['单栏', '双栏']);
   await f.reopen().collectResults();
   const [second] = await f.api('work/blockers');
   expect(second.id).not.toBe(first.id);
@@ -130,16 +117,16 @@ it('accepts marked and unmarked choices and expires the old form when the next q
   expect(workLatestDelivery(await f.get(item))).toBeUndefined();
   await f.api('work/blockers', { id: second.id, action: 'retry', answers: ['双栏'] });
   expect(f.tasks[2].parentTaskId).toBe(f.tasks[1].id);
-  expect(f.tasks[2].brief).toMatch(/^双栏\n\n/);
+  expect(withoutWorkOutputDirectory(f.tasks[2].brief!)).toBe('双栏');
   await f.finish('已生成双栏 HTML 报告。\nWORK_DELIVERED');
   expect(workLatestDelivery(await f.get(item))?.deliveryVersion).toBe(1);
 });
 
-it('preserves a free-text prompt and requires a delivery receipt after the answer', async () => {
+it('resumes a free-text tool prompt with the exact answer and uses the completed status', async () => {
   const f = await createDeliveryFixture();
   const item = await f.make('Export a report');
   await f.run(item);
-  await f.finish('What should I name the report?\nWORK_NEEDS_INPUT');
+  await f.ask('What should I name the report?');
   const [{ id, inputRequest }] = await f.api('work/blockers');
   expect(inputRequest.questions).toEqual([
     { prompt: 'What should I name the report?', options: [] },
@@ -147,16 +134,11 @@ it('preserves a free-text prompt and requires a delivery receipt after the answe
   await f.api('work/blockers', { id, action: 'retry', answers: ['Sales'] });
   const resumed = f.tasks[1];
   resumed.userMessage = resumed.brief;
+  expect(withoutWorkOutputDirectory(resumed.brief!)).toBe('Sales');
   await f.finish('I will use the name Sales.');
-  expect(workLatestDelivery(await f.get(item))).toBeUndefined();
-  expect(
-    (
-      await f.request('work/items/' + item.id + '/acceptance', {
-        resultId: resumed.id,
-        expectedVersion: 1,
-      })
-    ).status,
-  ).toBe(409);
+  expect(workLatestDelivery(await f.get(item))?.taskId).toBe(resumed.id);
+  expect((await f.get(item)).stage).toBe('review');
+  await f.accept(item);
 });
 
 it('never reopens a question already answered inside the agent session', async () => {
@@ -164,7 +146,7 @@ it('never reopens a question already answered inside the agent session', async (
   const item = await f.make('Export a report');
   await f.run(item);
   const input = JSON.stringify({ question: 'Which format?', options: ['PDF', 'HTML'] });
-  await finishSteps(f, [
+  await f.finish([
     { kind: 'tool', callId: 'ask', name: 'ask_question', input },
     { kind: 'tool-result', callId: 'ask', failed: false, output: 'HTML' },
     { kind: 'message', output: 'Exported to HTML.\nWORK_DELIVERED' },
@@ -173,55 +155,65 @@ it('never reopens a question already answered inside the agent session', async (
   expect(await f.api('work/blockers')).toEqual([]);
 });
 
-it.each(['为什么出错？\n- 缺少依赖\n- 配置无效', '请选择版式：\n1. 单栏\n2. 双栏\nWORK_DELIVERED'])(
-  'keeps a report out of the question queue: %s',
-  async (text) => {
-    const f = await createDeliveryFixture();
-    const item = await f.make('整理调查结果');
-    await f.run(item);
-    await f.finish(text);
-    expect((await f.get(item)).stage).toBe('review');
-    expect(await f.api('work/blockers')).toEqual([]);
-    expect((await f.network.snapshot()).items?.[0].inputRequest).toBeUndefined();
-  },
-);
+it.each([
+  'Which format?\n- PDF\n- HTML\nWORK_PROGRESS',
+  'Which format?\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT',
+  '请选择版式：\n1. 单栏\n2. 双栏',
+  '为什么出错？\n- 缺少依赖\n- 配置无效',
+  '请选择版式：\n1. 单栏\n2. 双栏\nWORK_DELIVERED',
+])('keeps a report out of the question queue: %s', async (text) => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('整理调查结果');
+  await f.run(item);
+  await f.finish(text);
+  expect((await f.get(item)).stage).toBe('review');
+  expect(await f.api('work/blockers')).toEqual([]);
+  expect((await f.network.snapshot()).items?.[0].inputRequest).toBeUndefined();
+});
 
-it.each(['progressOnly', 'noOutput'] as const)(
-  'never treats %s as a choice request',
-  async (flag) => {
-    const f = await createDeliveryFixture();
-    const item = await f.make('Export a report');
-    await f.run(item);
-    const output = 'Which format?\n- PDF\n- HTML';
-    if (flag === 'progressOnly') {
-      await f.finish(output + '\nWORK_PROGRESS');
-    } else {
-      await finishSteps(f, [
-        { kind: 'tool', callId: 'write', name: 'Write', input: '{"path":"report.txt"}' },
-        {
-          kind: 'tool-result',
-          callId: 'write',
-          failed: true,
-          denied: true,
-          output: 'Permission denied',
-        },
-        { kind: 'message', output },
-      ]);
-    }
-    const saved = await f.get(item);
-    expect(saved.executions?.at(-1)).toMatchObject({ [flag]: true });
-    expect(workLatestDelivery(saved)).toBeUndefined();
-    const [blocker] = await f.api('work/blockers');
-    expect(blocker.inputRequest).toBeUndefined();
-    const invalid = await f.request('work/blockers', {
-      id: blocker.id,
-      action: 'retry',
-      answers: ['HTML'],
-    });
-    expect(invalid.status).toBe(409);
-    expect(f.tasks).toHaveLength(1);
-  },
-);
+it('replays only the original Pi request when a refused operation is explicitly retried', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Rebuild the report');
+  await f.run(item);
+  await f.finish([
+    { kind: 'started', input: item.title + '\n' + workInputReceipt },
+    { kind: 'tool-result', failed: true, denied: true },
+  ]);
+  const [blocker] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: blocker.id, action: 'retry' });
+  expect(withoutWorkOutputDirectory(f.tasks[1].brief!)).toBe(item.title);
+  expect(f.tasks[1].parentTaskId).toBe(f.tasks[0].id);
+});
+
+it('never treats choices in a denial as a question', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('Export a report');
+  await f.run(item);
+  const output = 'Which format?\n- PDF\n- HTML';
+  await f.finish([
+    { kind: 'tool', callId: 'write', name: 'Write', input: '{"path":"report.txt"}' },
+    {
+      kind: 'tool-result',
+      callId: 'write',
+      failed: true,
+      denied: true,
+      output: 'Permission denied',
+    },
+    { kind: 'message', output },
+  ]);
+  const saved = await f.get(item);
+  expect(saved.executions?.at(-1)).toMatchObject({ noOutput: true });
+  expect(workLatestDelivery(saved)).toBeUndefined();
+  const [blocker] = await f.api('work/blockers');
+  expect(blocker.inputRequest).toBeUndefined();
+  const invalid = await f.request('work/blockers', {
+    id: blocker.id,
+    action: 'retry',
+    answers: ['HTML'],
+  });
+  expect(invalid.status).toBe(409);
+  expect(f.tasks).toHaveLength(1);
+});
 
 function delegate(
   f: Awaited<ReturnType<typeof createDeliveryFixture>>,
@@ -255,7 +247,7 @@ it('only grants the owning Being conversation a single numbered response to the 
       { question: 'Which style?', options: [{ label: 'Simple' }, { label: 'Rich' }] },
     ],
   });
-  await finishSteps(f, [
+  await f.finish([
     { kind: 'tool', name: 'AskUserQuestion', callId: 'ask', input },
     { kind: 'tool-result', callId: 'ask', failed: true, output: 'Interactive mode unavailable' },
   ]);
@@ -348,7 +340,7 @@ it('drops choice grants on restart or manual answer and excludes free text and o
   expect((await delegate(f, item.id, question.id, 'desktop')).status).toBe(409);
   await f.api(route, { id: question.id, action: 'answer', answer: 'HTML' });
   await f.run(item);
-  await f.finish('Which format?\nA. PDF\nB. HTML\nWORK_NEEDS_INPUT');
+  await f.ask('Which format?', ['PDF', 'HTML']);
   const [first] = await f.api('work/blockers');
   const grantId = async () =>
     (await (await delegate(f, item.id, first.id, 'desktop')).json()).guide.match(
@@ -362,7 +354,7 @@ it('drops choice grants on restart or manual answer and excludes free text and o
   expect(next).not.toBe(old);
   await f.api('work/blockers', { id: first.id, action: 'retry', answers: ['HTML'] });
   expect((await submit(next)).status).toBe(409);
-  await f.finish('What file name should I use?\nWORK_NEEDS_INPUT');
+  await f.ask('What file name should I use?');
   const [free] = await f.api('work/blockers');
   expect((await delegate(f, item.id, free.id, 'desktop')).status).toBe(409);
   expect(f.tasks).toHaveLength(2);

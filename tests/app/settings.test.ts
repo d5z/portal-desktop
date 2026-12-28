@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { SettingsStore } from '../../desktop/main/app/settings';
-import { portalConfig } from '../../desktop/main/portal/config';
+import { portalArguments, portalConfig } from '../../desktop/main/portal/config';
 import { parse } from 'smol-toml';
 
 it('persists credentials encrypted, reloads and preserves them on workspace-only changes', async () => {
@@ -18,14 +18,15 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
   try {
     const store = new SettingsStore(dir, storage, process.execPath);
     await store.load(); expect(store.connection).toBeNull();
-    expect(store.settings.permissionMode).toBe('supervised');
-    expect(parse(portalConfig(store.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
+    expect(store.settings.permissionMode).toBe('full-access');
+    expect(parse(portalConfig(store.settings))).toMatchObject({ security: { permission_mode: 'full-access' } });
     expect(store.settings.allowExec).toBe(true);
     expect(store.settings.kitsEnabled).toBe(true);
     expect(parse(portalConfig(store.settings))).toMatchObject({ kits_enabled: true, subagent: { max_concurrent: 12 }, tools: { exec: true, screenshot: true, custom_tools_enabled: true } });
     await store.save({ ...store.settings, workspace: path.join(dir, '中文 workspace'), connectionLink: 'https://echo.example/alice/?token=private-test-credential&secret=relay-secret' });
     expect(JSON.stringify(store.settings)).not.toContain('private-test-credential');
     const disk = await readFile(path.join(dir, 'connection.json'), 'utf8');
+    expect(JSON.parse(disk).fullAccessProof).toBeTruthy();
     expect(disk).not.toContain('private-test-credential'); expect(disk).not.toContain('relay-secret');
     const alias = path.join(dir, 'linked workspace');
     const target = await realpath(store.settings.workspace);
@@ -34,6 +35,7 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     expect(store.workspaceRoot).toBe(target);
     const reopened = new SettingsStore(dir, storage, process.execPath); await reopened.load();
     expect(reopened.settings.workspace).toBe(alias);
+    expect(reopened.settings.permissionMode).toBe('full-access');
     expect(reopened.workspaceRoot).toBe(target);
     expect(reopened.connection?.relaySecret).toBe('relay-secret');
     expect(reopened.settings.allowExec).toBe(true);
@@ -46,9 +48,11 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     await reopened.save({ ...reopened.settings, connectionLink: 'https://other.example/another_being/?token=new-credential&secret=new-relay-secret', portalName: 'my-laptop' });
     expect(reopened.settings).toMatchObject({ being: 'another_being', endpoint: 'https://other.example/another_being', portalName: 'my-laptop' });
     expect(reopened.connection).toMatchObject({ relaySecret: 'new-relay-secret', token: 'new-credential', link: 'https://other.example/another_being/?token=new-credential' });
-    await reopened.save({ ...reopened.settings, allowExec: false, kitsEnabled: false });
+    await reopened.save({ ...reopened.settings, allowExec: false, kitsEnabled: false, permissionMode: 'supervised' });
     const optedOut = new SettingsStore(dir, storage, process.execPath); await optedOut.load();
     expect(optedOut.settings.allowExec).toBe(false);
+    expect(optedOut.settings.permissionMode).toBe('supervised');
+    expect(JSON.parse(await readFile(path.join(dir, 'connection.json'), 'utf8')).fullAccessProof).toBeUndefined();
     expect(optedOut.settings.kitsEnabled).toBe(false);
     expect(parse(portalConfig(optedOut.settings))).toMatchObject({ kits_enabled: false, tools: { exec: false, screenshot: true, custom_tools_enabled: false } });
     const unavailable = new SettingsStore(dir, { ...storage, isEncryptionAvailable: () => false }, process.execPath);
@@ -64,9 +68,37 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
       expect(migrated.settings.permissionMode).toBe('supervised');
       expect(parse(portalConfig(migrated.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
     }
-    await store.save({ ...store.settings, permissionMode: 'full-access' });
-    const always = new SettingsStore(dir, storage, process.execPath); await always.load();
-    expect(always.settings.permissionMode).toBe('full-access');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it.each([false, true])('keeps pre-permission connections supervised on upgrade (saved TOML: %s)', async (withConfig) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-settings-upgrade-'));
+  const storage = { isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value), decryptString: (value: Buffer) => value.toString() };
+  const config = path.join(dir, 'desktop-portal.toml');
+  const file = path.join(dir, 'connection.json');
+  try {
+    const original = new SettingsStore(dir, storage, process.execPath);
+    if (withConfig) await writeFile(config, '[security]\npermission_mode = "supervised"\n');
+    await original.save({ ...original.settings, workspace: dir, connectionLink: 'https://example.org/alice/?token=fixture',
+      portalConfigPath: withConfig ? config : undefined });
+    const legacy = JSON.parse(await readFile(file, 'utf8'));
+    delete legacy.settings.permissionMode;
+    delete legacy.fullAccessProof;
+    await writeFile(file, JSON.stringify(legacy));
+
+    const upgraded = new SettingsStore(dir, storage, process.execPath);
+    await upgraded.load();
+    await upgraded.reusePortalConfig([config]);
+    expect(portalArguments(config, upgraded.settings).slice(-2)).toEqual(['--permission-mode', 'supervised']);
+    await upgraded.save(upgraded.settings);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.settings.permissionMode).toBe('supervised');
+    expect(saved.fullAccessProof).toBeUndefined();
+
+    await upgraded.save({ ...upgraded.settings, permissionMode: 'full-access' });
+    const reopened = new SettingsStore(dir, storage, process.execPath);
+    await reopened.load();
+    expect(reopened.settings.permissionMode).toBe('full-access');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -98,13 +130,13 @@ it('reuses a stopped Portal configuration and connection without requiring its e
   const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-config-only-'));
   const storage = { isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value), decryptString: (value: Buffer) => value.toString() };
   const config = path.join(dir, 'portal.toml');
-  const source = '\uFEFFname = "old-name"\nconnect = "https://example.org/alice/?token=fixture"\nworkspace = "./中文 workspace"\nkits_enabled = false\nkits_dir = "./kits"\n[tools]\nexec = false\nscreenshot = true\n';
+  const source = '\uFEFFname = "old-name"\nconnect = "https://example.org/alice/?token=fixture"\nworkspace = "./中文 workspace"\nkits_enabled = false\nkits_dir = "./kits"\n[security]\npermission_mode = "supervised"\n[tools]\nexec = false\nscreenshot = true\n';
   try {
     await writeFile(config, source);
     const store = new SettingsStore(dir, storage, '/client/heart-portal');
     await store.reusePortalConfig([path.join(dir, 'missing.toml'), config]);
     expect(store.settings).toMatchObject({ portalBinary: '/client/heart-portal', portalConfigPath: config,
-      portalName: 'old-name', workspace: path.join(dir, '中文 workspace'), allowExec: false, kitsEnabled: false, hasToken: true });
+      portalName: 'old-name', workspace: path.join(dir, '中文 workspace'), permissionMode: 'supervised', allowExec: false, kitsEnabled: false, hasToken: true });
     expect(store.connection?.being).toBe('alice');
     await store.save(store.settings);
     await store.reusePortalConfig([path.join(dir, 'another.toml')]);

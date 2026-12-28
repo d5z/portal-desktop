@@ -14,13 +14,14 @@
 }
 
 .replyDialog[open] {
-  --reply-inset: clamp(16px, 5vw, 24px);
   --reply-prompt-size: var(--font-lg);
 
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   width: min(480px, 100vw - 32px);
   max-height: calc(100dvh - 40px);
+  padding: 16px clamp(16px, 5vw, 24px) 20px;
   background: var(--dialogue-canvas);
   box-shadow: var(--dialog-shadow);
 }
@@ -29,11 +30,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px var(--reply-inset) 12px;
+  padding-bottom: 12px;
   font-size: var(--font-sm);
   color: var(--dialogue-secondary);
 
   > svg {
+    flex: none;
     color: var(--dialogue-muted);
   }
 
@@ -66,11 +68,4 @@
       color: var(--dialogue-ink);
     }
   }
-}
-
-.replyBody {
-  padding: 0 var(--reply-inset) 20px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
 }

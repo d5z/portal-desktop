@@ -12,6 +12,7 @@
     color: var(--work-running, var(--yellow));
   }
 
+  &[data-work-stage-mark='delivery_failed'],
   &[data-work-stage-mark='blocked'] {
     color: var(--error, var(--red));
   }

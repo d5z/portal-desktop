@@ -413,17 +413,15 @@ export function workSessionTransport(
         return {
           task_id: `agent_${executor}_${await native.start(directory, message, modelSelection, files, managedWorkspace)}`,
         };
+      // The task API requires a nonempty brief even for an attachment-only request.
+      const brief = message || files[0]?.name || '';
       return submit('', {
-        brief:
-          message ||
-          (files.some((file) => !workImageMime.test(file.type))
-            ? t('pleaseReviewTheAttachments')
-            : t('pleaseReviewTheAttachedImages')),
+        brief,
         ...(directory && { workdir: directory }),
         scene_id: sceneId,
         ...(executor !== 'internal' && { executor }),
         modelSelection,
-        ...(files.length && (await prepareAttachments(files, 'start', message))),
+        ...(files.length && (await prepareAttachments(files, 'start', brief))),
       });
     },
     async send(
@@ -442,23 +440,21 @@ export function workSessionTransport(
         if (action === 'cancel') await native.cancel(task.nativeId!, turnId);
         else if (action === 'steer') await native.steer(task.nativeId!, message, files, turnId);
         else await native.send(task.nativeId!, message, { files, planVersion });
-      } else
+      } else {
+        const text = message || files[0]?.name || '';
         return submit(
           `/${task.id}/${action}`,
           action === 'cancel'
             ? {}
             : {
-                message:
-                  message ||
-                  (files.some((file) => !workImageMime.test(file.type))
-                    ? t('pleaseReviewTheAttachments')
-                    : t('pleaseReviewTheAttachedImages')),
+                message: text,
                 ...(executor === 'internal' &&
                   action === 'messages' && { modelSelection: options.modelSelection }),
-                ...(files.length && (await prepareAttachments(files, action, message))),
+                ...(files.length && (await prepareAttachments(files, action, text))),
               },
           planVersion,
         );
+      }
       return { task_id: task.id };
     },
   };

@@ -19,9 +19,8 @@ import {createRequire} from 'node:module';
 const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
 await build({stdin:{contents:`export * from './desktop/main/subagent/setup';
-export {taskRuntimeHint} from './desktop/main/portal/config';
 export {copyWorkspace, setManagedWorkspace} from './desktop/main/portal/workspace';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modelModule});
-const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,taskRuntimeHint,copyWorkspace,setManagedWorkspace}=createRequire(import.meta.url)(modelModule);
+const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,copyWorkspace,setManagedWorkspace}=createRequire(import.meta.url)(modelModule);
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
@@ -227,6 +226,8 @@ const server=createServer(async(req,res)=>{
   const promptIndex=d.messages.findLastIndex(message=>message.role==='user'&&/CASE:[A-Za-z]+/.test(JSON.stringify(message.content)));
   const name=JSON.stringify(d.messages[promptIndex]?.content||'').match(/CASE:([A-Za-z]+)/)?.[1]||'unknown';
   const currentMessages=d.messages.slice(promptIndex+1);
+  if(defaultWorkDirectoryOnly && promptIndex >= 0)
+   assert.doesNotMatch(JSON.stringify(d.messages[promptIndex].content),/WORK_(?:REVIEW|DELIVERED|NEEDS_INPUT|PROGRESS)|任务：CASE:/);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
   if(name==='workDirectoryA' && workDirectoryGate) await workDirectoryGate;
   if(name==='workDirectoryUpdate'){
@@ -244,7 +245,7 @@ const server=createServer(async(req,res)=>{
    const system=d.messages.find(message=>['developer','system'].includes(message.role)).content;
    assert.match(system,/Available tools:\n[\s\S]*- portal_file_read:/);
    assert.match(system,/fixture project instructions/);
-   assert.match(system,/pnpm.*openpyxl.*pypdf/);
+   assert.doesNotMatch(system,/In the desktop task environment|pnpm.*openpyxl.*pypdf/);
    assert.match(system,/<name>fixture-skill<\/name>/);
    assert.doesNotMatch(system,/Pi documentation \(read only/);
    assert.equal(d.reasoning_effort,'high');
@@ -316,19 +317,30 @@ const server=createServer(async(req,res)=>{
   let archiveAnswer;
   if(name==='archiveWorker'||name==='archiveConsumer'){
    const prompt=d.messages[promptIndex].content.map(block=>block.text).join("\n");
-   const pass=prompt.match(/WORK_REVIEW_PASS sub_[\w-]+/)?.[0];
-   if(!pass && name==='archiveWorker') archiveAnswer=archiveReply;
+   const reviewing=prompt.includes('检查文件');
+   if(!reviewing && name==='archiveWorker') {
+    if(archiveReply==='output-folder'){
+     const folder=JSON.parse(prompt.split('本轮交付目录：').at(-1).split('\n')[0]);
+     assert.ok(path.isAbsolute(folder) && folder.startsWith(path.join(root,'work-projects','outputs')+path.sep));
+     const file=path.join(folder,'agenda.txt');
+     if(!index) step=['portal_file_write',{path:file+'.part',content:'CONFIRMED'}];
+     else {
+      assert.equal(await readFile(file+'.part','utf8'),'CONFIRMED');
+      archiveAnswer='本轮交付：[议程](<'+file+'>)。';
+     }
+    } else archiveAnswer=archiveReply;
+   }
    else {
     const file=prompt.split('\n').find(line=>line.endsWith('agenda.txt')&&line.includes('deliveries'));
     assert.ok(file,prompt);
     assert.ok(!prompt.includes('attendance.csv'));
     if(!index){
-     if(pass)await writeFile(path.join(archiveWorkdir,'agenda.txt'),'CHANGED');
+     if(reviewing)await writeFile(path.join(archiveWorkdir,'agenda.txt'),'CHANGED');
      step=['portal_file_read',{path:file}];
     } else {
      assert.match(results[0].content,/CONFIRMED/);
      archiveReads.push(file);
-     archiveAnswer=pass||'已核对';
+     archiveAnswer='已核对';
     }
    }
   }
@@ -578,7 +590,7 @@ const server=createServer(async(req,res)=>{
   }else if(step||batch){chunk({role:'assistant',tool_calls:(batch??[step]).map(([tool,args],position)=>({index:position,id:`call_${name}_${index}_${position}`,type:'function',function:{name:tool,arguments:JSON.stringify(args)}}))});chunk({},name==='clippedWrite'&&index===0?'length':'tool_calls');}
   else if(archiveAnswer){chunk({role:'assistant',content:archiveAnswer});chunk({},'stop');}
   else if(reworkQuestions[name]){
-   const choices=name==='reworkDetails'?'\nA. CASE:reworkPath 将报告改成 Revised work B\nB. 只改日期\nWORK_NEEDS_INPUT':'';
+   const choices=name==='reworkDetails'?'\nA. 将报告改成 Revised work B\nB. 只改日期\nWORK_NEEDS_INPUT':'';
    chunk({role:'assistant',content:reworkQuestions[name]+choices});chunk({},'stop');
   }
   else {chunk({role:'assistant',content:name.startsWith('workDirectory')?'[交付文件]('+(name==='workDirectoryRework'?'revised.txt':'report.txt')+')':name==='webDenied'?loginHint:name==='deliveryRejected'?completeResult:name==='complexPipeline'?results.at(-1).content:'CASE_DONE:'+name});chunk({},'stop');}
@@ -601,8 +613,11 @@ wss.on('connection',socket=>{let ready=false;socket.on('message',b=>{const d=JSO
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
 const desktopEndpoint='http://127.0.0.1:'+port+'/fixture';
 const registration=path.join(root,'client.json');
+const workApproval=new ToolApproval(()=>permissionMode,async ({tool,workspace})=>
+ ['portal_file_write','portal_file_edit','portal_file_read'].includes(tool) && workspace.startsWith(root+path.sep));
 const clientServer=defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
  'workdir-check':({endpoint,args})=>workNetwork.checkWorkdir(endpoint,args),
+ 'security-approve':(request,signal)=>workApproval.request(request,signal),
  'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
 }):undefined;
 if(clientServer) await clientServer.start();
@@ -617,7 +632,7 @@ async function stopPortal(signal='SIGTERM'){
  await done;
  child=undefined;
 }
-async function start(mode='full-access',signal='SIGTERM'){
+async function start(mode=defaultWorkDirectoryOnly?'supervised':'full-access',signal='SIGTERM'){
  await stopPortal(signal);
  const previous=generation;
  const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
@@ -723,6 +738,7 @@ async function runDefaultWorkDirectoryCases() {
  for (const [task,content] of [[first,'Independent work A'],[second,'Independent work B'],[third,'Work in a project without a folder']]){
   const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
   assert.equal(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
+  assert.ok(result.files?.length,JSON.stringify({brief:task.brief,summary:result.summary,error:result.deliveryError}));
   assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
   assert.equal(await readFile(result.files[0].source,'utf8'),content);
   assert.equal(path.dirname(path.dirname(result.files[0].path)),path.join(root,'work-projects','deliveries'));
@@ -761,7 +777,7 @@ async function runDefaultWorkDirectoryCases() {
  console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
  console.log('PASS work-default-directory (real Portal + Pi; local model fixture)');
 
- // Two completed follow-up turns asked for input. Only the third revises the original file.
+ // Text questions are completed turns. Follow up explicitly in the same Pi session.
  const original=snapshot.results.entries.find(row=>row.taskId===second.id);
  const reworkItem=async()=> (await workNetwork.snapshot()).items.find(row=>row.id===itemB.id);
  const reworkTurns=[second.id];
@@ -775,36 +791,28 @@ async function runDefaultWorkDirectoryCases() {
   reworkTurns.push(id);
   await workNetwork.collectResults();
  };
- const reworkRequest='CASE:reworkDetails 请调整报告。文本交付标注 WORK_DELIVERED，缺少信息标注 WORK_NEEDS_INPUT。';
+ const reworkRequest='CASE:reworkDetails 请调整报告。';
  await workNetwork.context('send '+JSON.stringify({task_id:second.id,scene_id,message:reworkRequest}));
  for(const [question,note] of [
   [reworkQuestions.reworkDetails,'CASE:reworkPath 将报告改成 Revised work B'],
   [reworkQuestions.reworkPath,'CASE:workDirectoryUpdate 修改 report.txt'],
  ]){
   await collectFollowUp();
-  const [issue]=await blockers();
-  assert.equal(issue.needsInput,true);
-  assert.equal(issue.itemId,itemB.id);
-  assert.equal(issue.taskId,reworkTurns.at(-1));
-  assert.ok(issue.reason.includes(question),issue.reason);
+  assert.deepEqual(await blockers(),[]);
   workNetwork=openWorkNetwork();
   await workNetwork.collectResults();
-  const blocked=await reworkItem();
-  assert.equal(blocked.stage,'blocked');
-  assert.equal(blocked.executions.at(-1).status,'done');
-  assert.equal(blocked.executions.at(-1).needsInput,true);
-  assert.deepEqual(blocked.executions.map(run=>run.taskId),reworkTurns);
-  assert.deepEqual(blocked.executions.filter(run=>run.deliveryVersion).map(run=>run.resultId),[original.id]);
+  const completed=await reworkItem();
+  assert.equal(completed.stage,'review');
+  assert.equal(completed.inputRequest,undefined);
+  assert.equal(completed.executions.at(-1).status,'done');
+  assert.equal(completed.executions.at(-1).deliveryVersion,reworkTurns.length);
+  assert.deepEqual(completed.executions.map(run=>run.taskId),reworkTurns);
+  const result=(await workNetwork.snapshot()).results.entries.find(row=>row.taskId===reworkTurns.at(-1));
+  assert.ok(result.summary.includes(question),result.summary);
+  assert.deepEqual(await blockers(),[]);
   assert.equal(await readFile(original.files[0].source,'utf8'),'Independent work B');
   await post('work/items/'+itemB.id+'/acceptance',{resultId:original.id,expectedVersion:original.planVersion},409);
-  await post('work/blockers',{id:issue.id,action:'retry',note:'   '},400);
-  assert.deepEqual(await blockers(),[issue]);
-  if(question===reworkQuestions.reworkDetails){
-   assert.deepEqual(blocked.inputRequest,{id:issue.id,questions:[{prompt:question,options:[note,'只改日期']}]});
-   const answer={id:issue.id,action:'retry',answers:[blocked.inputRequest.questions[0].options[0]]};
-   await post('work/blockers',answer);
-   await post('work/blockers',answer,409);
-  }else await post('work/blockers',{id:issue.id,action:'retry',note});
+  await workNetwork.context('send '+JSON.stringify({task_id:reworkTurns.at(-1),scene_id,message:note}));
  }
  await collectFollowUp();
  workNetwork=openWorkNetwork();
@@ -814,15 +822,15 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal(revised.stage,'review');
  assert.equal(revised.latestCallback,'suppressed');
  assert.ok(reworkTurns.every(id=>!callbacks.some(row=>row.task_id===id)));
- console.log('PASS disabled task sends no Pi callback across rework, blocker recovery and restart');
+ console.log('PASS disabled task sends no Pi callback across rework, follow-ups and restart');
  assert.deepEqual(revised.runIds,[second.id]);
  assert.deepEqual((await workNetwork.readTasks()).tasks.filter(task=>task.session===second.session).map(task=>task.id),reworkTurns);
- assert.deepEqual(revised.executions.map(run=>run.deliveryVersion),[1,undefined,undefined,2]);
+ assert.deepEqual(revised.executions.map(run=>run.deliveryVersion),[1,2,3,4]);
  const update=revised.executions.at(-1).files[0];
  assert.equal(update.source,original.files[0].source);
  assert.equal(await readFile(original.files[0].path,'utf8'),'Independent work B');
  assert.equal(await readFile(update.path,'utf8'),'Revised work B');
- console.log('PASS two clarification turns preserve v1 across Work restarts, then resume the same Pi session for v2');
+ console.log('PASS two text questions remain reviewable across Work restarts, then resume the same Pi session for v4');
 
  workDirectoryGate=new Promise(resolve=>{releaseWorkDirectory=resolve;});
  const occupied=await Promise.all(Array.from({length:6},()=>post('subagent/tasks',{brief:'CASE:workDirectoryA',scene_id})));
@@ -896,22 +904,41 @@ async function runDefaultWorkDirectoryCases() {
  const readItem=async item=>(await workNetwork.snapshot()).items.find(row=>row.id===item.id);
  await post(upstream+'automation',{scene_id,handoff:{executor:'internal',instruction:'检查文件'}});
  await post('work/items/'+consumer.id+'/automation',{scene_id,wakeup:{kind:'task_done',itemId:source.id,executor:'internal',instruction:'读取议程'}});
- for(const request_id of ['missing','error','valid']){
-  archiveReply=request_id==='error'?'网络错误，请稍后重试。':'本轮交付：[议程](agenda.txt)。其他任务：`attendance.csv`。';
-  steps.archiveWorker=request_id==='valid'?[['portal_file_write',{path:'agenda.txt',content:'CONFIRMED'}]]:
-   request_id==='missing'?[['portal_file_write',{path:'attendance.csv',content:'UNRELATED'}]]:[];
+ for(const request_id of ['missing','error','late']){
+  archiveReply=request_id==='error'?'网络错误，请稍后重试。':request_id==='late'?'output-folder':'本轮交付：[议程](agenda.txt)。其他任务：`attendance.csv`。';
+  steps.archiveWorker=request_id==='missing'?[['portal_file_write',{path:'attendance.csv',content:'UNRELATED'}]]:[];
   const launch=await post(upstream+'runs',{scene_id,executor:'internal',request_id});
   assert.equal((await finish(launch)).status,'done');
   await workNetwork.collectResults();
   const owner=await readItem(source);
-  if(request_id==='valid')break;
-  archiveWorkdir=owner.executionDirectory.directory;
-  assert.equal(owner.stage,'blocked');
-  assert.equal(owner.executions.at(-1).files,undefined);
-  assert.ok((await blockers()).some(row=>row.reason.includes('agenda.txt')));
+  const turn=owner.executions.at(-1);
+  assert.equal(owner.stage,'delivery_failed');
+  assert.equal(turn.status,'done');
+  assert.equal(turn.files,undefined);
+  assert.equal(turn.needsInput,undefined);
+  assert.match(turn.deliveryError,/agenda\.txt/);
+  assert.ok(!(await blockers()).some(row=>row.itemId===source.id));
   await post(upstream+'acceptance',{resultId:launch.task_id,expectedVersion:1},409);
   assert.equal((await readItem(consumer)).stage,'todo');
   workNetwork=openWorkNetwork();
+  if(request_id==='late'){
+   archiveWorkdir=turn.deliveryDirectory;
+   assert.notEqual(archiveWorkdir,owner.executionDirectory.directory);
+   const file=path.join(archiveWorkdir,'agenda.txt');
+   const before=(await workNetwork.readTasks()).tasks.length;
+   const retry={resultId:turn.resultId};
+   await post(upstream+'retry-archive',retry,409);
+   await rename(file+'.part',file);
+   const saved=await post(upstream+'retry-archive',retry);
+   assert.equal(saved.stage,'review');
+   assert.equal(saved.deliveryVersion,1);
+   assert.equal(saved.resultId,turn.resultId);
+   await post(upstream+'retry-archive',retry,409);
+   assert.equal((await workNetwork.readTasks()).tasks.length,before);
+   assert.equal((await readItem(source)).executions.length,3);
+   assert.equal((await readItem(source)).executions.at(-1).files[0].source,file);
+   console.log('PASS isolated output, late file, restart and archive retry without a worker restart (real Portal + Pi)');
+  }
  }
  await workNetwork.collectResults();
  const pending=await readItem(source);
@@ -920,6 +947,12 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal(master.files.length,1);
  assert.equal((await finish({task_id:pending.activeRun.taskId})).status,'done');
  await workNetwork.collectResults();
+ const reviewed=await readItem(source);
+ assert.equal(reviewed.stage,'review');
+ assert.equal(reviewed.acceptedResultId,undefined);
+ assert.equal(reviewed.executions.at(-1).deliveryVersion,undefined);
+ assert.equal((await readItem(consumer)).stage,'todo');
+ await post(upstream+'acceptance',{resultId:master.resultId,expectedVersion:master.planVersion});
  assert.equal((await readItem(source)).acceptedResultId,master.resultId);
  await post(upstream+'artifacts',{value:'attendance.csv'});
  workNetwork=openWorkNetwork();
@@ -928,8 +961,76 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish({task_id:(await readItem(consumer)).activeRun.taskId})).status,'done');
  await workNetwork.collectResults();
  assert.deepEqual(archiveReads,[master.files[0].path,master.files[0].path]);
- console.log('PASS missing and error replies blocked, reviewer and consumer read only accepted bytes after source change and late artifact (real Portal + Pi)');
+ console.log('PASS missing required files block delivery, explicit acceptance wakes the consumer and both readers use archived bytes (real Portal + Pi)');
+ await checkAssignedArtifactSources(post,scene_id);
  report.cases.push({name:'work-default-directory',status:'done'});
+}
+
+async function checkAssignedArtifactSources(post,scene_id) {
+ const project=path.join(root,'Artifact project');
+ const only='project-only.txt', same='same-name.txt';
+ await mkdir(project);
+ await writeFile(path.join(project,only),'P-ONLY-2874');
+ await writeFile(path.join(project,same),'PROJECT-SAME');
+ const {id:projectId}=await post('subagent/projects',{directory:project});
+ const create=title=>post('work/items',{title,executor:'internal',notifyBeing:false});
+ const fresh=await create('CASE:artifactFresh'), started=await create('CASE:artifactStarted');
+ const assign=async item=>{
+  const response=await workNetwork.handle(new Request('beings://desktop/api/work/items/'+item.id,{
+   method:'PATCH',headers:{'X-Being-Endpoint':desktopEndpoint,'Content-Type':'application/json'},
+   body:JSON.stringify({projectId,expectedProjectId:''}),
+  }));
+  assert.equal(response.status,200,await response.text());
+ };
+ const reads=[['portal_file_read',{path:only}],['portal_file_read',{path:same}]];
+ steps.artifactFresh=steps.artifactFollow=reads;
+ steps.artifactStarted=[['portal_file_write',{path:same,content:'OLD-SAME'}]];
+ async function execute(item,request_id,previous) {
+  const receipt=previous
+   ? await post('subagent/tasks/'+previous.id+'/messages',{message:'CASE:artifactFollow'})
+   : await post('work/items/'+item.id+'/runs',{executor:'internal',scene_id,request_id});
+  assert.equal((await finish(receipt)).status,'done');
+  await workNetwork.collectResults();
+  const snapshot=await workNetwork.snapshot();
+  const task=snapshot.tasks.find(row=>row.id===receipt.task_id);
+  assert.equal(snapshot.items.find(row=>row.id===item.id).executionDirectory.directory,task.workdir);
+  if(request_id!=='initial'){
+   const events=await readFile(path.join(root,'state','task-'+task.id+'.jsonl'),'utf8');
+   const files=events.trim().split('\n').map(JSON.parse).filter(event=>event.kind==='tool-result');
+   assert.equal(files[0].failed,item===started);
+   if(item===fresh)assert.equal(files[0].output,'P-ONLY-2874');
+   assert.equal(files[1].output,item===started?'OLD-SAME':'PROJECT-SAME');
+  }
+  return task;
+ }
+ await assign(fresh);
+ assert.equal((await execute(fresh,'project')).workdir,project);
+ const first=await execute(started,'initial');
+ assert.notEqual(first.workdir,project);
+ await assign(started);
+ const follow=await execute(started,'continue',first);
+ assert.equal(follow.session,first.session);
+ assert.equal(follow.workdir,first.workdir);
+ workNetwork=openWorkNetwork();
+ steps.artifactStarted=reads;
+ const rerun=await execute(started,'redispatch');
+ assert.notEqual(rerun.session,first.session);
+ assert.equal(rerun.workdir,first.workdir);
+ const add=(item,value,status)=>post('work/items/'+item.id+'/artifacts',{value},status);
+ await add(started,only,400);
+ await add(started,path.join(project,only),400);
+ await add(started,same,409);
+ for(const [item,name,folder,bytes] of [
+  [fresh,only,project,'P-ONLY-2874'],[fresh,same,project,'PROJECT-SAME'],[started,same,first.workdir,'OLD-SAME'],
+ ]){
+  const source=path.join(folder,name);
+  const saved=await add(item,item===started?source:name);
+  const file=saved.executions.at(-1).files.find(row=>row.source===source);
+  assert.notEqual(file.path,source);
+  assert.equal(await readFile(file.source,'utf8'),bytes);
+  assert.equal(await readFile(file.path,'utf8'),bytes);
+ }
+ console.log('PASS project assignment, continuation, redispatch and distinct same-name archives (real Portal + Pi)');
 }
 async function runBudgetCases() {
  await run('auth','failed');
@@ -1009,7 +1110,7 @@ async function runWebCases() {
  homeWeb.close();
 }
 try{
- await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,append_system_prompt:taskRuntimeHint,...(defaultWorkDirectoryOnly && {max_concurrent:6}),state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
+ await writeFile(configFile,stringify({name:'subagent-native',workspace,bind:'127.0.0.1:0',kits_enabled:false,tools:{exec:true,file:true},security:{permission_mode:'full-access'},subagent:{enabled:true,inherit_model:true,auto_install:false,...(defaultWorkDirectoryOnly && {max_concurrent:6}),state_dir:path.join(root,'state'),model:{provider:'portal-custom',model:'inherited-one',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'}}}));
  await writeFile(path.join(workspace,'AGENTS.md'),'fixture project instructions');
  const skill=path.join(workspace,'.agents/skills/fixture-skill');
  await mkdir(skill,{recursive:true});
@@ -1423,16 +1524,28 @@ try{
  const executorSettings=path.join(root,'work-agent-connections.json');
  assert.equal(permissionMode,'full-access');
  await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'supervised'}}));
- await run('denied');
- assert.equal(approvals.length,1);
- assert.equal(JSON.parse(approvals.pop().args).livePermissionMode,true);
- await assert.rejects(readFile(path.join(workspace,'denied.txt')),{code:'ENOENT'});
+ // Current Portal can request resource consent even under full access. Match
+ // only this task's one-shot decision, independent of earlier tools and peers.
+ const checkFileDecision=async name=>{
+  const first=approvals.length;
+  const {task_id}=await run(name);
+  const decisions=approvals.slice(first).filter(req=>req.verb==='security-approve');
+  assert.equal(decisions.length,1);
+  assert.equal(decisions[0].sceneId,'subagent-test-scene');
+  const decision=JSON.parse(decisions[0].args);
+  assert.equal(decision.taskId,task_id);
+  assert.equal(decision.tool,'portal_file_write');
+  const file=path.join(workspace,name+'.txt');
+  assert.equal(decision.target,file);
+  if(name==='denied')await assert.rejects(readFile(file),{code:'ENOENT'});
+  else assert.equal(await readFile(file,'utf8'),'approved');
+ };
+ await checkFileDecision('denied');
  await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{}}));
- await run('allowed');
- assert.equal(approvals.length,0);
+ await checkFileDecision('allowed');
  await rm(path.join(workspace,'allowed.txt'));
  await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'full-access'}}));
- await start('supervised');await run('denied');await run('allowed');
+ await start('supervised');await checkFileDecision('denied');await checkFileDecision('allowed');
  await rm(executorSettings);
  const archived=await call('portal_subagent_log',{task_id:seed.task_id});
  assert.deepEqual(archived.output,seedLog.output);
@@ -1447,13 +1560,14 @@ try{
  assert.equal((await finish(resumed)).status,'done');
  const followup=await call('portal_subagent_control',{action:'continue',task_id:resumed.task_id,message:'CASE:historyNext'});
  assert.equal(followup.resumed,true);assert.equal((await finish(followup)).status,'done');
- await assert.rejects(call('portal_subagent_control',{action:'continue',task_id:seed.task_id,message:'CASE:historyResume'}),/已有更新的任务/);
+ await assert.rejects(call('portal_subagent_control',{action:'continue',task_id:seed.task_id,message:'CASE:historyResume'}),/已有更新的任务|This task already has a continuation/);
  assert.doesNotMatch((await call('portal_subagent_log',{task_id:followup.task_id})).output,/CASE:historySeed/);
  const isolated=await spawnCase('historyIsolated',{}, {session:'history'},'isolated-scene');
  assert.equal(isolated.resumed,false);assert.notEqual(isolated.session_file,seed.session_file);
  assert.equal((await waitTasks([isolated.task_id],15000,'isolated-scene')).completed[0].status,'done');
  report.cases.push({name:'scene-isolated-history-after-restart',status:'done'});console.log('PASS scene-isolated-history-after-restart');
- await assert.rejects(readFile(path.join(workspace,'denied.txt')), {code:'ENOENT'});assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');assert.equal(approvals.length,2);assert(approvals.every(a=>a.sceneId==='subagent-test-scene'));
+ await assert.rejects(readFile(path.join(workspace,'denied.txt')), {code:'ENOENT'});
+ assert.equal(await readFile(path.join(workspace,'allowed.txt'),'utf8'),'approved');
  report.cases.push({name:'approval-policy',status:'passed'});
  const waitingApproval=await spawnCase('approvalHeld');
  await until(()=>approvals.some(request=>request.args.includes('held-approval.txt')));

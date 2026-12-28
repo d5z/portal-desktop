@@ -105,9 +105,19 @@ export async function createDesktopCommands(options: {
         throw new Error(t('approvalCancelled'));
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
+      const turn =
+        input.command && input.allowOnFullAccess && endpoint && sceneId
+          ? options.computerTurn(endpoint, sceneId)
+          : undefined;
       windowPresentation(window).show();
-      return approvalDialogs.request({ ...input, taskTitle, sceneId });
+      return approvalDialogs.request({
+        ...input,
+        taskTitle,
+        sceneId,
+        signal: turn ? AbortSignal.any([input.signal, turn]) : input.signal,
+      });
     },
+    () => store.settings.allowExec,
   );
   const driver = computerDriver(nativeResource());
   const preview = new ComputerPreview(
@@ -157,6 +167,7 @@ export async function createDesktopCommands(options: {
     },
     options.sceneContext,
   );
+  let liveComputerMode = false;
   const clientCommands = new ClientCommandServer(
     path.join(directory, '.portal-client.json'),
     () => store.connection?.endpoint,
@@ -187,6 +198,7 @@ export async function createDesktopCommands(options: {
         const decision = await authorizeCapability(context, plan, toolApproval, {
           allowExec: store.settings.allowExec,
           permissionMode: permissionMode(store.settings.permissionMode),
+          liveComputerMode,
         });
         if (context.endpoint !== store.connection?.endpoint)
           throw new Error(t('connectionChanged'));
@@ -220,8 +232,12 @@ export async function createDesktopCommands(options: {
     preview,
     releaseComputer,
     endComputerTask: (endpoint: string, taskId: string) => computer?.endTask(endpoint, taskId),
-    revokeComputerApprovals: () => computer?.revokeApprovals(),
+    computerModeSaved: () => {
+      liveComputerMode = true;
+      computer?.revokeApprovals();
+    },
     invalidateCalls: () => {
+      liveComputerMode = false;
       computer?.close();
       clientCommands.invalidate();
     },

@@ -156,6 +156,7 @@ try {
   await step('work-history-imports', process.execPath, ['tests/work/work-electron.mjs', '--work-history-imports']);
   await step('work-codex-approvals', process.execPath, ['tests/work/work-electron.mjs', '--work-codex-approvals']);
   await step('work-default-directory', process.execPath, ['tests/work/work-electron.mjs', '--work-default-directory']);
+  await step('work-artifact-source', process.execPath, ['tests/work/work-electron.mjs', '--work-artifact-source']);
   await step('work-results', process.execPath, ['tests/work/work-electron.mjs', '--work-results']);
   await step('work-file-links', process.execPath, ['tests/work/work-electron.mjs', '--work-file-links']);
   await step('work-layout', process.execPath, ['tests/work/work-electron.mjs', '--work-layout']);

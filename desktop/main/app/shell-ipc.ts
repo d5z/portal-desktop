@@ -42,7 +42,7 @@ export function registerShellIpc(options: {
   attachmentDownloads: AttachmentDownloads;
   currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
-  revokeComputerApprovals(): void;
+  computerModeSaved(): void;
   errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
   showWindow(): void;
@@ -74,7 +74,7 @@ export function registerShellIpc(options: {
       if (mode !== 'supervised' && mode !== 'full-access')
         throw new Error(t('invalidComputerAccessPermission'));
       await store.save({ ...store.settings, permissionMode: mode });
-      options.revokeComputerApprovals();
+      options.computerModeSaved();
       approvalDialogs.renewScope(mode === 'full-access' ? pending.id : undefined);
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
     }),

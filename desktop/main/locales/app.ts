@@ -170,24 +170,24 @@ export const messages = {
   invalidAppEntry: { en: 'Invalid app entry.', zh: 'App 条目无效。' },
   selectALocalApplication: { en: 'Select a local application.', zh: '请选择本机程序。' },
   skydiveUnsupported: {
-    en: 'being-skydive is available on macOS and Windows.',
-    zh: 'being-skydive 仅支持 macOS 和 Windows。',
+    en: 'beingdive is available on macOS and Windows.',
+    zh: 'beingdive 仅支持 macOS 和 Windows。',
   },
   skydiveMissing: {
-    en: 'The built-in being-skydive app is missing or incomplete. Reinstall Being and try again.',
-    zh: '内置的 being-skydive 缺失或不完整，请重新安装 Being 后再试。',
+    en: 'The built-in beingdive app is missing or incomplete. Reinstall Being and try again.',
+    zh: '内置的 beingdive 缺失或不完整，请重新安装 Being 后再试。',
   },
   skydiveLoginRequired: {
-    en: 'Connect to a Being before opening being-skydive.',
-    zh: '请先连接 Being，再打开 being-skydive。',
+    en: 'Connect to a Being before opening beingdive.',
+    zh: '请先连接 Being，再打开 beingdive。',
   },
   skydiveLoginUnsupported: {
-    en: 'This connection cannot sign in to being-skydive. Use a Being connection with a valid Loom token.',
-    zh: '当前连接无法登录 being-skydive，请使用带有效 Loom Token 的 Being 连接。',
+    en: 'This connection cannot sign in to beingdive. Use a Being connection with a valid Loom token.',
+    zh: '当前连接无法登录 beingdive，请使用带有效 Loom Token 的 Being 连接。',
   },
   skydiveLaunchFailed: {
-    en: "Couldn't open being-skydive. Check the client logs for details.",
-    zh: '无法打开 being-skydive，请查看客户端日志。',
+    en: "Couldn't open beingdive. Check the client logs for details.",
+    zh: '无法打开 beingdive，请查看客户端日志。',
   },
   skydivePermissions: {
     en: 'Allow Being to use {permissions} in System Settings → Privacy & Security. Then reopen Being.',
@@ -217,8 +217,8 @@ export const messages = {
   skydiveSkip: { en: 'Skip', zh: '不同步' },
   skydiveSync: { en: 'Sync with Being', zh: '同步到 Being' },
   skydiveSummary: {
-    en: 'being-skydive task summary for reference only. Please do not repeat these actions.',
-    zh: 'being-skydive 任务摘要，仅供记录，请勿重复执行。',
+    en: 'beingdive task summary for reference only. Please do not repeat these actions.',
+    zh: 'beingdive 任务摘要，仅供记录，请勿重复执行。',
   },
   skydiveTask: { en: 'Task · {goal}', zh: '任务 · {goal}' },
   skydiveResult: { en: 'Result · {result}', zh: '结果 · {result}' },

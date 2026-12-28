@@ -15,9 +15,9 @@ import type { WorkData } from '../items';
 import type { WorkSnapshot } from '../../../shared/work/types';
 import { AgentError } from '../../agent-bridge/protocol';
 import { queueBlocker, setWorkStage } from '../execution';
-import { openBlockers } from '../queries/tasks';
+import { awaitingResult, openBlockers } from '../queries/tasks';
 import { ExecutorUnavailable, startItem, recoverLaunch } from './dispatch';
-import { awaitingResult, eligibleRule } from './lifecycle';
+import { eligibleRule } from './lifecycle';
 import type { WorkState } from '../runtime';
 
 export function applyAutomation(

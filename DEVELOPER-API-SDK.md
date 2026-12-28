@@ -580,11 +580,13 @@ async function submitAnswer(itemId, questionId, answer) {
 | `question.notification` | 需要通知原执行会话时返回。可能为 `pending`、`sent`、`retrying` 或 `failed` |
 | `result.portalCallback` | 执行结果回执。除上述四种状态外，`waiting_review` 等待审核，`suppressed` 跳过通知，`unconfirmed` 尚未确认送达 |
 
+任务阶段 `delivery_failed` 表示执行完成、文件归档失败。该阶段由宿主生成，插件不能手动设置。请引导用户在任务详情核对文件后点「重试归档」。
+
 回执只反映通知是否送达。交付验收以任务详情中的 `stage`、`acceptedResultId` 和 `acceptedDeliveryVersion` 为准。要求变更后进入 `review` 的任务需重新核对。
 
 ### 提供事项入口与会话导入
 
-SDK 1.9 起，声明 `work.read`、`work.view` 和 `minSdkVersion: "1.9.0"` 后，可以在 `contributes.workView` 中指定同一清单的页面 ID。宿主在左侧事项、`/work` 和 `beings://work/…` 链接打开该页面。多个已启用插件声明该入口时，宿主使用插件 ID 排序后的第一个。当前提供者停用时，宿主选择下一个，均停用时回到内置事项，并保留当前页面和可用的选中对象。
+SDK 1.9 起，声明 `work.read`、`work.view` 和 `minSdkVersion: "1.9.0"` 后，可以在 `contributes.workView` 中指定同一清单的页面 ID。用户点击左侧「事项」或 `beings://work/…` 链接时，宿主打开该页面。在对话中选择或发送 `/work` 不会自动打开该页面。多个已启用插件声明该入口时，宿主使用插件 ID 排序后的第一个。当前提供者停用时，宿主选择下一个，均停用时回到内置事项，并保留当前页面和可用的选中对象。
 
 使用 `work.onLocationChange(callback)` 接收当前入口及后续跳转。插件内切换页面或选中对象时使用 `work.focus(location)` 同步位置。仅被宿主打开为事项入口的页面可以调用 `focus`。有项目或任务的分栏位置会同步到主对话上下文，隐藏分栏时清除该上下文。
 

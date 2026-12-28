@@ -2,32 +2,68 @@ import type { ExecutorPermission, WorkRunPolicy } from '../../shared/work/execut
 import { t } from '../locales/subagent';
 import { AgentError } from './protocol';
 
-export const codexWorkSandbox = {
-  type: 'workspaceWrite',
-  writableRoots: [],
-  networkAccess: false,
-  excludeTmpdirEnvVar: false,
-  excludeSlashTmp: false,
-} as const;
-
-export function codexPolicy(permission: ExecutorPermission) {
-  const review = permission === 'auto-review';
-  const full = permission === 'follow' || permission === 'full-access';
-  if (!full && !review && permission !== 'ask')
-    throw new AgentError(t('invalidCodexPermissions'), 400);
-  const approvalPolicy = full ? 'never' : 'on-request';
-  const approvalsReviewer = full ? undefined : review ? 'auto_review' : 'user';
-  const sandboxPolicy = full
-    ? { type: 'dangerFullAccess' }
-    : review
-      ? codexWorkSandbox
-      : { type: 'readOnly', networkAccess: false };
-  const runPolicy: WorkRunPolicy = {
-    ...(permission === 'follow' && { inheritedFrom: 'Being' }),
-    approvalPolicy,
-    reviewer: full ? 'none' : review ? 'automatic' : 'manual',
-    sandbox: full ? 'danger-full-access' : review ? 'workspace-write' : 'read-only',
-    networkAccess: full,
+export type CodexThreadPolicy = {
+  approvalPolicy?: string;
+  approvalsReviewer?: string;
+  sandbox?: {
+    type: string;
+    networkAccess?: boolean;
+    writableRoots?: string[];
+    excludeTmpdirEnvVar?: boolean;
+    excludeSlashTmp?: boolean;
   };
-  return { approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy };
+};
+
+export function codexPolicy(choice: ExecutorPermission) {
+  const full = choice === 'follow' || choice === 'full-access';
+  const review = choice === 'auto-review';
+  if (!full && !review && choice !== 'ask') throw new AgentError(t('invalidCodexPermissions'), 400);
+  return {
+    approvalPolicy: full ? 'never' : 'on-request',
+    approvalsReviewer: full ? undefined : review ? 'auto_review' : 'user',
+    sandbox: full ? 'danger-full-access' : review ? 'workspace-write' : 'read-only',
+  } as const;
 }
+
+// Codex resolves the workspace's network, writable roots and temporary directories
+// on start/resume. Reuse that policy for exactly the turn prepared on this thread.
+export function verifyCodexPolicy(
+  choice: ExecutorPermission,
+  expected: ReturnType<typeof codexPolicy>,
+  reported: CodexThreadPolicy,
+) {
+  const { approvalPolicy, approvalsReviewer, sandbox } = expected;
+  const policy = reported?.sandbox;
+  if (
+    !policy ||
+    reported.approvalPolicy !== approvalPolicy ||
+    (approvalsReviewer && reported.approvalsReviewer !== approvalsReviewer)
+  )
+    return;
+  if (sandbox === 'workspace-write') {
+    if (
+      policy.type !== 'workspaceWrite' ||
+      typeof policy.networkAccess !== 'boolean' ||
+      !Array.isArray(policy.writableRoots) ||
+      !policy.writableRoots.every((root) => typeof root === 'string') ||
+      typeof policy.excludeTmpdirEnvVar !== 'boolean' ||
+      typeof policy.excludeSlashTmp !== 'boolean'
+    )
+      return;
+  } else if (sandbox === 'read-only') {
+    if (policy.type !== 'readOnly' || policy.networkAccess !== false) return;
+  } else if (policy.type !== 'dangerFullAccess' || policy.networkAccess === false) return;
+
+  const runPolicy: WorkRunPolicy = {
+    ...(choice === 'follow' && { inheritedFrom: 'Being' }),
+    approvalPolicy,
+    reviewer:
+      approvalsReviewer === 'auto_review' ? 'automatic' : approvalsReviewer ? 'manual' : 'none',
+    sandbox,
+    networkAccess: sandbox === 'danger-full-access' || policy.networkAccess === true,
+  };
+  const sandboxPolicy = sandbox === 'danger-full-access' ? { type: 'dangerFullAccess' } : policy;
+  return { choice, approvalPolicy, approvalsReviewer, sandboxPolicy, runPolicy };
+}
+
+export type CodexTurnPermission = NonNullable<ReturnType<typeof verifyCodexPolicy>>;

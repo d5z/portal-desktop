@@ -1,6 +1,6 @@
 # Portal、事项与成果的存储规则
 
-**查进度和验收读事项主账本，改文件去执行目录，核对交付版本读归档快照。** 三者通过任务 ID、执行 ID 和成果 ID 关联。单独复制工作目录无法恢复事项列表。
+**查进度和验收读事项主账本，项目修改保存在工作目录，新报告可保存在本轮交付目录，核对交付版本读归档快照。** 这些记录通过任务 ID、执行 ID 和成果 ID 关联。单独复制工作目录无法恢复事项列表。
 
 ## 先定位目录
 
@@ -32,6 +32,7 @@
 | `work-projects/<B>.json` | [WorkProjects](../desktop/main/work/projects.ts) 登记项目、绑定目录和项目规则 | 结合主账本里的移除标记、显示名称和导入信息生成列表 |
 | `work-projects/imports/<B>.json` | [WorkImports](../desktop/main/work/imports.ts) 保存纳入显示的项目和会话 ID | 不复制外部项目内容，导入本身也不授予文件访问权限 |
 | `work-projects/workspaces.json` | [Workspaces](../desktop/main/work/workspaces.ts) 按 Being 记录历史根目录 `roots` | 只用于校验已有执行目录。忽略旧版的 `selected` 和 `selectedByOwner` |
+| `work-projects/outputs/<B>/<任务 ID>/<UUID>/` | [主进程](../desktop/main/work/runs/output.ts)按轮分配，保存可编辑的交付原件 | 首次派发、续聊及返工各自分配。按原指令重试失败的执行时沿用原目录。归档重试也使用原目录 |
 | `work-projects/deliveries/<内容 SHA-256>/<文件名>` | [归档器](../desktop/main/work/deliveries.ts) 保存交付时的字节 | 多个版本可能共用同一个快照。不能按单条任务删除目录 |
 | `work-projects/execution/<B>/` | 旧版分配过的执行目录 | 旧记录仍可引用，保留到确认无依赖 |
 | `work-agent-connections.json` | [智能体注册表](../desktop/main/agent-bridge/registry.ts) 保存默认智能体、停用列表、权限和托管更新偏好 | 当前客户端共用。停用默认智能体会清除默认选择。旧版的 `cliFirst` 和 `terminalOptions` 不再生效 |
@@ -49,6 +50,8 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
     ├─ launches[].taskId → runIds[] → 内置或原生执行记录
     ├─ executions[].resultId → results[].id
     │                          ├─ workdir → 本轮工作文件的当前位置
+    │                          ├─ deliveryDirectory → 本轮交付原件目录
+    │                          ├─ deliveryError → 执行完成后归档失败的原因
     │                          ├─ archivedWorkdir → 首次迁移前的位置，用于解析归档中的绝对链接
     │                          └─ files[序号]
     │                              ├─ source → 可编辑的原件
@@ -59,8 +62,12 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
 1. **登记**。任务和创建回执 `creations` 一起提交。相同请求重试复用回执。登记无需提前创建执行目录。
 2. **派发**。[派发器](../desktop/main/work/runs/dispatch.ts) 在实际启动时确定目录。启动回执保存该轮选择，任务的 `executionDirectory` 保留最近确认的目录及来源。排队中的首次执行仍按启动时的设置分配。创建页、编辑器和派发器共用[目录选择规则](../desktop/shared/work/domain.ts)。独立任务已有执行目录时，再归入带文件夹的项目只改变归类，重跑继续使用原目录。独立会话及续发用 `runRequests` 核对请求，`runRoots` 关联续发轮次与原执行。
 3. **执行**。内置 Portal 在 `S/ledger.json` 记录任务状态，在 `S/task-<taskId>.jsonl` 保存活动。外部执行器由各自适配器读取历史。`pending` 记录待收集的执行，`blockers` 保存待处理问题。执行器返回 `done` 只说明本轮结束。轮末提问保存在 `results[].inputQuestions`。待答复期间，`blockers[].inputRequest` 将这组题目和选项绑定到本次请求 ID。提交成功后清除请求并保留答复记录。未提交的选项只在界面内存中保留。
-4. **交付**。[结果收集](../desktop/main/work/runs/collection.ts) 按本轮目录解析声明文件、链接和单独成行的路径。先确定交付清单，明确声明的文件无法归档时保留阻塞原因，不再从正文找替代文件。单次交付最多 20 项，单文件上限 32 MiB，真实路径须在该轮目录内。超限时列出漏收文件，整轮暂不进入验收。未列出的工作文件仍可能只在执行目录中。结果数量、文件引用数量和独立快照数量通常不同。
+4. **交付**。[结果收集](../desktop/main/work/runs/collection.ts) 先从回复确定交付清单。相对路径按本轮工作目录解析，绝对路径可指向工作目录或本轮交付目录。核对真实路径后保存快照。明确声明的文件无法归档时，保留原回复和 `deliveryError`，不从正文找替代文件。单次交付最多 20 项，单文件上限 32 MiB。超限时列出漏收文件，整轮暂不进入验收。未列出的工作文件仍可能只在执行目录中。结果数量、文件引用数量和独立快照数量通常不同。
 5. **预览与验收**。当前文件优先打开原件。缺失时可选快照。消息、成果、历史和回退预览使用[成果接口](../desktop/main/work/routes/results.ts)按结果 ID 和原清单下标读取快照。归档 Markdown 的链接和行内代码中的文件路径只在同版清单中查找，支持相对路径、绝对路径及已记录的迁移前路径。未归档的本地路径只显示为文本。同名且字节相同的报告可以共用快照，列表按来源区分，点击时仍使用各自在清单中的位置。预览不会派发、验收或标记已读。待验收时补件会沿用执行 ID，另存结果 ID、清单和版本号，原分项判定保留在旧版。验收后新增的任务资料不改变已验收清单。自动审核和下游读取对应版本的归档快照。
+
+归档失败的执行记录保留 `status: done`，任务进入 `delivery_failed`。此时没有新交付版本，也不会自动审核或唤醒下游。用户点「重试归档」时，主进程按原结果、原计划和原路径重新读取文件。成功后给同一执行分配交付版本，进入 `review`。并发重试、旧轮或已取消的请求在提交时会再次核对。旧账本中仅由归档失败产生的阻塞在加载时恢复为归档失败，保留真实提问和原回调回执。
+
+手动添加文件时，桌面端先调用 `artifact-source` 核对工作目录、项目目录、文件真实路径和待验收结果 ID。核对不写入交付物。确认时 `artifacts` 再次解析，来源或交付已变更时要求重新核对。工作目录与项目目录不同时，非交互调用需提供原件的真实绝对路径。待验收时也可用本轮交付目录内文件的绝对路径补件。归入项目不会扩大文件收录范围。
 
 ## 哪些文件跟随切换
 

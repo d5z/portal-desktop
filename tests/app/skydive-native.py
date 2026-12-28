@@ -63,6 +63,9 @@ class NativeSession(unittest.TestCase):
         with self.session(self.control) as bridge:
             panel = bridge.panel
             dialog = panel.settings_window
+            self.assertEqual(panel.windowTitle(), "beingdive")
+            self.assertEqual(panel.quit.accessibleName(), "退出 beingdive")
+            self.assertEqual(dialog.windowTitle(), "beingdive · 连接与权限")
             area = panel.screen().availableGeometry()
             for width, y in ((408, area.top() + 8), (304, area.bottom() - panel.height() - 8)):
                 panel.move(area.right() - panel.width() - 8, y)
@@ -291,7 +294,7 @@ class NativeSession(unittest.TestCase):
                 if condition():
                     return
                 QTest.qWait(10)
-            self.fail("Timed out waiting for Skydive input")
+            self.fail("Timed out waiting for beingdive input")
 
         context = []
         self.listen.side_effect = recognize

@@ -6,6 +6,8 @@
 /work 整理项目里的访谈记录。先整理问题清单，等我验收后，再根据清单写一页摘要。每项结论要能找到原文。先让我看计划。
 ```
 
+从对话输入框的「＋」菜单选择「事项」，会在草稿中插入 `/work`。选择或发送命令时，事项面板保持原来的开合状态。需要查看面板时，点击左侧的「事项」。
+
 `/work` 会给 Being 附上本轮的事项使用说明。直接说清要查哪些任务、要做到哪一步即可，无需填写工具名、参数或任务编号。
 
 | 想做的事 | 可以这样说 |
@@ -25,7 +27,15 @@
 
 新任务和独立会话默认保存在 Portal 工作目录下的 `Work` 子文件夹。要更改默认位置，打开「设置 → Portal → 本机配置 → 工作目录」。选择新目录后可以取消、仅更改目录，或在保存时迁移内容。迁移会复制到空目录，核验后让当前 Being 已复制的独立事项使用新位置，保留原件。已绑定项目、工作树和原执行器会话仍可能需要旧目录。旧版单独设置过的事项目录只供已有任务和会话继续使用。
 
-无需项目文件时，创建任务可选「任务工作目录」，项目只用于归类。创建时在「更多属性」里点「预计工作目录」可预览位置。运行后打开任务的「执行设置」，点目录名可展开完整路径，点行末的复制按钮可直接复制路径。项目和执行会话共用该目录时只显示一行。已运行的独立任务后来归入项目，重跑仍用原任务目录。成果优先打开原件，原件丢失时可以选择归档快照。事项状态和历史版本由客户端单独保管，具体路径见[事项存储规则](work-storage.md)。
+无需项目文件时，创建任务可选「任务工作目录」，项目只用于归类。创建时在「更多属性」里点「预计工作目录」可预览位置。运行后打开任务的「执行设置」，点目录名可展开完整路径，点行末的复制按钮可直接复制路径。项目和执行会话共用该目录时只显示一行。
+
+工作目录用于读写项目。Work 在任务首次执行、重新执行和续聊时分配独立的交付目录，供执行器存放报告、表格等新增成果。执行时可在「执行设置」复制路径，结束后可在「成果」查看本轮目录。文件仍受执行器权限限制。使用 Markdown 绝对路径链接列出该目录里的文件，相对路径仍从工作目录解析。
+
+独立任务首次执行前归入带文件夹的项目，默认使用项目目录。已有执行目录时，归入前会提示续聊和重跑沿用原目录，原文件不会移入项目。
+
+在「添加资料」中输入相对路径时，Work 从显示的工作目录查找文件。点「核对来源」，核对完整路径后再点「确认添加」。若工作目录和项目目录不同，界面会同时显示两个目录。项目中的同名文件不会替代工作目录中的文件。点「取消」可返回编辑，不会归档。HTTPS 链接可以直接添加。
+
+成果优先打开原件，原件丢失时可以选择归档快照。事项状态和历史版本由客户端单独保管，具体路径见[事项存储规则](work-storage.md)。
 
 ## 设置智能体
 
@@ -140,13 +150,18 @@
 
 智能体需要你选择时，任务会显示「待答复」。在任务详情、「待你处理 → 待答复」或聊天任务卡片里，圆形标记表示单选，方形勾选框表示可多选。提供输入区时，点铅笔可以修改或补充答案。选项不会自动发送。
 
+所有执行器都只收到任务要求、你配置的规则、相关资料和你的消息。事项不会附加提问、输出格式或状态标记要求。任务进度跟随执行器的实际状态。执行成功后进入「待验收」，即使最后没有文字回复。失败、中断、操作被拒绝或缺少必交文件时，可以在任务详情中查看原因。执行器的复核报告供验收时参考，报告文字不会自动通过验收或退回任务。
+
+事项只同步执行器主动发出的提问和选项。Codex 在轮次结束后只有明确提供了选项才会弹出答复框。回复正文里的问句、编号列表和旧记录中的文字选项都不会自动弹出答复框。若任务已暂停，可以在任务详情中点「处理阻塞」补充信息。
+
+- **等待审批**。多个智能体同时申请权限时，每个任务都会显示「等待审批」。桌面端依次显示申请，批准或拒绝只影响当前这一条。等待审批期间不会因长时间没有进展而提醒你核查。派发和执行回执到达前，任务阶段会锁定。如需中止执行，请在原会话中停止并等待回执。
 - **执行中提问**。Codex 和 Antigravity 可以在运行中提问。点「提交答复」后答案送回等待中的轮次。多道题逐题提交，全部答完才送给智能体。答复不授予工具权限。
-- **一轮结束后提问**。可以在弹窗里直接选择，或稍后回到任务详情。全部答完后点「答复并继续」，原会话会收到一条包含所有答案的消息，并开始下一轮。
+- **一轮结束后提问**。可以在弹窗里直接选择，或稍后回到任务详情。题目较多时，滚动中间的题目和选项即可，底部操作按钮始终可见。全部答完后点「答复并继续」，原会话会收到一条包含所有答案的消息，并开始下一轮。
 - **让 Being 选**。点一次就请原对话中的 Being 根据任务要求选择并提交。执行中只委托当前一题，轮次结束后则委托整份表单，每题都要有选项。看到「已请 Being 选」表示请求已发送或排队，你仍可以自己答。先提交的有效答案生效。纯文字填写和工具审批继续由你处理。
 
 选中选项时不会启动下一轮。点「稍后处理」可以先收起弹窗，同一 Being 下的事项面板会保留本次未提交的选择。切换 Being 或退出客户端后，请重新核对答案。原会话已经续跑或换了问题时，旧卡片无法再次提交。
 
-下游交付记录会保留派发时使用的前置版本。如果前置任务被重开或换了验收版本，聊天卡片会提示变化，并引导你在事项里复核。重新验收原版后，已提交的下游交付仍留在原任务中。
+下游交付记录会保留派发时使用的前置版本。前置交付同时包含文件和文字时，下游优先收到归档快照路径，再按指令剩余空间附上该版交付说明。如果前置任务被重开或换了验收版本，聊天卡片会提示变化，并引导你在事项里复核。重新验收原版后，已提交的下游交付仍留在原任务中。
 
 任务由对话创建后，点「查看原消息」可定位首次委托。后续修改另有「查看最近补充」。如果无法唯一核对来源，仍可点「打开来源对话」，客户端不会根据任务名猜测消息。
 
@@ -176,27 +191,28 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 - **长任务和上下文压缩。** 事项派发的执行指令上限为 16,000 字节。长材料请放入附件或工作目录，在指令中标明关键文件、行号和验收条件。内置 Pi 会缩短过长的工具输出，并在上下文不足时生成历史摘要。若摘要为空、被截断或生成失败，本次执行会停止并保留原会话。重试前先核对已写入的文件和执行记录。
 - **工作目录。** 首次执行时，项目任务可选项目文件夹、隔离工作树或任务工作目录。无项目或项目未绑定文件夹时，Work 为任务创建独立目录。要处理已有文件，请指定目录或附上文件。内置 Subagent 使用本机 Portal，在设置里检查模型、工具权限和连接状态。如果旧版 Portal 不支持单独设置子代理权限，设置为「每次询问」的内置子代理无法启动、续跑、重试或追加指令。已有任务仍可取消、核对派发状态和发送回执。更新并重启 Portal 后，请在阻塞提示中手动重试。使用 Codex 或 DeepSeek 前，先确认对应执行器已配置。
 - **执行器与模型。** 任务指定的执行器优先于项目默认设置。执行器支持选择模型时，可以在任务中指定模型。手动启动和自动启动使用该执行器时，都会沿用任务指定的模型。交付后的独立审核按审核设置执行。
-- **文件与审批。** 在「每次询问」下，读取工作区内的普通文件无需确认。读取敏感文件、访问工作区外的文件或目录、复制、修改和移动文件时会询问。审批时可核对真实路径和文本变更摘要。等待期间文件内容变化会中止本次修改。批量移动逐项确认，遇到错误停止，前面已完成的项目保留。移到回收站失败时不会改为永久删除。
+- **文件与审批。** 在「每次询问」下，读取工作区内的普通文件无需确认。读取敏感文件、访问工作区外的文件或目录、复制、修改和移动文件时会询问。桌面端的内置执行器在「完全访问」下也可能要求你确认文件写入或命令执行。审批时可核对真实路径和文本变更摘要。等待期间文件内容变化会中止本次修改。批量移动逐项确认，遇到错误停止，前面已完成的项目保留。移到回收站失败时不会改为永久删除。
 - **事项帮助。** 配套新版 Portal 和桌面端后，查看事项工具帮助无需审批。关闭命令执行仍可查询事项，启动、续跑等操作仍受执行开关限制。
 
-- **全局权限与单独设置。** Being 的电脑操作权限决定事项执行的上限。默认跟随 Being，只有支持单独配置的智能体才显示可选策略。单独设置不能越过全局权限和执行开关。「每次询问」下，内置子代理会按需申请，外部执行器可查看已有记录，无法发起新一轮执行。切换权限不会放行正在等待的审批。
-- **查看权限详情。** 在「设置 → 智能体」中展开对应条目，可查看版本和工具提供的默认策略。要核对某次运行的实际审批、沙箱和网络策略，在任务、交付记录、执行会话或对话中的任务小窗展开「权限详情」。只有执行器提供了该轮回执才显示这个入口。
-- **完全访问。** 允许执行的智能体可能直接执行命令、修改工作区外的文件和访问网络。Codex 跟随完全访问时，运行记录显示审批 `never`、沙箱 `danger-full-access`、网络开启。无法核实策略时不会提交。若单独选择「按需询问」，Codex 和 DeepSeek 使用只读沙箱，越界操作需用户审批。Codex 的「帮我批准」由 Codex 自行审核额外权限，DeepSeek 的「工作区写入」允许直接修改项目文件。Antigravity 支持原生按需询问。Claude Code 使用原生默认权限，工具仍可能拒绝操作。Gemini CLI 使用自动批准模式，开始前请核对工作目录。
+- **全局权限与单独设置。** 全新配置默认使用「完全访问」，智能体默认跟随 Being。旧版已保存的连接即使缺少权限字段，也会沿用原有的「每次询问」。已保存的权限、单独限制和停用状态会保留。在「设置 → 智能体」中可以修改全局权限，也可以为支持单独设置的智能体选择更严格的权限。单独设置不能越过全局权限和执行开关。「每次询问」下，内置子代理会按需申请，外部执行器可查看已有记录，无法发起新一轮执行。从主对话普通沙箱命令或跟随 Portal 的本机操作卡切换到「完全访问」时，保存成功会允许本次操作。其他排队的审批仍需逐一处理。
+- **完全访问。** 允许执行的智能体可能直接执行命令、修改工作区外的文件和访问网络。Codex 会在提交前核实权限。若单独选择「按需询问」，Codex 和 DeepSeek 使用只读沙箱，越界操作需用户审批。选择「帮我批准」时，Codex 沿用本机工作区的联网设置并自行审核额外权限。DeepSeek 的「工作区写入」允许直接修改项目文件。Antigravity 支持原生按需询问。Claude Code 和 Gemini CLI 默认无需逐项批准。开始前请核对工作目录。
+
+- **并行任务的审批。** 核对窗口里的智能体、任务名和文件路径，再点「允许这一次」。可以展开「查看完整参数」核对文件变更或命令。每次批准只对当前请求生效，其他任务仍需分别处理。Antigravity 的「按需询问」遵循本机 CLI 的规则，部分操作可能直接执行。若 CLI 无法确认权限模式，本轮不会启动。
 - **任务分工。** 无依赖的步骤可以并行。为并行任务指定不同的输出文件。选择「创建并开工」后，标有「等待前置」的任务会在前置交付验收通过后自动启动。点开任务，再点「查看前置任务」即可检查交付。在任务的「执行设置 → 自动启动 → 前置任务」中勾选同项目任务，点击「保存前置任务」即可单独保存。一个任务可以同时为多项工作提供交付，父子层级和项目进度不受影响。新保存的前置关系在移除自动启动规则后依然有效，取消勾选并保存才能解除。旧版单任务和全部子任务规则仍按原条件执行。
 - **在对话里追问。** 可以问 Being「上次那几件事怎么样了」。查询覆盖当前对话中的待办、排队、执行、等待前置和待验收任务。遇到「核对原派发」时，先查原请求是否已被接收。需要补充要求时，引用具体任务。通过对话更新后，任务详情保留最初来源，并可跳到最近一条已关联的补充消息。
 - **进度。** 点击事项小窗打开任务进度。小窗默认在对话右上角，可以拖动，或在获得焦点后用方向键移动。同一客户端的所有会话共用最后一次设置的位置，重启后也会保留。在「事项」中可切换列表和看板。点开任务查看要求、执行记录、产物和来源对话。执行会话里可以查看工具调用及追加指令。
 - **展开和收起分组。** 在「全部任务」或项目任务列表中，点分组名前的箭头，或将焦点移到箭头上按回车。开启系统的「减少动态效果」后，分组会立即展开或收起。
 - **查看成果。** 全部成果和项目成果都可以切换列表或缩略图。列表会随窗口宽度调整列宽，缩略图会自动增减每行数量。同名文件可按来源、版本号和结果时间区分。缩略图视图中，点图标、标题或下方的来源都可打开预览。点标题下的「待验收」可直接查看该轮交付。打开交付记录不会启动执行。加载较早的记录后，新结果到达时，已加载的记录仍可查看。切换 Being 后只展示该 Being 的记录。
-- **打开交付文件。** 当前交付的预览和「打开所在文件夹」优先指向项目原件，所以 HTML 可以加载同级 `assets/` 里的图片。原件可能已有修改。原件缺失时，确认「使用快照」才会打开归档，取消后保持原状。要核对交付当时的内容，在成果的文件菜单选「预览归档快照」。历史版本、版本对比和「另存此版到项目」都使用归档，快照可能缺少同目录资源。
-- **核对缺件。** 交付文件缺失、无法读取或超限时，在「待你处理」的「已阻塞」中查看原因，补齐后让执行器重新提交完整清单。每次最多 20 个文件，每个文件最多 32 MiB。任务明确写了「必须交 A/report.txt」时，只返回完成说明无法进入验收。纯文字任务仍可直接交付正文。
+- **打开交付文件。** 当前交付的预览和「打开所在文件夹」优先指向本轮交付目录或工作目录中的原件，所以 HTML 可以加载同级 `assets/` 里的图片。原件可能已有修改。原件缺失时，确认「使用快照」才会打开归档，取消后保持原状。要核对交付当时的内容，在成果的文件菜单选「预览归档快照」。历史版本、版本对比和「另存此版到原件目录」都使用归档，快照可能缺少同目录资源。
+- **核对缺件。** 执行完成后，文件缺失、无法读取或超限时，任务显示「交付归档失败」。在「成果」查看具体原因。原路径的文件恢复后点「重试归档」，成功后同一轮进入待验收。重试不重跑任务，已发送的完成通知不会重发。若原链接越界、清单有误或漏报必交文件，请通过返工提供正确的清单。每次最多 20 个文件，每个文件最多 32 MiB。任务明确写了「必须交 A/report.txt」时，只返回完成说明无法进入验收。纯文字任务仍可直接交付正文。
 - **补交文件。** 待验收时补交新文件或更新同一路径的内容会生成新版，请按新版重新核对。验收后添加的任务资料不会进入原版。要让下游使用补件，请重新交付并验收新版。自动审核和下游使用同一版的归档快照。
 - **执行受阻。** 在弹窗里点「让 Being 排查阻塞」，任务、受阻原因和已填备注会加入对话草稿。检查内容后再发送。打开草稿不会重试或放弃任务。
 - **待你处理。** 按待答复、待验收、已阻塞或已暂缓筛选。当前分类为空且仍有待办时，点「查看全部待处理事项」返回队列。待验收摘要只有文件路径时，点文件名可展开完整路径，点「查看交付」核对内容。自动审核期间可以查看进度，遇到问题或审核失败时仍会提醒你。
-- **答复。** 智能体提问和进度汇报都只生成执行记录，已有交付版本保持不变。若问题由 Being 提出，答复后可分别核对是否已通知 Being、原会话是否已续跑。需要和 Being 讨论时，先检查插入对话的草稿，再发送。
+- **答复。** 等待答复时，已有交付版本保持不变。若问题由 Being 提出，答复后可分别核对是否已通知 Being、原会话是否已续跑。需要和 Being 讨论时，先检查插入对话的草稿，再发送。
 
 ### 并行执行和待核查
 
-- **并行协作**里，子任务只报告进度、请求输入或没有最终回复时，整组仍有任务待处理。还有成员运行时会同时显示执行中。续跑后点成员可打开对应轮次。全部执行完成后，父任务和各项交付仍需按各自的规则验收。
+- **并行协作**里，子任务等待答复或执行受阻时，整组仍有任务待处理。还有成员运行时会同时显示执行中。续跑后点成员可打开对应轮次。全部执行完成后，父任务和各项交付仍需按各自的规则验收。
 - **待你处理 → 待核查**会列出派发未确认、前置已取消、执行失联或长时间无进展的任务。先打开相应记录核实。前置被取消后，可以重开前置任务、调整依赖或取消后续。系统不会把取消视为验收通过。
 - **运行中的等待**按当前轮次判断。支持的智能体报告等待输入或审批后，事项会显示对应原因。轮次或它明确等待的子任务连续 15 分钟没有新进展时，系统只提示核查。静默期间任务仍可完成。无关聊天和同一会话其他轮次的活动不会解除原提醒。
 - **原生问题**需要智能体通过受支持的接口提问。Codex 或 Antigravity 连接有效时，答复会发回原请求。同一请求有多题时，全部答完再提交。暂缓不会代替答复。请求已撤回或连接关闭时，请查看原会话，确认后续接。审批仍需在原审批窗口处理。
@@ -212,6 +228,8 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 ### 内置执行器停止后如何处理
 
 在任务详情查看最后一次工具调用、已写入的文件和回执。已经完成的写入不会因为任务中断而回滚。需要继续时，在原会话说明哪些步骤已经完成、哪些操作不能重复。
+
+Antigravity 和 Gemini CLI 在客户端退出时终止的轮次会标记为中断。主动点击「停止本轮运行」并确认后，记录为取消。重试后请答复新一轮的问题，旧问题的答复不会自动提交。
 
 | 现象 | 处理方式 |
 | --- | --- |
@@ -247,14 +265,26 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 
 **Settings → Agents** lists the agents that support Work tasks and chats. These include the built-in Subagent, Codex, Claude Code, DeepSeek Harness desktop, Antigravity CLI and Gemini CLI. You can also open this page from **Work → + → Agents**.
 
+For parallel work, check the agent, task and target path before approving a tool. A one-time approval applies only to that request. Antigravity uses local CLI rules to decide when to ask. Work stops before dispatch if the CLI cannot confirm the requested mode.
+
 Select an agent to install, sign in or connect. Complete sign-in in the terminal or browser that opens, then return to Settings to check the status. Use `/auth` in Gemini CLI to switch accounts. For DeepSeek Harness, sign in to the desktop app, configure the local connection and restart that app.
 
 - **Default agent** puts your selection first in the create menu and preselects it for **Run history actions → New run session** when available. Settings retains your choice if the agent becomes unavailable. Choose **Automatic** to clear it. Existing sessions, drafts, explicit selections and task or project assignments stay unchanged.
 - **New sessions** start under **+ → Chat with an agent**. New sessions and tasks only offer agents that can run now. If none are available, check sign-in, permissions and execution switches in **Work → + → Agents**. You can still import supported history from agents marked **Sync only**.
-- **Permissions** also changes Being’s computer access. Use **Agent permissions** on a supported agent to restrict it individually. Under **Ask every time**, you can review existing external sessions. Starting or continuing an external Work run requires **Full access** and execution enabled.
+- **Permissions** controls computer access for Being and its agents. The default is **Full access**, which allows commands, network access and file changes outside the workspace. Saved restrictions and disabled agents are preserved. Use **Agent permissions** to restrict an individual agent when supported. Under **Ask every time**, you can review existing external sessions. Starting or continuing an external Work run requires **Full access** and execution enabled. Codex automatic review uses the network setting of the local Codex workspace.
 - **Disabling** an external agent prevents new launches from the client and clears its default selection. Your history stays available. Cancel an active run in its session.
 - **Program path → Choose file** lets you select an executable. Windows requires a local `.exe`. **Choose only a trusted program.** The client runs it to verify its version and checks the protocol for Codex and Antigravity. Cancellation or a failed check preserves the previous choice. If the file moves, select it again, choose **Restore default command**, or switch to a managed copy.
 - **Agent updates** are manual by default. Update preferences appear when you use a managed copy and stay visible when notifications or automatic updates are on. The client automatically updates only idle, enabled managed agents. Starting sign-in pauses automatic updates for that agent until the client restarts. A managed copy leaves the system installation and `PATH` intact.
+
+### Working folders and task materials
+
+If you assign a standalone task to a project before its first run, it uses the project folder by default. If the task has already run, Work shows its original folder before you save the assignment. Follow-ups and reruns keep using that folder. Files stay in place.
+
+Work assigns a separate delivery folder for new task runs and follow-ups. Use absolute Markdown links for files in this folder. You can still deliver project files from the working folder. The executor keeps its existing permissions.
+
+If the run finishes but archiving fails, open **Results**, restore the files at their original paths, and choose **Retry archiving**. Work keeps the same result ID and sends the delivery to review only after archiving succeeds. Ask for a revision when the file list or paths need to change.
+
+In **Add materials**, relative paths start in the working folder. When the project folder differs, Work shows both folders. Choose **Check source** and verify the full path, especially if both folders contain a file with the same name. **Confirm and add** saves the file reference. **Cancel** returns to editing without archiving anything. HTTPS links can be added directly.
 
 ### Sync local projects and sessions
 

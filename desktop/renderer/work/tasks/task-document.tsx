@@ -507,6 +507,7 @@ export function WorkTaskAdd({
       <WorkPopover
         id={panelId}
         label={t('addToTask')}
+        width={addingMaterials ? 400 : undefined}
         onOpenChange={(visible) => {
           setOpen(visible);
           if (!visible) setAddingMaterials(false);
@@ -515,6 +516,7 @@ export function WorkTaskAdd({
         {open &&
           (addingMaterials ? (
             <WorkMaterialEditor
+              key={work.endpoint + ':' + item.id}
               item={item}
               work={work}
               close={close}
