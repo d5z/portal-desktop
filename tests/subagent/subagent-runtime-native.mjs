@@ -64,6 +64,8 @@ const compactionOnly=process.argv.includes('--compaction-only');
 const computerOnly=process.argv.includes('--computer-only');
 let compactionModel;
 const budgetOnly=process.argv.includes('--budget-only');
+const executionPolicyOnly=process.argv.includes('--execution-policy-only');
+const fullSuite=!defaultWorkDirectoryOnly&&!budgetOnly&&!compactionOnly&&!computerOnly&&!executionPolicyOnly;
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
 const sourceRuntime=process.env.PORTAL_SUBAGENT_RUNTIME||path.join(path.dirname(binary),'portal-runtime');
 const runtimeManifest=JSON.parse(await readFile(path.join(sourceRuntime,'runtime.json'),'utf8'));
@@ -646,6 +648,57 @@ const spawnCase=async(name,budget={},overrides={},scene)=>call('portal_subagent_
 const finish=async(task,ms=40000)=>until(async()=>{const s=await call('portal_subagent_status',{task_id:task.task_id});return s.status==='running'?false:s;},ms);
 const waitTasks=(task_ids,timeout_ms,scene)=>call('portal_subagent_wait',{task_ids,timeout_ms},scene);
 async function run(name,status='done',budget){const task=await spawnCase(name,budget);const result=await finish(task);assert.equal(result.status,status,JSON.stringify(result));const log=await call('portal_subagent_log',{task_id:task.task_id});report.cases.push({name,mode:permissionMode,status:result.status,turns:result.turns,log:JSON.stringify(log).slice(-3000)});console.log('PASS',name,result.status,permissionMode);return result;}
+async function runExecutionPolicyCases(){
+ assert.equal(permissionMode,'full-access');
+ const original=await readFile(registration);
+ const executorSettings=path.join(root,'work-agent-connections.json');
+ const outside=path.join(root,'pi-external');
+ await mkdir(outside);
+ await writeFile(path.join(outside,'probe.txt'),'PI_EXTERNAL_OK');
+ const command=script(windows?'Get-Content -Raw probe.txt':'cat probe.txt',{workdir:outside});
+ const queries=[],prompts=[];
+ let supervised=false;
+ const approval=new ToolApproval(()=>permissionMode,async ({taskId,tool,livePermissionMode})=>{
+  prompts.push({taskId,tool,livePermissionMode});
+  return true;
+ },()=>true,()=>supervised);
+ const desktop=new ClientCommandServer(registration,()=>desktopEndpoint,{
+  'security-mode':async ({args})=>{
+   queries.push(args);
+   return JSON.stringify(approval.executionPolicy(args));
+  },
+  'security-approve':(request,signal)=>approval.request(request,signal),
+  'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
+ });
+ try{
+  await desktop.start();
+  for(const internal of ['follow','supervised']){
+   supervised=internal==='supervised';
+   await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal}}));
+   const name=supervised?'execSupervised':'execFollow';
+   steps[name]=[['portal_exec',command]];
+   const {task_id}=await run(name);
+   const events=await readFile(path.join(root,'state',`task-${task_id}.jsonl`),'utf8');
+   const results=events.trim().split('\n').map(JSON.parse).filter(e=>e.kind==='tool-result'&&e.name==='portal_exec');
+   assert.equal(results.length,1);
+   const [result]=results;
+   assert.equal(result.failed,supervised,result.output);
+   if(supervised){
+    // A one-shot approval must not let a supervised task start in a sibling directory.
+    assert.deepEqual(prompts,[{taskId:task_id,tool:'portal_exec',livePermissionMode:false}]);
+    assert.match(result.output,/Sandbox workdir must be inside the workspace|OS sandbox is not available/);
+   }else{
+    assert.deepEqual(queries,[task_id]);
+    assert.deepEqual(prompts,[]);
+    assert.match(result.output,/PI_EXTERNAL_OK/);
+   }
+  }
+ }finally{
+  await desktop.close();
+  await writeFile(registration,original,{mode:0o600});
+  await rm(executorSettings,{force:true});
+ }
+}
 async function readFinal(taskId,limit,callbackStatus){
  const pages=[];
  let offset=0;
@@ -1119,7 +1172,8 @@ try{
  const tools=await rpc('tools/list',{});assert(tools.tools.some(t=>t.name==='portal_subagent_spawn'));
  assert(!tools.tools.some(t=>t.name==='portal_subagent_wait'), 'callback-connected desktop chats dispatch asynchronously');
  const status=await call('portal_subagent_status');assert(status.command_resolved);assert(!JSON.stringify(status).includes('fixture-model-key'));
- if (computerOnly || (!defaultWorkDirectoryOnly && !budgetOnly && !compactionOnly)) {
+ if (executionPolicyOnly || fullSuite) await runExecutionPolicyCases();
+ if (computerOnly || fullSuite) {
   await runComputerCases({
    ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval,
    registration,endpoint:desktopEndpoint,
@@ -1127,7 +1181,7 @@ try{
   });
   if (!computerOnly) await start();
  }
- if (!computerOnly) {
+ if (!computerOnly && !executionPolicyOnly) {
  if (defaultWorkDirectoryOnly) {
  await runDefaultWorkDirectoryCases();
  } else if (budgetOnly) {

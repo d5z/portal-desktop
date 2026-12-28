@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { mkdtemp, mkdir, readFile, writeFile, copyFile, access, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, copyFile, link, access, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import os from 'node:os';
@@ -19,6 +19,7 @@ const binary = path.resolve(process.env.PORTAL_SANDBOX_BINARY || `resources/hear
 const registration = path.join(temporary, 'client.json');
 const config = path.join(temporary, 'portal.toml');
 const approvals = [], pending = new Map();
+let policy;
 let allow = false, child, relay, sequence = 0, generation = 0, diagnostics = '';
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json');
@@ -26,6 +27,11 @@ const server = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer isolated-permission-fixture');
     let text = ''; for await (const chunk of request) text += chunk;
     const value = JSON.parse(text);
+    if (value.verb === 'security-mode') {
+      assert.equal(value.args, '');
+      response.end(JSON.stringify({text: JSON.stringify(policy)}));
+      return;
+    }
     assert.equal(value.verb, 'security-approve');
     assert.equal(value.sceneId, 'native-scene');
     approvals.push(JSON.parse(value.args));
@@ -49,7 +55,8 @@ sockets.on('connection', socket => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
-await writeFile(registration, JSON.stringify({port,token:'isolated-permission-fixture'}));
+const client = {port,token:'isolated-permission-fixture'};
+await writeFile(registration, JSON.stringify(client));
 const exists = file => access(file).then(()=>true,()=>false);
 async function stop() {
   if (!child || child.exitCode !== null) return;
@@ -281,7 +288,7 @@ console.log('PROJECT_PATH_OK');`);
   await start('auto-review'); allow = false;
   failed(await call('portal_file_write',{path:outside,content:'no automatic write'}));
   await start('full-access');
-  // The desktop transport still reviews resource access under full access.
+  // A legacy desktop cannot authorize host execution with a one-shot approval.
   const beforeFull = approvals.length;
   failed(await call('portal_file_write',{path:outside,content:'denied full file write'}));
   assert.equal(await readFile(outside,'utf8'),'approved edit');
@@ -300,6 +307,52 @@ console.log('PROJECT_PATH_OK');`);
     'portal_file_write','portal_exec',
   ]);
   assert.doesNotMatch(diagnostics,/Sandbox ACL cleanup failed/);
+  // The same Portal must recheck the desktop policy for each command and stdin write.
+  await writeFile(registration, JSON.stringify({...client,permissionProtocol:1}));
+  const beforeHost = approvals.length;
+  policy = {fullAccess:true,allowExec:true};
+  ok(await call('portal_exec',externalCommand));
+  assert.equal(await readFile(outside,'utf8'),'host write');
+  // A dependency installed as a hard link needs the live file policy even inside the workspace.
+  const dependency = path.join(workspace,'linked-package');
+  await mkdir(dependency);
+  const linkedFile = path.join(dependency,'module.txt');
+  await link(outside,linkedFile);
+  const linkedRead = await call('portal_file_read',{path:linkedFile}); ok(linkedRead);
+  assert.equal(linkedRead.result.content[0].text,'host write');
+  const linkedSearch = await call('portal_search',{path:dependency,pattern:'host write'}); ok(linkedSearch);
+  assert.deepEqual(JSON.parse(linkedSearch.result.content[0].text).map(row=>row.text),['host write']);
+  const host = await call('portal_exec',{...shellArgs('node -e "process.stdin.resume()"'),background:true});
+  ok(host);
+  const session_id = JSON.parse(host.result.content[0].text).session_id;
+  const input = {action:'write',session_id,data:'input\n'};
+  ok(await call('portal_process',input));
+  policy = {fullAccess:false,allowExec:true};
+  const restrictedRead = await call('portal_file_read',{path:linkedFile}); failed(restrictedRead);
+  assert.match(JSON.stringify(restrictedRead),/Hard-linked files require full access/);
+  await rm(linkedFile);
+  const revoked = await call('portal_process',input); failed(revoked);
+  assert.match(JSON.stringify(revoked),/Full access is required/);
+  ok(await call('portal_process',{action:'kill',session_id}));
+  policy = {fullAccess:true,allowExec:false};
+  failed(await call('portal_exec',externalCommand));
+  policy = {fullAccess:true};
+  const invalid = await call('portal_status',{}); ok(invalid);
+  assert.equal(JSON.parse(invalid.result.content[0].text).authorization.permission_mode,'Supervised');
+  assert.equal(approvals.length,beforeHost);
+  policy = {fullAccess:true,allowExec:true};
+  const settingsFile = path.join(temporary,'connection.json');
+  await writeFile(settingsFile,'original');
+  const protectedWrite = await call('portal_file_write',{path:settingsFile,content:'changed'});
+  failed(protectedWrite);
+  assert.match(JSON.stringify(protectedWrite),/Change Desktop permissions through the Desktop settings/);
+  assert.equal(await readFile(settingsFile,'utf8'),'original');
+  await link(outside,linkedFile);
+  ok(await call('portal_file_edit',{path:linkedFile,old_text:'host write',new_text:'local edit'}));
+  assert.equal(await readFile(linkedFile,'utf8'),'local edit');
+  assert.equal(await readFile(outside,'utf8'),'host write');
+  await writeFile(registration, JSON.stringify(client));
+  console.log('Live desktop policy: host execution, hard links, settings protection, stdin revocation, disabled commands and invalid replies passed.');
   // Desktop's background engine has no sidecar; the runtime lives elsewhere.
   // In particular, the Windows sandbox launcher must retain this explicit path.
   const serviceDirectory=path.join(temporary,'portal-service');await mkdir(serviceDirectory);

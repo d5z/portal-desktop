@@ -31,6 +31,12 @@ function escapeControls(detail: string) {
     c === '\n' || c === '\t' ? c : '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
   );
 }
+function checkedTaskId(taskId: unknown) {
+  if (taskId == null) return undefined;
+  if (typeof taskId !== 'string' || !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))
+    throw new Error(t('invalidToolApprovalRequest'));
+  return taskId;
+}
 /** Keep explicit decisions scoped to the displayed call. */
 export class ToolApproval {
   constructor(
@@ -39,6 +45,14 @@ export class ToolApproval {
     private canExecute: () => boolean = () => true,
     private superviseTask: () => boolean = () => false,
   ) {}
+
+  executionPolicy(task: string) {
+    const taskId = checkedTaskId(task || undefined);
+    return {
+      fullAccess: this.fullAccess(this.followsPortal(taskId)),
+      allowExec: this.canExecute(),
+    };
+  }
 
   async request(request: ClientCommandRequest, signal: AbortSignal): Promise<string> {
     if (signal.aborted) throw new Error(t('approvalCancelled'));
@@ -60,12 +74,9 @@ export class ToolApproval {
     const processInput = value.tool === 'portal_process' && value.arguments.action === 'write';
     const executes = command !== undefined || processInput;
     if (executes && !this.canExecute()) throw new Error(t('executionDisabled'));
-    const taskId = value.taskId ?? value.managedTask ?? undefined;
-    if (
-      taskId !== undefined &&
-      (typeof taskId !== 'string' || !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))
-    )
-      throw new Error(t('invalidToolApprovalRequest'));
+    const taskId = checkedTaskId(value.taskId ?? value.managedTask);
+    // Display limits apply only to a human review, never to an automatic decision.
+    if (this.fullAccess(this.followsPortal(taskId))) return 'allow-once';
     const detail = JSON.stringify(
       {
         tool: value.tool,

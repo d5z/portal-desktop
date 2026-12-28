@@ -48,6 +48,7 @@ function validCall(call: CapabilityCall): boolean {
 }
 
 const privateLimits = {
+  'security-mode': 164,
   'security-approve': 16000,
   'file-trash': 16000,
   'home-web': 32000,
@@ -198,6 +199,7 @@ export class ClientCommandServer {
         JSON.stringify({
           port: address.port,
           token: this.token,
+          permissionProtocol: this.host['security-mode'] ? 1 : undefined,
           capabilityProtocol: this.runtime ? 2 : undefined,
           computerProtocol: this.runtime?.has('computer') ? 1 : undefined,
         }),

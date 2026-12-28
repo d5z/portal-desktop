@@ -99,7 +99,7 @@ it('validates Desktop operations, retains user command routing and fences an ABA
       method:'POST',headers:{authorization:'Bearer '+token},
       body:JSON.stringify({endpoint:'fixture',sceneId:'actual',verb:'capability',call:{capability:'work',allowExec:false,supervised:true,...call}})
     }).then(r=>r.json());
-    for (const capability of ['security-approve','file-trash','home-web','workdir-check','constructor','__proto__']) {
+    for (const capability of ['security-approve','security-mode','file-trash','home-web','workdir-check','constructor','__proto__']) {
       expect((await post({capability})).error).toBeTruthy();
     }
     for (const spoof of [{caller:'heart'}, {generation:2}, {sceneId:'fake'}, {effect:'read'}, {legacy:'cli task list'}]) {

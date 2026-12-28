@@ -15,7 +15,6 @@ import {
   requestFloatingComposer,
   showComposerChat,
 } from './floating-composer';
-import { permissionMode } from '../../shared/security';
 import { WorkNetwork } from '../work/network';
 import { subagentModelGroups } from '../work/model-selection';
 import type { AgentAdapter } from '../agent-bridge/types';
@@ -437,8 +436,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       .loadSettings()
       .catch((error) => errorLog.report('work-agent-connections', error));
     for (const adapter of adapters) {
-      adapter.permissionMode = () => permissionMode(store.settings.permissionMode);
-      adapter.allowExec = () => store.settings.allowExec;
+      adapter.permissionMode = () => store.effectivePermissions.permissionMode;
+      adapter.allowExec = () => store.effectivePermissions.allowExec;
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
     workNetwork.bridge = agentBridge;

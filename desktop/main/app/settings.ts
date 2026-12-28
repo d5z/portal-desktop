@@ -34,6 +34,7 @@ interface Stored {
   pendingKitBinary?: string;
   credential: string;
 }
+type ToolPermissions = Required<Pick<Settings, 'permissionMode' | 'allowExec'>>;
 
 async function readHomeConfig(file: string, endpoint: string) {
   const bytes = await readFile(file).catch((error: NodeJS.ErrnoException) => {
@@ -61,6 +62,13 @@ const defaultWorkspace = () => path.join(os.homedir(), 'portal-desktop Workspace
 
 export class SettingsStore {
   private storedConnection: Connection | null = null;
+  private committedPermissions?: ToolPermissions;
+  // Portal can request approval while the controller is validating candidate settings.
+  get effectivePermissions(): Readonly<ToolPermissions> {
+    return this.connection && this.committedPermissions
+      ? this.committedPermissions
+      : { permissionMode: 'supervised', allowExec: false };
+  }
   private allowed = true;
   onConnectionInvalidated?: () => void;
   get connectionAllowed() {
@@ -72,10 +80,10 @@ export class SettingsStore {
     if (!value) this.onConnectionInvalidated?.();
   }
   private published?: { settings: Settings; root: string };
-  stageWorkspace() {
+  stageSettings() {
     this.published = { settings: this.snapshotSettings, root: this.workspaceRoot };
   }
-  endWorkspaceChange() {
+  endSettingsChange() {
     this.published = undefined;
   }
   private pendingWorkspace?: WorkspaceChange;
@@ -107,9 +115,12 @@ export class SettingsStore {
         previous.being !== value.being ||
         previous.homeAccountId !== value.homeAccountId ||
         previous.authMode !== value.authMode ||
-        previous.token !== value.token)
-    )
+        previous.token !== value.token ||
+        previous.relaySecret !== value.relaySecret)
+    ) {
+      this.committedPermissions = undefined;
       this.onConnectionInvalidated?.();
+    }
   }
   get snapshotSettings(): Settings {
     if (this.published) return { ...this.published.settings };
@@ -202,10 +213,11 @@ export class SettingsStore {
       : parseConnection(secrets.link);
     if (!connection) throw new Error(t('couldntReadTheSavedBeingConnection'));
     if (!connection.homeAccountId) connection.relaySecret = secrets.relaySecret || connection.token;
+    const mode = permissionMode(saved.settings.permissionMode);
     const settings: Settings = {
       ...this.settings,
       ...saved.settings,
-      permissionMode: permissionMode(saved.settings.permissionMode),
+      permissionMode: mode,
       portalConfigPath: saved.settings.portalConfigPath,
       portalBinary: this.binary,
       endpoint: connection.endpoint,
@@ -258,6 +270,7 @@ export class SettingsStore {
     this.connection = connection;
     this.directLoom = secrets.directLoom === true;
     this.settings = settings;
+    this.committedPermissions = { permissionMode: mode, allowExec: settings.allowExec };
     // Startup saves the current binary even when a Kit could not be migrated.
     const previous = saved.pendingKitBinary ?? saved.settings.portalBinary;
     this.previousPortalBinary =
@@ -411,7 +424,8 @@ export class SettingsStore {
       .toString('base64');
     // Nested Portal startup saves may update the candidate only. The controller
     // supplies the verified connection explicitly at commit or rollback.
-    if (persist && (!this.published || candidate)) {
+    const commit = persist && (!this.published || candidate !== undefined);
+    if (commit) {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       const temporary = path.join(this.directory, 'connection.json.tmp');
       const fullAccessProof =
@@ -437,6 +451,7 @@ export class SettingsStore {
     }
     this.connection = connection;
     this.settings = next;
+    if (commit) this.committedPermissions = { permissionMode: mode, allowExec: next.allowExec };
   }
   resolveConnection(input: Pick<SaveSettings, 'connectionLink'>): Connection {
     if (!this.connectionAllowed) throw new Error(t('signInToTheHomeAccount'));

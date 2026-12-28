@@ -6,7 +6,9 @@ it('requires an engine that can expose computer use alongside the existing deskt
   expect(() => assertDesktopProtocols({ capabilityProtocol: 1, computerProtocol: 1 })).toThrow();
   if (process.platform === 'darwin')
     expect(() => assertDesktopProtocols({ capabilityProtocol: 2, computerProtocol: 1 })).toThrow('computer protocol');
-  expect(() => assertDesktopProtocols({ capabilityProtocol: 2, computerProtocol: 1, nativeComputerProtocol: 1 })).not.toThrow();
+  const compatible = { capabilityProtocol: 2, computerProtocol: 1, nativeComputerProtocol: 1 };
+  expect(() => assertDesktopProtocols(compatible)).toThrow('permission protocol');
+  expect(() => assertDesktopProtocols({ ...compatible, permissionProtocol: 1 })).not.toThrow();
 });
 
 it('requires both permission modes on the actual permission flag', () => {

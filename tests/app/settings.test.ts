@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
@@ -36,6 +36,7 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     const reopened = new SettingsStore(dir, storage, process.execPath); await reopened.load();
     expect(reopened.settings.workspace).toBe(alias);
     expect(reopened.settings.permissionMode).toBe('full-access');
+    expect(reopened.effectivePermissions).toEqual({ permissionMode: 'full-access', allowExec: true });
     expect(reopened.workspaceRoot).toBe(target);
     expect(reopened.connection?.relaySecret).toBe('relay-secret');
     expect(reopened.settings.allowExec).toBe(true);
@@ -52,6 +53,7 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
     const optedOut = new SettingsStore(dir, storage, process.execPath); await optedOut.load();
     expect(optedOut.settings.allowExec).toBe(false);
     expect(optedOut.settings.permissionMode).toBe('supervised');
+    expect(optedOut.effectivePermissions).toEqual({ permissionMode: 'supervised', allowExec: false });
     expect(JSON.parse(await readFile(path.join(dir, 'connection.json'), 'utf8')).fullAccessProof).toBeUndefined();
     expect(optedOut.settings.kitsEnabled).toBe(false);
     expect(parse(portalConfig(optedOut.settings))).toMatchObject({ kits_enabled: false, tools: { exec: false, screenshot: true, custom_tools_enabled: false } });
@@ -68,6 +70,60 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
       expect(migrated.settings.permissionMode).toBe('supervised');
       expect(parse(portalConfig(migrated.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
     }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it('publishes permissions only after the active connection is saved', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-permissions-'));
+  const store = new SettingsStore(dir, {
+    isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value), decryptString: value => value.toString(),
+  }, process.execPath);
+  const restricted = { permissionMode: 'supervised', allowExec: false } as const;
+  const full = { permissionMode: 'full-access', allowExec: true } as const;
+  try {
+    expect(store.effectivePermissions).toEqual(restricted);
+    await store.save({ ...store.settings, ...restricted, workspace: dir, connectionLink: 'https://example.org/alice/?token=fixture' });
+    const connection = store.connection!;
+    const previous = store.settings;
+    await store.save({ ...previous, ...full }, false);
+    expect(store.settings).toMatchObject(full);
+    expect(store.effectivePermissions).toEqual(restricted);
+
+    const temporary = path.join(dir, 'connection.json.tmp');
+    await mkdir(temporary);
+    await expect(store.save(store.settings)).rejects.toThrow();
+    expect(store.effectivePermissions).toEqual(restricted);
+    await rm(temporary, { recursive: true });
+    await store.save(previous, true, connection);
+    expect(store.effectivePermissions).toEqual(restricted);
+
+    store.stageSettings();
+    await store.save({ ...previous, ...full, workspace: path.join(dir, 'new') }, false);
+    await store.save(store.settings);
+    expect(store.effectivePermissions).toEqual(restricted);
+    await store.save(store.settings, true, connection);
+    store.endSettingsChange();
+    expect(store.effectivePermissions).toEqual(full);
+
+    const saved = store.settings;
+    await store.save({ ...saved, ...restricted }, false);
+    expect(store.effectivePermissions).toEqual(full);
+    for (const link of [
+      'https://example.org/bob/?token=fixture',
+      'https://example.org/alice/?token=rotated',
+      'https://example.org/alice/?token=fixture&secret=rotated',
+    ]) {
+      await store.save({ ...saved, connectionLink: link }, false);
+      expect(store.effectivePermissions).toEqual(restricted);
+      await store.save(saved, true, connection);
+      expect(store.effectivePermissions).toEqual(full);
+    }
+    store.connectionAllowed = false;
+    expect(store.effectivePermissions).toEqual(restricted);
+    store.connectionAllowed = true;
+    expect(store.effectivePermissions).toEqual(full);
+    await store.forgetConnection();
+    expect(store.effectivePermissions).toEqual(restricted);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

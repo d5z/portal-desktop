@@ -42,7 +42,7 @@ try {
   const tool = session.agent.state.tools.find(t=>t.name==='portal_file_read');
   const value=await tool.execute('test-id',{path:'notes.txt'},new AbortController().signal);
   assert.equal(value.content[0].text,'broker-result');
-  assert.deepEqual(received,{token:'test-capability',tool:'portal_file_read',arguments:{path:'notes.txt'}});
+  assert.deepEqual(received,{token:'test-capability',callId:'test-id',tool:'portal_file_read',arguments:{path:'notes.txt'}});
   const abort=new AbortController(); abort.abort();
   await assert.rejects(()=>tool.execute('cancelled',{path:'notes.txt'},abort.signal),/cancel/i);
   console.log(`Pi ${version} loaded the Portal extension and verified tool access, forwarding and cancellation.`);

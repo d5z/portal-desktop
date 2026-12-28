@@ -197,7 +197,9 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 ### 工具审批
 
-主进程的 [ToolApproval](../desktop/main/chat/tool-approval.ts) 统一处理 Portal 工具、客户端能力和 Work 的权限请求，参考 [Orca 的权限处理](https://github.com/stablyai/orca/blob/c71bae62ece4f4c04c5196d826f145635b450bbc/src/main/acp/requests/acp-structured-permission-handler.ts#L22-L55)。每次请求都按当前全局权限和执行器的单独限制决定是否询问。工具名和接口不参与授权，也没有单独的免审批名单。跟随全局设置的操作在「完全访问」下直接放行。执行开关、沙箱、系统权限和各操作的执行条件仍然生效。
+主进程的 [ToolApproval](../desktop/main/chat/tool-approval.ts) 统一处理 Portal 工具、客户端能力和 Work 的权限请求，参考 [Orca 的权限处理](https://github.com/stablyai/orca/blob/c71bae62ece4f4c04c5196d826f145635b450bbc/src/main/acp/requests/acp-structured-permission-handler.ts#L22-L55)。每次请求都按当前全局权限和执行器的单独限制决定是否询问。工具名和接口不参与授权，也没有单独的免审批名单。跟随全局设置的操作在「完全访问」下直接放行。执行开关、系统权限和各操作的执行条件仍然生效。
+
+[桌面命令服务](../desktop/main/portal/client-server.ts)用 `permissionProtocol: 1` 声明实时权限查询能力。未启用独立权限库时，Portal 对已认证 Relay 和内置任务的文件操作、命令、后台进程输入及 `portal_status` 通过私有 `security-mode` 读取当前连接已提交的权限和执行开关。任务标识由 Portal 提供。直连配置的复用、连接验证和启动过程中保留已提交的权限，验证失败时回滚。跟随「完全访问」的新命令使用宿主工作目录和网络策略，可访问工作区外目录。「每次询问」下只允许在工作区离线沙箱中执行。单次批准不改变原命令的执行环境。旧客户端、断开连接和未通过验证的回复均不能授予宿主执行权限。文件请求仍按目标和版本核验，由主进程按同一权限自动批准或询问。
 
 [主进程审批队列](../desktop/main/chat/approval-dialogs.ts)只在内存中保留当前连接的待处理请求，按请求 ID 依次答复。从审批卡切换到「完全访问」并成功保存后，只放行当前操作。其他请求继续排队，支持切换权限的请求会获得新的审批 ID。收起弹窗或隐藏窗口不会结束请求。主对话的命令绑定到唯一活动轮次时，轮次结束会撤销该轮的待审批请求，子任务的独立请求继续等待。停止任务、退出或切换连接时取消相应请求，客户端不重放操作。
 
@@ -209,7 +211,7 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 [客户端能力](../desktop/main/capabilities/policy.ts)按操作区分发现、读取、写入、执行和删除。静态目录和帮助不访问用户数据。「每次询问」下，业务读取和普通写入按次申请。Work 将单项删除、处理阻塞和绑定项目目录等请求交给统一审批入口。级联删除、导入和同步等操作需要明确的业务确认，由资源处理器展示一次影响范围。「完全访问」也保留这一步。用户命令和结构化调用都经过同一个能力运行时。连接切换时递增请求代次并取消等待，已提交的写入通过业务回执核对。来源会话由传输元数据指定，旧调用缺失元数据时只能引用已知会话。后台进程按来源会话隔离，Pi 工具桥按任务实例限定可调用的工具。
 
-文件工具在两种模式下都解析实际路径，写入前核对指定的版本或新建条件。「完全访问」下仍可显式传 `expected_sha256`。「每次询问」下，工作区外读取、列目录、搜索和敏感文件读取都需单次授权。文件修改审批绑定目标、版本或新建条件，文本修改展示有限长度的前后对照。符号链接目标变化时重新确认，内容变化时返回 `file_conflict`。系统回收站仅通过桌面主进程处理普通文件，失败保留原件。
+文件工具在两种模式下都解析实际路径，写入前核对指定的版本或新建条件。「完全访问」下仍可显式传 `expected_sha256`。「每次询问」下，工作区外读取、列目录、搜索和敏感文件读取都需单次授权。文件修改审批绑定目标、版本或新建条件，文本修改展示有限长度的前后对照。符号链接目标或内容变化时返回 `file_conflict`，再次操作需重新核对目标。系统回收站仅通过桌面主进程处理普通文件，失败保留原件。
 
 ### 客户端能力运行时
 
@@ -540,7 +542,9 @@ On Unix, [Kit commands](../desktop/main/kits/runtime.ts) use a profile link to t
 
 ### Tool approvals
 
-The main process routes permission requests from Portal tools, client capabilities and Work through [ToolApproval](../desktop/main/chat/tool-approval.ts). See [Orca’s permission handler](https://github.com/stablyai/orca/blob/c71bae62ece4f4c04c5196d826f145635b450bbc/src/main/acp/requests/acp-structured-permission-handler.ts#L22-L55). It checks the current global setting and any stricter executor setting for each request. No tool name or interface has its own approval policy. Full access allows operations that inherit the global setting. Execution switches, sandbox rules, OS permissions and operation-specific checks still apply.
+The main process routes permission requests from Portal tools, client capabilities and Work through [ToolApproval](../desktop/main/chat/tool-approval.ts). See [Orca’s permission handler](https://github.com/stablyai/orca/blob/c71bae62ece4f4c04c5196d826f145635b450bbc/src/main/acp/requests/acp-structured-permission-handler.ts#L22-L55). It checks the current global setting and any stricter executor setting for each request. No tool name or interface has its own approval policy. Full access allows operations that inherit the global setting. Execution switches, OS permissions and operation-specific checks still apply.
+
+The [desktop command server](../desktop/main/portal/client-server.ts) advertises `permissionProtocol: 1`. Without a separate permission store, Portal requests the committed mode and execution switch over the private `security-mode` channel for file operations, commands, background input and `portal_status`. Only authenticated Relay calls and built-in tasks qualify. Portal supplies the task ID. Direct connections keep their saved permissions through configuration reuse, validation and startup. Failed changes roll back. Full access runs new commands with host network and filesystem access, including external directories. Ask every time retains the offline workspace sandbox. A one-shot approval preserves the original command environment. Older clients, disconnections and invalid replies cannot grant host execution. File operations retain target and version checks. Desktop applies the same policy to their approval requests.
 
 Executors pass permission requests through [AgentAdapter](../desktop/main/agent-bridge/types.ts) using `confirmApproval`. Adapters cancel withdrawn calls and verify scope before execution. A run policy records the effective settings. Work uses the same permission check for individual deletions, blocker resolution and project directory registration. Cascading deletions, imports and sync still require explicit confirmation of their scope under Full access.
 

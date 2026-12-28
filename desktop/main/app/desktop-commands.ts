@@ -12,7 +12,6 @@ import { app, powerMonitor, shell, type BrowserWindow } from 'electron';
 import { authorizeCapability } from '../capabilities/policy';
 import { trashFile } from '../chat/file-trash';
 import path from 'node:path';
-import { permissionMode } from '../../shared/security';
 import { type ClientErrorLog } from './error-log';
 import type { Exclusive } from './mutations';
 import { windowPresentation } from './window-presentation';
@@ -91,7 +90,7 @@ export async function createDesktopCommands(options: {
   );
   app.once('before-quit', () => approvalDialogs.cancel('quit'));
   const toolApproval = new ToolApproval(
-    () => permissionMode(store.settings.permissionMode),
+    () => store.effectivePermissions.permissionMode,
     async (input) => {
       const endpoint = store.connection?.endpoint;
       const context =
@@ -123,7 +122,7 @@ export async function createDesktopCommands(options: {
         signal: turn ? AbortSignal.any([input.signal, turn]) : input.signal,
       });
     },
-    () => store.settings.allowExec,
+    () => store.effectivePermissions.allowExec,
     options.superviseTask,
   );
   const driver = computerDriver(nativeResource());
@@ -152,7 +151,7 @@ export async function createDesktopCommands(options: {
       ({ endpoint, sceneId }) =>
         endpoint === store.connection?.endpoint &&
         chatSessions.current(endpoint).scene_id === sceneId,
-      () => store.settings.allowExec,
+      () => store.effectivePermissions.allowExec,
       preview,
       {
         turn: options.computerTurn,
@@ -182,9 +181,10 @@ export async function createDesktopCommands(options: {
           request,
           signal,
           toolApproval,
-          () => permissionMode(store.settings.permissionMode),
+          () => store.effectivePermissions.permissionMode,
           shell.trashItem,
         ),
+      'security-mode': async ({ args }) => JSON.stringify(toolApproval.executionPolicy(args)),
       'security-approve': (request, signal) => toolApproval.request(request, signal),
       'home-web': (request, signal) => options.homeWeb(request.args, signal),
       'workdir-check': ({ endpoint, args }) => options.checkWorkdir(endpoint, args),
@@ -201,11 +201,11 @@ export async function createDesktopCommands(options: {
       ],
       async (context, plan) => {
         const decision = await authorizeCapability(context, plan, toolApproval, {
-          allowExec: store.settings.allowExec,
+          allowExec: store.effectivePermissions.allowExec,
         });
         if (context.endpoint !== store.connection?.endpoint)
           throw new Error(t('connectionChanged'));
-        if (plan.effect === 'execute' && !store.settings.allowExec)
+        if (plan.effect === 'execute' && !store.effectivePermissions.allowExec)
           throw new Error(t('executionDisabled'));
         return decision;
       },

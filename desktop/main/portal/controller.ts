@@ -355,9 +355,7 @@ export async function createPortalController(options: {
       // Stage the candidate in memory while model verification and Portal
       // takeover are still reversible. SettingsStore commits the connection
       // file only after this transaction reaches a successful start.
-      if (changesWorkspace && previousConnection) {
-        store.stageWorkspace();
-      }
+      store.stageSettings();
       await store.save(input, false);
       errorLog.info(
         'portal-settings',
@@ -479,10 +477,8 @@ export async function createPortalController(options: {
         await startClientPortal(replacing, true);
       });
       await publishCurrentPortal();
-      if (changesWorkspace && previousConnection) {
-        if (!started) throw new Error(t('startupPaused'));
-        await commit(connection);
-      }
+      if (!started) throw new Error(t('startupPaused'));
+      await commit(connection);
       errorLog.info(
         'portal-settings',
         JSON.stringify({
@@ -543,7 +539,7 @@ export async function createPortalController(options: {
       }
       throw error;
     } finally {
-      if (changesWorkspace && previousConnection) store.endWorkspaceChange();
+      store.endSettingsChange();
       releaseWork?.();
       if (committedEndpoint) options.workspaceChanged?.(committedEndpoint);
     }

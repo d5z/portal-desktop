@@ -54,11 +54,52 @@ async function createClient(startupNotice?: string) {
       isDestroyed: () => false,
       webContents: { send, isDestroyed: () => false, mainFrame: { isDestroyed: () => false, detached: false } },
     }) as unknown as BrowserWindow,
-    isQuitting: () => false, reusePreviousConfig: async () => {}, connectionChanged: () => {},
+    isQuitting: () => false,
+    reusePreviousConfig: async () => {
+      if (store.connection && store.settings.portalConfigPath) await store.save(store.settings);
+    },
+    connectionChanged: () => {},
     cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
   });
   return { directory, controller, store, portal, background, send, errorLog };
 }
+
+it('keeps direct Portal permissions private through config reuse, verification and startup', async () => {
+  const { directory, store, controller, portal, background } = await createClient();
+  const config = path.join(directory, 'imported.toml');
+  await writeFile(config, '[subagent]\nenabled=false\n');
+  const previous = { permissionMode: 'supervised', allowExec: false } as const;
+  const next = { permissionMode: 'full-access', allowExec: true } as const;
+  await store.save({ ...store.settings, ...previous, workspace: directory, portalConfigPath: config, backgroundEnabled: false });
+  const disk = async () => JSON.parse(await readFile(path.join(directory, 'connection.json'), 'utf8')).settings;
+  const checkPending = async () => {
+    expect(store.settings).toMatchObject(next);
+    expect(store.effectivePermissions).toEqual(previous);
+    expect(await disk()).toMatchObject(previous);
+  };
+  const verify = vi.spyOn(ready, 'verifyBeingConnection').mockImplementation(checkPending);
+  verify.mockImplementationOnce(async () => {
+    await checkPending();
+    throw new Error('connection verification failed');
+  });
+  vi.spyOn(PortalTakeover.prototype, 'run').mockImplementation(async (_connection, _intent, start) => { await start(false); return true; });
+  const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);
+  vi.spyOn(portal, 'waitReady').mockImplementation(checkPending);
+  vi.spyOn(background, 'portalState').mockResolvedValue(portal.state);
+
+  const save = () => controller.save({ ...store.settings, ...next });
+  await expect(save()).rejects.toThrow('connection verification failed');
+  expect(start).not.toHaveBeenCalled();
+  expect(store.settings).toMatchObject(previous);
+  expect(store.effectivePermissions).toEqual(previous);
+  expect(await disk()).toMatchObject(previous);
+
+  await save();
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(portal.waitReady).toHaveBeenCalledOnce();
+  expect(store.effectivePermissions).toEqual(next);
+  expect(await disk()).toMatchObject(next);
+});
 
 async function fixture(startupNotice?: string) {
   const client = await createClient(startupNotice);

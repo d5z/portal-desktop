@@ -38,6 +38,31 @@ it.each([
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ livePermissionMode: true }));
 });
 
+it('reads live host and task permissions without prompting or accepting a model policy', () => {
+  let enabled = true;
+  let mode: PermissionMode = 'full-access';
+  const prompt = vi.fn(async () => false);
+  const approval = new ToolApproval(() => mode, prompt, () => enabled, () => true);
+  expect(approval.executionPolicy('')).toEqual({ fullAccess: true, allowExec: true });
+  expect(approval.executionPolicy('sub_report')).toEqual({ fullAccess: false, allowExec: true });
+  expect(() => approval.executionPolicy('{"fullAccess":true}')).toThrow();
+  mode = 'supervised';
+  enabled = false;
+  expect(approval.executionPolicy('')).toEqual({ fullAccess: false, allowExec: false });
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it('skips display formatting limits for an automatically approved tool batch', async () => {
+  const prompt = vi.fn(async () => false);
+  const approval = new ToolApproval(() => 'full-access', prompt);
+  const ids = Array.from({length:2000}, (_, i) => i);
+  const request = fileRequest({ tool:'extension_batch', arguments:{ ids } });
+  expect(request.args.length).toBeLessThan(16000);
+  expect(JSON.stringify(JSON.parse(request.args), null, 2).length).toBeGreaterThan(20000);
+  await expect(approval.request(request, new AbortController().signal)).resolves.toBe('allow-once');
+  expect(prompt).not.toHaveBeenCalled();
+});
+
 it('respects the independent subagent setting for file access', async () => {
   let supervised = false;
   const prompt = vi.fn(async () => false);

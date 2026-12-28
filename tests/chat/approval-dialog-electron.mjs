@@ -25,8 +25,14 @@ let sockets;
 let chatSends = 0;
 let chatAvailable = false;
 let holdComputerTurn;
+let commandRequests = 0;
 const server = createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
+  if (pathname === '/approval-fixture/command-probe') {
+    commandRequests++;
+    response.end('loopback');
+    return;
+  }
   if (pathname.endsWith('/api/status') && !chatAvailable) { response.writeHead(503); response.end(); return; }
   if (pathname.endsWith('/api/chat/stream') && request.method === 'POST') {
     request.once('end', () => {
@@ -423,6 +429,12 @@ try {
 
   let sequence = 0;
   const { scene_id } = JSON.parse(await readFile(path.join(profile, 'chat-scene.json'), 'utf8'));
+  function requestTool(name, args, sceneId) {
+    const id = ++sequence;
+    const params = { name, arguments: args, _meta: sceneId ? { scene_id: sceneId } : undefined };
+    relay.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params }));
+    return id;
+  }
   if (['darwin', 'win32'].includes(process.platform)) {
     const inline = page.getByRole('region', {name:'此操作需要你的允许'});
     let taskApproval;
@@ -451,13 +463,32 @@ try {
     assert.deepEqual(await taskApproval, {text:'deny'});
     await inline.waitFor({state:'detached'});
     console.log('PASS: a task survives its chat turn and reload restores one inline approval without a modal.');
-    const run = label => {
-      const id = ++sequence;
-      const command = 'echo ' + label + ' >> approval-count.txt';
-      relay.send(JSON.stringify({jsonrpc:'2.0', id, method:'tools/call',
-        params:{name:'portal_exec', arguments:{command}, _meta:{scene_id}}}));
-      return id;
-    };
+    // Run the same probe in either directory. The append records the actual
+    // cwd and catches replays, even if an approval changed while it waited.
+    const probe = `
+      const fs = require('node:fs/promises');
+      const read = fs.readFile('../outside/probe.cjs').then(() => 'outside', () => 'restricted');
+      const get = fetch(${JSON.stringify(endpoint + '/command-probe')}, {signal: AbortSignal.timeout(3000)})
+        .then(response => response.text(), () => 'offline');
+      Promise.all([read, get, fs.appendFile('approval-count.txt', process.argv[2] + '\\n')])
+        .then(([access, network]) => console.log(access, network));
+    `;
+    for (const dir of [temporary, outside]) await writeFile(path.join(dir, 'probe.cjs'), probe);
+    const run = (label, workdir) => requestTool('portal_exec', {command: 'node probe.cjs ' + label, workdir}, scene_id);
+    async function resultText(id) {
+      await waitFor(() => replies.has(id), 'Portal did not settle call ' + id);
+      const reply = replies.get(id);
+      assert(reply.result && !reply.result.isError, JSON.stringify(reply));
+      return reply.result.content[0].text.trim();
+    }
+    async function checkCommandMode(full) {
+      const { authorization } = JSON.parse(await resultText(requestTool('portal_status', {}, scene_id)));
+      assert.equal(authorization.permission_mode, full ? 'FullAccess' : 'Supervised');
+      assert.equal(authorization.os_sandbox, !full);
+      assert.equal(authorization.command_network, full ? 'host-policy' : 'offline');
+      assert.equal(authorization.command_backend, full ? 'host' : process.platform === 'darwin' ? 'macos-seatbelt' : 'windows-lpac');
+    }
+    await checkCommandMode(false);
     let abandoned;
     await duringComputerTurn('结束正在等待的命令。', async () => {
       abandoned = run('abandoned');
@@ -471,28 +502,39 @@ try {
       await inline.locator('[data-approval-action="deny"]').click();
       await waitFor(() => replies.has(denied), 'Command denial did not settle');
       await inline.waitFor({state:'detached'});
-      assert.equal(await page.getByText(/echo denied/).count(), 0);
+      assert.equal(await page.getByText(/node probe\.cjs denied/).count(), 0);
+      const once = run('once');
+      await inline.locator('[data-approval-action="allow"]').click();
+      assert.equal(await resultText(once), 'restricted offline');
+      await inline.waitFor({state:'detached'});
       const current = run('current');
       await inline.getByRole('button', {name:'此设备始终允许…'}).click();
       await permissionMenu.getByText(/同时允许本次操作/).waitFor();
       await permissionMenu.getByRole('menuitemradio', {name:/完全访问/}).click();
       await inline.waitFor({state:'detached'});
-      await waitFor(() => replies.has(current), 'Command stayed pending after promotion');
+      assert.equal(await resultText(current), 'restricted offline');
       assert.equal(await pendingId(), undefined);
       assert.equal(JSON.parse(await readFile(path.join(profile,'connection.json'),'utf8')).settings.permissionMode, 'full-access');
-      const next = run('next');
-      await waitFor(() => replies.has(next), 'Next command asked again under full access');
-      for (const id of [current, next]) {
-        const reply = replies.get(id);
-        assert(reply.result && !reply.result.isError, JSON.stringify(reply));
-      }
+      const beforeFull = opened;
+      await checkCommandMode(true);
+      assert.equal(await resultText(run('next', outside)), 'outside loopback');
+      assert.equal(opened, beforeFull);
       assert.equal(await pendingId(), undefined);
-      assert.equal(await page.getByText(/echo (current|next)/).count(), 0);
-      const output = await readFile(path.join(temporary,'approval-count.txt'),'utf8');
-      assert.deepEqual(output.trim().split(/\s+/), ['current','next']);
+      assert.equal(await page.getByText(/node probe\.cjs (current|next)/).count(), 0);
     });
     await switchToSupervised();
-    console.log('PASS: sandbox commands settle once, leave no inline card and follow saved full access.');
+    await checkCommandMode(false);
+    await duringComputerTurn('确认命令恢复为每次询问。', async () => {
+      const restored = run('restored');
+      await inline.locator('[data-approval-action="allow"]').click();
+      assert.equal(await resultText(restored), 'restricted offline');
+      await inline.waitFor({state:'detached'});
+    });
+    assert.equal(commandRequests, 1);
+    const output = await readFile(path.join(temporary, 'approval-count.txt'), 'utf8');
+    assert.deepEqual(output.trim().split(/\s+/), ['once', 'current', 'restored']);
+    assert.equal(await readFile(path.join(outside, 'approval-count.txt'), 'utf8'), 'next\n');
+    console.log('PASS: approval keeps the current command sandboxed. Status, external workdir and loopback access follow the new mode on subsequent calls.');
   }
   await checkComputerPreview({ app, page, endpoint, sceneId: scene_id });
   const computer = (operation, input, name = 'portal_computer') => {
@@ -695,13 +737,8 @@ try {
       });
     }
   }
-  function requestFile(name, args) {
-    const id = ++sequence;
-    relay.send(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }));
-    return id;
-  }
   function requestWrite(content, target = content + '.txt') {
-    return requestFile('portal_file_write', { path: target, content });
+    return requestTool('portal_file_write', { path: target, content });
   }
   async function chooseMode(label) {
     await settingsButton.click();
@@ -751,7 +788,7 @@ try {
   // opened cards as well as checking for requests still waiting after each RPC.
   const beforeFiles = opened;
   async function fullAccessFile(name, args) {
-    const call = requestFile(name, args);
+    const call = requestTool(name, args);
     await waitFor(() => replies.has(call), name + ' stayed pending under full access');
     const reply = replies.get(call);
     assert(reply.result && !reply.result.isError, JSON.stringify(reply));
