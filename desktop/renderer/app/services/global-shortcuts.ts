@@ -31,10 +31,7 @@ export function runGlobalShortcut(app: AppModel, action: GlobalShortcut) {
   }
 
   const execute = () => {
-    if (action !== 'search' && app.searchOpen) {
-      app.searchOpen = false;
-      app.changed();
-    }
+    if (action !== 'search') app.closeSearch();
     if (action !== 'commands' && app.plugins.commandsOpen) app.plugins.showCommands(false);
 
     if (action === 'chat') {

@@ -51,6 +51,32 @@ try {
   await page.evaluate(() => window.finishStartup());
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
   assert.equal(await settings.isVisible(), false, 'Finishing startup must not replay startup shortcuts');
+  await page.locator('#chat-frame #input').waitFor();
+  const searchTrigger = page.getByRole('button',{name:'查找对话',exact:true});
+  const searchInput = page.locator('#chat-search-input');
+  const searchResult = page.locator('.chat-search-result');
+  await searchTrigger.click();
+  await searchInput.fill('阅读场景');
+  await searchResult.waitFor();
+  await searchInput.press('ArrowDown');
+  assert.ok(await searchResult.evaluate(node=>node===document.activeElement));
+  const lastEntries = await page.evaluate(()=>window.fixtureApp.searchEntries);
+  await searchResult.press('Escape');
+  assert.equal(await searchTrigger.getAttribute('aria-expanded'),'false');
+  assert.ok(await searchTrigger.evaluate(node=>node===document.activeElement),'Closing search returns focus to its navigation entry');
+  assert.equal(await searchResult.count(),0,'Closed search must release result rows');
+  assert.deepEqual(await page.evaluate(entries=>{
+    const app=window.fixtureApp;
+    app.chatHost.notify({type:'beings:search-index',query:'阅读场景',entries,loading:true});
+    app.changed();
+    return [app.searchEntries.length,app.searchLoading];
+  },lastEntries),[0,false],'Late results cannot repopulate a closed search');
+  await searchTrigger.click();
+  assert.equal(await searchInput.inputValue(),'阅读场景');
+  await searchResult.waitFor();
+  await searchInput.press('Enter');
+  await page.locator('#chat-frame [data-history-seq="4"]').waitFor();
+  assert.equal(await searchResult.count(),0,'Jumping to a matching message releases the results');
   for (const [button, route] of [['模型设置', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
     await page.locator('#options-trigger').click();
     await page.locator('#options-help').click();
@@ -150,16 +176,15 @@ try {
   const createSceneOption = historyGroup.locator('button').filter({hasText:'新建对话'});
   assert.equal(await sceneCreation.isChecked(),false);
   assert.equal(await sceneName.count(),0);
-  assert.equal(await createSceneOption.count(),0);
+  assert.equal(await scenePicker.count(),0);
   await sceneCreation.check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'true');
-  await createSceneOption.waitFor({state:'attached'});
-  assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建对话');
   assert.equal(await scenePicker.innerText(),'主对话');
+  assert.equal(await sceneMenu.locator('button').count(),0,'Closed conversation menu has no rows');
   assert.equal(await sceneName.count(),0);
   await sceneCreation.uncheck();
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'false');
-  await createSceneOption.waitFor({state:'detached'});
+  await scenePicker.waitFor({state:'detached'});
   await settings.getByRole('tab',{name:'Portal',exact:true}).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');
@@ -235,12 +260,16 @@ try {
   await createScene.getByRole('button',{name:'新建对话',exact:true}).click();
   await createScene.waitFor({state:'detached'});
   assert.equal(await scenePicker.innerText(),'发布讨论');
+  await scenePicker.click();
   assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建对话');
   assert.equal(await createSceneOption.locator('svg').count(),1);
   assert.notEqual(await createSceneOption.evaluate(button=>getComputedStyle(button).backgroundColor),
     await historyGroup.locator('[data-scene-id="new-scene"]').evaluate(button=>getComputedStyle(button).backgroundColor));
   await page.evaluate(()=>fixtureApp.setSceneCreationEnabled(false));
   await createSceneOption.waitFor({state:'detached'});
+  await historyGroup.locator('[data-scene-id="new-scene"]').press('Escape');
+  await sceneMenu.locator('button').first().waitFor({state:'detached'});
+  assert.equal(await scenePicker.evaluate(button => button === document.activeElement), true);
   assert.equal(await scenePicker.innerText(),'发布讨论');
   // Each destination replaces only the right-hand page of the same native modal.
   await page.evaluate(()=>fixtureApp.openClientSettings());

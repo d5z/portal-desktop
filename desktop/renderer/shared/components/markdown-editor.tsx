@@ -1,8 +1,16 @@
 import { t } from '../locales/common';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
+import { Marked, type marked } from 'marked-editor';
 import { TableKit } from '@tiptap/extension-table';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
@@ -58,6 +66,14 @@ export function MarkdownEditor({
   sourcePaste.current = onSourcePaste;
   const lastValue = useRef(value);
   const wantsFocus = useRef(false);
+  // Tiptap registers tokenizers that capture this editor's MarkdownManager.
+  // Its option is typed as the callable singleton, but it only uses the instance API.
+  const [markdown] = useState(() =>
+    Markdown.configure({
+      marked: new Marked() as unknown as typeof marked,
+      markedOptions: { gfm: true, breaks: true },
+    }),
+  );
   const editor: Editor | null = useEditor({
     extensions: [
       StarterKit.configure({
@@ -68,7 +84,7 @@ export function MarkdownEditor({
       TableKit,
       TaskList,
       TaskItem.configure({ nested: true }),
-      Markdown.configure({ markedOptions: { gfm: true, breaks: true } }),
+      markdown,
       ...extensions,
     ],
     content: value,

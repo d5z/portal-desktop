@@ -280,7 +280,8 @@ function Workspace({
   }, [refreshId, setToast]);
   useEffect(() => {
     setEntries([]);
-    if (searchOpen) post({ type: 'beings:search-request', query: search });
+    if (searchOpen || search)
+      post({ type: 'beings:search-request', query: searchOpen ? search : '' });
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
@@ -637,6 +638,7 @@ function Workspace({
     if (data.type === 'beings:home-chat') navigateTab('chat');
     if (
       data.type === 'beings:search-index' &&
+      searchOpen &&
       data.query === search &&
       Array.isArray(data.entries) &&
       data.entries.length <= 2000 &&

@@ -165,6 +165,10 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
 
+关闭桌面端[对话搜索](../desktop/renderer/app/components/search.tsx)时，桌面壳保留关键词，清空结果并通知聊天端停止检索。关闭期间收到的结果不会重新挂载。聊天端保留用于定位消息的摘要，确保点击结果后仍能跳转。[会话菜单](../desktop/renderer/shared/components/chat-history-picker.tsx)只在打开和退出动画期间渲染选项。
+
+每个[富文本输入框](../desktop/renderer/shared/components/markdown-editor.tsx)使用独立的 Markdown 解析器。Tiptap 注册的分词器会引用所属编辑器的解析管理器，共用解析器会使旧规则在会话切换后继续执行。运行 `node tests/chat/chat-payload-memory.mjs` 验证切换前后的规则数和富文本草稿。
+
 [队列界面](../desktop/renderer/chat/components/composer-queue.tsx)管理编辑和焦点。桌面端在排队、上传和解析时就显示文档卡片，文件名、类型和大小位于提问上方，进度和取消按钮在下方。只发文件时省略重复的文字摘要。已在对话流中显示的文档和提问转为正式消息时不再播放入场动画。桌面端在聊天面板内挂载和定位[待发消息预览](../desktop/renderer/chat/components/composer-queue-content.tsx)，保留原文换行，长文在预览框内滚动。[发送队列](../desktop/renderer/chat/runtime/outbox.ts)按 Being 协调跨会话的发送顺序、附件重试与取消。[本地存储](../desktop/renderer/chat/runtime/queue.ts)只保存尚未确认的消息。[请求层](../desktop/renderer/chat/runtime/transport.ts)并行预取活动流和历史页。[恢复逻辑](../desktop/renderer/chat/runtime/recovery.ts)判定连接状态，按会话区分历史事件和本轮事件。[历史同步](../desktop/renderer/chat/history/sync.ts)管理分页、游标和缓存。[本地记录](../desktop/renderer/chat/history/history-cache.ts)按账号和历史版本隔离。用户确认后，旧库只向一个账号补入缺失记录。版本变更后从头同步，按搜索结果定位消息时保持增量游标不变。[历史合并](../desktop/renderer/chat/history/reconcile.ts)把本地回显与持久化消息配对。探测失败时，保留当前流的恢复机会。
 
 桌面聊天的[请求分类](../desktop/shared/chat/network.ts)区分超时、网络连接失败、凭据验证失败（401）和权限不足（403）。主进程等候响应头最多 30 秒，收到响应头后取消计时。只有本机生成的错误带 `X-Portal-Chat-Error`，上游状态码、Content-Type 和正文原样转发。排查时在 `client-runtime.log` 对照 `[chat-network]` 和 `[chat-proxy]`。后者记录来源、路径、方法、阶段、耗时、状态码、分类和可用的网络错误码，不记录查询参数、凭据或正文。超时后先刷新历史确认投递结果。运行 `node tests/chat/chat-sessions-electron.mjs --send-errors` 核对提示和重试次数。
@@ -485,6 +489,10 @@ The client routes events by `scene_id` and reads SSE until the connection closes
 When an HTTP 200 stream closes without a final reply, the client checks `/api/stream/active`. A matching `stream_id` with `finished:false` resumes replay at the last cursor. HTTP 204, `finished:true` or a different stream ID triggers a fresh history read. Once the question has a history sequence number, the client looks for the first final reply, interruption or supersession before the next question in the same scene. An empty result after a complete read releases the queue and shows a warning. Failed or incomplete checks keep the bounded wait. The client never automatically resends the accepted message. Completed tool actions remain in effect.
 
 When merging history pages or writing to IndexedDB, a late `partial` cannot overwrite the text or status of a nonempty `final` reply with the same sequence number. Run `node tests/web-chat-recovery.mjs` to verify recovery and reload.
+
+Closing [desktop chat search](../desktop/renderer/app/components/search.tsx) keeps the query, clears the results and cancels the scan. The shell ignores late results while closed. Chat retains the excerpts needed to jump to a selected message. The [conversation picker](../desktop/renderer/shared/components/chat-history-picker.tsx) renders the popover rows only while open or animating out.
+
+Each [rich text editor](../desktop/renderer/shared/components/markdown-editor.tsx) owns its Markdown parser. Tiptap tokenizers retain their Markdown manager, so a shared parser would keep running old rules after each conversation switch. Run `node tests/chat/chat-payload-memory.mjs` to verify the rule count and formatted draft across switches.
 
 [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 

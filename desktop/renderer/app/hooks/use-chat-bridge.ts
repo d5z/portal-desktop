@@ -833,6 +833,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:search-index') {
+        if (!app.searchOpen || message.query !== app.search) return;
         const entries = message.entries;
         if (
           !Array.isArray(entries) ||
@@ -850,7 +851,6 @@ export function useChatBridge(
           )
         )
           return;
-        if (message.query !== app.search) return;
         app.searchLoading = message.loading === true;
         app.searchError = typeof message.error === 'string' ? message.error.slice(0, 200) : '';
         app.searchEntries = entries;

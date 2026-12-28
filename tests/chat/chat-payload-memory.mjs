@@ -216,11 +216,25 @@ try {
   const latest = await stats();
   assert.equal(latest.retained, 0);
   assert.equal(latest.resident, 40);
+  const input = page.locator('#input');
+  const blockRules = () =>
+    input.evaluate((el) => el.editor.markdown.instance.defaults.extensions.block.length);
+  const initialRules = await blockRules();
+  await input.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '**draft**\n\n- [x] complete');
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await input.locator('strong').waitFor();
   await page.evaluate(async () => {
     const { runtime } = window.session;
     await runtime.selectScene({ sceneId: 'empty', strict: true });
     await runtime.selectScene({ sceneId: 'memory', strict: true });
   });
+  assert.equal(await input.locator('strong').textContent(), 'draft');
+  assert.equal(await input.locator('input[type="checkbox"]').isChecked(), true);
+  assert.equal(await blockRules(), initialRules, 'Scene changes must not accumulate Markdown rules');
+  await input.fill('');
   await scrollToFirst();
   await page.waitForFunction(() =>
     window.session.state.items.some((item) => item.id === 'memory-run'),

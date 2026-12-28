@@ -945,7 +945,16 @@ export class AppModel extends Store {
   openSearch() {
     if (!this.chatSource) return;
     this.searchOpen = true;
-    this.post({ type: 'beings:search-request', query: this.searchOpen ? this.search : '' });
+    this.changed();
+  }
+  closeSearch() {
+    if (!this.searchOpen) return;
+    this.searchOpen = false;
+    this.searchEntries = [];
+    this.searchLoading = false;
+    this.searchError = '';
+    // Cancel the scan but keep the query for reopening and the chat-side index for jumps.
+    this.post({ type: 'beings:search-request', query: '' });
     this.changed();
   }
   chatAction(action: string) {
@@ -1136,7 +1145,7 @@ export class AppModel extends Store {
       this.closeClientSettings();
       this.closeSettings();
       this.diagnosticsOpen = false;
-      this.searchOpen = false;
+      this.closeSearch();
       if (target.channel === 'scenes') {
         if (target.endpoint !== this.snapshot?.settings.endpoint) return;
         await this.changeChatSession('select', target.sceneId);

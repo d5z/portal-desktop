@@ -24,7 +24,7 @@ export function ChatSearch({ model }: { model: AppModel }) {
     input = useRef<HTMLInputElement>(null),
     results = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
-  const query = app.search.trim(),
+  const query = app.searchOpen ? app.search.trim() : '',
     matches = app.searchEntries;
   useEffect(() => {
     if (!app.searchOpen) return;
@@ -34,13 +34,12 @@ export function ChatSearch({ model }: { model: AppModel }) {
     app.changed();
     const timer = setTimeout(
       () => app.post({ type: 'beings:search-request', query: app.search }),
-      200,
+      wasOpen.current ? 200 : 0,
     );
     return () => clearTimeout(timer);
   }, [app, app.search, app.searchOpen]);
   const close = () => {
-    app.searchOpen = false;
-    app.changed();
+    app.closeSearch();
     document.getElementById('toggle-chat-search')?.focus();
   };
   useEffect(() => {
