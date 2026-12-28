@@ -78,7 +78,10 @@ function createSession(
       }
       if (connections.has(release)) return { status: 'connecting', reconnect: 'required' };
       if (!supportsOAuth(detail)) return { status: 'unavailable', reconnect: 'settings' };
-      return { status: 'available', reconnect: reconnectAttempts.has(release) ? 'failed' : 'required' };
+      return {
+        status: 'available',
+        reconnect: reconnectAttempts.has(release) ? 'failed' : 'required',
+      };
     },
     canConnect: (release, detail) =>
       !connections.has(release) &&
@@ -376,37 +379,34 @@ export function WebConnectorCard(props: Props) {
   const session = useContext(SessionContext);
   const connection = useContext(WebConnectionContext);
   const action = props.entries[0]?.action;
-  const bridge = useMemo<Props['bridge'] | null>(
-    () => {
-      if (!session) return null;
-      let connected = false;
-      return {
-        ...session.bridge,
-        subscribeConnectorCards(listener) {
-          const stop = session.bridge.subscribeConnectorCards(listener);
-          if (action?.kind !== 'connect') return stop;
-          // A grant can be revoked while the chat stays in the foreground.
-          const timer = window.setInterval(() => {
-            if (connected && session.active() && document.visibilityState === 'visible') listener();
-          }, 60_000);
-          return () => {
-            clearInterval(timer);
-            stop();
-          };
-        },
-        async connectorCard(item, operation) {
-          try {
-            const card = await session.bridge.connectorCard(item, operation);
-            connected = item.kind === 'connect' && card?.status === 'ready';
-            return card;
-          } catch {
-            return undefined;
-          }
-        },
-      };
-    },
-    [session, action?.kind],
-  );
+  const bridge = useMemo<Props['bridge'] | null>(() => {
+    if (!session) return null;
+    let connected = false;
+    return {
+      ...session.bridge,
+      subscribeConnectorCards(listener) {
+        const stop = session.bridge.subscribeConnectorCards(listener);
+        if (action?.kind !== 'connect') return stop;
+        // A grant can be revoked while the chat stays in the foreground.
+        const timer = window.setInterval(() => {
+          if (connected && session.active() && document.visibilityState === 'visible') listener();
+        }, 60_000);
+        return () => {
+          clearInterval(timer);
+          stop();
+        };
+      },
+      async connectorCard(item, operation) {
+        try {
+          const card = await session.bridge.connectorCard(item, operation);
+          connected = item.kind === 'connect' && card?.status === 'ready';
+          return card;
+        } catch {
+          return undefined;
+        }
+      },
+    };
+  }, [session, action?.kind]);
   if (session?.active() && bridge) return <ConnectorCard {...props} bridge={bridge} />;
   if (!action) return <ConnectorCard {...props} />;
   if (connection?.portalAccount) return null;
