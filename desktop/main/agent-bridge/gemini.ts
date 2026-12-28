@@ -10,11 +10,10 @@ import type { PermissionMode } from '../../shared/security';
 import type { SceneTask, SubagentStep, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { WorkModelSelection } from '../../shared/work/domain';
 import type { WorkModelGroup } from '../../shared/work/types';
-import type { ApprovalPrompt } from '../chat/tool-approval';
 import { agvExecutor, geminiExecutor, type ExecutorPermission } from '../../shared/work/executor';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { windowsExecutable } from '../platform/windows';
-import { requireExternalExecution } from './permissions';
+import { followsPortal, requireExternalExecution } from './permissions';
 import { ManagedCLI } from './managed-cli';
 import { AgentError, agentTaskId } from './protocol';
 import {
@@ -124,7 +123,7 @@ export class GeminiAdapter implements AgentAdapter {
   readonly permissionOptions: readonly ExecutorPermission[];
   readonly models?: (signal: AbortSignal) => Promise<WorkModelGroup[]>;
   permission: () => ExecutorPermission = () => 'follow';
-  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  confirmApproval?: AgentAdapter['confirmApproval'];
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
@@ -569,7 +568,7 @@ export class GeminiAdapter implements AgentAdapter {
       if (!command) throw new AgentError(t('cliMissing'), 503);
       const { program, args, env } = command;
       const permission = this.permission();
-      const ask = permission !== 'follow' && permission !== 'full-access';
+      const ask = !followsPortal(permission);
       if (ask && cli !== 'agy') throw new AgentError(t('approvalRequiresAgy'), 409);
       const checkPermission = () => {
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -655,22 +654,20 @@ export class GeminiAdapter implements AgentAdapter {
                   task.lastActivityAt = Date.now();
                 },
               },
-              ask: ask
-                ? async ({ detail, preview }, signal) => {
-                    checkPermission();
-                    const approved = await this.confirmApproval?.({
-                      title: this.name,
-                      message: t('agentToolPermission'),
-                      taskId: agentTaskId(this.id, id),
-                      turnId: task.id,
-                      detail,
-                      preview,
-                      signal,
-                    });
-                    checkPermission();
-                    return approved === true;
-                  }
-                : undefined,
+              ask,
+              confirmApproval: ({ detail, preview }, signal) =>
+                this.confirmApproval?.(
+                  {
+                    title: this.name,
+                    message: t('agentToolPermission'),
+                    taskId: agentTaskId(this.id, id),
+                    turnId: task.id,
+                    detail,
+                    preview,
+                    signal,
+                  },
+                  !ask,
+                ),
             })
           : this.startGeminiTurn(options);
       active.stop = transport.stop;

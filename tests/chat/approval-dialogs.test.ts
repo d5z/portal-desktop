@@ -60,23 +60,27 @@ it('accepts a temporary grant only on the exact trusted computer request', async
   dialogs.answer(id, false);
   expect(await spoofed).toBe(false);
   const allowTurn = vi.fn();
-  const approved = dialogs.request({ ...prompt(), computer: { allowTurn, followsPortal: () => true } });
+  const approved = dialogs.request({ ...prompt(), allowTurn, followsPortal: () => true });
   expect(dialogs.current()?.canAllowTurn).toBe(true);
-  expect(dialogs.current()).not.toHaveProperty('computer');
+  expect(dialogs.current()).not.toHaveProperty('allowTurn');
+  expect(dialogs.current()).not.toHaveProperty('followsPortal');
   expect(() => dialogs.answer(id, 'allow-turn')).toThrow();
   dialogs.answer(dialogs.current()!.id, 'allow-turn');
   expect(await approved).toBe(true);
   expect(allowTurn).toHaveBeenCalledOnce();
 });
 
-it('saving full access releases only the matching computer operation when its executor follows Portal', async () => {
+it('saving full access rechecks inheritance on the matching request regardless of tool', async () => {
   const dialogs = new ApprovalDialogs(() => {});
-  const first = dialogs.request({ ...prompt(), computer: { followsPortal: () => true } });
+  const first = dialogs.request({ ...prompt(), tool: 'portal_computer', followsPortal: () => true });
   const id = dialogs.current()!.id;
-  const other = dialogs.request({ ...prompt(), computer: { followsPortal: () => false } });
+  let inherits = true;
+  const other = dialogs.request({ ...prompt(), tool: 'future_tool', followsPortal: () => inherits });
   dialogs.renewScope(id);
   expect(await first).toBe(true);
   const pending = dialogs.current()!.id;
+  expect(dialogs.current()?.allowOnFullAccess).toBe(true);
+  inherits = false;
   dialogs.renewScope(pending);
   expect(dialogs.current()?.scopeChanged).toBe(true);
   expect(() => dialogs.answer(pending, true)).toThrow();

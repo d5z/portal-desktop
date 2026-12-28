@@ -106,6 +106,7 @@ export class AgentBridge {
     if (!this.settingsFile) return;
     // Until the file is validated, do not run an executor with an unknown override.
     this.disabled = new Set(this.adapters.keys());
+    this.permissions.set('internal', 'supervised');
     const raw = await readFile(this.settingsFile, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });

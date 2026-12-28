@@ -5,7 +5,8 @@ import type { ToolApprovalView } from '../../shared/security';
 
 type Pending = {
   view: ToolApprovalView;
-  computer?: ApprovalPrompt['computer'];
+  allowTurn?: ApprovalPrompt['allowTurn'];
+  followsPortal?: ApprovalPrompt['followsPortal'];
   finish: (
     source: 'renderer' | 'aborted' | 'quit' | 'settings-change',
     result: boolean | Error,
@@ -34,15 +35,16 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
     this.owner = this.endpoint();
-    const { signal, computer, ...fields } = input;
+    const { signal, allowTurn, followsPortal, ...fields } = input;
     return new Promise((resolve, reject) => {
       const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
       const entry: Pending = {
-        computer,
+        allowTurn,
+        followsPortal,
         view: {
           ...fields,
-          ...(computer && { allowOnFullAccess: computer.followsPortal() }),
-          ...(computer?.allowTurn ? { canAllowTurn: true } : {}),
+          allowOnFullAccess: fields.livePermissionMode && followsPortal?.(),
+          ...(allowTurn ? { canAllowTurn: true } : {}),
           id: randomUUID(),
           requestedAt: Date.now(),
         },
@@ -74,7 +76,7 @@ export class ApprovalDialogs {
   answer(id: unknown, allowed: unknown) {
     const view = this.current();
     const entry = this.pending.values().next().value;
-    const allowTurn = allowed === 'allow-turn' && entry?.computer?.allowTurn;
+    const allowTurn = allowed === 'allow-turn' && entry?.allowTurn;
     if (!entry || view?.id !== id || (typeof allowed !== 'boolean' && !allowTurn)) {
       this.log?.({ event: 'answer-rejected', pendingId: view?.id });
       throw new Error(t('approvalExpiredOrNoLongerExists'));
@@ -90,7 +92,8 @@ export class ApprovalDialogs {
     const release =
       current &&
       current.id === fullAccessRequestId &&
-      (pending?.computer?.followsPortal() ?? current.allowOnFullAccess);
+      current.allowOnFullAccess &&
+      pending?.followsPortal?.();
     for (const entry of this.pending) {
       if (entry.view.livePermissionMode && !(release && entry === pending))
         entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };

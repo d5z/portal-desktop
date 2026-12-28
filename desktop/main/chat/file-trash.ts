@@ -26,14 +26,9 @@ export async function trashFile(
   if (!before.isFile()) throw new Error('Only regular files can be trashed');
   const resolved = await realpath(target);
   const supervised = mode() === 'supervised';
-  if (supervised || value.supervised) {
-    const answer = await approval.request(
-      { ...request, args: JSON.stringify({ ...value, livePermissionMode: true }) },
-      signal,
-    );
-    if (answer !== 'allow-once')
-      throw new Error(JSON.stringify({ error: 'approval_denied', retryable: false }));
-  }
+  const answer = await approval.request(request, signal);
+  if (answer !== 'allow-once')
+    throw new Error(JSON.stringify({ error: 'approval_denied', retryable: false }));
   if (
     input.expected_sha256 !== undefined &&
     (before.size > 10_485_760n ||

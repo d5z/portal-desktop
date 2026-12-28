@@ -190,7 +190,7 @@ try {
   await page.evaluate(settings => window.beings.save(settings), {
     connectionLink: `http://127.0.0.1:${port}/willow/?token=${token}`,
     portalName: 'react-smoke', workspace: path.join(dir, '工作目录'), backgroundEnabled: false,
-    autoStart: true, allowExec: false, kitsEnabled: false,
+    autoStart: true, allowExec: false, kitsEnabled: false, permissionMode: 'supervised',
   });
   const frame = page.locator('#chat-frame');
   await frame.getByText('你好，我在这里。我们可以从一个想法开始。').waitFor();

@@ -15,6 +15,7 @@ import { workTaskList, workThreads } from '../../desktop/shared/work/view';
 import type { PermissionMode } from '../../desktop/shared/security';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import { workCompletion, type WorkStage } from '../../desktop/shared/work/domain';
+import { workApproval } from './approval-fixture';
 
 const rootTask: SceneTask = { id: 'sub_root', sceneId: 'scene-main', createdAt: 1, status: 'done', brief: 'Original work', session: 'default' };
 const childTask: SceneTask = { ...rootTask, id: 'sub_child', parentTaskId: 'sub_root', userMessage: 'Follow up', createdAt: 3 };
@@ -810,16 +811,15 @@ it('creates independent named projects without granting directory access', async
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('applies live computer permissions to new Being deletions while preserving pending consent', async () => {
+it('applies live Portal permissions to new Being deletions while preserving pending consent', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'work-delete-consent-'));
   const endpoint = 'fixture';
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ endpoint, directory }));
   network.readTasks = async () => ({ endpoint, tasks: [] });
   let mode: PermissionMode = 'supervised';
-  network.permissionMode = () => mode;
   let answer!: (allowed: boolean) => void;
   const confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve; }));
-  network.confirmCommand = confirm;
+  network.confirmCommand = workApproval(() => mode, confirm);
   const create = async (title: string) => JSON.parse(await network.context('create ' + JSON.stringify({ title }))).id;
   const remove = (id: string) => network.context('delete ' + JSON.stringify({ item_id: id }), undefined, 'scene-delete');
   const read = (id: string) => network.handle(new Request(`beings://desktop/api/work/items/${id}`, {
@@ -829,7 +829,9 @@ it('applies live computer permissions to new Being deletions while preserving pe
     const first = await create('等待审批');
     const second = await create('下一笔操作');
     const pending = remove(first);
-    expect(confirm).toHaveBeenCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '删除任务', detail: expect.stringContaining(first), signal: expect.any(AbortSignal), sceneId: 'scene-delete', livePermissionMode: true,
+    }));
 
     mode = 'full-access';
     expect(JSON.parse(await remove(second))).toEqual({ id: second });
@@ -842,7 +844,9 @@ it('applies live computer permissions to new Being deletions while preserving pe
 
     confirm.mockResolvedValueOnce(false);
     expect(JSON.parse(await network.context('imports'))).toEqual({ cancelled: true });
-    expect(confirm).toHaveBeenLastCalledWith('查看本机可导入的项目和会话', '{}', expect.any(AbortSignal), false, undefined);
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({
+      title: '查看本机可导入的项目和会话', detail: '{}', livePermissionMode: false,
+    }));
     const goal = JSON.parse(await network.context('create-goal {"title":"网站发布"}'));
     const { project } = JSON.parse(await network.context('add-project ' + JSON.stringify({ name: '产品官网', goal_id: goal.id })));
     confirm.mockResolvedValue(false);
@@ -858,7 +862,7 @@ it('applies live computer permissions to new Being deletions while preserving pe
     mode = 'supervised';
     confirm.mockResolvedValueOnce(true);
     expect(JSON.parse(await remove(first))).toEqual({ id: first });
-    expect(confirm).toHaveBeenLastCalledWith('删除任务', expect.stringContaining(first), expect.any(AbortSignal), true, 'scene-delete');
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ title: '删除任务', detail: expect.stringContaining(first), sceneId: 'scene-delete' }));
     expect((await read(first)).status).toBe(404);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -1674,9 +1678,11 @@ it('exposes project creation and context through real resources and authorizes o
     const project = await create.json();
     const snapshot = await (await network.handle(new Request('beings://desktop/api/subagent/tasks', { headers: { 'X-Being-Endpoint': 'one' } }))).json();
     expect(snapshot.projects).toEqual([project]);
-    network.confirmCommand = vi.fn().mockResolvedValue(false);
+    let mode: PermissionMode = 'supervised';
+    const confirm = vi.fn(async () => false);
+    network.confirmCommand = workApproval(() => mode, confirm);
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`))).toEqual({ cancelled: true });
-    network.permissionMode = () => 'full-access';
+    mode = 'full-access';
     expect(JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: projectDirectory })}`)).project).toEqual(project);
     network.chooseProject = vi.fn().mockResolvedValue(null);
     const aborted = new AbortController(); aborted.abort();
@@ -1697,7 +1703,7 @@ it('exposes project creation and context through real resources and authorizes o
     }
     const external = JSON.parse(await network.context(`add-project ${JSON.stringify({ directory: externalDirectory })}`));
     expect(external.project.directory).toBe(externalDirectory);
-    expect(network.confirmCommand).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
     expect(JSON.parse(await network.context(`directory ${JSON.stringify(externalDirectory)}`))).toEqual({ allowed: true });
     const invalid = await network.handle(new Request('beings://desktop/api/subagent/projects', { method: 'POST', headers: { 'X-Being-Endpoint': 'one', 'Content-Type': 'application/json' }, body: '{"directory":"relative"}' }));
     expect(invalid.status).toBe(400);

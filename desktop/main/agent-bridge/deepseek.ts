@@ -1,10 +1,10 @@
 import type { ExecutorPermission } from '../../shared/work/executor';
 import { t } from '../locales/subagent';
-import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import {
   externalApprovalNotice,
   externalExecNotice,
+  followsPortal,
   requireExternalExecution,
 } from './permissions';
 import { readFile, access } from 'node:fs/promises';
@@ -173,7 +173,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
-  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  confirmApproval?: AgentAdapter['confirmApproval'];
   nativeRequests?: AgentAdapter['nativeRequests'];
   readonly id = 'deepseek';
   readonly name = 'DeepSeek Harness';
@@ -520,7 +520,8 @@ export class DeepSeekAdapter implements AgentAdapter {
           (step) => step.kind === 'started' && step.requestId && requests?.has(step.requestId),
         )?.requestId;
         if (!turn || !requestId) return confirmed ? rejected : { kind: 'next' };
-        if (turn.task.status !== 'running' || requests?.get(requestId) !== this.permission())
+        const choice = requests?.get(requestId);
+        if (turn.task.status !== 'running' || !choice || choice !== this.permission())
           return rejected;
         const call = turn.steps.find(
           (step) => step.kind === 'tool' && step.callId === request.callId,
@@ -546,15 +547,18 @@ export class DeepSeekAdapter implements AgentAdapter {
         }
         const taskId = agentTaskId(this.id, sessionId);
         release ??= this.nativeRequests?.approval(taskId, turn.task.id, eventId, signal);
-        const allowed = await this.confirmApproval({
-          title: this.name,
-          taskId,
-          turnId: turn.task.id,
-          reason: request.reason,
-          message: t('deepSeekTool', { toolName: request.toolName }),
-          detail,
-          signal,
-        });
+        const allowed = await this.confirmApproval(
+          {
+            title: this.name,
+            taskId,
+            turnId: turn.task.id,
+            reason: request.reason,
+            message: t('deepSeekTool', { toolName: request.toolName }),
+            detail,
+            signal,
+          },
+          followsPortal(choice),
+        );
         if (!allowed) return rejected;
         confirmed = { turn: turn.task.id, detail };
       }
@@ -574,12 +578,11 @@ export class DeepSeekAdapter implements AgentAdapter {
     const choice = this.permission();
     requests.set(requestId, choice);
     try {
-      const preset =
-        choice === 'follow' || choice === 'full-access'
-          ? 'danger-full-access'
-          : choice === 'workspace-write'
-            ? 'workspace-write'
-            : 'read-only';
+      const preset = followsPortal(choice)
+        ? 'danger-full-access'
+        : choice === 'workspace-write'
+          ? 'workspace-write'
+          : 'read-only';
       const permission = await this.call<{ result: { kind: string; text?: string } } | null>(
         'commands/execute',
         { agentId: id, line: '/permission ' + preset, submittedAttachments: [] },

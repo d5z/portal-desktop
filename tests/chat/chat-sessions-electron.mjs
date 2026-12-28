@@ -209,7 +209,7 @@ review: try {
       for (const name of ['.portal-ready.json','.portal-work.json']) await require('node:fs/promises').writeFile(require('node:path').join(${JSON.stringify(directory)},name),JSON.stringify({pid:7,nonce:'dock',port:1,token:'fixture'}));
       work.sceneIds=()=>sessions.list(connection.endpoint).map(row=>row.scene_id);
       globalThis.fixture.work = work;
-      work.permissionMode = () => 'full-access';
+      work.confirmCommand = async (_title, _detail, _signal, followsPortal) => followsPortal;
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
       registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work });

@@ -216,6 +216,7 @@ export async function runComputerCases({
   const approved = [];
   const scoped = [];
   const desktopSettings = { allowExec: true, permissionMode: 'full-access' };
+  let superviseTask = false;
   let waiting = false;
   let discarded = false;
   let grantNextTask = false;
@@ -228,16 +229,16 @@ export async function runComputerCases({
       detail,
       signal,
       livePermissionMode,
-      computer: choice,
+      allowTurn,
     }) => {
       assert.equal(approvalTool, tool);
       assert.deepEqual(conversation, { endpoint, sceneId: sourceScene });
-      assert.equal(livePermissionMode, true);
+      assert.equal(livePermissionMode, !superviseTask);
       const { operation, input } = JSON.parse(detail);
       approved.push({ taskId, ...operationArguments(operation, input) });
       if (grantNextTask) {
         grantNextTask = false;
-        choice.allowTurn();
+        allowTurn();
       }
       if (input.app === 'fixture-denied') return false;
       if (input.app === 'fixture-held') {
@@ -255,6 +256,8 @@ export async function runComputerCases({
       }
       return true;
     },
+    () => desktopSettings.allowExec,
+    () => superviseTask,
   );
   const computer = new PortalComputer(
     {
@@ -365,6 +368,7 @@ export async function runComputerCases({
       executorSettings,
       JSON.stringify({ disabled: [], permissions: { internal: 'supervised' } }),
     );
+    superviseTask = true;
     const executor = await run('computerExecutorSupervised');
     assert.equal(executor.result_head, 'CASE_DONE:computerExecutorSupervised');
     assert.deepEqual(approved, [
@@ -375,6 +379,7 @@ export async function runComputerCases({
       scoped.slice(-2).every(({ supervised, decision }) => supervised && decision === undefined),
     );
     await rm(executorSettings);
+    superviseTask = false;
 
     desktopSettings.permissionMode = 'supervised';
     await start('supervised');

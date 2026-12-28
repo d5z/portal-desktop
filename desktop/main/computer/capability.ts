@@ -21,7 +21,6 @@ type Source = Pick<InvocationContext, 'endpoint' | 'generation' | 'sceneId' | 't
 
 interface ComputerApprovalScope {
   turn(endpoint: string, sceneId: string): AbortSignal | undefined;
-  superviseTask(): boolean;
 }
 
 const modifierNames = new Set([
@@ -241,7 +240,7 @@ export class PortalComputer {
 
   constructor(
     private driver: Pick<ComputerDriver, 'call' | 'close'>,
-    private approvals: Pick<ToolApproval, 'confirm'>,
+    private approvals: Pick<ToolApproval, 'confirm' | 'followsPortal'>,
     private current: (source: Source) => boolean,
     private canExecute: () => boolean,
     private preview?: ComputerPreview,
@@ -455,7 +454,7 @@ export class PortalComputer {
       input = { ...rest, ...selector(snapshot) };
     }
 
-    const followsPortal = () => !taskId || !this.scope?.superviseTask();
+    const followsPortal = () => this.approvals.followsPortal(taskId);
     const turn = taskId ? undefined : this.scope?.turn(endpoint, sceneId);
     const owner = { endpoint, generation, sceneId, taskId, turn };
     const previewsWindow =
@@ -500,14 +499,11 @@ export class PortalComputer {
           message = t('computerAutomaticFocus');
         const approved = await this.approvals.confirm({
           tool: 'portal_computer',
-          computer: {
-            followsPortal,
-            allowTurn: eligible
-              ? () => {
-                  allowTurn = true;
-                }
-              : undefined,
-          },
+          allowTurn: eligible
+            ? () => {
+                allowTurn = true;
+              }
+            : undefined,
           title: t('computerControl'),
           message: [
             [operation, snapshot?.app.name ?? input.app, control?.name, input.key]
@@ -550,7 +546,6 @@ export class PortalComputer {
           sceneId,
           taskId,
           conversation: { endpoint, sceneId },
-          livePermissionMode: true,
           signal,
         });
         if (!approved) throw failure('approval_denied');

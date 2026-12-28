@@ -45,7 +45,7 @@ async function fixture() {
     network.bridge = new AgentBridge([agv, other]);
     network.sceneIds = () => ['scene', 'other'];
     network.readTasks = vi.fn(async () => ({ endpoint: runtime.endpoint, tasks: [] }));
-    network.permissionMode = () => 'full-access';
+    network.confirmCommand = async () => true;
     network.onChanged = vi.fn();
     const command = async (
       action: string,

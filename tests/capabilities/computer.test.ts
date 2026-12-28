@@ -41,8 +41,9 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
   );
   const close = vi.fn();
   const prompt = vi.fn(async (_input: ApprovalPrompt) => true);
-  const settings = { allowExec: true, permissionMode, liveComputerMode: false };
-  const approvals = new ToolApproval(() => settings.permissionMode, prompt);
+  const settings = { allowExec: true, permissionMode };
+  const superviseTask = vi.fn(() => false);
+  const approvals = new ToolApproval(() => settings.permissionMode, prompt, () => settings.allowExec, superviseTask);
   const current = vi.fn(() => true);
   const publish = vi.fn<ConstructorParameters<typeof ComputerPreview>[0]>();
   const stopPreview = vi.fn();
@@ -50,14 +51,13 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
   const watch = vi.fn<ComputerDriver['watchWindow']>(() => ({ stop: stopPreview, reveal }));
   const preview = new ComputerPreview(publish, watch);
   const turn = vi.fn<() => AbortSignal | undefined>(() => undefined);
-  const superviseTask = vi.fn(() => false);
   const computer = new PortalComputer(
     { call, close },
     approvals,
     current,
     () => settings.allowExec,
     preview,
-    { turn, superviseTask },
+    { turn },
   );
   const runtime = new ClientCapabilityRuntime([computer.capability()], (request, plan) =>
     authorizeCapability(request, plan, approvals, settings),
@@ -101,8 +101,8 @@ function setup(permissionMode: PermissionMode = 'supervised', portalSupervised =
 afterEach(() => vi.useRealTimers());
 
 async function approveTurn(prompt: ApprovalPrompt) {
-  expect(prompt.computer?.allowTurn).toBeTypeOf('function');
-  prompt.computer!.allowTurn!();
+  expect(prompt.allowTurn).toBeTypeOf('function');
+  prompt.allowTurn!();
   return true;
 }
 
@@ -154,10 +154,10 @@ it('isolates grants by Pi task and honors a stricter executor override', async (
   await invoke('observe', app, { ...subagent, taskId: 'sub_another' });
   await invoke('observe', app);
   expect(prompt).toHaveBeenCalledTimes(3);
-  expect(prompt.mock.lastCall![0].computer?.allowTurn).toBeUndefined();
+  expect(prompt.mock.lastCall![0].allowTurn).toBeUndefined();
   superviseTask.mockReturnValue(true);
   await invoke('observe', app, subagent);
-  expect(prompt.mock.lastCall![0].computer?.allowTurn).toBeUndefined();
+  expect(prompt.mock.lastCall![0].allowTurn).toBeUndefined();
   await invoke('observe', app, subagent);
   expect(prompt).toHaveBeenCalledTimes(5);
   computer.close();
@@ -204,7 +204,7 @@ it('does not dispatch an operation if its turn ended during the approval', async
   const controller = new AbortController();
   turn.mockReturnValue(controller.signal);
   prompt.mockImplementationOnce(async (input) => {
-    input.computer!.allowTurn!();
+    input.allowTurn!();
     controller.abort();
     return true;
   });
@@ -518,25 +518,22 @@ it.each([{}, subagent])('follows the effective permission on each call for %o', 
   computer.close();
 });
 
-it('uses a saved live change for main chat while preserving task and execution restrictions', async () => {
+it('uses the current Portal mode for all callers even if the transport still reports its startup mode', async () => {
   const { invoke, prompt, settings, computer } = setup('full-access', true);
   await invoke('observe', app);
-  expect(prompt).toHaveBeenCalledOnce();
-  settings.liveComputerMode = true;
-  await invoke('observe', app);
-  expect(prompt).toHaveBeenCalledOnce();
+  await invoke('observe', app, subagent);
+  expect(prompt).not.toHaveBeenCalled();
   settings.allowExec = false;
   await expect(invoke('click', click)).rejects.toThrow('命令执行已关闭');
-  await invoke('observe', app, subagent);
-  expect(prompt).toHaveBeenCalledTimes(2);
   settings.permissionMode = 'supervised';
   await invoke('observe', app);
-  expect(prompt).toHaveBeenCalledTimes(3);
+  expect(prompt).toHaveBeenCalledOnce();
   computer.close();
 });
 
 it('does not let full desktop access override supervised subagent calls', async () => {
-  const { invoke, prompt, call } = setup('full-access', true);
+  const { invoke, prompt, call, superviseTask } = setup('full-access', false);
+  superviseTask.mockReturnValue(true);
   prompt.mockResolvedValueOnce(false);
   await expect(invoke('observe', app, subagent)).rejects.toThrow('approval_denied');
   expect(prompt).toHaveBeenCalledOnce();

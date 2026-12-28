@@ -480,8 +480,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
       computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
-      superviseComputerTask: () =>
-        agentBridge.permissionSettings('internal').permission === 'supervised',
+      superviseTask: () => agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
@@ -497,6 +496,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       errorLog,
       shellURL,
       window: () => lifecycle.window,
+      showWindow,
     });
     const { approvalDialogs } = commands;
     closeComputerPreview = () => commands.preview.close();
@@ -526,18 +526,17 @@ export function createDesktopApplication(options: DesktopOptions) {
         ),
       );
     };
-    workNetwork.permissionMode = () => permissionMode(store.settings.permissionMode);
-    workNetwork.confirmCommand = (title, detail, signal, livePermissionMode, sceneId) => {
-      if (!lifecycle.window) showWindow();
-      return commands.confirmOperation({
-        title,
-        message: t('allowBeingToPerformThisTask'),
-        sceneId,
-        detail,
-        signal,
-        livePermissionMode,
-      });
-    };
+    workNetwork.confirmCommand = (title, detail, signal, followsPortal, sceneId) =>
+      commands.confirmOperation(
+        {
+          title,
+          message: t('allowBeingToPerformThisTask'),
+          sceneId,
+          detail,
+          signal,
+        },
+        followsPortal,
+      );
     workNetwork.chooseAgentExecutable = async (name) => {
       showWindow();
       const result = await dialog.showOpenDialog(lifecycle.window!, {

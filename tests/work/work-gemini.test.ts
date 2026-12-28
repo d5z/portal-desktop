@@ -31,7 +31,7 @@ it.each([
     const turn = startAntigravityTurn({
       program: 'agy', args: [], cwd: process.cwd(), env: {}, message: 'read', files: [], steps: [],
       existingId: method === 'session/resume' ? 'current' : undefined,
-      onSession, checkPermission() {}, ask: async () => true,
+      onSession, checkPermission() {}, ask: true, confirmApproval: async () => true,
     });
     await expect(turn.ready).rejects.toThrow('按需询问');
     expect(await turn.done).toMatchObject({status:'failed'});
@@ -58,9 +58,10 @@ it('limits full-access Antigravity approvals to once per tool in the active sess
     return { stopReason: 'end_turn' };
   });
   const checkPermission = vi.fn(() => {});
+  const confirmApproval = vi.fn(async () => true);
   const turn = startAntigravityTurn({
     program: 'agy', args: [], cwd: process.cwd(), env: {}, message: 'read', files: [], steps: [],
-    onSession: async () => {}, checkPermission,
+    onSession: async () => {}, checkPermission, ask: false, confirmApproval,
   });
   const always = { kind: 'allow_always', optionId: 'permanent' };
   const request = (overrides = {}) => rpc.serverRequest('session/request_permission', {
@@ -75,7 +76,13 @@ it('limits full-access Antigravity approvals to once per tool in the active sess
     expect(await request({ sessionId: 'other' })).toEqual(cancelled);
     expect(await request({ options: [always] })).toEqual(cancelled);
     expect(await request({ toolCall: { toolCallId: 'interaction_1', title: 'Choice?' } })).toEqual(cancelled);
-    checkPermission.mockImplementation(() => { throw Error('revoked'); });
+    expect(confirmApproval).toHaveBeenCalledTimes(1);
+    confirmApproval.mockResolvedValueOnce(false);
+    expect(await request()).toEqual(cancelled);
+    confirmApproval.mockImplementationOnce(async () => {
+      checkPermission.mockImplementation(() => { throw Error('revoked'); });
+      return true;
+    });
     await expect(request()).rejects.toThrow('revoked');
     turn.stop();
     expect(await request()).toEqual(cancelled);
@@ -198,10 +205,11 @@ createInterface({input:process.stdin}).on('line', line => {
     const command = params.prompt[0].text.split('\\n', 1)[0];
     if (command === 'ACP task') require('node:fs').writeFileSync('task-input',params.prompt[0].text);
     if (command === 'denied') require('node:fs').writeFileSync('denial-input',params.prompt[0].text);
-    if (command === 'ask' || command === 'decline') {
-      if (process.argv.includes('--dangerously-skip-permissions') || config.find(row => row.id === 'mode').currentValue !== 'default') process.exit(48);
+    if (command === 'ask' || command === 'decline' || command === 'follow') {
+      if (process.argv.includes('--dangerously-skip-permissions') !== (command === 'follow') ||
+          (command !== 'follow' && config.find(row => row.id === 'mode').currentValue !== 'default')) process.exit(48);
       running=id;
-      const approval = command === 'ask' ? 'test-approval' : 'test-denial';
+      const approval = command === 'decline' ? 'test-denial' : 'test-approval';
       const toolCall = {toolCallId:'write',title:'write test file',name:'run_command',
         args:{CommandLine:'echo hello'},rawInput:{CommandLine:command === 'ask' ? 'echo hello' : 'echo different'}};
       return emit({id:approval,method:'session/request_permission',params:{sessionId:nativeId,toolCall,options:[{kind:'allow_always',optionId:'always'},{kind:'allow_once',optionId:'once'}]}});
@@ -375,10 +383,14 @@ createInterface({input:process.stdin}).on('line', line => {
     await vi.waitFor(async () => expect((await attachedTurn()).steps.at(-1).output).toBe('Resumed ACP answer'));
     expect((await attachedTurn()).steps[0]).toMatchObject({input:'inspect retry', attachments:failedInput.attachments});
     adapter.confirmApproval=vi.fn(async()=>true);
+    expect((await request(`${resource}/messages`,{message:'follow'})).status).toBe(200);
+    await vi.waitFor(async()=>expect((await turn()).task.status).toBe('done'),{timeout:5000});
+    expect(adapter.confirmApproval).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({taskId:task_id}), true);
+    adapter.confirmApproval=vi.fn(async()=>true);
     await network.bridge.setPermission('agv','ask');
     expect((await request(`${resource}/messages`,{message:'ask'})).status).toBe(200);
     await vi.waitFor(async()=>expect((await turn()).task.status).toBe('done'),{timeout:5000});
-    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({preview:'echo hello',detail:expect.stringContaining('write test file')}));
+    expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({preview:'echo hello',detail:expect.stringContaining('write test file')}), false);
     for (const [message, question, requestId, answer] of [
       ['question-form', 'Which month?', 'test-form', 'December'],
       ['question-write-in', 'Which month?', 'test-write-in', 'August'],
@@ -432,7 +444,7 @@ createInterface({input:process.stdin}).on('line', line => {
     const deniedTurn = await turn();
     expect(adapter.confirmApproval).toHaveBeenCalledWith(expect.objectContaining({
       preview:undefined, detail:expect.stringContaining('echo different'),
-    }));
+    }), false);
     expect(deniedTurn.steps.at(-1)).toMatchObject({kind:'tool-result',callId:'write',failed:true});
     network.bridge.invalidate();
     await network.collectResults();
@@ -452,7 +464,7 @@ createInterface({input:process.stdin}).on('line', line => {
     network.bridge.invalidate();
     await network.collectResults();
     expect((await network.snapshot()).items?.find(row=>row.id===item.id)?.stage).toBe('review');
-    expect(adapter.confirmApproval).not.toHaveBeenCalledWith(expect.objectContaining({detail:expect.stringContaining('Grid')}));
+    expect(adapter.confirmApproval).not.toHaveBeenCalledWith(expect.objectContaining({detail:expect.stringContaining('Grid')}), expect.any(Boolean));
 
     expect((await request(resource+'/messages',{message:'question-form'})).status).toBe(200);
     await vi.waitFor(async () => expect((await turn()).task.waiting?.kind).toBe('input'));

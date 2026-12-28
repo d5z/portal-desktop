@@ -463,6 +463,7 @@ workTest: try {
           return {changed:true};
         },
       };
+      const workPermission=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
       const liveAgent = ${JSON.stringify(liveAgent)};
       if (liveAgent) {
         const directory = ${JSON.stringify(root)};
@@ -475,7 +476,7 @@ workTest: try {
         await bridge.loadSettings();
         for (const adapter of adapters) {
           await bridge.setPermission(adapter.id,'ask');
-          adapter.permissionMode = () => network.permissionMode();
+          adapter.permissionMode = workPermission;
           adapter.executionEnabled = () => bridge.executionEnabled(adapter.id);
         }
         network.bridge = bridge;
@@ -752,13 +753,12 @@ workTest: try {
       };
       if (${workCallbackQuestions}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
-      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true,get permissionMode(){return network.permissionMode();}},connection:{endpoint:'fixture-being'}},
+      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true,get permissionMode(){return workPermission();}},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         approvalContext:(endpoint,taskId)=>network.approvalContext(endpoint,taskId),
         checkWorkdir:(endpoint,args)=>network.checkWorkdir(endpoint,args),
         workContext:(args,signal,sceneId,input)=>network.context(args,signal,sceneId,input),
         shellURL:()=> 'beings://desktop/',window:()=>window,homeWeb:async()=>'',errorLog:{info:()=>{},report:(_source,e)=>{throw e}}} as any);
-      network.permissionMode=()=>globalThis.fixtureWorkPermission ?? ${JSON.stringify(bookExchange || sessionRuns || workTakeover || workPluginJourney || workI18n || workFallback ? 'full-access' : 'supervised')};
       network.chooseProject=async()=>globalThis.cancelWorkProjectPicker ? null : ${JSON.stringify(projectDirectory)};
       network.chooseFiles=async()=>globalThis.cancelWorkFilePicker?[]:[new File([Uint8Array.of(1,2,3)],'fixture.png',{type:'image/png'})];
       if (liveAgent) {
@@ -766,7 +766,7 @@ workTest: try {
           network.bridge.adapter(id).confirmApproval = commands.confirmOperation;
         globalThis.liveApproval = () => commands.approvalDialogs.current();
       }
-      network.confirmCommand=(title,detail,signal,livePermissionMode)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,livePermissionMode});
+      network.confirmCommand=(title,detail,signal,followsPortal,sceneId)=>commands.confirmOperation({title,message:'允许 Being 执行此事项操作？',detail,signal,sceneId},followsPortal);
       const registration=JSON.parse(await (await import('node:fs/promises')).readFile(${JSON.stringify(path.join(root,'.portal-client.json'))},'utf8'));
       globalThis.beingWorkCommand=async (args, sceneId='scene-main')=>{
         const response=await fetch('http://127.0.0.1:'+registration.port+'/command',{

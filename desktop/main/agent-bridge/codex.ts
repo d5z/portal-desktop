@@ -11,11 +11,11 @@ import {
   type WorkRunPolicy,
   type WorkAgentRuntime,
 } from '../../shared/work/executor';
-import type { ApprovalPrompt } from '../chat/tool-approval';
 import type { PermissionMode } from '../../shared/security';
 import {
   externalApprovalNotice,
   externalExecNotice,
+  followsPortal,
   requireExternalExecution,
 } from './permissions';
 import { access, realpath, stat } from 'node:fs/promises';
@@ -358,7 +358,7 @@ export class CodexAdapter implements AgentAdapter {
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
-  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  confirmApproval?: AgentAdapter['confirmApproval'];
   nativeRequests?: NativeRequests;
   readonly id = 'codex';
   readonly name = 'Codex';
@@ -565,30 +565,45 @@ export class CodexAdapter implements AgentAdapter {
           };
         }
         if (!this.confirmApproval || active.choice !== this.permission()) return denied;
-        if (params.availableDecisions && !params.availableDecisions.includes('accept'))
+        if (
+          params.availableDecisions != null &&
+          (!Array.isArray(params.availableDecisions) ||
+            !params.availableDecisions.includes('accept'))
+        )
           return { decision: 'cancel' };
         release = this.nativeRequests?.approval(taskId, turnId, id, controller.signal);
         const changes = fileChange
           ? fileChanges.get(itemKey(params.threadId, params.turnId, params.itemId))
           : undefined;
-        const allowed = await this.confirmApproval({
-          taskId,
-          turnId,
-          reason: typeof params.reason === 'string' ? params.reason : undefined,
-          title: t('codexExecutor'),
-          message: permissions
-            ? t('codexPermissions')
-            : fileChange
-              ? t('codexFileChange')
-              : t('codexAction'),
-          preview: !params.grantRoot && !params.reason ? fileChangePreview(changes) : undefined,
-          detail: JSON.stringify({ ...params, changes }, null, 2),
-          scope: permissions ? 'turn' : undefined,
-          signal: controller.signal,
-        });
+        const allowed = await this.confirmApproval(
+          {
+            taskId,
+            turnId,
+            reason: typeof params.reason === 'string' ? params.reason : undefined,
+            title: t('codexExecutor'),
+            message: permissions
+              ? t('codexPermissions')
+              : fileChange
+                ? t('codexFileChange')
+                : t('codexAction'),
+            preview: !params.grantRoot && !params.reason ? fileChangePreview(changes) : undefined,
+            detail: JSON.stringify({ ...params, changes }, null, 2),
+            scope: permissions ? 'turn' : undefined,
+            signal: controller.signal,
+          },
+          followsPortal(active.choice) &&
+            !permissions &&
+            !params.grantRoot &&
+            !params.additionalPermissions,
+        );
         if (controller.signal.aborted) return;
-        if (!allowed || active.choice !== this.permission()) return denied;
-        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        if (
+          !allowed ||
+          active.choice !== this.permission() ||
+          this.active.get(params.threadId) !== active
+        )
+          return denied;
+        check();
         return permissions
           ? {
               permissions: Object.fromEntries(

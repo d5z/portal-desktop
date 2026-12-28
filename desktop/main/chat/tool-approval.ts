@@ -20,9 +20,9 @@ export interface ApprovalPrompt {
   isolation?: string;
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
-  // Supplied only by the native computer capability. Never forwarded over IPC.
-  computer?: { allowTurn?(): void; followsPortal(): boolean };
-  allowOnFullAccess?: boolean;
+  // Host callbacks stay with the pending request and never cross IPC.
+  allowTurn?(): void;
+  followsPortal?(): boolean;
   livePermissionMode?: boolean;
   focusDialog?: boolean;
 }
@@ -37,10 +37,10 @@ export class ToolApproval {
     private mode: () => PermissionMode,
     private prompt: (input: ApprovalPrompt) => Promise<boolean>,
     private canExecute: () => boolean = () => true,
+    private superviseTask: () => boolean = () => false,
   ) {}
 
   async request(request: ClientCommandRequest, signal: AbortSignal): Promise<string> {
-    const mode = this.mode();
     if (signal.aborted) throw new Error(t('approvalCancelled'));
     const value = JSON.parse(request.args);
     if (
@@ -55,24 +55,17 @@ export class ToolApproval {
       throw new Error(t('invalidToolApprovalRequest'));
     }
     const command = value.tool === 'portal_exec' ? value.arguments.command : undefined;
-    if (value.tool === 'portal_exec') {
-      if (typeof command !== 'string' || !command.trim())
-        throw new Error(t('invalidToolApprovalRequest'));
-      if (!this.canExecute()) throw new Error(t('executionDisabled'));
-    }
-    // Desktop Portal can ask even for an ordinary sandbox command. Task and
-    // resource reviews have their own grants and must keep their own decision.
-    const allowOnFullAccess =
-      command !== undefined &&
-      (value.isolation === 'windows-lpac-offline' ||
-        value.isolation === 'macos-seatbelt-offline') &&
-      (value.arguments.sandbox_permissions ?? 'use_default') === 'use_default' &&
-      value.taskId == null &&
-      value.managedTask == null &&
-      value.sandbox == null &&
-      value.taskSandbox == null &&
-      !value.scopedOperation &&
-      !value.confirmReplacement;
+    if (value.tool === 'portal_exec' && (typeof command !== 'string' || !command.trim()))
+      throw new Error(t('invalidToolApprovalRequest'));
+    const processInput = value.tool === 'portal_process' && value.arguments.action === 'write';
+    const executes = command !== undefined || processInput;
+    if (executes && !this.canExecute()) throw new Error(t('executionDisabled'));
+    const taskId = value.taskId ?? value.managedTask ?? undefined;
+    if (
+      taskId !== undefined &&
+      (typeof taskId !== 'string' || !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))
+    )
+      throw new Error(t('invalidToolApprovalRequest'));
     const detail = JSON.stringify(
       {
         tool: value.tool,
@@ -89,7 +82,6 @@ export class ToolApproval {
       2,
     );
     if (detail.length > 20000) throw new Error(t('operationTooLong'));
-    if (allowOnFullAccess && mode === 'full-access') return 'allow-once';
     const isolation =
       value.isolation === 'windows-lpac-offline'
         ? t('windowsSandbox')
@@ -100,54 +92,53 @@ export class ToolApproval {
             : value.isolation === 'public-web-read'
               ? t('webAccess')
               : t('localTool');
-    const decision = await this.decide(
-      {
-        command: command === undefined ? undefined : escapeControls(command),
-        workspace: escapeControls(value.workspace),
-        timeoutSeconds:
-          typeof value.arguments.timeout_secs === 'number'
-            ? value.arguments.timeout_secs
-            : undefined,
-        isolation,
-        conversation: request.sceneId
-          ? { endpoint: request.endpoint, sceneId: request.sceneId }
-          : undefined,
-        sceneId: request.sceneId,
-        taskId:
-          typeof value.taskId === 'string' && /^sub_[a-zA-Z0-9_-]{1,160}$/.test(value.taskId)
-            ? value.taskId
-            : undefined,
-        reason: typeof value.reason === 'string' ? value.reason : undefined,
-        title: t('toolApproval'),
-        tool: value.tool,
-        message: t('allowToolToRunThisOperation', { tool: value.tool }),
-        detail: isolation + detail,
-        signal,
-        allowOnFullAccess,
-        livePermissionMode: allowOnFullAccess || value.livePermissionMode === true,
-      },
-      mode,
-    );
-    if (command !== undefined && decision === 'allow-once' && !this.canExecute())
-      throw new Error(t('executionDisabled'));
-    return decision;
+    const allowed = await this.confirm({
+      command: command === undefined ? undefined : escapeControls(command),
+      workspace: escapeControls(value.workspace),
+      timeoutSeconds:
+        typeof value.arguments.timeout_secs === 'number' ? value.arguments.timeout_secs : undefined,
+      isolation,
+      conversation: request.sceneId
+        ? { endpoint: request.endpoint, sceneId: request.sceneId }
+        : undefined,
+      sceneId: request.sceneId,
+      taskId,
+      reason: typeof value.reason === 'string' ? value.reason : undefined,
+      title: t('toolApproval'),
+      tool: value.tool,
+      message: t('allowToolToRunThisOperation', { tool: value.tool }),
+      detail: isolation + detail,
+      signal,
+    });
+    if (executes && allowed && !this.canExecute()) throw new Error(t('executionDisabled'));
+    return allowed ? 'allow-once' : 'deny';
   }
 
-  async confirm(input: ApprovalPrompt): Promise<boolean> {
-    const decision = await this.decide(input, this.mode());
-    return decision === 'allow-once';
+  followsPortal(taskId?: string) {
+    return !taskId || !this.superviseTask();
   }
 
-  private async decide(input: ApprovalPrompt, mode: PermissionMode) {
-    const { signal, livePermissionMode } = input;
+  fullAccess(followsPortal: boolean) {
+    return followsPortal && this.mode() === 'full-access';
+  }
+
+  // The host resolves inheritance. Tool names and request fields cannot grant permission.
+  async confirm(input: ApprovalPrompt, inherit?: boolean): Promise<boolean> {
+    const { signal } = input;
     if (signal.aborted) throw new Error(t('approvalCancelled'));
+    const followsPortal = () => inherit ?? this.followsPortal(input.taskId);
+    const livePermissionMode = followsPortal();
+    if (this.fullAccess(livePermissionMode)) return true;
+    const pinnedMode = livePermissionMode ? undefined : this.mode();
     const allowed = await this.prompt({
       ...input,
+      followsPortal,
+      livePermissionMode,
       detail: escapeControls(input.detail),
       ...(input.preview && { preview: escapeControls(input.preview) }),
     });
     if (signal.aborted) throw new Error(t('approvalCancelled'));
-    if (!livePermissionMode && this.mode() !== mode) throw new Error(t('approvalExpired'));
-    return allowed ? 'allow-once' : 'deny';
+    if (pinnedMode && this.mode() !== pinnedMode) throw new Error(t('approvalExpired'));
+    return allowed;
   }
 }

@@ -17,6 +17,8 @@ import type { SceneTask, SubagentTaskDetail } from '../../desktop/shared/subagen
 import { submittedWorkSplits } from '../../desktop/shared/work/split';
 import { workAcceptanceEffects, type WorkItem, type WorkItemFields } from '../../desktop/shared/work/domain';
 import { createDeliveryFixture } from './delivery-fixture';
+import { workApproval } from './approval-fixture';
+import type { PermissionMode } from '../../desktop/shared/security';
 
 it.skipIf(process.platform === 'win32')('refuses a redirected output root before creating any child or launching the worker', async () => {
   const f = await createDeliveryFixture();
@@ -534,7 +536,8 @@ it('archives a result when its task starts and finishes during a ledger read', a
   });
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), fetcher);
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  const confirm = vi.fn(async () => false);
+  network.confirmCommand = workApproval(() => 'full-access', confirm);
   network.readTasks = async () => {
     if (blockLedger) {
       blockLedger = false;
@@ -567,10 +570,11 @@ it('archives a result when its task starts and finishes during a ledger read', a
     await command('reveal-file ' + selection);
     expect(reveal).toHaveBeenLastCalledWith(html);
     await rm(html);
-    network.confirmCommand = vi.fn(async () => false);
+    expect(confirm).not.toHaveBeenCalled();
     expect(await command('reveal-file ' + selection)).toEqual({ cancelled: true });
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ detail: html }));
     expect(reveal).toHaveBeenCalledTimes(1);
-    network.confirmCommand = vi.fn(async () => true);
+    confirm.mockResolvedValue(true);
     expect(await command('delivery-file ' + selection)).toMatchObject({ path: file.path });
     await command('reveal-file ' + selection);
     expect(reveal).toHaveBeenLastCalledWith(file.path);
@@ -585,7 +589,7 @@ it('tracks an internal retry from the Portal tool receipt and recovers older emp
   const receipt = { content: [{ type: 'text', text: JSON.stringify({ task_id: 'sub_retry', status: 'running' }) }] };
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint, pid: 7 }), async () => Response.json(receipt), directory);
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
   const command = async (args: string) => JSON.parse(await network.context(args, undefined, 'scene'));
   try {
@@ -1482,12 +1486,14 @@ it('keeps plans separate from runs, collects native results once and restores re
       .toEqual([{ executor: 'codex', reason: offline.reason, checkOnly: true }]);
     expect(JSON.parse(await network.context(`results ${plan.id}`, undefined, 'another-scene'))[0].pendingDecisions).toEqual([]);
     expect((await request('work/blockers', 'POST', { id: offline.id, action: 'retry' })).status).toBe(409);
-    network.confirmCommand = vi.fn(async () => false);
+    let mode: PermissionMode = 'supervised';
+    const confirm = vi.fn(async () => false);
+    network.confirmCommand = workApproval(() => mode, confirm);
     const resolveOffline = () => network.context('resolve-blocker ' + JSON.stringify({ id: offline.id, action: 'ignore' }), undefined, 'scene');
     expect(JSON.parse(await resolveOffline())).toEqual({ cancelled: true });
-    network.permissionMode = () => 'full-access';
+    mode = 'full-access';
     await resolveOffline();
-    expect(network.confirmCommand).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
     await network.collectResults();
     expect((await (await request('work/blockers')).json()).some((row: { itemId: string }) => row.itemId === plan.id)).toBe(false);
     nativeOnline = true;
@@ -2030,7 +2036,7 @@ it('queues budget and launch failures for the active Being, retries with a note,
   const tasks: SceneTask[] = [];
   network.readTasks = async () => ({ endpoint, tasks, subagentReady: available });
   network.sceneIds = () => ['scene'];
-  network.permissionMode = () => 'full-access';
+  network.confirmCommand = async () => true;
   const signal = vi.fn();
   network.onBlockersChanged = signal;
   const request = (path: string, body?: object, target = network) => target.handle(new Request('beings://desktop/api/' + path, {

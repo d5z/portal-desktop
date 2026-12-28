@@ -218,7 +218,11 @@ export function startAntigravityTurn(
     files: CliFile[];
     checkPermission: () => void;
     live?: { requests: NativeRequests; taskId: string; turnId: string; activity(): void };
-    ask?: (input: { detail: string; preview?: string }, signal: AbortSignal) => Promise<boolean>;
+    ask: boolean;
+    confirmApproval(
+      input: { detail: string; preview?: string },
+      signal: AbortSignal,
+    ): Promise<boolean> | undefined;
   },
 ) {
   const { program, args, cwd, env, existingId, message, onSession, steps, model } = options;
@@ -302,11 +306,7 @@ export function startAntigravityTurn(
         once.optionId &&
         !approvals.signal.aborted
       ) {
-        // agy can still ask for individual tools after a full-access launch.
-        if (!options.ask) {
-          options.checkPermission();
-          return { outcome: { outcome: 'selected', optionId: once.optionId } };
-        }
+        options.checkPermission();
         const release = live?.requests.approval(live.taskId, live.turnId, id, approvals.signal);
         try {
           const command = call.rawInput?.CommandLine;
@@ -322,12 +322,14 @@ export function startAntigravityTurn(
             )
               ? command
               : undefined;
-          const allowed = await options.ask(
+          const allowed = await options.confirmApproval(
             { detail: JSON.stringify(call, null, 2), preview },
             approvals.signal,
           );
-          if (allowed && !approvals.signal.aborted)
+          if (allowed && !approvals.signal.aborted) {
+            options.checkPermission();
             return { outcome: { outcome: 'selected', optionId: once.optionId } };
+          }
         } finally {
           release?.();
         }
@@ -375,7 +377,7 @@ export function startAntigravityTurn(
     sessionId = opened.sessionId ?? existingId;
     if (!sessionId || (existingId && sessionId !== existingId))
       throw new AgentError(t('sessionNotRestored'));
-    await configureAntigravityTurn(rpc, sessionId, opened, model, !!options.ask);
+    await configureAntigravityTurn(rpc, sessionId, opened, model, options.ask);
     if (cancelled) throw new AgentError(t('startupCanceled'), 409);
     const images = initialized.agentCapabilities?.promptCapabilities?.image
       ? await cliImages(cwd, options.files)

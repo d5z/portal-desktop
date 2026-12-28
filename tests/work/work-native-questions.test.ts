@@ -6,6 +6,7 @@ import { CodexAdapter } from '../../desktop/main/agent-bridge/codex';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
 import { antigravityQuestion } from '../../desktop/main/agent-bridge/antigravity-question';
+import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { WorkItems } from '../../desktop/main/work/items';
@@ -17,11 +18,12 @@ import {
   workOutputDirectoryPrompt,
 } from '../../desktop/shared/work/prompts';
 
-async function launchCodex() {
+async function launchCodex(choice: 'follow' | 'full-access' | 'ask' | 'auto-review' = 'follow') {
   const cwd = await realpath(await mkdtemp(path.join(os.tmpdir(), 'town-native-question-')));
   const adapter = new CodexAdapter([process.execPath]);
   adapter.permissionMode = () => 'full-access';
   const bridge = new AgentBridge([adapter]);
+  if (choice !== 'follow') adapter.permission = () => choice;
   onTestFinished(async () => {
     bridge.close();
     vi.restoreAllMocks();
@@ -62,7 +64,14 @@ async function launchCodex() {
     startedAt: number;
     completedAt: number | null;
   }[] = [];
-  const prepared = { thread, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } };
+  const prepared = choice === 'ask' || choice === 'auto-review'
+    ? {
+        thread, approvalPolicy: 'on-request', approvalsReviewer: choice === 'ask' ? 'user' : 'auto_review',
+        sandbox: choice === 'ask'
+          ? { type: 'readOnly', networkAccess: false }
+          : { type: 'workspaceWrite', networkAccess: true, writableRoots: [cwd], excludeTmpdirEnvVar: true, excludeSlashTmp: true },
+      }
+    : { thread, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } };
   const responses: Record<string, object> = {
     'thread/list': { data: [thread] },
     'thread/read': { thread },
@@ -758,8 +767,7 @@ it.each(['', 'Try another approach'])(
 );
 
 it('keeps decisions scoped to the source scene even in full access', async () => {
-  const { finish, request, network } = await launchCodex();
-  network.permissionMode = () => 'full-access';
+  const { finish, request } = await launchCodex();
   const [blocker] = await finish({ text: 'Failed' }, 'failed');
   expect(await (await request('work/blockers', undefined, 'other')).json()).toEqual([]);
   for (const action of ['ignore', 'abandon', 'retry']) {
@@ -767,6 +775,34 @@ it('keeps decisions scoped to the source scene even in full access', async () =>
   }
   expect(await (await request('work/blockers')).json()).toEqual([blocker]);
 });
+
+it.each(['follow', 'full-access', 'ask', 'auto-review'] as const)(
+  'uses the shared approval policy for single Codex operations in %s mode',
+  async (choice) => {
+    const { adapter, rpc, thread } = await launchCodex(choice);
+    const prompt = vi.fn(async () => false);
+    const approval = new ToolApproval(adapter.permissionMode, prompt);
+    adapter.confirmApproval = approval.confirm.bind(approval);
+    const request = (method: string, extra: object = {}) =>
+      rpc.serverRequest('item/' + method + '/requestApproval', {
+        threadId: thread.id, turnId: 'turn', itemId: 'tool', ...extra,
+      }, 42);
+    const full = choice === 'full-access' || choice === 'follow';
+    for (const method of ['commandExecution', 'fileChange']) {
+      expect(await request(method, { availableDecisions: ['accept', 'decline'] }))
+        .toEqual({ decision: full ? 'accept' : 'decline' });
+    }
+    expect(prompt).toHaveBeenCalledTimes(full ? 0 : 2);
+    expect(await request('commandExecution', { availableDecisions: ['acceptForSession'] }))
+      .toEqual({ decision: 'cancel' });
+    expect(await request('permissions', { permissions: { network: { enabled: true } } }))
+      .toEqual({ permissions: {}, scope: 'turn' });
+    expect(await request('fileChange', { grantRoot: '/other' })).toEqual({ decision: 'decline' });
+    expect(await request('commandExecution', { additionalPermissions: { network: { enabled: true } } }))
+      .toEqual({ decision: 'decline' });
+    expect(prompt).toHaveBeenCalledTimes(full ? 3 : 5);
+  },
+);
 
 it('isolates identical file change IDs across threads and rejects consent after a permission change', async () => {
   const { adapter, rpc, thread } = await launchCodex();
@@ -798,6 +834,7 @@ it('isolates identical file change IDs across threads and rejects consent after 
       detail: expect.stringContaining('one\\ntwo'),
       preview: expect.stringContaining('own.txt\n"/demo/own.txt"\n\none\ntwo'),
     }),
+    true,
   );
   expect(decision).toEqual({ decision: 'decline' });
 });

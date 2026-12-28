@@ -11,6 +11,45 @@ const sandboxCommand = (fields: object = {}) => ({
   args: JSON.stringify({ ...JSON.parse(request.args), isolation: 'windows-lpac-offline', ...fields }),
 });
 
+const outside = '/other/project/page.tsx';
+const fileRequest = (fields: object = {}) => ({
+  ...request,
+  args: JSON.stringify({
+    tool: 'portal_file_read', isolation: 'file-scope', workspace: '/work',
+    arguments: { path: outside, max_bytes: 23500 }, target: outside,
+    taskId: null, managedFile: false, managedTask: null, ...fields,
+  }),
+});
+
+it.each([
+  ['portal_file_read', {}],
+  ['portal_file_write', { confirmReplacement: true, managedFile: true }],
+  ['portal_file_manage', { arguments: { action: 'move', path: outside }, destination: '/other/new.tsx' }],
+  ['future_extension', { isolation: 'host-tool', scopedOperation: true }],
+] as const)('resolves %s by the current Portal setting regardless of tool or path', async (tool, fields) => {
+  let mode: PermissionMode = 'full-access';
+  const prompt = vi.fn(async () => false);
+  const approval = new ToolApproval(() => mode, prompt);
+  const run = () => approval.request(fileRequest({ tool, ...fields }), new AbortController().signal);
+  await expect(run()).resolves.toBe('allow-once');
+  expect(prompt).not.toHaveBeenCalled();
+  mode = 'supervised';
+  await expect(run()).resolves.toBe('deny');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ livePermissionMode: true }));
+});
+
+it('respects the independent subagent setting for file access', async () => {
+  let supervised = false;
+  const prompt = vi.fn(async () => false);
+  const approval = new ToolApproval(() => 'full-access', prompt, () => true, () => supervised);
+  const run = () => approval.request(fileRequest({ taskId: 'sub_1' }), new AbortController().signal);
+  await expect(run()).resolves.toBe('allow-once');
+  supervised = true;
+  await expect(run()).resolves.toBe('deny');
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ livePermissionMode: false }));
+  expect(prompt).toHaveBeenCalledTimes(1);
+});
+
 it.each([
   { isolation: 'windows-lpac-offline', livePermissionMode: true },
   { isolation: 'macos-seatbelt-offline' },
@@ -38,16 +77,14 @@ it.each([
   expect(dialogs.current()).toBeNull();
 });
 
-it('keeps task, resource and expanded scope approvals separate from ordinary commands', async () => {
+it('uses the host setting for future tools and rejects invalid task identities', async () => {
   const prompt = vi.fn(async () => false);
-  const approval = new ToolApproval(() => 'full-access', prompt);
-  for (const fields of [
-    { taskId: 'sub_1' }, { sandbox: { root: '/project' } }, { taskSandbox: {} },
-    { isolation: 'host-tool' }, { confirmReplacement: true },
-    { arguments: { command: 'echo hello', sandbox_permissions: 'require_escalated' } },
-  ]) {
-    await expect(approval.request(sandboxCommand({ ...fields, allowOnFullAccess: true }), new AbortController().signal)).resolves.toBe('deny');
-  }
+  const approval = new ToolApproval(() => 'supervised', prompt);
+  const signal = new AbortController().signal;
+  const future = { tool:'future_extension', isolation:'new-scope', taskId:'sub_1', allowOnFullAccess:true, permissionMode:'full-access' };
+  await expect(approval.request(fileRequest(future), signal)).resolves.toBe('deny');
+  await expect(approval.request(fileRequest({ taskId:'invalid' }), signal)).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledTimes(1);
 });
 
 it('checks command validity, cancellation and the execution switch even under full access', async () => {
@@ -60,8 +97,11 @@ it('checks command validity, cancellation and the execution switch even under fu
   await expect(approval.request(sandboxCommand(), AbortSignal.abort())).rejects.toThrow();
   enabled = false;
   await expect(approval.request(sandboxCommand(), signal)).rejects.toThrow('命令执行已关闭');
-  expect(prompt).not.toHaveBeenCalled();
+  const stdin = sandboxCommand({tool:'portal_process', isolation:'host-tool', arguments:{action:'write',data:'yes'}});
+  await expect(approval.request(stdin, signal)).rejects.toThrow('命令执行已关闭');
   enabled = true;
+  await expect(approval.request(stdin, signal)).resolves.toBe('allow-once');
+  expect(prompt).not.toHaveBeenCalled();
   mode = 'supervised';
   const reply = approval.request(sandboxCommand(), signal);
   enabled = false;
@@ -86,34 +126,29 @@ it('shows the exact operation and keeps supervised approvals one-shot', async ()
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sceneId:'scene-a',taskId:undefined,detail: expect.stringContaining('scene-a') }));
 });
 
-it('honors a Portal confirmation under full access and expires it when the mode changes', async () => {
-  let mode = permissionMode();
+it('keeps explicit business confirmations independent of the global setting', async () => {
   const prompt = vi.fn(async () => false);
-  const approval = new ToolApproval(() => mode, prompt);
-  const scoped = { ...request, args: JSON.stringify({
-    tool: 'portal_file_write', workspace: '/work', arguments: { path: 'report.txt' },
-    managedFile: true, confirmReplacement: true,
-  }) };
-  const signal = new AbortController().signal;
-  expect(await approval.request(scoped, signal)).toBe('deny');
-  prompt.mockResolvedValue(true);
-  expect(await approval.request(scoped, signal)).toBe('allow-once');
-  const pending = approval.request(scoped, signal);
-  mode = 'supervised';
-  await expect(pending).rejects.toThrow('权限模式已更改');
-  expect(prompt).toHaveBeenCalledTimes(3);
+  const approval = new ToolApproval(() => 'full-access', prompt);
+  const input = { title:'Delete tasks', message:'Confirm', detail:'Two tasks', signal:new AbortController().signal };
+  await expect(approval.confirm(input, false)).resolves.toBe(false);
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ livePermissionMode:false }));
 });
 
-it('rejects a mode change or cancellation without granting consent',async()=>{
-  let mode:PermissionMode='supervised';
-  const controller=new AbortController();
-  const approval=new ToolApproval(()=>mode,async()=>true);
-  const first=approval.request(request,controller.signal);
+it('expires a pending explicit confirmation after a permission change', async () => {
+  let mode: PermissionMode = 'full-access';
+  const approval = new ToolApproval(() => mode, async () => true);
+  const pending = approval.confirm({title:'Agent', message:'Extend access', detail:'', signal:new AbortController().signal}, false);
+  mode = 'supervised';
+  await expect(pending).rejects.toThrow('权限模式已更改');
+});
+
+it('checks cancellation before granting access and after an open approval', async () => {
+  const controller = new AbortController();
+  const approval = new ToolApproval(() => 'supervised', async () => true);
+  const pending = approval.request(request, controller.signal);
   controller.abort();
-  await expect(first).rejects.toThrow('已取消');
-  const second=approval.request(request,new AbortController().signal);
-  mode='full-access';
-  await expect(second).rejects.toThrow('权限模式已更改');
+  await expect(pending).rejects.toThrow('已取消');
+  await expect(approval.request(request, controller.signal)).rejects.toThrow('已取消');
 });
 it('keeps parallel approvals independent even when the user switches to full access',async()=>{
   let mode:PermissionMode='supervised';

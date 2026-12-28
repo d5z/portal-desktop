@@ -410,21 +410,19 @@ export async function workContext(
           input.deleteTasks === true ? t('alsoDeleteTasksInThisProject') : t('moveToUnassigned');
     }
     if (spec.confirm) {
-      const livePermissionMode =
+      const followsPortal =
         command === 'delete' ||
         command === 'resolve-blocker' ||
         (command === 'delete-goal' && !input.deleteProjects) ||
         (command === 'delete-project' && !input.deleteTasks);
-      if (!livePermissionMode || ctx.host.permissionMode() !== 'full-access') {
-        const allowed = await ctx.host.confirmCommand(
-          spec.confirm,
-          deletionScope + JSON.stringify(input, null, 2),
-          signal ?? new AbortController().signal,
-          livePermissionMode,
-          commandScene,
-        );
-        if (!allowed) return JSON.stringify({ cancelled: true });
-      }
+      const allowed = await ctx.host.confirmCommand(
+        spec.confirm,
+        deletionScope + JSON.stringify(input, null, 2),
+        signal ?? new AbortController().signal,
+        followsPortal,
+        commandScene,
+      );
+      if (!allowed) return JSON.stringify({ cancelled: true });
       ctx.checkRequest(endpoint, signal);
     }
     if (spec.requiresScene) body.scene_id = commandScene;
@@ -635,7 +633,6 @@ export async function workContext(
     let directory = prepared?.directory;
     if (prepared) {
       if (
-        ctx.host.permissionMode() !== 'full-access' &&
         !(await ctx.host.confirmCommand(
           prepared.create ? t('createProjectDirectory') : t('registerProjectDirectory'),
           prepared.directory,

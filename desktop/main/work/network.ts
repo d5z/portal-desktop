@@ -4,7 +4,6 @@ import path from 'node:path';
 import { isActiveTaskStatus } from '../../shared/subagent/tasks';
 import type { SceneTask, SceneTaskSnapshot, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import type { LocalFileRevealResult } from '../../shared/files/local';
-import type { PermissionMode } from '../../shared/security';
 import type { WorkModelGroup } from '../../shared/work/types';
 import {
   workRunOwner,
@@ -124,12 +123,11 @@ export class WorkNetwork {
   openNativeSession?: (launch: Extract<AgentSessionLaunch, { kind: 'codex' }>) => Promise<void>;
   revealFile!: (file: string) => Promise<LocalFileRevealResult>;
   chooseFiles!: (mode: 'file' | 'image', title: string) => Promise<File[]>;
-  permissionMode: () => PermissionMode = () => 'supervised';
   confirmCommand!: (
     title: string,
     detail: string,
     signal: AbortSignal,
-    livePermissionMode: boolean,
+    followsPortal: boolean,
     sceneId?: string,
   ) => Promise<boolean>;
   chooseProject!: () => Promise<string | null>;

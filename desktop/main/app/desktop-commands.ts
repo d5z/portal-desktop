@@ -28,7 +28,7 @@ import { ToolApproval, type ApprovalPrompt } from '../chat/tool-approval';
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
   computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined;
-  superviseComputerTask(): boolean;
+  superviseTask(): boolean;
   approvalContext?(
     endpoint: string,
     taskId: string,
@@ -51,6 +51,7 @@ export async function createDesktopCommands(options: {
   errorLog: ClientErrorLog;
   shellURL(): string;
   window(): BrowserWindow | null;
+  showWindow(): void;
 }) {
   const {
     directory,
@@ -65,6 +66,7 @@ export async function createDesktopCommands(options: {
   let startupNotice: string | undefined;
   const clientContext = new ClientContextReader(shellURL(), options.chatCacheScope);
   const logApproval = (entry: object) => errorLog.info('approval', JSON.stringify(entry));
+  let visibleApprovalId: string | undefined;
   const approvalDialogs = new ApprovalDialogs(
     (request) => {
       const window = getWindow();
@@ -73,6 +75,8 @@ export async function createDesktopCommands(options: {
           logApproval({ event: 'publish-skipped', id: request.id, reason: 'window-unavailable' });
         return;
       }
+      if (request && request.id !== visibleApprovalId) windowPresentation(window).show();
+      visibleApprovalId = request?.id;
       sendDesktopEvent(window.webContents, 'beings:tool-approval', request);
       if (request)
         logApproval({
@@ -103,21 +107,24 @@ export async function createDesktopCommands(options: {
           : undefined);
       if (input.signal.aborted || endpoint !== store.connection?.endpoint)
         throw new Error(t('approvalCancelled'));
+      if (!getWindow()) options.showWindow();
       const window = getWindow();
       if (!window || window.isDestroyed()) throw new Error(t('approvalWindowUnavailable'));
       const turn =
-        input.command && input.allowOnFullAccess && endpoint && sceneId
+        input.command && !input.taskId && input.livePermissionMode && endpoint && sceneId
           ? options.computerTurn(endpoint, sceneId)
           : undefined;
-      windowPresentation(window).show();
       return approvalDialogs.request({
         ...input,
         taskTitle,
         sceneId,
+        conversation:
+          input.conversation ?? (endpoint && sceneId ? { endpoint, sceneId } : undefined),
         signal: turn ? AbortSignal.any([input.signal, turn]) : input.signal,
       });
     },
     () => store.settings.allowExec,
+    options.superviseTask,
   );
   const driver = computerDriver(nativeResource());
   const preview = new ComputerPreview(
@@ -149,7 +156,6 @@ export async function createDesktopCommands(options: {
       preview,
       {
         turn: options.computerTurn,
-        superviseTask: options.superviseComputerTask,
       },
     );
   const scene = createSceneCapability(
@@ -167,7 +173,6 @@ export async function createDesktopCommands(options: {
     },
     options.sceneContext,
   );
-  let liveComputerMode = false;
   const clientCommands = new ClientCommandServer(
     path.join(directory, '.portal-client.json'),
     () => store.connection?.endpoint,
@@ -197,8 +202,6 @@ export async function createDesktopCommands(options: {
       async (context, plan) => {
         const decision = await authorizeCapability(context, plan, toolApproval, {
           allowExec: store.settings.allowExec,
-          permissionMode: permissionMode(store.settings.permissionMode),
-          liveComputerMode,
         });
         if (context.endpoint !== store.connection?.endpoint)
           throw new Error(t('connectionChanged'));
@@ -233,16 +236,14 @@ export async function createDesktopCommands(options: {
     releaseComputer,
     endComputerTask: (endpoint: string, taskId: string) => computer?.endTask(endpoint, taskId),
     computerModeSaved: () => {
-      liveComputerMode = true;
       computer?.revokeApprovals();
     },
     invalidateCalls: () => {
-      liveComputerMode = false;
       computer?.close();
       clientCommands.invalidate();
     },
-    confirmOperation: (input: ApprovalPrompt) =>
-      toolApproval.confirm({ ...input, focusDialog: true }),
+    confirmOperation: (input: ApprovalPrompt, followsPortal = false) =>
+      toolApproval.confirm({ ...input, focusDialog: true }, followsPortal),
     startupNotice,
   };
 }

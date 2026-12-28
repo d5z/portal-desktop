@@ -1,5 +1,6 @@
 import type { ExecutorPermission, WorkRunPolicy } from '../../shared/work/executor';
 import { t } from '../locales/subagent';
+import { followsPortal } from './permissions';
 import { AgentError } from './protocol';
 
 export type CodexThreadPolicy = {
@@ -15,7 +16,7 @@ export type CodexThreadPolicy = {
 };
 
 export function codexPolicy(choice: ExecutorPermission) {
-  const full = choice === 'follow' || choice === 'full-access';
+  const full = followsPortal(choice);
   const review = choice === 'auto-review';
   if (!full && !review && choice !== 'ask') throw new AgentError(t('invalidCodexPermissions'), 400);
   return {

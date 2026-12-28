@@ -503,8 +503,8 @@ export const messages = {
   work: { en: 'Work', zh: '事项' },
   alwaysAllow: { en: 'Full access', zh: '完全访问' },
   alwaysAllowDetail: {
-    en: 'Being and executors that follow it can run commands, change files, access the network, read windows, take screenshots and control apps without asking.',
-    zh: 'Being 和跟随它的执行器可直接运行命令、修改文件、访问网络、读取窗口、截图和操作应用，无需逐次确认。',
+    en: 'Being and executors that follow it can read and change files inside and outside the workspace, run commands, access the network, read windows, take screenshots and control apps without asking.',
+    zh: 'Being 和跟随它的执行器可直接读写工作区内外的文件、运行命令、访问网络、读取窗口、截图和操作应用，无需逐次确认。',
   },
   askEveryTime: { en: 'Ask every time', zh: '每次询问' },
   askEveryTimeDetail: {

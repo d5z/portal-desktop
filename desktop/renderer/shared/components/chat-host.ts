@@ -15,12 +15,4 @@ export const ChatFeedback = createContext<{
 }>({});
 
 // The shell owns approval decisions. The active conversation only provides a display slot.
-export type ApprovalReceipt = {
-  id: string;
-  scene: string;
-  epoch: string;
-  after: string;
-  card: ReactNode;
-};
-export type ApprovalSlot = { node: HTMLDivElement; remember: (receipt: ApprovalReceipt) => void };
-export const ChatApprovalSlot = createContext<((slot: ApprovalSlot | null) => void) | null>(null);
+export const ChatApprovalSlot = createContext<((slot: HTMLDivElement | null) => void) | null>(null);

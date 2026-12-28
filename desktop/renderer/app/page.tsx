@@ -29,11 +29,7 @@ import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
-import {
-  ChatApprovalSlot,
-  ChatHostContext,
-  type ApprovalSlot,
-} from '../shared/components/chat-host';
+import { ChatApprovalSlot, ChatHostContext } from '../shared/components/chat-host';
 import { DesktopConversation } from '../chat/desktop-conversation';
 import { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import type { AppModel } from './models/app';
@@ -76,7 +72,7 @@ export function App({ model }: { model: AppModel }) {
     panel = useRef<HTMLDivElement>(null);
   const source = app.chatSource;
   const [approval, setApproval] = useState<ToolApprovalView | null>(null);
-  const [approvalSlot, setApprovalSlot] = useState<ApprovalSlot | null>(null);
+  const [approvalSlot, setApprovalSlot] = useState<HTMLDivElement | null>(null);
   const sceneId = app.snapshot?.chatScene?.scene_id;
   const pending = approval?.conversation;
   const beingStatus = useBeingStatus(

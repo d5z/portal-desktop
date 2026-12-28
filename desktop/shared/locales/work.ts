@@ -4,8 +4,8 @@ export const messages = {
   runNeedsCheck: { en: 'Check run', zh: '执行待核查' },
   awaitingToolApproval: { en: 'Awaiting approval', zh: '等待审批' },
   runWaitingApproval: {
-    en: 'Waiting for approval in the original permission dialog.',
-    zh: '正在等待审批，请在原权限窗口处理。',
+    en: 'Review the pending request in chat or in the permission dialog.',
+    zh: '正在等待审批，请在对话或权限窗口中处理。',
   },
   runWaitingInput: { en: 'The executor is waiting for input.', zh: '执行器正在等待输入。' },
   runWaitingChild: {

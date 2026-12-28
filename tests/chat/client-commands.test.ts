@@ -131,7 +131,7 @@ it('keeps discovery separate from execution and trusts the local policy over a c
   const approval=new ToolApproval(()=> 'supervised',prompt);
   const submit=(args:string,operation:string,allowExec:boolean)=>{
     const runtime=new ClientCapabilityRuntime([workCapability(async()=>args)],(context,plan)=>
-      authorizeCapability(context,plan,approval,{allowExec,permissionMode:'supervised'}));
+      authorizeCapability(context,plan,approval,{allowExec}));
     return runtime.invoke({capability:'work',operation,supervised:false,allowExec:true,input:operation==='run.start'?{item_id:'work_1'}:{}},
       {caller:'heart',endpoint:'fixture',sceneId:'scene',generation:1,signal:new AbortController().signal});
   };

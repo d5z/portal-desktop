@@ -1,5 +1,4 @@
 import { letterRowId } from '../models/letter-history';
-import type { ApprovalReceipt } from '../../shared/components/chat-host';
 import { LetterArchive, LetterCard } from './letter-card';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
@@ -195,7 +194,6 @@ export function ChatMessages({
   view: { state, runtime, bridge, keywordNavigation, mobileWeb, compactActions },
   timelineItems,
   history,
-  receipts,
   messages: { visibleTimeline, bubbleNotices },
   historyEndpoint,
   historyStorageScope,
@@ -210,7 +208,6 @@ export function ChatMessages({
   view: ChatViewProps;
   timelineItems: ChatItem[];
   history: ReturnType<typeof useHistoryWindow>;
-  receipts?: ApprovalReceipt[];
   messages: ReturnType<typeof groupVisibleMessages>;
   historyEndpoint: string;
   historyStorageScope: string;
@@ -909,45 +906,35 @@ export function ChatMessages({
         runtime={runtime}
         history={history}
       >
-        {(item, index, size) => (
-          <>
-            {item.id === letterRowId ? (
-              archive && <LetterCard {...archive} />
-            ) : item.kind === 'message' && item.archived ? (
-              <div
-                className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
-                aria-busy="true"
-                style={{ height: size }}
-              >
-                <div className="scene-loading-bubble" aria-hidden="true">
-                  <i />
-                  <i />
-                </div>
+        {(item, index, size) =>
+          item.id === letterRowId ? (
+            archive && <LetterCard {...archive} />
+          ) : item.kind === 'message' && item.archived ? (
+            <div
+              className={item.role === 'user' ? 'scene-loading-sent' : 'scene-loading-reply'}
+              aria-busy="true"
+              style={{ height: size }}
+            >
+              <div className="scene-loading-bubble" aria-hidden="true">
+                <i />
+                <i />
               </div>
-            ) : (
-              <TranscriptRow
-                item={item}
-                index={index}
-                revision={historyRevision}
-                render={
-                  item.kind === 'separator' ||
-                  (item.kind === 'run' && Boolean(item.end)) ||
-                  (item.kind === 'message' && !item.streaming && state.sendingMessageId !== item.id)
-                    ? renderHistory
-                    : renderItem
-                }
-              />
-            )}
-            {receipts?.map((receipt) =>
-              receipt.scene === state.currentScene.sceneId &&
-              receipt.epoch === (state.historyEpoch ?? '') &&
-              (receipt.after === item.id ||
-                (item.kind === 'message' && item.sourceMessageIds?.includes(receipt.after))) ? (
-                <Fragment key={receipt.id}>{receipt.card}</Fragment>
-              ) : null,
-            )}
-          </>
-        )}
+            </div>
+          ) : (
+            <TranscriptRow
+              item={item}
+              index={index}
+              revision={historyRevision}
+              render={
+                item.kind === 'separator' ||
+                (item.kind === 'run' && Boolean(item.end)) ||
+                (item.kind === 'message' && !item.streaming && state.sendingMessageId !== item.id)
+                  ? renderHistory
+                  : renderItem
+              }
+            />
+          )
+        }
       </VirtualTranscript>
       {feedback.form}
     </>

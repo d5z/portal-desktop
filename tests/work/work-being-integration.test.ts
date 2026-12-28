@@ -118,7 +118,6 @@ it('lets Being discover projects, launch independent executors, continue, cancel
   network.bridge = new AgentBridge(adapters);
   network.readTasks = async () => ({ endpoint, tasks: [], subagentReady: true });
   network.sceneIds = () => ['calling-scene'];
-  network.permissionMode = () => 'full-access';
   network.confirmCommand = async () => true;
   network.chooseProject = async () => null;
   const clientFile = path.join(root, 'client.json');

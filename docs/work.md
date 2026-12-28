@@ -191,13 +191,14 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 - **长任务和上下文压缩。** 事项派发的执行指令上限为 16,000 字节。长材料请放入附件或工作目录，在指令中标明关键文件、行号和验收条件。内置 Pi 会缩短过长的工具输出，并在上下文不足时生成历史摘要。若摘要为空、被截断或生成失败，本次执行会停止并保留原会话。重试前先核对已写入的文件和执行记录。
 - **工作目录。** 首次执行时，项目任务可选项目文件夹、隔离工作树或任务工作目录。无项目或项目未绑定文件夹时，Work 为任务创建独立目录。要处理已有文件，请指定目录或附上文件。内置 Subagent 使用本机 Portal，在设置里检查模型、工具权限和连接状态。如果旧版 Portal 不支持单独设置子代理权限，设置为「每次询问」的内置子代理无法启动、续跑、重试或追加指令。已有任务仍可取消、核对派发状态和发送回执。更新并重启 Portal 后，请在阻塞提示中手动重试。使用 Codex 或 DeepSeek 前，先确认对应执行器已配置。
 - **执行器与模型。** 任务指定的执行器优先于项目默认设置。执行器支持选择模型时，可以在任务中指定模型。手动启动和自动启动使用该执行器时，都会沿用任务指定的模型。交付后的独立审核按审核设置执行。
-- **文件与审批。** 在「每次询问」下，读取工作区内的普通文件无需确认。读取敏感文件、访问工作区外的文件或目录、复制、修改和移动文件时会询问。桌面端的内置执行器在「完全访问」下也可能要求你确认文件写入或命令执行。审批时可核对真实路径和文本变更摘要。等待期间文件内容变化会中止本次修改。批量移动逐项确认，遇到错误停止，前面已完成的项目保留。移到回收站失败时不会改为永久删除。
-- **事项帮助。** 配套新版 Portal 和桌面端后，查看事项工具帮助无需审批。关闭命令执行仍可查询事项，启动、续跑等操作仍受执行开关限制。
+- **统一权限。** Portal 工具、客户端功能和事项操作共用「设置 → 智能体」里的权限，按当前全局设置和智能体的单独限制决定是否询问。无需逐个工具或接口设置。跟随「完全访问」时，读写和编辑文件、列目录、搜索、复制、移动、新建目录和移到回收站都无需逐次确认，工作区外也一样。读取公开网页和在默认沙箱中执行命令也遵循这一规则。
+- **文件与审批。** 「每次询问」下，读取工作区内的普通文件无需确认。读取敏感文件、访问工作区外的文件或目录、复制、修改和移动文件时会询问，批量移动需逐项确认。审批时可核对真实路径和文本变更摘要。等待期间文件内容变化会中止本次修改。两种模式都会检查路径和文件版本。批量移动遇到错误时停止，保留已完成的项目。移到回收站失败时不会改为永久删除。
+- **操作限制。** 「完全访问」仍受命令执行开关、沙箱和系统权限限制。关闭命令执行后，仍可查看工具帮助和查询事项。启动和续跑需开启命令执行。删除目标时一并删除项目、删除项目时一并删除任务，以及导入或同步记录，都需要确认影响范围。
 
-- **全局权限与单独设置。** 智能体默认跟随 Being。客户端会保留已保存的权限、单独限制和停用状态。未设置权限时，首次使用和从旧版升级都默认采用「完全访问」。在「设置 → 智能体」中可以修改全局权限，也可以为支持单独设置的智能体选择更严格的权限。单独设置不能越过全局权限和执行开关。「每次询问」下，内置子代理会按需申请，外部执行器可查看已有记录，无法发起新一轮执行。从主对话普通沙箱命令或跟随 Portal 的本机操作卡切换到「完全访问」时，保存成功会允许本次操作。其他排队的审批仍需逐一处理。
+- **单独设置。** 智能体默认跟随 Being。未设置权限时，首次使用和从旧版升级都默认采用「完全访问」。已保存的权限、单独限制和停用状态会保留。可以为支持单独设置的智能体选择更严格的权限。例如，内置子代理单独设为「每次询问」时，即使全局为「完全访问」，也会按需申请。全局设为「每次询问」时，外部执行器可查看已有记录，无法发起新一轮执行。
 - **完全访问。** 允许执行的智能体可能直接执行命令、修改工作区外的文件和访问网络。Codex 会在提交前核实权限。若单独选择「按需询问」，Codex 和 DeepSeek 使用只读沙箱，越界操作需用户审批。选择「帮我批准」时，Codex 沿用本机工作区的联网设置并自行审核额外权限。DeepSeek 的「工作区写入」允许直接修改项目文件。Antigravity 支持原生按需询问。Claude Code 和 Gemini CLI 默认无需逐项批准。开始前请核对工作目录。
 
-- **并行任务的审批。** 核对窗口里的智能体、任务名和文件路径，再点「允许这一次」。可以展开「查看完整参数」核对文件变更或命令。每次批准只对当前请求生效，其他任务仍需分别处理。Antigravity 的「按需询问」遵循本机 CLI 的规则，部分操作可能直接执行。若 CLI 无法确认权限模式，本轮不会启动。
+- **并行任务的审批。** 核对申请中的智能体、任务名和文件路径，再点「允许这一次」。可以展开「查看完整参数」核对文件变更或命令。每次批准只对当前请求生效，其他任务仍需分别处理。Antigravity 的「按需询问」遵循本机 CLI 的规则，部分操作可能直接执行。若 CLI 无法确认权限模式，本轮不会启动。
 - **任务分工。** 无依赖的步骤可以并行。为并行任务指定不同的输出文件。选择「创建并开工」后，标有「等待前置」的任务会在前置交付验收通过后自动启动。点开任务，再点「查看前置任务」即可检查交付。在任务的「执行设置 → 自动启动 → 前置任务」中勾选同项目任务，点击「保存前置任务」即可单独保存。一个任务可以同时为多项工作提供交付，父子层级和项目进度不受影响。新保存的前置关系在移除自动启动规则后依然有效，取消勾选并保存才能解除。旧版单任务和全部子任务规则仍按原条件执行。
 - **在对话里追问。** 可以问 Being「上次那几件事怎么样了」。查询覆盖当前对话中的待办、排队、执行、等待前置和待验收任务。遇到「核对原派发」时，先查原请求是否已被接收。需要补充要求时，引用具体任务。通过对话更新后，任务详情保留最初来源，并可跳到最近一条已关联的补充消息。
 - **进度。** 点击事项小窗打开任务进度。小窗默认在对话右上角，可以拖动，或在获得焦点后用方向键移动。同一客户端的所有会话共用最后一次设置的位置，重启后也会保留。在「事项」中可切换列表和看板。点开任务查看要求、执行记录、产物和来源对话。执行会话里可以查看工具调用及追加指令。
@@ -215,15 +216,18 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 - **并行协作**里，子任务等待答复或执行受阻时，整组仍有任务待处理。还有成员运行时会同时显示执行中。续跑后点成员可打开对应轮次。全部执行完成后，父任务和各项交付仍需按各自的规则验收。
 - **待你处理 → 待核查**会列出派发未确认、前置已取消、执行失联或长时间无进展的任务。先打开相应记录核实。前置被取消后，可以重开前置任务、调整依赖或取消后续。系统不会把取消视为验收通过。
 - **运行中的等待**按当前轮次判断。支持的智能体报告等待输入或审批后，事项会显示对应原因。轮次或它明确等待的子任务连续 15 分钟没有新进展时，系统只提示核查。静默期间任务仍可完成。无关聊天和同一会话其他轮次的活动不会解除原提醒。
-- **原生问题**需要智能体通过受支持的接口提问。Codex 或 Antigravity 连接有效时，答复会发回原请求。同一请求有多题时，全部答完再提交。暂缓不会代替答复。请求已撤回或连接关闭时，请查看原会话，确认后续接。审批仍需在原审批窗口处理。
+- **原生问题**需要智能体通过受支持的接口提问。Codex 或 Antigravity 连接有效时，答复会发回原请求。同一请求有多题时，全部答完再提交。暂缓不会代替答复。请求已撤回或连接关闭时，请查看原会话，确认后续接。如需授权，请在审批卡上处理。
 - **操作遭拒**时，即使智能体写了完成说明，事项也会检查本轮工具回执。相同操作成功重试后再判断交付。只做失败分析的任务可以交付诊断结果。
 
 ### 暂时离开电脑时如何处理审批
 
-审批弹窗会一直等待你的决定。按 Esc 或点关闭可收起弹窗。回来后点「等待审批」重新打开，核对当前操作和授权范围，点「允许这一次」继续，或点「拒绝」结束该申请。若申请的是当前轮次权限，按钮会显示「允许本轮」。
+当前对话的待审批请求直接显示在对话流里。请求来自其他场景，或对应对话尚未打开时，桌面端会弹窗提示。按 Esc 或点关闭可收起弹窗，回来后点「等待审批」重新打开。
 
-同时有多个请求时依次处理。更改权限不会自动放行正在等待的操作。批准工具调用后仍需单独验收交付。
-- 桌面端和执行器需要保持运行。关闭窗口后仍在后台运行的客户端可以继续等待。退出应用、切换连接、停止任务或上游取消原调用时，请求失效。客户端不会重放已结束的操作。独立的任务时限和云端服务时限仍有效。
+核对操作和授权范围后，点「允许这一次」继续，或点「拒绝」结束该申请。若申请的是当前轮次权限，按钮会显示「允许本轮」。从审批卡切换到「完全访问」并成功保存后，只放行当前操作，其他请求继续排队。
+
+允许、拒绝或撤回后，审批卡会消失，对话中不保留权限审批回执。你仍可查看工具执行结果和事项记录。交付验收另行处理。
+
+桌面端和执行器需要保持运行。关闭窗口后仍在后台运行的客户端可以继续等待。退出应用、切换连接、停止任务或上游取消原调用时，请求失效。客户端不会重放已结束的操作。独立的任务时限和云端服务时限仍有效。
 
 ### 内置执行器停止后如何处理
 
@@ -265,13 +269,18 @@ Antigravity 和 Gemini CLI 在客户端退出时终止的轮次会标记为中�
 
 **Settings → Agents** lists the agents that support Work tasks and chats. These include the built-in Subagent, Codex, Claude Code, DeepSeek Harness desktop, Antigravity CLI and Gemini CLI. You can also open this page from **Work → + → Agents**.
 
-For parallel work, check the agent, task and target path before approving a tool. A one-time approval applies only to that request. Antigravity uses local CLI rules to decide when to ask. Work stops before dispatch if the CLI cannot confirm the requested mode.
+Pending approvals appear in the active chat. Requests from other contexts or chats that aren’t open appear in a desktop dialog. Check the agent, task and target path before approving. Approving once or saving **Full access** from the card releases only the current operation. Other requests stay queued.
+
+Once a request is approved, declined or withdrawn, the card disappears without leaving an approval receipt in chat. You can still review tool results and task records. Delivery acceptance is a separate step.
 
 Select an agent to install, sign in or connect. Complete sign-in in the terminal or browser that opens, then return to Settings to check the status. Use `/auth` in Gemini CLI to switch accounts. For DeepSeek Harness, sign in to the desktop app, configure the local connection and restart that app.
 
 - **Default agent** puts your selection first in the create menu and preselects it for **Run history actions → New run session** when available. Settings retains your choice if the agent becomes unavailable. Choose **Automatic** to clear it. Existing sessions, drafts, explicit selections and task or project assignments stay unchanged.
 - **New sessions** start under **+ → Chat with an agent**. New sessions and tasks only offer agents that can run now. If none are available, check sign-in, permissions and execution switches in **Work → + → Agents**. You can still import supported history from agents marked **Sync only**.
 - **Permissions** controls computer access for Being and its agents. The default is **Full access**, which allows commands, network access and file changes outside the workspace. Saved restrictions and disabled agents are preserved. Use **Agent permissions** to restrict an individual agent when supported. Under **Ask every time**, you can review existing external sessions. Starting or continuing an external Work run requires **Full access** and execution enabled. Codex automatic review uses the network setting of the local Codex workspace.
+- **Portal tools, client features and Work** use the same permission settings. Each request follows the current global setting and any stricter agent setting. With **Full access**, Portal can read, write, edit, list, search, copy and move files, create directories and move files to the trash without asking each time, even outside the workspace. This also applies to reading public web pages and running commands in the default sandbox. A built-in Subagent set to **Ask every time** still asks when required.
+- **File checks** cover paths and file versions in both modes. Under **Ask every time**, ordinary reads inside the workspace need no approval. You’ll be asked before reading sensitive files, accessing files or folders outside the workspace or making changes.
+- **Other restrictions** still apply, including execution settings, sandbox rules and OS permissions. You still confirm imports, sync changes and deletions that also remove related projects or tasks. Antigravity uses local CLI rules to decide when to ask. Work stops before dispatch if the CLI cannot confirm the requested mode.
 - **Disabling** an external agent prevents new launches from the client and clears its default selection. Your history stays available. Cancel an active run in its session.
 - **Program path → Choose file** lets you select an executable. Windows requires a local `.exe`. **Choose only a trusted program.** The client runs it to verify its version and checks the protocol for Codex and Antigravity. Cancellation or a failed check preserves the previous choice. If the file moves, select it again, choose **Restore default command**, or switch to a managed copy.
 - **Agent updates** are manual by default. Update preferences appear when you use a managed copy and stay visible when notifications or automatic updates are on. The client automatically updates only idle, enabled managed agents. Starting sign-in pauses automatic updates for that agent until the client restarts. A managed copy leaves the system installation and `PATH` intact.

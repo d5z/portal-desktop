@@ -12,6 +12,7 @@ import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import { CodexAdapter, codexDetail } from '../../desktop/main/agent-bridge/codex';
 import { JsonRpcError, JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
 import { ApprovalDialogs } from '../../desktop/main/chat/approval-dialogs';
+import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge/deepseek';
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
@@ -118,8 +119,9 @@ it('diagnoses local connections independently and persists read-only execution p
     await reopened.loadSettings();
     expect(reopened.executionEnabled('deepseek')).toBe(false);
     expect(reopened.permissionSettings('internal').permission).toBe('follow');
-    await writeFile(file, JSON.stringify({disabled:[],permissions:{codex:'unknown'}}));
+    await writeFile(file, JSON.stringify({disabled:[],permissions:{internal:'supervised',codex:'unknown'}}));
     await expect(reopened.loadSettings()).rejects.toThrow();
+    expect(reopened.permissionSettings('internal').permission).toBe('supervised');
     expect(reopened.executionEnabled('codex')).toBe(false);
     expect((await request()).headers.get('Content-Type')).toMatch(/^application\/json/);
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -841,7 +843,8 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   const adapter = new DeepSeekAdapter(home);
   const bridge = new AgentBridge([adapter]);
   adapter.permissionMode = () => 'full-access';
-  adapter.confirmApproval = input => dialogs.request(input);
+  const approval = new ToolApproval(adapter.permissionMode, input => dialogs.request(input));
+  adapter.confirmApproval = approval.confirm.bind(approval);
   let requestId = '';
   const presets:string[]=[];
   let toolPath='index.html';
@@ -885,6 +888,11 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     await adapter.send('website', 'update homepage');
     const frame = (value: object) => [...wss.clients][0].send(JSON.stringify({ type: 'item', streamId: 'town-events', value }));
     const ask = (eventId: string, agentId = 'website') => frame({ type: 'waterfall', event: 'approval/request', eventId, agentId, request: { toolName: 'write', callId: 'tool-1', reason: 'save homepage' } });
+    ask('inherited');
+    await vi.waitFor(() => expect(decisions.get('inherited')).toEqual({ kind: 'result', value: 'allowed-once' }));
+    expect(dialogs.current()).toBeNull();
+    adapter.permission = () => 'ask';
+    await adapter.send('website', 'update homepage');
     for (const [id, allow] of [['allow', true], ['deny', false]] as const) {
       ask(id);
       await vi.waitFor(() => expect(dialogs.current()?.detail).toContain('index.html'));
@@ -923,7 +931,11 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     await vi.waitFor(() => expect(decisions.get('permission-changed')).toEqual({ kind: 'result', value: 'rejected' }));
     expect(bridge.nativeRequests.waiting('agent_deepseek_website')).toBeUndefined();
     await adapter.send('website', '', original);
-    expect(presets).toEqual(['/permission danger-full-access','/permission workspace-write']);
+    expect(presets).toEqual(['/permission danger-full-access','/permission read-only','/permission workspace-write']);
+    ask('workspace');
+    await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
+    dialogs.answer(dialogs.current()!.id, false);
+    await vi.waitFor(() => expect(decisions.get('workspace')).toEqual({ kind: 'result', value: 'rejected' }));
     expect(prompt).toEqual([]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
     const attachment = { type: 'file', receiptId: 'fixture' };

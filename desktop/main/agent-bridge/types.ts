@@ -57,7 +57,7 @@ export interface AgentAdapter {
   permissionMode?: () => PermissionMode;
   allowExec?: () => boolean;
   executionEnabled?: () => boolean;
-  confirmApproval?: (request: ApprovalPrompt) => Promise<boolean>;
+  confirmApproval?: (request: ApprovalPrompt, followsPortal: boolean) => Promise<boolean>;
   readonly id: string;
   readonly name: string;
   status(): Promise<AgentDescriptor>;

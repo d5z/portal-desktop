@@ -1,4 +1,3 @@
-import type { PermissionMode } from '../../shared/security';
 import type { CapabilityPlan, InvocationContext } from './runtime';
 import type { ToolApproval } from '../chat/tool-approval';
 import { t } from '../locales/chat';
@@ -7,21 +6,16 @@ export async function authorizeCapability(
   request: InvocationContext,
   plan: CapabilityPlan,
   toolApproval: ToolApproval,
-  settings: { allowExec: boolean; permissionMode: PermissionMode; liveComputerMode?: boolean },
+  settings: { allowExec: boolean },
 ) {
   if (plan.effect === 'discover') return;
   if (plan.effect === 'execute' && (!plan.allowExec || !settings.allowExec))
     throw new Error(t('executionDisabled'));
-  const supervised = settings.permissionMode === 'supervised';
-  if (plan.businessConfirmation === 'domain') {
-    // A card saves the device setting without restarting Portal. Main chat
-    // still carries its startup mode, while tasks can have stricter policies.
-    const live =
-      settings.liveComputerMode && plan.capability === 'computer' && request.caller === 'heart';
-    return !supervised && (!plan.supervised || live) ? ('full-access' as const) : undefined;
-  }
-  if (!supervised && !plan.supervised) return;
-  if (supervised && plan.businessConfirmation) return;
+  if (plan.businessConfirmation === 'domain')
+    return toolApproval.fullAccess(toolApproval.followsPortal(request.taskId))
+      ? ('full-access' as const)
+      : undefined;
+  if (plan.businessConfirmation) return;
   const { tool } = plan;
   const detail = JSON.stringify(
     {
@@ -40,6 +34,7 @@ export async function authorizeCapability(
     message: t('allowToolToRunThisOperation', { tool: plan.operation || tool }),
     detail,
     sceneId: request.sceneId,
+    taskId: request.taskId,
     signal: request.signal,
     conversation: request.sceneId
       ? { endpoint: request.endpoint, sceneId: request.sceneId }

@@ -9,8 +9,6 @@ export const messages = {
   orbDone: { en: 'Done', zh: '完成' },
   orbError: { en: 'Error', zh: '出错' },
   orbWaiting: { en: 'Waiting for confirmation', zh: '等你确认' },
-  requestAllowed: { en: 'Request approved', zh: '已允许本次请求' },
-  requestDenied: { en: 'Request denied', zh: '已拒绝本次请求' },
   followSystem: { en: 'Follow system', zh: '跟随系统' },
   light: { en: 'Light', zh: '浅色' },
   dark: { en: 'Dark', zh: '深色' },
@@ -140,8 +138,6 @@ export const messages = {
   devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
   allowComputerTurn: { en: 'Allow for this turn', zh: '本轮操作始终允许' },
   allowComputerTask: { en: 'Allow for this subagent task', zh: '本次子代理任务始终允许' },
-  computerTurnAllowed: { en: 'Allowed for this turn', zh: '已允许本轮操作' },
-  computerTaskAllowed: { en: 'Allowed for this subagent task', zh: '已允许本次子代理任务' },
   computerTurnScope: {
     en: 'Turn access lets only the requesting agent read apps, take screenshots and control this computer until this turn ends. Portal settings stay unchanged.',
     zh: '本轮授权仅允许当前智能体读取应用、获取窗口截图和操作电脑。本轮结束即失效，不更改 Portal 设置。',

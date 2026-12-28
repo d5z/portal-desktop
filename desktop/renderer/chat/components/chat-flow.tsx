@@ -1,15 +1,7 @@
 import { LetterArchive } from './letter-card';
 import { withLetterHistory, letterRowId } from '../models/letter-history';
-import { ChatApprovalSlot, type ApprovalReceipt } from '../../shared/components/chat-host';
-import {
-  useCallback,
-  useState,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type ComponentProps,
-} from 'react';
+import { ChatApprovalSlot } from '../../shared/components/chat-host';
+import { useContext, useLayoutEffect, useMemo, useRef, type ComponentProps } from 'react';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
 import { ChatMessages, type ChatViewProps } from './messages';
@@ -103,17 +95,6 @@ export function ChatFlow({
 }: ChatFlowProps) {
   const { state, runtime } = rows.view;
   const approvalSlot = useContext(ChatApprovalSlot);
-  const [receipts, setReceipts] = useState<ApprovalReceipt[]>([]);
-  const bindApproval = useCallback(
-    (node: HTMLDivElement | null) => {
-      approvalSlot?.(
-        node
-          ? { node, remember: (receipt) => setReceipts((previous) => [...previous, receipt]) }
-          : null,
-      );
-    },
-    [approvalSlot],
-  );
   const { visibleItems } = groupedMessages;
   const scope = JSON.stringify([
     state.currentScene.sceneId,
@@ -281,23 +262,14 @@ export function ChatFlow({
           history={historyWindow}
           timelineItems={timelineItems}
           messages={groupedMessages}
-          receipts={receipts}
           reader={reader}
           messageElements={messageElements}
           composer={composer}
         />
-        {approvalSlot && !state.historyLoading && (
+        {approvalSlot && (
           <div
             key={state.currentScene.sceneId}
-            ref={bindApproval}
-            data-epoch={state.historyEpoch ?? ''}
-            data-after={
-              visibleItems.findLast(
-                (item) =>
-                  item.kind === 'message' &&
-                  (!item.sceneId || item.sceneId === state.currentScene.sceneId),
-              )?.id
-            }
+            ref={approvalSlot}
             className="chat-approval-slot"
             data-scene={state.currentScene.sceneId}
           />

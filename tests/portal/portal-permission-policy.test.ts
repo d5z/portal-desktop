@@ -21,14 +21,18 @@ it('offers only full access and ask every time, defaulting legacy automatic revi
   expect(markup.match(/role="radio"/g)).toHaveLength(2);
 });
 
-it('asks again for repeated documentation reads rather than automatically approving or remembering', async () => {
+it('uses the current Portal mode for each public web read', async () => {
+  let mode = permissionMode('supervised');
   const prompt = vi.fn(async () => true);
-  const approval = new ToolApproval(() => 'supervised', prompt);
+  const approval = new ToolApproval(() => mode, prompt);
   const request = {endpoint:'https://fixture.test/being', verb:'security-approve', sceneId:'scene-a',
     args:JSON.stringify({tool:'portal_web_fetch', isolation:'public-web-read', workspace:'D:\\work',
       arguments:{url:'https://docs.python.org/'}})};
   for (let i = 0; i < 2; i++) {
     expect(await approval.request(request, new AbortController().signal)).toBe('allow-once');
   }
+  expect(prompt).toHaveBeenCalledTimes(2);
+  mode = 'full-access';
+  await expect(approval.request(request, new AbortController().signal)).resolves.toBe('allow-once');
   expect(prompt).toHaveBeenCalledTimes(2);
 });

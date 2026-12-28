@@ -11,7 +11,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
-import type { ApprovalSlot } from '../../shared/components/chat-host';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../shared/components/dialog';
 import { PermissionIcon } from '../../shared/icons/permission';
@@ -175,23 +174,21 @@ export function ToolApprovalDialog({
   setRequest,
 }: {
   app: AppModel;
-  slot?: ApprovalSlot | null;
+  slot: HTMLDivElement | null;
   request: ToolApprovalView | null;
   setRequest: React.Dispatch<React.SetStateAction<ToolApprovalView | null>>;
 }) {
   const target = request?.conversation;
-  const inline =
-    slot &&
+  const inConversation =
     target &&
-    !request?.focusDialog &&
-    app.view === 'chat' &&
+    app.chatVisible &&
     !app.subagentSettingsOpen &&
     !app.settingsRoute &&
     target.endpoint === app.snapshot?.settings.endpoint &&
-    target.sceneId === app.snapshot?.chatScene?.scene_id &&
-    target.sceneId === slot.node.dataset.scene
-      ? slot
-      : null;
+    target.sceneId === app.snapshot?.chatScene?.scene_id;
+  const inline = inConversation && target.sceneId === slot?.dataset.scene ? slot : null;
+  const mounting =
+    target && (app.startup === 'loading' || (inConversation && !inline && app.chatLoading));
   const [settings, setSettings] = useState<{ id: string; anchor: DOMRect }>();
   const manageButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -207,22 +204,22 @@ export function ToolApprovalDialog({
     },
     [focusDialog, inline],
   );
-  const [collapsed, setCollapsed] = useState<string>();
+  const [display, setDisplay] = useState<{ id: string; minimized: boolean }>();
   const id = request?.id;
   const turnChoice = request?.canAllowTurn &&
     request.scope !== 'turn' && {
       label: t(request.taskId ? 'allowComputerTask' : 'allowComputerTurn'),
       description: t(request.taskId ? 'computerTaskScope' : 'computerTurnScope'),
-      receipt: t(request.taskId ? 'computerTaskAllowed' : 'computerTurnAllowed'),
     };
-  const minimized = !!id && collapsed === id;
+  // While chat loads, keep the request reachable without opening a transient modal.
+  const minimized = display && display.id === id ? display.minimized : mounting;
   const closeMenu = useCallback(() => {
     setSettings((current) => (current?.id === id ? undefined : current));
     if (requestId.current === id) manageButton.current?.focus();
   }, [id]);
   useLayoutEffect(() => {
     if (!id || minimized) return;
-    if (inline) inline.node.scrollIntoView({ block: 'nearest' });
+    if (inline) inline.scrollIntoView({ block: 'nearest' });
     else if (focusDialog)
       document.getElementById('tool-approval-dialog')?.focus({ preventScroll: true });
     suppressedRepeats.current = 0;
@@ -262,8 +259,6 @@ export function ToolApprovalDialog({
   }, [app, setRequest]);
   async function answer(action: ApprovalAction, event?: MouseEvent<HTMLButtonElement>) {
     if (!id || busy || answering.current === id) return;
-    const after = inline?.node.dataset.after;
-    const epoch = inline?.node.dataset.epoch ?? '';
     const allowed = action !== 'deny';
     answering.current = id;
     setBusy(true);
@@ -276,28 +271,6 @@ export function ToolApprovalDialog({
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
       await app.api.answerToolApproval(id, action === 'allow-turn' ? action : allowed);
-      if (inline && target && request && !request.command && after) {
-        inline.remember({
-          id,
-          scene: target.sceneId,
-          epoch,
-          after,
-          card: (
-            <details className={styles.receipt} data-approved={allowed}>
-              <summary>
-                <strong>
-                  {action === 'allow-turn' && turnChoice
-                    ? turnChoice.receipt
-                    : t(allowed ? 'requestAllowed' : 'requestDenied')}
-                </strong>
-                <span>{request.message}</span>
-                <small>{commonText('viewDetails')}</small>
-              </summary>
-              <pre className={styles.request}>{request.detail}</pre>
-            </details>
-          ),
-        });
-      }
       logApproval({ event: 'answer-acknowledged', id });
       setRequest((current) => (current?.id === id ? null : current));
     } catch (e) {
@@ -316,9 +289,14 @@ export function ToolApprovalDialog({
     else if (!event.nativeEvent.isComposing && event.keyCode !== 229) return;
     event.preventDefault();
   }
+  if (!id) return null;
   if (minimized)
     return (
-      <button type="button" className={styles.resume} onClick={() => setCollapsed(undefined)}>
+      <button
+        type="button"
+        className={styles.resume}
+        onClick={() => setDisplay({ id, minimized: false })}
+      >
         <PermissionIcon />
         {t('approvalWaiting')}
       </button>
@@ -378,7 +356,7 @@ export function ToolApprovalDialog({
             title={t('approvalLater')}
             data-approval-action="close"
             onClick={() => {
-              if (!busy) setCollapsed(id);
+              if (!busy) setDisplay({ id, minimized: true });
             }}
           >
             ×
@@ -500,16 +478,16 @@ export function ToolApprovalDialog({
         {request?.message && <p className={styles.approvalIntro}>{request.message}</p>}
         <div className={styles.approvalCard}>{card}</div>
       </section>,
-      inline.node,
+      inline,
     );
   return (
     <Dialog
       key={id}
       id="tool-approval-dialog"
-      open={Boolean(id)}
+      open
       busy={busy}
       dismissOnBackdrop={false}
-      onClose={() => setCollapsed(id)}
+      onClose={() => setDisplay({ id, minimized: true })}
       onKeyDownCapture={guardActivation}
       className={styles.dialog}
       aria-labelledby="tool-approval-title"

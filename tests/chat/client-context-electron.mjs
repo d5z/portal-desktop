@@ -89,10 +89,10 @@ try {
       let activeEndpoint = ${JSON.stringify(endpoint)};
       const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:${JSON.stringify(directory)},endpoint:activeEndpoint}));
       work.readTasks = async () => ({endpoint:activeEndpoint,tasks:[],subagentReady:false});
-      work.permissionMode = () => 'supervised';
       const approvals = new ApprovalDialogs(() => {});
-      work.confirmCommand = (title, detail, signal, livePermissionMode) =>
-        approvals.request({ title, detail, signal, livePermissionMode, message: '允许 Being 执行此事项操作？' });
+      const workApproval = new ToolApproval(() => 'supervised', input => approvals.request(input));
+      work.confirmCommand = (title, detail, signal, followsPortal) =>
+        workApproval.confirm({ title, detail, signal, message: '允许 Being 执行此事项操作？' }, followsPortal);
       const sessions = new ChatSessions(${JSON.stringify(directory)}, {scene_id:'desktop-main',scene_meta:{client:'test',scene_label:'主对话'}});
       await sessions.load();
       const sceneChanges = [];
@@ -132,7 +132,7 @@ try {
         ...(computer ? [computer.capability()] : []),
       ],async(context,plan)=>{
         (globalThis.plans ??= []).push(plan);
-        return authorizeCapability(context,plan,consent,{allowExec:true,permissionMode:'supervised'});
+        return authorizeCapability(context,plan,consent,{allowExec:true});
       }));
       await server.start();
       globalThis.fixture = { reader, server, sessions, sceneChanges, approvals, work, switchBeing: id => { activeEndpoint = id; }, switchAccount: id => { accountId = id; }, registration: JSON.parse(await readFile(${JSON.stringify(path.join(directory, 'client.json'))}, 'utf8')) };
@@ -480,7 +480,8 @@ try {
       operations.add(operation);
     }
   }
-  assert.equal(operations.size, 51);
+  assert(operations.has('delivery.retry-archive'));
+  assert.equal(operations.size, 52);
   assert.deepEqual(await application.evaluate(() => globalThis.reviewed), []);
   assert.ok(!await application.evaluate(() => globalThis.fixture.approvals.current()));
   const emptyList = resultValue(await rpc('portal_work', {operation:'goal.list',input:{}},'scene-b'));
