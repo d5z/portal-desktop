@@ -171,7 +171,7 @@ it('forwards only verified paths for local and mixed messages after lost upload 
     const sent = await mixed(token);
     expect(sent.message).toBeUndefined();
     expect(sent.content[1]).toEqual(image);
-    expect(sent.content[0].text).toContain(local);
+    expect(sent.content[0].text).toContain(JSON.stringify({ 1: local }));
     expect(readLocalAttachmentNote(sent.content[0].text)).toEqual({ text: '对照图片', ref: localRef });
     expect((await mixed('unverified')).content[0].text).toBe('对照图片');
   } finally {
