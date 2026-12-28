@@ -131,9 +131,9 @@ After packaging the desktop client, run `node tests/work/work-plugin-install-ele
 
 [桌面端 CI](.github/workflows/desktop-tests.yml) 验证 PR 合并结果及其记录的 Heart Portal 提交。涉及子模块改动时，先推送子模块提交，再更新客户端引用。复现 PR 构建时，检出相同的合并提交，运行 `git submodule update --init --recursive`。
 
-Automatic tests on pushes to `main` are paused. You can run [Desktop CI](.github/workflows/desktop-tests.yml) and [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually from Actions. PR checks remain enabled. For desktop releases, merge into `main` and push a new version tag. GitLab checks out the tagged commit and its pinned Heart Portal submodule, tests and builds all three targets, then verifies the packages, uploads them to OSS and registers a release draft.
+Automatic tests on pushes to `main` are paused. You can run [Desktop CI](.github/workflows/desktop-tests.yml) and [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually from Actions. PR checks remain enabled. For desktop releases, merge into `main` and push a new version tag. During the migration, [GitHub Actions](.github/workflows/release.yml) starts on the tag push and GitLab picks up the same tag on its next scheduled check. Both test and build all three targets using the tagged commit and its pinned Heart Portal submodule. GitHub retains RC packages as workflow artifacts. GitLab also verifies and signs the packages, uploads them to OSS and registers a release draft.
 
-已暂停推送到 `main` 时的自动测试。可在 Actions 中手动运行[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。PR 检查保持启用。桌面版本合入 `main` 后只需推送新的版本标签。GitLab 定时检出标签提交和它锁定的 Heart Portal 子模块，完成三平台测试、构建、验包、签名、上传 OSS 和后台草稿登记。
+已暂停推送到 `main` 时的自动测试。可在 Actions 中手动运行[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。PR 检查保持启用。桌面版本合入 `main` 后推送新版本标签。迁移期间，[GitHub Actions](.github/workflows/release.yml) 在推送标签时启动，GitLab 在下一次定时检查时发现同一标签。两边使用标签对应的提交和锁定的 Heart Portal 子模块，分别完成三个平台的测试和构建。GitHub 保留 RC 构建产物，GitLab 还负责验包、签名、上传 OSS 和登记发布草稿。
 
 For tag builds, the shared checks job runs TypeScript once before packaging. On Windows, the release workflow sets `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1` for the main Vitest run so task registration, upgrade and rollback tests run once. The NSIS installer test remains separate.
 
