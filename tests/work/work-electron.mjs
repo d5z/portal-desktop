@@ -753,7 +753,7 @@ workTest: try {
       };
       if (${workCallbackQuestions}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
-      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{settings:{allowExec:true,get permissionMode(){return workPermission();}},connection:{endpoint:'fixture-being'}},
+      const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{effectivePermissions:{allowExec:true,get permissionMode(){return workPermission();}},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
         approvalContext:(endpoint,taskId)=>network.approvalContext(endpoint,taskId),
         checkWorkdir:(endpoint,args)=>network.checkWorkdir(endpoint,args),
