@@ -1,7 +1,6 @@
 name: Build and test desktop packages
 on:
-  push:
-    tags: ['v*']
+  # GitLab discovers new version tags. Keep manual rebuilds for historical runs.
   workflow_dispatch:
     inputs:
       source_run:
