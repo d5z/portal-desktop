@@ -178,7 +178,7 @@ try {
       'test', '--locked', '-p', 'heart-portal', 'parallel_profiles_and_model_changes_use_private_pi_workers', '--', '--ignored',
     ], source, { ...process.env, PORTAL_TEST_RUNTIME: path.resolve('resources/portal-runtime') });
     await pnpm('work-queue', ['run', 'test:subagent-runtime', '--work-default-directory']);
-    await pnpm('subagent-compaction', ['run', 'test:subagent-runtime', '--compaction-only']);
+    await pnpm('subagent-runtime', ['run', 'test:subagent-runtime']);
   }
   await step('work-fallback', process.execPath, ['tests/work/work-electron.mjs', '--work-fallback']);
   await step('work-disclosure', process.execPath, ['tests/work/work-disclosure-electron.mjs']);
