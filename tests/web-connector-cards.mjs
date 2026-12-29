@@ -294,6 +294,14 @@ try {
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const reconnect = card.getByRole('button', { name: /重新连接|^Reconnect$/i });
   const ready = card.locator('[data-ready=true]');
+  const beforeRefresh = requests.length;
+  connector.accounts = [];
+  await refresh();
+  await reconnect.waitFor();
+  assert.equal(await ready.count(), 0);
+  connector.accounts = [account];
+  await refresh();
+  await ready.waitFor();
   for (const invalid of [{ usable: false }, { status: 'reauth_required' }, { grant_revoked: true }]) {
     Object.assign(account, invalid);
     connector.accounts = [account, { ...account, id: 'other', usable: true, status: 'active',
@@ -308,6 +316,8 @@ try {
     await refresh();
     await ready.waitFor();
   }
+  assert.ok(!requests.slice(beforeRefresh).some(([method]) => method === 'POST'),
+    'refreshing a missing or revoked account must not start authorization');
   reconnectResult = 'pending';
   await reconnect.click();
   await card.getByText(/原账号|原账户|original account/i).waitFor();
