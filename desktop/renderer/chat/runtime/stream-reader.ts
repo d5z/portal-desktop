@@ -293,6 +293,21 @@ export function createStreamReader(
         sawSceneEvent,
         awaitingReply: !!turn.pendingReply,
       });
+      // A reply delta proves the POST reached Heart even without a replay ID.
+      // Reconcile the partial bubble before offering any resend.
+      if (
+        !state.desktop &&
+        e instanceof TypeError &&
+        sawSceneEvent &&
+        !turn.recoveryId &&
+        !sawServerError &&
+        !turn.stopped &&
+        !lifetime.aborted
+      ) {
+        killWatchdog();
+        await recoverViaHistory();
+        return 'handed_off';
+      }
       if (e instanceof Error && e.name === 'AbortError') {
         if (watchdogAborted) throw new DOMException('Stream stalled', 'TimeoutError');
         if (cutoverRequest) return cutoverRequest;
