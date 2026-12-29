@@ -25,7 +25,7 @@ export type Proposal = {
   request_id: string;
   arguments: PersonalOperation | null;
   mode?: 'auto' | 'cloud' | 'local';
-  stage?: 'being' | 'bot_run' | 'bot_offer' | 'turn_run';
+  stage?: 'being' | 'bot_run' | 'bot_offer' | 'turn_run' | 'turn_review' | 'turn_file';
   channel_id?: string | null;
   connection_id?: string | null;
 };
@@ -72,6 +72,14 @@ export type PersonalAction =
   | { present: { reference: string } }
   | { turn_online: Connection }
   | { local_offline: Connection }
+  | {
+      turn_review: Connection & {
+        request_id: string;
+        approve: boolean;
+        upload?: { extension: string; content: string };
+      };
+    }
+  | { take_file: { request_id: string } }
   | { turn_claim: { request_id: string; connection_id: string } }
   | {
       turn_finish: { request_id: string; connection_id: string } & (
@@ -238,6 +246,26 @@ export function validPersonalChange(value: unknown, local = false): value is Per
     case 'local_offline':
     case 'turn_online':
       return !local && shape(data, 'connection_id') && uuid(data.connection_id);
+    case 'turn_review':
+      return (
+        !local &&
+        ((shape(data, 'approve connection_id request_id') && data.approve === false) ||
+          (shape(data, 'approve connection_id request_id upload') &&
+            data.approve === true &&
+            shape(data.upload, 'content extension') &&
+            typeof data.upload.content === 'string' &&
+            /^[a-zA-Z0-9+/]+={0,2}$/.test(data.upload.content) &&
+            data.upload.content.length <= 524288 &&
+            typeof data.upload.extension === 'string' &&
+            /^(csv|txt|md|docx|xlsx|pptx|pdf|jpg|jpeg|png|gif|webp)$/.test(
+              data.upload.extension,
+            ))) &&
+        typeof data.approve === 'boolean' &&
+        uuid(data.connection_id) &&
+        uuid(data.request_id)
+      );
+    case 'take_file':
+      return !local && shape(data, 'request_id') && uuid(data.request_id);
     case 'turn_claim':
       return (
         !local &&

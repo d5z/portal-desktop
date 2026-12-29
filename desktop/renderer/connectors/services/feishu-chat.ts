@@ -57,7 +57,8 @@ function plain(value: unknown) {
 export function personalSummary(op: PersonalOperation, data: unknown, limit = 16000) {
   let text = '';
   if (op.tool === 'cli') {
-    text = catalogResult(data) || (entry(op.command)?.write ? t('fcComplete') : '');
+    const tool = entry(op.command);
+    text = catalogResult(data) || (tool?.write ? tool.label + ' · ' + t('fcDone') : '');
   } else if (op.tool === 'create_document') {
     const id = plain(field(field(data, 'document'), 'document_id'));
     text = /^[a-zA-Z0-9_-]{1,160}$/.test(id)
@@ -210,15 +211,68 @@ export function turnResult(op: PersonalOperation, data: unknown): Record<string,
   return { summary: personalSummary(op, data, 12000) };
 }
 
+export type ReviewCard = {
+  id: string;
+  account: string;
+  local: boolean;
+  args?: PersonalOperation;
+  upload: boolean;
+  signal: AbortSignal;
+  respond(approve: boolean, upload?: { extension: string; content: string }): Promise<unknown>;
+};
+
 export async function processLocalCards(
   home: Home,
   signal: AbortSignal,
   active: Set<string>,
   presence?: { next: number },
+  showReview?: (card?: ReviewCard) => void,
 ) {
-  if (!home.resources.localFeishu) return;
+  if (!home.resources.localFeishu && !showReview) return;
   const call = transport(home, signal);
   const cloud = await call(false);
+  if (showReview) {
+    const req =
+      cloud.pending.find(
+        (p) =>
+          p.stage === 'turn_review' &&
+          validOperation(p.arguments) &&
+          p.arguments.tool === 'cli' &&
+          entry(p.arguments.command)?.transfer === 'upload' &&
+          p.connection_id &&
+          p.mode === 'cloud' &&
+          p.connection_id === cloud.connection_id &&
+          cloud.state === 'connected',
+      ) ?? cloud.pending.find((p) => p.stage === 'turn_file' && cloud.state === 'connected');
+    if (!req) showReview();
+    else {
+      const file = req.stage === 'turn_file';
+      const id = req.request_id;
+      showReview({
+        id: id + req.stage,
+        account: cloud.account || cloud.app_id || cloud.being_id,
+        local: false,
+        signal,
+        args: file ? undefined : (req.arguments ?? undefined),
+        upload: !file,
+        async respond(approve, upload) {
+          if (file && !approve) return;
+          const action: PersonalAction = file
+            ? { take_file: { request_id: id } }
+            : {
+                turn_review: {
+                  request_id: id,
+                  connection_id: req.connection_id!,
+                  approve,
+                  ...(upload ? { upload } : {}),
+                },
+              };
+          return (await call(false, cloud, action)).result;
+        },
+      });
+    }
+  }
+  if (!home.resources.localFeishu) return;
   const jobs = cloud.pending.filter(
     (p) => p.stage === 'turn_run' || p.stage === 'bot_offer' || p.stage === 'bot_run',
   );

@@ -4,6 +4,9 @@ type Fields = Record<string, unknown>;
 type Entry = {
   label: string;
   write: boolean;
+  yes?: boolean;
+  transfer?: 'upload' | 'download';
+  file_arg?: string;
   params: Record<string, string>;
   data?: Record<string, string>;
 };
@@ -28,6 +31,7 @@ function safeValue(v: unknown, depth = 0): boolean {
     return (
       new TextEncoder().encode(v).length <= 8192 &&
       !v.includes('\0') &&
+      !/<file|<video|<audio|<media|<attachment|<iframe|src=|src =|\\u0040|\\u002f/i.test(v) &&
       !/^\s*[@-]|file:|<source|path=|data:|localhost|127\.0\.0\.1|<img|<image|!\[|\\\\|\.\.[/\\]/i.test(
         v,
       )
@@ -93,6 +97,110 @@ function validFields(values: unknown, schema: Record<string, string>, path: bool
   });
 }
 
+function validAction(name: string, p: Fields, d: Fields) {
+  for (const [k, v] of Object.entries(p)) {
+    if (typeof v !== 'string') continue;
+    if (k === 'url' || ((k === 'doc' || k === 'presentation') && v.includes('://'))) {
+      try {
+        const u = new URL(v);
+        if (
+          u.protocol !== 'https:' ||
+          u.username ||
+          u.password ||
+          u.port ||
+          !(
+            u.hostname === 'feishu.cn' ||
+            u.hostname.endsWith('.feishu.cn') ||
+            u.hostname.endsWith('.larksuite.com')
+          )
+        )
+          return false;
+      } catch {
+        return false;
+      }
+    }
+  }
+  switch (name) {
+    case 'im.+messages-send':
+      return (
+        (String(p['chat-id']).startsWith('oc_') && !Object.hasOwn(p, 'user-id')) ||
+        (String(p['user-id']).startsWith('ou_') && !Object.hasOwn(p, 'chat-id'))
+      );
+    case 'im.messages.forward':
+    case 'im.threads.forward':
+      return ['open_id', 'chat_id'].includes(String(p.receive_id_type));
+    case 'task.tasks.patch': {
+      const fields = d.update_fields;
+      const keys = object(d.task) ? Object.keys(d.task) : [];
+      return (
+        Array.isArray(fields) &&
+        fields.length > 0 &&
+        keys.length === fields.length &&
+        keys.every(
+          (k) =>
+            [
+              'summary',
+              'description',
+              'start',
+              'due',
+              'completed_at',
+              'extra',
+              'repeat_rule',
+            ].includes(k) && fields.includes(k),
+        )
+      );
+    }
+    case 'base.+record-remove-attachment':
+      return typeof p['file-token'] === 'string' && /^[a-zA-Z0-9_-]+$/.test(p['file-token']);
+    case 'sheets.+cells-clear':
+      return (
+        typeof p.range === 'string' &&
+        /^[a-zA-Z]{1,3}[1-9][0-9]{0,7}$/.test(p.range) &&
+        p.range.length <= 11
+      );
+    case 'sheets.+dropdown-delete':
+      return (
+        Array.isArray(p.ranges) &&
+        p.ranges.length === 1 &&
+        typeof p.ranges[0] === 'string' &&
+        /^[^,:!]+![a-zA-Z]{1,3}[1-9][0-9]{0,7}$/.test(p.ranges[0])
+      );
+    case 'minutes.+todo':
+      return (
+        ['add', 'update', 'delete'].includes(String(p.operation)) &&
+        (p.operation === 'add' || !!p['todo-id'])
+      );
+    case 'base.+record-delete':
+      return /^[a-zA-Z0-9_]+$/.test(String(p['record-id']));
+    case 'docs.+update':
+      return [
+        'append',
+        'insert_before',
+        'insert_after',
+        'str_replace',
+        'block_replace',
+        'block_insert_before',
+        'block_insert_after',
+        'overwrite',
+      ].includes(String(p.command));
+    case 'docs.+create':
+    case 'slides.+create':
+    case 'slides.+add-slide':
+    case 'slides.+replace-slide':
+    case 'slides.+update-slide':
+    case 'slides.+replace-pages':
+      return Object.values(p).every((v) => typeof v !== 'string' || !/href=|:\/\//i.test(v));
+    case 'drive.+delete':
+      return ['doc', 'docx', 'sheet', 'bitable', 'file', 'mindnote', 'slides'].includes(
+        String(p.type),
+      );
+    case 'sheets.+cells-set':
+      return Object.hasOwn(p, 'cells') !== Object.hasOwn(p, 'writes');
+    default:
+      return true;
+  }
+}
+
 export function validCatalogOperation(op: Fields): boolean {
   if (
     op.tool !== 'cli' ||
@@ -106,11 +214,21 @@ export function validCatalogOperation(op: Fields): boolean {
     !!item &&
     validFields(params, item.params, !op.command.includes('.+')) &&
     validFields(data, item.data ?? {}, false) &&
+    object(params) &&
+    object(data) &&
+    validAction(op.command, params, data) &&
     new TextEncoder().encode(JSON.stringify([params, data])).length <= 12288
   );
 }
 
-export function catalogCommand(op: CatalogOperation, id: string, openId?: string) {
+export function catalogCommand(
+  op: CatalogOperation,
+  id: string,
+  openId?: string,
+  transferClaimed = false,
+) {
+  const policy = entry(op.command);
+  if (!policy || !!policy.transfer !== transferClaimed) throw new Error();
   if (!validCatalogOperation(op)) throw new Error();
   const { command, params = {}, data = {} } = op;
   const first = command.indexOf('.');
@@ -119,6 +237,9 @@ export function catalogCommand(op: CatalogOperation, id: string, openId?: string
   let body: string | undefined;
   if (action.startsWith('+')) {
     const args = [domain, action, '--as', 'user'];
+    if (policy.yes) args.push('--yes');
+    if (['im.+messages-send', 'im.+messages-reply'].includes(command))
+      args.push('--idempotency-key=' + id.replaceAll('-', ''));
     for (const [k, v] of Object.entries(params)) {
       const value = typeof v === 'string' ? v : JSON.stringify(v);
       if (k === 'json') {
@@ -131,6 +252,7 @@ export function catalogCommand(op: CatalogOperation, id: string, openId?: string
   }
   const last = action.lastIndexOf('.');
   const args = [domain, action.slice(0, last), action.slice(last + 1), '--as', 'user', '--json'];
+  if (policy.yes) args.push('--yes');
   if (Object.keys(params).length) args.push('--params', JSON.stringify(params));
   if (entry(command)?.data) {
     const payload = { ...data };
@@ -165,6 +287,14 @@ export function catalogResult(data: unknown): string {
         'value',
         'guid',
         'task_id',
+        'message_id',
+        'chat_id',
+        'open_id',
+        'node_token',
+        'url',
+        'link',
+        'csv',
+        'markdown',
         'record_id',
         'document_id',
         'event_id',

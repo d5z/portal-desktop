@@ -93,6 +93,7 @@ export async function localPersonal(
   signal: AbortSignal,
   current: () => void,
   verify: () => Promise<void>,
+  turnClaimed = false,
 ): Promise<Response> {
   const error = (code: string, status = 409) => Response.json({ error: code }, { status });
   const check = () => {
@@ -193,6 +194,7 @@ export async function localPersonal(
               await verify();
               check();
             },
+            turnClaimed,
           );
         } catch (error) {
           if (!(error instanceof AccessExpired)) throw error;

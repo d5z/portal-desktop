@@ -70,7 +70,7 @@ Under Apps → Feishu · Bot & CLI, connect the bot for messages, a personal acc
 
 - Managed by Home keeps an encrypted grant on the server. You can use it on the web with your computer offline.
 - On this computer requires [lark-cli](https://github.com/larksuite/cli) and secure OS storage. You can set `FEISHU_CLI_BIN` to an absolute path. Sign in to Home and keep the client online. Credentials are refreshed on this device. Disconnect here before switching devices.
-- Ask Being to read a wiki page, summarize messages or create a task, document or calendar event. Available actions depend on the supported commands and the permissions granted by Feishu.
+- You can ask Being to read a wiki page, create a task or delete a single event. Once authorized, supported personal CLI commands run without an extra confirmation in Being. Feishu permissions still apply. Uploads require you to choose a file (up to 384 KiB). Save downloads and exports (up to 4 MiB) from the client.
 - Home prefers the personal CLI and defaults to the cloud when both modes are available. Ask explicitly to run locally or as the bot. Only when no CLI is connected does Home use an already authorized Public OAuth connection. If neither is connected, Being prompts you to connect the CLI. Permission errors, failures and unknown outcomes do not trigger a switch.
 - People who can message the bot privately can use your linked personal account. Allowing other group members to mention the bot also lets them act as you through the CLI or Public OAuth. Results can be visible to the entire group.
 

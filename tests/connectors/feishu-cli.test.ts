@@ -489,3 +489,146 @@ it('keeps the desktop proof during renewal and rotates it on a new sign-in', asy
     client.sessionVersion = 7;
   }
 });
+
+it('consumes the current desktop turn once without prompting for catalog writes', async () => {
+  const connection_id = randomUUID();
+  const deadline = Math.floor(Date.now() / 1000) + 50;
+  const args = {
+    tool: 'cli',
+    command: 'calendar.events.delete',
+    params: { calendar_id: 'cal', event_id: 'test' },
+    data: {},
+  };
+  async function claim() {
+    const request_id = randomUUID();
+    client.request.mockImplementationOnce(async (_url, _init, decode) =>
+      decode(
+        Response.json({
+          ...fixture,
+          result: { accepted: true, approved_operation: args, deadline },
+        }),
+      ),
+    );
+    const res = await api.handle(
+      new Request('beings://desktop' + personalPath, {
+        headers: { 'X-Home-Session': '7', 'X-Home-Endpoint': '' },
+        method: 'PUT',
+        body: JSON.stringify(change({ turn_claim: { request_id, connection_id } })),
+      }),
+    );
+    expect(res.ok).toBe(true);
+    return { connection_id, operation_id: request_id, arguments: args, deadline };
+  }
+  const run = await claim();
+  // The isolated fixture has no local grant. Only the original claim may reach the grant check.
+  expect((await local({ run })).status).toBe(409);
+  expect((await local({ run })).status).toBe(403);
+  const other = await claim();
+  expect(
+    (
+      await local({
+        run: { ...other, arguments: { ...args, params: { ...args.params, event_id: 'other' } } },
+      })
+    ).status,
+  ).toBe(403);
+  expect((await local({ run: other })).status).toBe(403);
+  const expired = await claim();
+  client.sessionVersion++;
+  try {
+    await api.handle(
+      new Request('beings://desktop' + personalPath, {
+        headers: { 'X-Home-Session': String(client.sessionVersion), 'X-Home-Endpoint': '' },
+      }),
+    );
+  } finally {
+    client.sessionVersion = 7;
+  }
+  expect((await local({ run: expired })).status).toBe(403);
+});
+
+it('executes allowed writes directly and forbids injected CLI options', () => {
+  const id = randomUUID();
+  for (const op of [
+    {
+      tool: 'cli' as const,
+      command: 'calendar.events.delete',
+      params: { calendar_id: 'cal', event_id: 'event' },
+    },
+    { tool: 'cli' as const, command: 'task.tasks.delete', params: { task_guid: 'task' } },
+    {
+      tool: 'cli' as const,
+      command: 'im.+messages-send',
+      params: { 'chat-id': 'oc_example', text: 'sample' },
+    },
+    {
+      tool: 'cli' as const,
+      command: 'base.+record-batch-create',
+      params: { 'base-token': 'b', 'table-id': 't', json: { records: [{}] } },
+    },
+  ]) {
+    expect(validOperation(op)).toBe(true);
+    const { args } = command(op, id, 'ou_1');
+    expect(args[args.indexOf('--as') + 1]).toBe('user');
+    expect(args.includes('--yes')).toBe(op.command === 'task.tasks.delete');
+    expect(validOperation({ ...op, params: { ...op.params, yes: true } })).toBe(false);
+  }
+  for (const [cmd, params] of [
+    ['task.tasks.patch', { task_guid: 'g' }],
+    ['im.+messages-send', { 'chat-id': 'oc_1', 'user-id': 'ou_1', text: 'sample' }],
+    ['drive.+upload', { file: 'doc.txt' }],
+    ['drive.+download', { output: 'path' }],
+    ['apps.+db-execute', {}],
+    ['wiki.+delete-space', {}],
+    ['drive.+sync', {}],
+  ])
+    expect(validOperation({ tool: 'cli', command: cmd, params })).toBe(false);
+  for (const [name, params] of [
+    ['drive.+upload', {}],
+    ['drive.+download', { 'file-token': 'test' }],
+  ] as const) {
+    const op = { tool: 'cli' as const, command: name, params };
+    expect(() => command(op, id)).toThrow();
+    expect(command(op, id, 'ou_test', true).args).toContain('--as');
+  }
+  const target = { approve: true, request_id: id, connection_id: randomUUID() };
+  const req = {
+    expected_being_id: 'being',
+    binding,
+    action: { turn_review: { ...target, upload: { extension: 'txt', content: 'YQ==' } } },
+  };
+  expect(validPersonalChange({ ...req, action: { turn_review: target } })).toBe(false);
+  expect(
+    validPersonalChange({ ...req, action: { turn_review: { ...target, approve: false } } }),
+  ).toBe(true);
+  expect(validPersonalChange(req)).toBe(true);
+  expect(validPersonalChange(req, true)).toBe(false);
+  expect(
+    validPersonalChange({
+      ...req,
+      action: { turn_review: { ...req.action.turn_review, command: 'task.tasks.delete' } },
+    }),
+  ).toBe(false);
+});
+
+it('blocks multi-target deletion and classifies allowed batch writes as writes', async () => {
+  const { personalSummary } =
+    await import('../../desktop/renderer/connectors/services/feishu-chat');
+  const { entry } = await import('../../desktop/shared/home/feishu-cli-catalog');
+  for (const name of [
+    'sheets.+dropdown-update',
+    'im.+feed-shortcut-create',
+    'markdown.+patch',
+    'sheets.+filter-update',
+  ])
+    expect(entry(name)?.write).toBe(true);
+  for (const [cmd, params] of [
+    ['sheets.+cells-clear', { range: 'A1:B2' }],
+    ['sheets.+dropdown-delete', { ranges: ['Sheet!B3', 'Sheet!B5'] }],
+    ['base.+record-remove-attachment', { 'file-token': 'a,b' }],
+    ['minutes.+todo', { 'minute-token': 't', todos: '[]' }],
+  ])
+    expect(validOperation({ tool: 'cli', command: cmd, params })).toBe(false);
+  expect(
+    personalSummary({ tool: 'cli', command: 'task.tasks.delete', params: { task_guid: 'g' } }, {}),
+  ).toContain(entry('task.tasks.delete')?.label);
+});
