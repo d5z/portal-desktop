@@ -138,7 +138,7 @@ try {
     assert.doesNotMatch(await page.locator('main').innerText(), /\bCLI\b|OAuth|\bHome\b/);
     const initial = await reads();
     for (let index = 0; index < 4; index++) {
-      await page.clock.fastForward(9000);
+      await page.clock.fastForward(5000);
       assert.equal(await reads(), initial + index);
       await page.clock.fastForward(1000);
       assert.equal(await reads(), initial + index + 1);
@@ -237,7 +237,7 @@ try {
     await show(starting);
     // A slow background GET must neither disable unlink nor restore stale state.
     await set({ blockRead: true, result: { being_id: 'bot', state: 'not_connected' } });
-    await page.clock.fastForward(10000);
+    await page.clock.fastForward(6000);
     await page.waitForFunction(() => !!window.release);
     assert.ok(await unlink.isEnabled());
     await unlink.click();

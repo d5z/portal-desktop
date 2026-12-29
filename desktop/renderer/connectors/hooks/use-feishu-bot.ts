@@ -288,7 +288,7 @@ export function useFeishuBot(
     // Only legacy registrations need the client to drive approval via PUT poll.
     // A bot can stay in starting indefinitely, so limit automatic status reads.
     const legacy = state === 'pending' && !bot?.registration_id;
-    let delay = state === 'starting' ? 10000 : 6000;
+    let delay = 6000;
     let startingChecks = 0;
     let timer: number;
     const schedule = () => {
