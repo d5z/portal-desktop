@@ -215,8 +215,17 @@ console.log('PROJECT_PATH_OK');`);
   const cancelReady = await call('portal_process',{action:'poll',session_id:cancelId,timeout_ms:10000});ok(cancelReady);
   assert.match(JSON.parse(cancelReady.result.content[0].text).output,/CANCEL_READY/);
   ok(await call('portal_process',{action:'kill',session_id:cancelId}));
-  const parallel = await Promise.all([0,1,2].map(i=>call('portal_exec',shellArgs(`node -e "const cp=require('child_process'); const v=cp.execFileSync('${python}',['-c','import sys; print(sys.version.split()[0])'],{encoding:'utf8'}).trim(); console.log('PARALLEL_${i}',v,process.versions.node)"`))));
-  parallel.forEach((reply,i)=>{ok(reply);assert.match(JSON.stringify(reply),new RegExp(`PARALLEL_${i} 3\\.12\\.`));});
+  // Repeat simultaneous Windows launches against the same warm AppContainer profile.
+  const batches = process.platform === 'win32' ? 3 : 1;
+  for (let batch = 0; batch < batches; batch++) {
+    const parallel = await Promise.all([0, 1, 2].map(i => call('portal_exec', shellArgs(
+      `node -e "const cp=require('child_process'); const v=cp.execFileSync('${python}',['-c','import sys; print(sys.version.split()[0])'],{encoding:'utf8'}).trim(); console.log('PARALLEL_${batch}_${i}',v,process.versions.node)"`,
+    ))));
+    parallel.forEach((reply, i) => {
+      ok(reply);
+      assert.match(JSON.stringify(reply), new RegExp(`PARALLEL_${batch}_${i} 3[.]12[.]`));
+    });
+  }
   await new Promise(resolve=>setTimeout(resolve,2600));
   assert.equal(await exists(path.join(workspace,'outputs/timeout-leak.txt')),false,'Timed-out descendants must not survive');
   assert.equal(await exists(path.join(workspace,'outputs/cancel-leak.txt')),false,'Killed descendants must not survive');
