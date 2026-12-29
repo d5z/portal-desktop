@@ -9,7 +9,7 @@ import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Toast } from '../../shared/components/toast';
 import { Icon } from '../../shared/icons/icon';
 import type { FeishuEntry } from '../models/catalog';
-import { feishuStatus } from '../models/feishu';
+import { feishuStartingHint, feishuStatus } from '../models/feishu';
 import type { BotToolAPI } from '../hooks/use-connector-tools';
 import { useFeishuBot } from '../hooks/use-feishu-bot';
 import { FeishuVerification } from './feishu-verification';
@@ -319,7 +319,9 @@ export function FeishuDetail({
           </div>
         </section>
       )}
-      {state === 'starting' && <p className="field-help">{t('fsStartingHint')}</p>}
+      {state === 'starting' && (
+        <p className="field-help">{feishuStartingHint(bot?.publication_status)}</p>
+      )}
       {state === 'offline' && <p className="field-help">{t('fsOfflineHint')}</p>}
       {bound && chatAppId === null && <p className="field-help">{t('fsChatUnavailable')}</p>}
       {bot && !setup && state !== 'pending' && (
@@ -444,12 +446,12 @@ export function FeishuDetail({
         {tab === 'bot' ? (
           <>
             <div className={styles.summary}>
-              <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
+              <div className={styles.status} role="status" data-publication={bot?.publication_status} data-state={expired ? 'expired' : state}>
                 {state === 'starting' && (
                   <span className="connector-loading-spinner" aria-hidden="true" />
                 )}
                 {state
-                  ? feishuStatus(expired ? 'expired' : state)
+                  ? feishuStatus(expired ? 'expired' : state, bot?.publication_status)
                   : error?.kind === 'restricted'
                     ? t('fsAccessRestricted')
                     : busy
