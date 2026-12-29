@@ -234,7 +234,8 @@ try {
       },
     });
     const guests = page.getByRole('switch', { name: /允许其他成员|Allow mentions/ });
-    const personal = /CLI.*Public OAuth/;
+    const personal =
+      /as you.*personal Feishu account.*other.*access|以你的身份.*我的飞书账号.*其他飞书权限/;
     await reopenDetail(connected(true));
     await guests.waitFor();
     assert.equal(await guests.isChecked(), true);

@@ -132,7 +132,7 @@ try {
     await personal.waitFor();
     assert.equal(await personal.getAttribute('aria-selected'), 'true');
     const native = page.getByRole('radio', { name: /On this computer|本地连接/ });
-    const cloud = page.getByRole('radio', { name: /Managed by Home|云端托管/ });
+    const cloud = page.getByRole('radio', { name: /^Cloud$|云端托管/ });
     const hint = page.getByText(/Use the desktop app|请使用桌面客户端/);
     assert.equal(await cloud.getAttribute('aria-checked'), 'true');
     assert.equal(await native.isVisible(), true);
@@ -162,7 +162,7 @@ try {
         assert.equal(await page.locator('pre,details').count(), 0);
       };
       await checkTemplate();
-      const reuse = button(/Use bot credentials|复用机器人凭据/);
+      const reuse = button(/Use the bot’s app|使用机器人的应用/);
       assert.equal(await reuse.count(), local ? 0 : 1);
       const cancel = async () => {
         await button(/Cancel connection|取消接入/).click();
@@ -220,8 +220,8 @@ try {
       await page
         .getByText(
           local
-            ? /Credentials stay on this computer|凭据仅保存在这台电脑，由本机续期。使用时需要桌面客户端在线。/
-            : /Home encrypts the credentials|Home 加密保存凭据，使用工具时自动续期。电脑离线也能从 Web 操作。/,
+            ? /sign-in details stay on this computer|授权信息只保存在这台电脑上/
+            : /encrypted in the cloud|授权信息加密保存在云端/,
         )
         .waitFor();
       assert.equal(await run.count(), 0);

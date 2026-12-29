@@ -69,13 +69,21 @@ export function FeishuDetail({
   back?: ReactNode;
   openBrowser?: (url: string) => Promise<void>;
 }) {
-  const { bot, run, busy, error, toolError, refresh, request, timedOut, openPage } = useFeishuBot(
-    resources,
-    openBrowser,
-    kit.expectedBeingId,
-  );
-  const { confirm, dialog } = useConfirmation();
   const [tab, setTab] = useState<'bot' | 'personal'>('bot');
+  const {
+    bot,
+    bound,
+    chatAppId,
+    run,
+    busy,
+    error,
+    toolError,
+    refresh,
+    request,
+    timedOut,
+    openPage,
+  } = useFeishuBot(resources, tab === 'bot', openBrowser, kit.expectedBeingId);
+  const { confirm, dialog } = useConfirmation();
   const [runtime, setRuntime] = useState<'cloud' | 'local'>('cloud');
   const local = tab === 'personal' && !!resources.localFeishu && runtime === 'local';
   const tabs = useId();
@@ -87,7 +95,6 @@ export function FeishuDetail({
   const setup = state === 'not_connected' || state === 'check_app' || expired;
   const online = state === 'connected';
   const settings = bot?.settings;
-  const canStop = online || state === 'offline' || (state === 'starting' && !!settings);
   const configure = async (setting: FeishuSetting, enabled: boolean) => {
     if (
       enabled &&
@@ -111,11 +118,18 @@ export function FeishuDetail({
   const change = async (action: 'disable' | 'unlink') => {
     const [title, message] =
       action === 'disable' ? [t('fsStop'), t('fsStopHint')] : [t('fsUnlink'), t('fsUnlinkHint')];
-    if (await confirm({ title, message, detail: bot?.app_id, buttons: [common('cancel'), title] }))
-      await run(action);
+    if (
+      await confirm({
+        title,
+        message,
+        detail: bot?.app_id ?? bot?.being_id,
+        buttons: [common('cancel'), title],
+      })
+    )
+      await run(action, { confirmed: bot });
   };
   const appId = bot?.app_id;
-  const chatUrl = online && appId && feishuChatUrl(appId);
+  const chatUrl = chatAppId && feishuChatUrl(chatAppId);
   const registrationId = bot?.registration_id;
   const stopWaiting = async (next: 'cancel' | 'existing') => {
     if (!registrationId) return;
@@ -307,6 +321,7 @@ export function FeishuDetail({
       )}
       {state === 'starting' && <p className="field-help">{t('fsStartingHint')}</p>}
       {state === 'offline' && <p className="field-help">{t('fsOfflineHint')}</p>}
+      {bound && chatAppId === null && <p className="field-help">{t('fsChatUnavailable')}</p>}
       {bot && !setup && state !== 'pending' && (
         <>
           {settings ? (
@@ -330,18 +345,20 @@ export function FeishuDetail({
                         {!settings.allow_other_mentions && (
                           <div className={styles.ownership}>
                             <span data-verified={settings.owner_verified}>
-                              {settings.owner_verified ? t('fsVerified') : t('fsVerifyNeeded')}
+                              {settings.owner_verified
+                                ? t('fsVerified')
+                                : online
+                                  ? t('fsVerifyNeeded')
+                                  : t('fsVerifyOffline')}
                             </span>
-                            {online && (
-                              <FeishuVerification
-                                key={bot.app_id}
-                                request={request}
-                                appId={bot.app_id}
-                                verified={!!settings.owner_verified}
-                                disabled={busy}
-                                refresh={refresh}
-                              />
-                            )}
+                            <FeishuVerification
+                              key={state + ':' + bot.app_id}
+                              request={request}
+                              appId={bot.app_id}
+                              verified={!!settings.owner_verified}
+                              disabled={!online || busy}
+                              refresh={refresh}
+                            />
                           </div>
                         )}
                       </div>
@@ -428,6 +445,9 @@ export function FeishuDetail({
           <>
             <div className={styles.summary}>
               <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
+                {state === 'starting' && (
+                  <span className="connector-loading-spinner" aria-hidden="true" />
+                )}
                 {state
                   ? feishuStatus(expired ? 'expired' : state)
                   : error?.kind === 'restricted'
@@ -435,14 +455,16 @@ export function FeishuDetail({
                     : busy
                       ? common('loading')
                       : t('loadFailed')}
-                {bot && <span>{bot.being_id}</span>}
+                {bot && <span className={styles.beingId}>{bot.being_id}</span>}
               </div>
               <div className={styles.actions}>
-                {chatUrl && (
+                {bound && (
                   <button
                     type="button"
-                    className={styles.primary}
-                    onClick={() => window.open(chatUrl, '_blank', 'noopener,noreferrer')}
+                    className={state === 'disabled' ? styles.secondary : styles.primary}
+                    disabled={!chatUrl}
+                    title={chatAppId === null ? t('fsChatUnavailable') : undefined}
+                    onClick={() => chatUrl && window.open(chatUrl, '_blank', 'noopener,noreferrer')}
                   >
                     {t('fsChat')}
                     <Icon
@@ -464,7 +486,7 @@ export function FeishuDetail({
                     {t('fsResume')}
                   </button>
                 )}
-                {canStop && (
+                {bound && state !== 'disabled' && (
                   <button
                     type="button"
                     className={styles.secondary}
@@ -474,7 +496,7 @@ export function FeishuDetail({
                     {t('fsStop')}
                   </button>
                 )}
-                {online && (
+                {bound && (
                   <button
                     type="button"
                     className={styles.destructive}

@@ -157,8 +157,8 @@ try {
   await text('Cloud Demo').waitFor();
   const heading = page.locator('#web-settings-heading');
   const detailBack = page.locator('.settings-page-back');
-  await text('飞书 · Bot 与 CLI').click();
-  await text('我的飞书账号（CLI）').click();
+  await text('飞书机器人与账号').click();
+  await text('我的飞书账号').click();
   await text('Cloud user').waitFor();
   assert.equal(await heading.innerText(), '应用详情');
   assert.equal(await panel.locator('.web-app-back').count(), 0);
