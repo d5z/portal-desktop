@@ -1,5 +1,6 @@
 import { SearchMatches } from './search-matches';
-import { searchView, type WebSearchResult } from './search';
+import { searchView } from './search';
+import { useWebSearch } from './use-web-search';
 import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import {
@@ -202,12 +203,9 @@ function Workspace({
       active = false;
     };
   }, [phone, connection, townEnabled]);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [refreshId, setRefreshId] = useState('');
   const refreshRef = useRef('');
   refreshRef.current = refreshId;
-  const [search, setSearch] = useState('');
-  const [searchResult, setSearchResult] = useState<WebSearchResult>();
   const [status, setStatus] = useState('connecting');
   const [chatName, setChatName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
@@ -280,10 +278,8 @@ function Workspace({
     }, 30000);
     return () => clearTimeout(timer);
   }, [refreshId, setToast]);
-  useEffect(() => {
-    setSearchResult(undefined);
-    if (searchOpen) post({ type: 'beings:search-request', query: search });
-  }, [searchOpen, search, chatSource]);
+  const historySearch = useWebSearch((query) => post({ type: 'beings:search-request', query }));
+  const { open: searchOpen, query: search, result: searchResult } = historySearch;
   const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
     setAllScenes(group.scope === 'all');
@@ -320,7 +316,7 @@ function Workspace({
     const next = await editScenes(connection.endpoint, current.active, change);
     if (sourceConnection.current === connection && sceneRef.current === current) showScene(next);
   };
-  const openSearch = () => setSearchOpen(true);
+  const openSearch = () => historySearch.setOpen(true);
   useKeyboard((event) => {
     if (document.querySelector('dialog[open], :popover-open')) return;
     dispatchShortcuts(event, {
@@ -339,6 +335,8 @@ function Workspace({
     setHomeOpen(undefined);
     setChatName('');
     setStatus('connecting');
+    historySearch.close();
+    historySearch.changeQuery('');
     setChatSource('');
     setRefreshId('');
     setCreatingScene(false);
@@ -657,7 +655,7 @@ function Workspace({
           entry.text.length <= 1100,
       )
     )
-      setSearchResult({
+      historySearch.receive({
         query: data.query,
         loading: data.loading,
         error: data.error,
@@ -1031,7 +1029,7 @@ function Workspace({
       {town && <TownComposer model={town} />}
       <Dialog
         open={searchOpen}
-        onClose={() => setSearchOpen(false)}
+        onClose={historySearch.close}
         aria-labelledby="web-search-title"
         id="web-search"
       >
@@ -1040,27 +1038,28 @@ function Workspace({
           <button
             className="close"
             aria-label={t('closeSearch')}
-            onClick={() => setSearchOpen(false)}
+            onClick={historySearch.close}
           />
         </div>
-        <div className="dialog-body">
+        <div className="dialog-body" ref={historySearch.body}>
           <input
             aria-label={t('searchMessages')}
             maxLength={500}
             autoFocus
             placeholder={t('searchChatHistory')}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => historySearch.changeQuery(event.target.value)}
           />
           <p className="field-help">{t('searchResultHint')}</p>
           <div className="web-search-results">
             <SearchMatches
+              current={historySearch.position}
               entries={entries}
               group={sceneGroup}
               mainTitle={sharedText('mainChat')}
               onSelect={(sceneId, seq) => {
                 navigate('chat');
-                setSearchOpen(false);
+                historySearch.select(sceneId, seq);
                 openHistory(sceneId, seq);
               }}
             />
@@ -1074,7 +1073,7 @@ function Workspace({
                 {view.error}
                 <button
                   onClick={() => {
-                    setSearchResult({
+                    historySearch.receive({
                       query: search,
                       entries: view.entries,
                       loading: true,
@@ -1092,7 +1091,10 @@ function Workspace({
                 compact
                 title={t('noMatchingMessages')}
                 description={t('tryOtherWordsFromTheMessage')}
-                action={{ label: commonText('clearSearch'), onClick: () => setSearch('') }}
+                action={{
+                  label: commonText('clearSearch'),
+                  onClick: () => historySearch.changeQuery(''),
+                }}
               />
             )}
             {view.status === 'prompt' && (

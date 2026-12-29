@@ -2,11 +2,13 @@ import type { WebScenes } from './scenes';
 import type { WebSearchResult } from './search';
 
 export function SearchMatches({
+  current,
   entries,
   group,
   mainTitle,
   onSelect,
 }: {
+  current?: { sceneId: string; seq: number };
   entries: readonly WebSearchResult['entries'][number][];
   group?: WebScenes;
   mainTitle: string;
@@ -27,7 +29,11 @@ export function SearchMatches({
     const seq = Number(id.slice('history-'.length));
     const title = titles.get(sceneId);
     return (
-      <button key={id} onClick={() => onSelect(sceneId, seq)}>
+      <button
+        key={id}
+        aria-current={current?.sceneId === sceneId && current.seq === seq ? true : undefined}
+        onClick={() => onSelect(sceneId, seq)}
+      >
         <small>
           {title && duplicates.has(title) ? `${title} · ${sceneId}` : title || sceneId || `#${seq}`}
         </small>

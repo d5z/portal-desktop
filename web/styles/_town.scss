@@ -105,6 +105,10 @@
   gap: 7px;
 }
 
+.web-search-results button[aria-current='true'] {
+  box-shadow: inset 0 0 0 2px var(--dialogue-primary);
+}
+
 .web-search-results button small {
   display: block;
   margin-bottom: 4px;
