@@ -1,3 +1,4 @@
+import { attachmentMessageId } from '../desktop/shared/chat/guide';
 import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { llmMethods } from '../desktop/shared/llm';
@@ -187,6 +188,14 @@ export async function inspectPortal(
   const access = await accountAccess(user, me, request);
   return { user, access, request };
 }
+function attachmentRead(route: string) {
+  const prefix = '/api/attachment-messages/';
+  return (
+    (route.startsWith(prefix) && attachmentMessageId.test(route.slice(prefix.length))) ||
+    /^\/api\/attachments\/[\w-]{1,160}\/(?:parsed|(?:artifacts\/[\w-]{1,160}\/)?content)$/.test(route)
+  );
+}
+
 export function portalConnection(
   portal: Portal,
   user: string,
@@ -221,7 +230,9 @@ export function portalConnection(
       const checkOnFailure = !model && route !== '/api/status';
       if (
         url.origin + url.pathname !== api + route ||
-        (homeChatMethods[route] !== method && !model?.includes(method))
+        (homeChatMethods[route] !== method &&
+          !model?.includes(method) &&
+          !(method === 'GET' && attachmentRead(route)))
       )
         return new Response(null, { status: 404 });
       if (needsCheck) {

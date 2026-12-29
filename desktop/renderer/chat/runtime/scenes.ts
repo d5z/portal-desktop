@@ -98,7 +98,7 @@ export function createSceneRuntime(
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
   const gatewayAttachments =
-    (state.desktop && !params.has('home_session')) || hasBrowserAttachments();
+    (state.desktop && !params.has('home_session')) || hasBrowserAttachments('write');
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
   let attachmentSyncing = false;
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {

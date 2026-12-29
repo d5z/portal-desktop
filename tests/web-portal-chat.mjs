@@ -1,4 +1,5 @@
 // Run with an existing Web dev server. Only local frontend assets use the network.
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const origin = 'http://127.0.0.1:' + (process.env.PORTAL_TEST_PORT || '5174');
@@ -37,6 +38,11 @@ const replies = {
   },
   '/v1/me/initial-letter': { being_id: 'chat-id', version: '1', zh_cn: '你好', en: 'Hello' },
 };
+let offline = true,
+  receipts = 0,
+  downloads = 0,
+  rows = [];
+const original = Buffer.from([0, 255, 13, 42]);
 const paths = new Set();
 await page.route('**/*', async (route) => {
   const req = route.request(),
@@ -47,7 +53,38 @@ await page.route('**/*', async (route) => {
   if (!/^\/(v1|auth)\//.test(path)) return route.continue();
   paths.add(path);
   if (path.endsWith('/api/stream/active')) return route.fulfill({ status: 204 });
-  if (path.endsWith('/api/history')) return route.fulfill({ json: { messages: [] } });
+  if (path.endsWith('/api/history')) {
+    const after = Number(url.searchParams.get('after') || 0);
+    return route.fulfill({ json: { messages: rows.filter((r) => r.seq > after) } });
+  }
+  if (path.includes('/api/attachment-messages/')) {
+    receipts++;
+    if (offline) return route.fulfill({ status: 429, json: { error: 'busy' } });
+    return route.fulfill({
+      json: {
+        version: 1,
+        message_id: path.split('/').pop(),
+        channel: 'web',
+        created_at: 1,
+        delivery_status: 'accepted',
+        scene_id: rows[0].scene_id,
+        parts: [
+          {
+            type: 'attachment',
+            name: '原件.bin',
+            mime: 'application/octet-stream',
+            size: 4,
+            attachment_id: 'att_1',
+            parse_status: 'done',
+          },
+        ],
+      },
+    });
+  }
+  if (path.endsWith('/api/attachments/att_1/content')) {
+    downloads++;
+    return route.fulfill({ body: original });
+  }
   if (path.endsWith('/api/status'))
     return route.fulfill({ json: { being_name: 'Test', sbs_enabled: false } });
   return route.fulfill({ json: {} });
@@ -84,6 +121,36 @@ try {
   assert.ok(![...paths].some((x) => x.endsWith('/api/chat/stream')));
   assert.ok(![...paths].some((x) => x.includes('attachment')));
   console.log('PASS PB-128 paste and drop, no file uploads');
+  // A second client has sent an attachment to the same conversation.
+  const scene = await input.evaluate(() => new URL(location.href).searchParams.get('scene_id'));
+  rows = [
+    {
+      seq: 1,
+      scene_id: scene,
+      role: 'user',
+      content: '原件 Original',
+      scene_meta: { client_ref: 'msg_' + 'a'.repeat(64) },
+    },
+  ];
+  await page.reload();
+  await input.waitFor();
+  const retry = frame.locator('.message.user').getByRole('button', { name: /重试|重新加载/ });
+  await retry.waitFor();
+  // Resume the service only after the reader has exhausted its transient retries.
+  offline = false;
+  const old = receipts;
+  await retry.click();
+
+  const card = frame.locator('.message.user button').filter({ hasText: '原件' }).first();
+  await card.waitFor();
+  assert.equal(receipts, old + 1);
+  const downloadEvent = page.waitForEvent('download', { timeout: 6500 });
+  await card.click();
+  const downloaded = await downloadEvent;
+  assert.equal(downloaded.suggestedFilename(), '原件.bin');
+  assert.deepEqual(await readFile(await downloaded.path()), original);
+  assert.equal(downloads, 1);
+  console.log('PASS PB-130 receipt retried once, exact original downloaded once');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

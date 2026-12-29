@@ -418,7 +418,10 @@ export function createMessageSender(
       }
       if (lifetime.aborted) return;
     }
-    if (((state.desktop && !homeChat) || hasBrowserAttachments()) && !state.currentScene.sceneId) {
+    if (
+      ((state.desktop && !homeChat) || hasBrowserAttachments('write')) &&
+      !state.currentScene.sceneId
+    ) {
       addMessage('system', t('chatUnavailable'));
       return;
     }

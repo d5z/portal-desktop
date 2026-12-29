@@ -93,7 +93,7 @@ export function createComposerDraft(
         continue;
       }
       const gateway =
-        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
+        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments('write');
       const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(

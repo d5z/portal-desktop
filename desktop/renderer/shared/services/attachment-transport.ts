@@ -1,19 +1,22 @@
 // One chat frame owns one connection. Only the host adapter knows how to authorize requests.
 type BrowserAttachments = {
   endpoint: string;
+  readOnly?: boolean;
   request(path: string, init: RequestInit): Promise<Response>;
 };
 let browser: BrowserAttachments | undefined;
 export function bindBrowserAttachments(adapter: BrowserAttachments) {
   browser = adapter;
 }
-export function hasBrowserAttachments() {
-  return !!browser;
+export function hasBrowserAttachments(capability: 'read' | 'write' = 'read') {
+  return !!browser && (capability === 'read' || !browser.readOnly);
 }
 export function attachmentFetch(endpoint: string, path: string, init: RequestInit = {}) {
   if (browser) {
     if (browser.endpoint !== endpoint)
       return Promise.reject(new Error('Attachment connection changed'));
+    if (browser.readOnly && (init.method ?? 'GET') !== 'GET')
+      return Promise.reject(new Error('Attachment connection is read-only'));
     return browser.request(path, init);
   }
   const headers = new Headers(init.headers);
