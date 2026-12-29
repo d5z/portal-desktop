@@ -335,12 +335,15 @@ function Workspace({
       openHistory(group.scenes[0].scene_id);
     navigate(view);
   };
+  const resetSearch = useEffectEvent(() => {
+    historySearch.close();
+    historySearch.changeQuery('');
+  });
   useEffect(() => {
     setHomeOpen(undefined);
     setChatName('');
     setStatus('connecting');
-    historySearch.close();
-    historySearch.changeQuery('');
+    resetSearch();
     setChatSource('');
     setRefreshId('');
     setCreatingScene(false);
@@ -1063,11 +1066,7 @@ function Workspace({
       >
         <div className="dialog-heading">
           <h2 id="web-search-title">{t('searchChats')}</h2>
-          <button
-            className="close"
-            aria-label={t('closeSearch')}
-            onClick={historySearch.close}
-          />
+          <button className="close" aria-label={t('closeSearch')} onClick={historySearch.close} />
         </div>
         <div className="dialog-body" ref={historySearch.body}>
           <input

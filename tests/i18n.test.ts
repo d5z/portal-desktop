@@ -339,7 +339,8 @@ test('each translation key is referenced by client code', { timeout: 30_000 }, (
     ts.sys.readDirectory(root, ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']),
   );
   const program = ts.createProgram(files, {
-    noLib: true,
+    // Tuple-derived status keys need Array's numeric index signature.
+    lib: ['lib.es5.d.ts'],
     noResolve: true,
     types: [],
     allowJs: true,

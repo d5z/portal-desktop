@@ -46,7 +46,9 @@ export function useWebSearch(request: (query: string) => void) {
   function receive(next: WebSearchResult) {
     // A restarted page scan sends an empty batch before catching up.
     setResult((previous) =>
-      previous?.query === next.query && next.loading && next.entries.length < previous.entries.length
+      previous?.query === next.query &&
+      next.loading &&
+      next.entries.length < previous.entries.length
         ? previous
         : next,
     );

@@ -192,7 +192,9 @@ function attachmentRead(route: string) {
   const prefix = '/api/attachment-messages/';
   return (
     (route.startsWith(prefix) && attachmentMessageId.test(route.slice(prefix.length))) ||
-    /^\/api\/attachments\/[\w-]{1,160}\/(?:parsed|(?:artifacts\/[\w-]{1,160}\/)?content)$/.test(route)
+    /^\/api\/attachments\/[\w-]{1,160}\/(?:parsed|(?:artifacts\/[\w-]{1,160}\/)?content)$/.test(
+      route,
+    )
   );
 }
 

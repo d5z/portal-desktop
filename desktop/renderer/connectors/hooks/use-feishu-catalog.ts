@@ -68,9 +68,7 @@ export function useFeishuCatalog(
   }, [resources, catalog, selected]);
 
   const botLabel =
-    botState === 'restricted'
-      ? t('fsAccessRestricted')
-      : botState && feishuStatus(botState);
+    botState === 'restricted' ? t('fsAccessRestricted') : botState && feishuStatus(botState);
   const botEntry = feishuEntry(
     catalog,
     t('feishuName'),
