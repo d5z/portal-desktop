@@ -13,8 +13,8 @@ import { feishuEntry, isFeishuBotKit } from '../models/catalog';
 
 // i18n-data: Search aliases include product names regardless of the current language.
 const feishuAliases = [
-  'feishubot',
-  '飞书机器人',
+  'feishubotandaccount',
+  '飞书机器人与账号',
   '飞书bot',
   '飞书cli',
   'feishucli',

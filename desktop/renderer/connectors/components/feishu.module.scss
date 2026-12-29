@@ -39,7 +39,7 @@
   color: var(--secondary);
   flex-wrap: wrap;
   overflow-wrap: anywhere;
-  &::before {
+  &:not([data-state='starting'])::before {
     content: '';
     flex: none;
     width: 7px;
@@ -50,11 +50,10 @@
   &[data-state='connected']::before {
     background: var(--green);
   }
-  &[data-state='pending']::before,
-  &[data-state='starting']::before {
+  &[data-state='pending']::before {
     background: var(--accent);
   }
-  span {
+  .beingId {
     border-inline-start: 1px solid var(--line);
     padding-inline-start: 9px;
     line-height: 1.1;
