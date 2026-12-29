@@ -54,7 +54,7 @@ export function WorkGoalEditor({ work, sceneId }: { work: WorkModel; sceneId: st
     return (
       <PlanEditor
         work={work}
-        goalId={editor.id}
+        targetId={editor.id}
         title={fields.title || title}
         sceneId={sceneId}
         initial={plan}

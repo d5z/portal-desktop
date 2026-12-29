@@ -66,9 +66,10 @@ export async function requireWorkModel(
   selection: WorkModelSelection,
   executor: string,
   agent?: WorkAgentDescriptor,
+  groups?: WorkModelGroup[],
 ) {
   if (executor === 'internal') {
-    if (!workModelGroup(await subagentModels(ctx, endpoint), selection))
+    if (!workModelGroup(groups ?? (await subagentModels(ctx, endpoint)), selection))
       throw new AgentError(t('subagentModelUnavailable'), 400);
   } else if (!agent?.capabilities?.models) {
     throw new AgentError(t('invalidExecutorModel'), 400);

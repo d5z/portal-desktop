@@ -21,6 +21,10 @@ export const messages = {
     en: 'The plan changed or a step started. Reload before editing.',
     zh: '编排已变化或步骤已启动，请重新加载后再编辑。',
   },
+  invalidPlanParent: {
+    en: 'Choose an unfinished parent in this plan and project. Parent links cannot form a cycle.',
+    zh: '请选择本编排同一项目内未完成的父任务，父子关系不能成环。',
+  },
   stepInUse: {
     en: 'Unlink dependent tasks and subtasks first.',
     zh: '请先移除下游依赖或移走子任务。',

@@ -761,33 +761,41 @@ export class WorkModel extends Store {
   ) {
     const endpoint = this.endpoint;
     const goalFields = { ...fields, expectedVersion };
-    let goal: WorkGoal;
-    if (plan) {
-      const saved = new Map(this.snapshot?.items?.map((item) => [item.id, item]));
-      const body: PlanChange = {
-        ...plan,
-        targetId: id,
-        goal: goalFields,
-        steps: plan.steps.map((step) => {
-          const item = saved.get(step.id);
-          const before = item && readStep(item);
-          const next = { ...step };
-          if (JSON.stringify(before?.wakeup) === JSON.stringify(step.wakeup)) delete next.wakeup;
-          if (JSON.stringify(before?.handoff) === JSON.stringify(step.handoff)) delete next.handoff;
-          return next;
-        }),
-      };
-      goal = (await this.workRequest<{ goal: WorkGoal }>('items/plan', 'POST', body)).goal;
-    } else {
-      goal = await this.workRequest<WorkGoal>(
-        id ? 'goals/' + id : 'goals',
-        id ? 'PATCH' : 'POST',
-        goalFields,
-      );
-    }
+    if (plan) return this.savePlan({ ...plan, targetId: id, goal: goalFields });
+    const goal = await this.workRequest<WorkGoal>(
+      id ? 'goals/' + id : 'goals',
+      id ? 'PATCH' : 'POST',
+      goalFields,
+    );
     if (endpoint !== this.endpoint) return;
     await this.refresh({ changed: true });
     if (!id && endpoint === this.endpoint) this.openGoals(goal.id);
+  }
+  async savePlan(change: PlanChange) {
+    const endpoint = this.endpoint;
+    const saved = new Map(this.snapshot?.items?.map((item) => [item.id, item]));
+    const steps = change.steps.map((step) => {
+      const item = saved.get(step.id);
+      if (!item) return step;
+      const before = readStep(item);
+      const next = { ...step };
+      // Keep existing rule identities and model settings when editing other fields.
+      for (const key of ['wakeup', 'handoff'] as const)
+        if (JSON.stringify(before[key]) === JSON.stringify(step[key])) delete next[key];
+      if (
+        before.executor === step.executor &&
+        JSON.stringify(before.modelSelection) === JSON.stringify(step.modelSelection)
+      )
+        delete next.modelSelection;
+      return next;
+    });
+    const { goal } = await this.workRequest<{ goal?: WorkGoal }>('items/plan', 'POST', {
+      ...change,
+      steps,
+    });
+    if (endpoint !== this.endpoint) return;
+    await this.refresh({ changed: true });
+    if (goal && !change.targetId && endpoint === this.endpoint) this.openGoals(goal.id);
   }
   async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
     const endpoint = this.endpoint;

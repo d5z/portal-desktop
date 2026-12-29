@@ -1,4 +1,5 @@
 import type { WorkProject } from '../../../shared/work/types';
+import { workChildrenByParent } from '../../../shared/work/plan';
 import { workPageLimit, workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import type { SceneTask } from '../../../shared/subagent/tasks';
@@ -73,17 +74,6 @@ export function rootTaskId(taskId: string, tasks: Map<string, SceneTask>, stopAt
   while (task?.parentTaskId && task.id !== stopAt && tasks.has(task.parentTaskId))
     task = tasks.get(task.parentTaskId);
   return task?.id || taskId;
-}
-
-export function workChildrenByParent(items: WorkItem[]) {
-  const childrenByParent = new Map<string, WorkItem[]>();
-  for (const item of items) {
-    if (!item.parentId) continue;
-    const children = childrenByParent.get(item.parentId);
-    if (children) children.push(item);
-    else childrenByParent.set(item.parentId, [item]);
-  }
-  return childrenByParent;
 }
 
 export function recordedTaskStatus(results: WorkResult[]) {

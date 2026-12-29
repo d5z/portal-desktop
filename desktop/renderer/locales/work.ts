@@ -17,6 +17,28 @@ export const messages = {
   },
   taskSubfolder: { en: 'A new task folder under {root}', zh: '在 {root} 下为任务创建独立目录' },
   taskPlanEditor: { en: 'Task orchestration', zh: '任务编排' },
+  savePlan: { en: 'Save plan', zh: '保存编排' },
+  planView: { en: 'Plan view', zh: '编排视图' },
+  planHierarchy: { en: 'Task hierarchy', zh: '任务层级' },
+  planRoot: { en: 'Current task', zh: '当前任务' },
+  planReference: { en: 'Reference', zh: '引用' },
+  planHierarchyHelp: {
+    en: 'Lines connect parents to subtasks. Set prerequisites in Run order to control when steps can start.',
+    zh: '连线表示父子关系。要控制启动顺序，请在「执行顺序」中指定前置任务。',
+  },
+  planUnavailable: {
+    en: 'This task or goal was closed or moved. Reopen the plan from its details.',
+    zh: '任务或目标已结束或移动，请从详情页重新打开编排。',
+  },
+  planMissingParent: {
+    en: 'A parent task is no longer available. Choose another parent for the new step.',
+    zh: '原父任务已不可用，请为新步骤重新选择父任务。',
+  },
+  planParentUnavailable: { en: 'Parent unavailable', zh: '原父任务不可用' },
+  planApplyWarning: {
+    en: 'Saving applies cancellations and may start automatic work immediately.',
+    zh: '保存后，取消操作立即生效，符合条件的自动任务可能立即启动。',
+  },
   planTemplates: { en: 'Templates', zh: '编排模板' },
   templateName: { en: 'Template name', zh: '模板名称' },
   templateError: {
@@ -59,6 +81,9 @@ export const messages = {
     zh: '请填写任务标题。自动启动还需指定执行器和执行指令。',
   },
   stepAdd: { en: 'Add step', zh: '添加步骤' },
+  stepNext: { en: 'Add next', zh: '添加后续' },
+  stepParallel: { en: 'Add parallel', zh: '添加并行' },
+  stepChild: { en: 'Add subtask', zh: '添加子任务' },
   stepInclude: { en: 'Show another task', zh: '显示同项目任务' },
   stepHelp: {
     en: 'Drag a prerequisite onto a later step or select prerequisites in the form. Independent steps can run in parallel.',
@@ -67,12 +92,20 @@ export const messages = {
   stepEmpty: { en: 'Add a step to start planning.', zh: '添加步骤，开始编排任务。' },
   stepUndo: { en: 'Undo cancellation of “{title}”', zh: '撤销取消「{title}」' },
   stepLocked: {
-    en: 'Only unstarted tasks in this goal can be edited here.',
-    zh: '这里只能修改本目标下尚未派发的任务。',
+    en: 'This step is read-only. Only unstarted tasks can be edited here.',
+    zh: '此步骤只读。这里只能修改尚未派发的待办或待规划任务。',
+  },
+  stepReference: {
+    en: 'This task is outside the plan. You can use it as a prerequisite.',
+    zh: '此任务不在本次编排范围内，可用作前置任务。',
   },
   stepInUse: {
     en: 'Unlink dependent tasks and subtasks first.',
     zh: '请先移除下游依赖或移走子任务。',
+  },
+  planCancelledChild: {
+    en: 'Subtask “{child}” was cancelled. Reopen it or change the start condition for “{parent}”.',
+    zh: '子任务「{child}」已取消。请重开该子任务，或调整「{parent}」的启动条件。',
   },
   stepRemove: { en: 'Remove step', zh: '移除步骤' },
   stepDiscard: { en: 'Discard all unsaved changes?', zh: '放弃所有未保存的修改？' },

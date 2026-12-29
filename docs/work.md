@@ -121,23 +121,28 @@
 
 | 想做什么 | 入口 |
 | --- | --- |
-| 定义整体成果、验收条件、分工与执行顺序 | 事项 → ＋ → 新建目标，或打开已有目标后点「编辑目标」 |
+| 定义整体成果和验收条件 | 事项 → ＋ → 新建目标，或打开已有目标后点「编辑目标」 |
+| 拆分步骤、安排并行任务或设置前置条件 | 任务详情或目标详情 → 任务编排 |
 | 选择单个任务的模型和工作区，设置完成通知、自动启动与审核 | 任务详情 → 执行设置 |
 | 设置项目默认执行器、指令、审核方式及审核后的合并通知 | 项目概览 → 项目设置操作 → 项目执行设置，也可从侧栏项目菜单打开 |
 | 管理默认智能体、权限、安装和更新 | 设置 → 智能体，或更多事项操作 → 智能体 |
 | 和 Being 讨论方案 | 对话中确认方案卡，或在任务里点「起草办理方案」准备对话草稿 |
 
-### 编排目标下的任务
+### 编排任务和目标
 
-在「新建目标」或「编辑目标」中点「任务编排」。点「完成编排」回到目标表单，还可以再次打开调整。点「创建目标」或「保存修改」后，目标和步骤一起生效。取消目标编辑会一并放弃草稿。只创建目标时，填好名称即可。已结项目标需要先从标题旁的状态菜单重新打开，才能调整编排。
+在任务标题旁或目标详情的「关联工作」工具栏点「任务编排」。从详情页进入时，点「保存编排」一次提交所有改动。已完成或已取消的任务、已结项的目标需要先重开。
+
+- 从任务进入时，「添加步骤」会在当前任务下建子任务，沿用所在项目。选择一个步骤，点「添加子任务」可以继续拆分。新步骤可在「父任务」中调整归属。已有任务的归属请在任务详情中调整。
+- 从目标进入时，每次编辑一个项目，也可选「无项目」。新增步骤直接关联当前目标。如果从「新建目标」或「编辑目标」进入，点「完成编排」只更新草稿。再点「创建目标」或「保存修改」让目标和步骤一起生效，取消则一起放弃。
+- 「任务层级」显示归属。「执行顺序」显示需要等待哪些任务。子任务之间默认可以并行。要等所有直接子任务完成后再汇总，可以为父任务选择「全部子任务完成」作为启动条件。
 
 例如，把「设计页面」和「整理文案」分别拖到「核验并交付」上。也可以选中「核验并交付」，在表单里勾选两项前置任务。前两项可以并行，第三项会等两份交付全部验收。选择「前置任务全部验收后」可让它届时自动启动。选「手动启动」时，仍需等前置任务通过，再由你启动。
 
-- 一次编辑一个项目下的步骤，也可以选「无项目」。新增步骤直接关联到当前目标。「显示同项目任务」可以引入其他目标的任务作为前置条件，这些任务在图中只读。
-- 选中步骤可填写角色，选择执行器、启动条件和复核人。展开「任务要求」可以补充说明、交付要求和验收条件。执行角色是给执行器的指令，不授予额外权限。「复核后由我验收」会保留最终的人工验收环节。
+- 「添加后续」让新步骤等待所选步骤验收。「添加并行」让新步骤使用与所选步骤相同的前置任务。「显示同项目任务」可以引入其他任务作为前置条件，编排范围外的任务在图中只读。
+- 选中步骤可填写角色，选择执行器、启动条件和复核人。支持模型选择的执行器可以单独指定模型。项目有本地目录时可选择共享目录、任务专属目录或独立 Git 工作树。展开「任务要求」可以补充说明、交付要求和验收条件。执行角色是给执行器的指令，不授予额外权限。「复核后由我验收」会保留最终的人工验收环节。
 - 运行过程中，可修改还未派发的步骤或关闭其「自动启动」。保存后暂停生效，恢复时重新勾选并确认保存。条件已满足时可能马上启动。暂停自动启动仍允许手动派发。「保存后条件满足即启动」的步骤也可以在任务详情的「执行设置」中暂停和重新启用，前置任务仍须全部验收。
 - 排队、执行、审批、验收中和已有运行记录的步骤在图中只读。请在任务详情中重试或验收。若修改期间有步骤启动，放弃冲突修改即可继续编辑其他步骤。
-- 「编排模板」按当前 Being 保存在本机。追加步骤会生成新的任务草稿并保留分工、要求和依赖。默认手动启动、人工验收，不沿用旧任务的定时规则、审批和成果。保存前可继续调整。
+- 「编排模板」内置「并行调研与汇总」和「开发、独立评审与交付」。也可以把自己的步骤保存在本机，按 Being 区分。任务编排只复制子步骤，外部引用不会带入模板。套用后保留分工、要求、内部层级和依赖，默认手动启动、人工验收。模型、工作区、自动启动规则、审批及历史交付不会复制。
 
 ### 直接安排执行
 
@@ -287,6 +292,14 @@ Select an agent to install, sign in or connect. Complete sign-in in the terminal
 - **Disabling** an external agent prevents new launches from the client and clears its default selection. Your history stays available. Cancel an active run in its session.
 - **Program path → Choose file** lets you select an executable. Windows requires a local `.exe`. **Choose only a trusted program.** The client runs it to verify its version and checks the protocol for Codex and Antigravity. Cancellation or a failed check preserves the previous choice. If the file moves, select it again, choose **Restore default command**, or switch to a managed copy.
 - **Agent updates** are manual by default. Update preferences appear when you use a managed copy and stay visible when notifications or automatic updates are on. The client automatically updates only idle, enabled managed agents. Starting sign-in pauses automatic updates for that agent until the client restarts. A managed copy leaves the system installation and `PATH` intact.
+
+### Plan tasks and goals
+
+Open **Task orchestration** beside a task title or under **Linked work** on a goal. **Add step** creates a subtask of the current task or links a new task to the goal. You can edit one project at a time. Tasks that have started and references from outside the plan stay read-only.
+
+Use **Task hierarchy** to check parent links and **Run order** to set prerequisites. **Add next** waits for the selected step. **Add parallel** copies its prerequisites. To combine two deliveries, drag both steps onto the same downstream task or select both prerequisites in its form. Choose when to launch, who reviews the delivery and whether to require human acceptance. Set a model and working folder where supported.
+
+**Save plan** applies all changes together. Automatic steps can start immediately if their conditions are met. When planning inside a goal form, **Done planning** returns to the draft and changes take effect when you save the goal. **Templates** creates fresh steps with manual launch and human acceptance.
 
 ### Replies and retries
 

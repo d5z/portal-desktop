@@ -23,6 +23,7 @@ import {
 import { inputQuestion } from '../components/input-question';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
+import { PlanButton } from '../plan/editor';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { useDeliverySummary } from '../hooks/use-delivery-summary';
@@ -382,6 +383,7 @@ export function WorkTaskDetail({
         complete={() => void perform(() => work.moveItems([item.id], 'done'))}
         titleAction={
           <div className={detailStyles.titleTools}>
+            <PlanButton work={work} target={item} sceneId={sceneId} disabled={busy} />
             <WorkTaskAdd
               item={item}
               work={work}

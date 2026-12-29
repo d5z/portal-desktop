@@ -33,6 +33,7 @@ import detail from './goal-details.module.scss';
 
 import { GoalSection } from './goal-section';
 import { GoalHistory } from './goal-history';
+import { PlanButton } from '../plan/editor';
 import { GoalDeliveries } from './goal-deliveries';
 import { GoalLinkPicker } from './goal-link-picker';
 
@@ -282,6 +283,7 @@ export function WorkGoalDetail({
                 </div>
               )}
               <div className={detail.projectTools} aria-label={t('goalTasksToolbar')} role="group">
+                <PlanButton work={work} target={goal} sceneId={sceneId} />
                 {goal.status === 'active' && (
                   <WorkButton
                     compact
