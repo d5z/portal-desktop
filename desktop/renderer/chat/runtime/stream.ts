@@ -8,6 +8,7 @@ import {
   PROGRESS_EVENTS,
   isProgressEvent,
 } from './recovery';
+import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { createStreamScheduler } from './scheduler';
 import { createChatTransport, createConnectionMonitor } from './transport';
@@ -625,7 +626,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
-    addMessageNotice('⚠ ' + (data.message || t('replyFailed')), currentReplyBubble());
+    addMessageNotice('⚠ ' + replyFailure(data.message, 'stream'), currentReplyBubble());
     turn.streaming = false;
     setStatus('error');
     hideActivity();

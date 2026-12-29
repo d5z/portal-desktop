@@ -1,4 +1,5 @@
 import { isPersonalId } from '../../../shared/home/feishu-cli';
+import { documentHint } from './document-failure';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { connectorImport, isConnectorImportId } from '../../../shared/home/connectors';
@@ -441,6 +442,43 @@ export function completeToolActivity(
       entry.nextAction = t('connectorReauthorizationRequired');
     }
   }
+  const readsFile = connectorNames.some((tool) => /^(?:portal_file_read|read_file)$/.test(tool));
+  const readsDocument = connectorNames.some((tool) =>
+    /(?:^|[._-])(?:fetch_document|read_document|document_read|docx_read|docx_get)$/.test(tool),
+  );
+  // File contents may themselves be valid JSON with an "error" field.
+  const hideFailure =
+    (readsFile || readsDocument) &&
+    (entry.error ||
+      [metadata, structured, ...(readsDocument ? [output] : [])].some(
+        (value) =>
+          value.error ||
+          value.error_code ||
+          value.ok === false ||
+          value.success === false ||
+          value.isError === true ||
+          value.is_error === true ||
+          (typeof value.code === 'number' && value.code !== 0) ||
+          (typeof value.code === 'string' && /failed|denied|not_found|forbidden|^[45]\d\d$/i.test(value.code)),
+      ));
+  if (hideFailure) {
+    const reason = [
+      errorCode,
+      metadata.error,
+      structured.error,
+      metadata.code,
+      structured.code,
+      output.code,
+      detail,
+    ]
+      .filter((value) => typeof value === 'string' || typeof value === 'number')
+      .join(' ');
+    detail = documentHint(reason, 'tool');
+    entry.error = true;
+    entry.resultDetail = detail;
+    entry.nextAction = undefined;
+    entry.workspaceError = undefined;
+  }
   if (!entry.error) {
     const workspaceFile = connectorImport(
       metadata.workspace_file ?? structured.workspace_file ?? output.workspace_file,
@@ -459,7 +497,7 @@ export function completeToolActivity(
         entry.workspaceFile = { import_id: requestedId };
     } else entry.workspaceFile = workspaceFile;
   }
-  const summary = (downloadReference ? detail : displaySummary || detail)
+  const summary = (downloadReference || hideFailure ? detail : displaySummary || detail)
     .trim()
     .replace(/\s+/g, ' ');
   entry.result = preview(summary, 120) || (entry.error ? t('toolFailedTheServerProvidedNo') : '');

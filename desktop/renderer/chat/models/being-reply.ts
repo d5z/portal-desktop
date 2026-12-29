@@ -1,3 +1,4 @@
+import { documentReply } from './document-failure';
 import type { ChatItem, Message } from './chat';
 
 // A server can publish history before the stream ends, even before the first
@@ -32,6 +33,10 @@ export function streamCompletion(items: ChatItem[], message: Message) {
 // Some Being replies put a thinking block in the first text delta instead of a
 // reasoning event. Wait for a separate answer line before treating it as metadata.
 export function beingReplyBody(text: string, streaming = false) {
+  return documentReply(stripThinking(text, streaming));
+}
+
+function stripThinking(text: string, streaming: boolean) {
   const open = '<thinking>';
   const close = '</thinking>';
   if (!text.startsWith(open)) return streaming && open.startsWith(text) ? '' : text;

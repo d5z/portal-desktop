@@ -344,6 +344,26 @@ export const messages = {
     en: 'No server updates. Checking again in {value}s.',
     zh: '服务端也没有新进展，{value} 秒后再检查一次',
   },
+  documentPermission: {
+    en: 'I couldn’t read the document. Ask the owner for viewing access, then send the link again.',
+    zh: '无法读取文档。请向文档所有者申请查看权限，再发送链接。',
+  },
+  documentReconnect: {
+    en: 'I couldn’t read the document. Reconnect the app in Settings, then send the link again.',
+    zh: '无法读取文档。请在设置中重新连接应用，再发送链接。',
+  },
+  documentMissing: {
+    en: 'I couldn’t find the document. Check that it still exists and send the latest link.',
+    zh: '找不到文档。请确认文档仍然存在，再发送最新链接。',
+  },
+  documentRetry: {
+    en: 'I couldn’t read the document. Check the link and try again, or paste the relevant text here.',
+    zh: '暂时无法读取文档。请核对链接后重试，或直接粘贴需要处理的内容。',
+  },
+  replyRetry: {
+    en: 'I couldn’t complete the reply. Check the conversation and try again.',
+    zh: '回复未完成。请核对对话内容后重试。',
+  },
   replyFailed: { en: 'Reply failed', zh: '回复失败' },
   deliveryUnconfirmedCheckHistory: {
     en: '⚠ Delivery unconfirmed. Check history.',

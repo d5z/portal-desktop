@@ -4,6 +4,7 @@ import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
 import { chatContent, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import type { AttachmentContext } from '../../../shared/chat/guide';
+import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
 import { feedbackFormat } from '../services/composer-command-context';
@@ -673,7 +674,8 @@ export function createMessageSender(
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {
         const reason =
-          sendFailureHint(failure, res.status) || error.trim() || t('serviceUnavailable');
+          sendFailureHint(failure, res.status) ||
+          (error.trim() ? replyFailure(error, 'send', msg) : t('serviceUnavailable'));
         if (state.desktop && !workRequest && res.status < 500)
           addSendFailureMessage(msg, filesToSend, guide, localMessage, reason);
         else addMessageNotice('⚠ ' + reason, localMessage);
@@ -767,7 +769,7 @@ export function createMessageSender(
     } else {
       finalizePartialBubble();
       addMessageNotice(
-        '⚠ ' + (e instanceof Error ? e.message : t('replyFailed')),
+        '⚠ ' + replyFailure(e instanceof Error ? e.message : undefined, 'send'),
         currentReplyBubble() || requestBubble,
       );
       setStatus('error');
