@@ -119,7 +119,11 @@ review: try {
           const content = body.message;
           if (content === 'fixture-timeout') throw new DOMException('private-url', 'TimeoutError');
           if (content === 'fixture-network') throw new Error('net::ERR_CONNECTION_REFUSED private-url');
-          if (/^fixture-(401|403|502)$/.test(content))
+          if (content === 'fixture-tunnel') throw new Error('net::ERR_TUNNEL_CONNECTION_FAILED private-url');
+          if (content === 'fixture-502') return Response.json({error:'private-upstream-body'}, {
+            status:502, headers:{'X-Portal-Chat-Error':'network','X-Portal-Chat-Network-Code':'ERR_TUNNEL_CONNECTION_FAILED'},
+          });
+          if (/^fixture-(401|403)$/.test(content))
             return Response.json({error:'private-upstream-body'}, {status:Number(content.slice(8))});
           if (content.startsWith('并发')) {
             return new Response(new ReadableStream({start(controller) {
@@ -240,28 +244,52 @@ review: try {
     });
     for (const [name, hint, failure, attempts] of [
       ['timeout', '发送请求超时', 'timeout', 2],
-      ['network', '网络连接失败', 'network', 2],
+      ['network', '连接被拒绝', 'network', 2],
+      ['tunnel', '代理连接失败', 'network', 2],
       ['401', '连接凭据无效', 'credentials', 1],
       ['403', '访问被拒绝', 'forbidden', 1],
       ['502', 'HTTP 502', 'http', 2],
     ]) {
+      await page.evaluate(() => window.fixtureApp.setShowReasoning(false));
+      const start = traces.length;
       const input = 'fixture-' + name;
       await chat.locator('#input').fill(input);
       await chat.locator('#send-btn').click();
-      const indicator = chat.locator('.chat-error-indicator').filter({hasText:hint}).last();
+      const title = chat.locator('.chat-run .chat-status-copy strong').filter({hasText:hint});
+      await title.waitFor();
+      assert.doesNotMatch(await title.innerText(), /执行异常|运行中断|private-|\{"error"/);
+      if (name === 'tunnel') {
+        await chat.evaluate(frame => { frame.style.width = '320px'; });
+        const row = chat.locator('.chat-run').filter({hasText:hint});
+        await row.screenshot({path:'test-results/chat/proxy-failure.png',animations:'disabled'});
+        assert(await title.evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+      const indicator = chat.locator('.message.user').filter({hasText:input}).locator('.chat-error-indicator');
       await indicator.locator('button').first().hover();
       const tooltip = indicator.getByRole('tooltip');
       await tooltip.waitFor();
       assert.ok((await tooltip.innerText()).includes(hint));
       assert.doesNotMatch(await tooltip.innerText(), /private-|\{"error"/);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.fixtureApp.setShowReasoning(true));
+      const label = chat.locator('.chat-run .run-label').filter({hasText:hint});
+      await label.waitFor();
+      assert.doesNotMatch(await label.innerText(), /执行异常|运行中断|private-|\{"error"/);
+      if (name === 'tunnel') {
+        assert(await label.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await chat.evaluate(frame => { frame.style.removeProperty('width'); });
+      }
       assert.equal(await application.evaluate((_, input) =>
         globalThis.fixture.requests.filter(r => r.message === input).length, input), attempts);
-      assert.equal(traces.filter(line => line.includes('"/api/chat/stream"') && line.includes('"failure":"' + failure + '"')).length, attempts);
-      await page.keyboard.press('Escape');
+      assert.equal(traces.slice(start).filter(line => line.includes('"/api/chat/stream"') && line.includes('"failure":"' + failure + '"')).length, attempts);
     }
+    await chat.locator('#input').fill('恢复连接');
+    await chat.locator('#send-btn').click();
+    await chat.getByText('回复：恢复连接',{exact:true}).waitFor();
+    assert.equal(await chat.locator('.chat-run .run-label').filter({hasText:'HTTP 502'}).count(), 0);
     assert.doesNotMatch(traces.join(''), /private-|fixture-|token=/);
     assert.deepEqual(errors, []);
-    console.log('PASS Desktop send error tooltips, HTTP distinctions, retry counts and redacted diagnostics');
+    console.log('PASS Desktop send error summaries, tooltips, HTTP distinctions, retries, recovery and redacted diagnostics');
     break review;
   }
   if (process.argv.includes('--no-reply')) {

@@ -257,7 +257,6 @@ export const messages = {
   retrySavingQueuedMessage: { en: 'Retry saving queued message', zh: '重试保存待发消息' },
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
-  runInterrupted: { en: 'Run interrupted', zh: '运行中断' },
   noReplyProduced: { en: 'This turn ended without a reply', zh: '这一轮没有产出回复' },
   checkBeforeResending: {
     en: 'You can send the message again. Check the results first. Actions already taken by tools are not undone.',
@@ -307,6 +306,26 @@ export const messages = {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
     zh: '网络连接失败。请检查网络和代理设置，重发前先刷新聊天记录。',
   },
+  sendProxyFailed: {
+    en: 'Proxy connection failed. Check your proxy settings.',
+    zh: '代理连接失败，请检查代理设置。',
+  },
+  sendDnsFailed: {
+    en: 'Could not resolve the server name. Check your DNS settings.',
+    zh: '无法解析服务器域名。请检查 DNS 设置。',
+  },
+  sendOffline: {
+    en: 'You’re offline. Reconnect to the internet and try again.',
+    zh: '网络已断开。请联网后重试。',
+  },
+  sendConnectionRefused: {
+    en: 'Connection refused. Check that the service is running.',
+    zh: '连接被拒绝。请检查服务是否已启动。',
+  },
+  sendConnectionReset: {
+    en: 'The connection was reset. Refresh chat history before resending.',
+    zh: '连接被重置。重发前请先刷新聊天记录。',
+  },
   sendForbidden: {
     en: 'Access denied. Check that you have permission to message this Being.',
     zh: '访问被拒绝，请确认当前账号有权向这个 Being 发送消息。',
@@ -319,9 +338,17 @@ export const messages = {
     en: 'The service returned HTTP {status}. Refresh chat history before resending.',
     zh: '服务返回错误（HTTP {status}），重发前请先刷新聊天记录。',
   },
-  connectionFailed: {
-    en: '⚠ Connection failed. Check your network and try again.',
-    zh: '⚠ 网络连接失败，请检查网络后重试',
+  sendTooLarge: {
+    en: 'Message too large (HTTP 413). Shorten the text or send fewer files.',
+    zh: '消息过大（HTTP 413）。请缩短文字或减少附件。',
+  },
+  sendRateLimited: {
+    en: 'Too many requests (HTTP 429). Try again later.',
+    zh: '请求过于频繁（HTTP 429）。请稍后重试。',
+  },
+  sendRejected: {
+    en: 'The service rejected the message (HTTP {status}).',
+    zh: '服务拒绝了这条消息（HTTP {status}）。',
   },
   retryInOriginalConversation: {
     en: 'Return to the original conversation to retry.',
@@ -345,13 +372,13 @@ export const messages = {
     zh: '服务端也没有新进展，{value} 秒后再检查一次',
   },
   replyFailed: { en: 'Reply failed', zh: '回复失败' },
+  replyStalled: {
+    en: 'Timed out waiting for the next part of the reply.',
+    zh: '等待后续回复超时。',
+  },
   deliveryUnconfirmedCheckHistory: {
     en: '⚠ Delivery unconfirmed. Check history.',
     zh: '⚠ 发送结果待确认，请核对历史',
-  },
-  serviceUnavailableWarning: {
-    en: '⚠ The service cannot receive messages right now.',
-    zh: '⚠ 服务暂时无法接收消息',
   },
   guideTooLong: {
     en: 'Too much context to send. Shorten your UI input or send fewer references at a time.',

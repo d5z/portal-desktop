@@ -22,7 +22,12 @@ import {
   imageMessageId,
   MAX_CHAT_REQUEST_BYTES,
 } from '../../shared/chat/content';
-import { chatFailureHeader, chatNetworkFailure, chatHttpFailure } from '../../shared/chat/network';
+import {
+  chatFailureHeader,
+  chatHttpFailure,
+  chatNetworkCodeHeader,
+  chatNetworkFailure,
+} from '../../shared/chat/network';
 import { SceneGuides, sceneKey } from './scene-guide';
 
 // i18n-ignore: Work source marker stored in Heart history.
@@ -577,7 +582,8 @@ export class ChatProxy {
         stage === 'prepare' && !controller.signal.aborted
           ? { failure: 'client' as const, code: undefined }
           : chatNetworkFailure(error, controller.signal);
-      const headers = { [chatFailureHeader]: failure };
+      const headers = new Headers({ [chatFailureHeader]: failure });
+      if (failure === 'network' && code) headers.set(chatNetworkCodeHeader, code);
       if (failure === 'cancelled') return new Response(null, { status: 499, headers });
       const status = failure === 'timeout' ? 504 : failure === 'client' ? 500 : 502;
       logFailure('client', failure, status, code);

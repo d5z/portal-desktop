@@ -1,8 +1,11 @@
 import { llmCatalogPath } from '../../desktop/shared/llm';
 import { describe, expect, it, vi } from 'vitest';
-import { chatFailureHeader, chatResponseFailure } from '../../desktop/shared/chat/network';
+import { chatFailureHeader, chatNetworkCodeHeader, chatResponseFailure } from '../../desktop/shared/chat/network';
+import { createLocalRequestHandler } from '../../desktop/main/app/protocol';
 import { parseConnection, redact } from '../../desktop/main/chat/connection';
 import { upstreamRequest, ChatProxy } from '../../desktop/main/chat/proxy';
+
+vi.mock('electron', () => ({ protocol: {}, session: {} }));
 
 const connection = parseConnection('https://echo.example/alice/?token=fixture-token&relay_secret=relay-key');
 describe('connection and credential boundary', () => {
@@ -135,6 +138,7 @@ describe('Being request diagnostics', () => {
       if (mode === 'cancel') proxy.abortAll();
       else await vi.advanceTimersByTimeAsync(30_000);
       const response = await pending;
+      expect(response.headers.has(chatNetworkCodeHeader)).toBe(false);
       if (mode === 'cancel') {
         expect(chatResponseFailure(response, true)).toBe('cancelled');
         expect(log).not.toHaveBeenCalled();
@@ -156,18 +160,44 @@ describe('Being request diagnostics', () => {
     const response = await proxy.handle(request());
     expect(response.status).toBe(502);
     expect(chatResponseFailure(response, true)).toBe('network');
+    expect(response.headers.has(chatNetworkCodeHeader)).toBe(false);
   });
 
-  it('keeps a network code without logging the request URL, credentials or error message', async () => {
+  it.each([
+    'ERR_TUNNEL_CONNECTION_FAILED',
+    'ERR_PROXY_CONNECTION_FAILED',
+    'ERR_NAME_NOT_RESOLVED',
+    'ERR_INTERNET_DISCONNECTED',
+    'ERR_CONNECTION_REFUSED',
+    'ERR_CONNECTION_RESET',
+  ])('exposes only the local network code %s to the desktop shell', async code => {
     const log = vi.fn();
     const proxy = new ChatProxy(() => connection, async () => {
-      throw new Error('net::ERR_NAME_NOT_RESOLVED ' + connection.link + connection.relaySecret);
+      throw new Error(`net::${code} ${connection.link} ${connection.relaySecret}`);
     }, undefined, undefined, false, log);
-    const response = await proxy.handle(request());
+    const response = await createLocalRequestHandler('', proxy)(request());
     expect(response.status).toBe(502);
     expect(chatResponseFailure(response, true)).toBe('network');
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({ failure:'network', code:'ERR_NAME_NOT_RESOLVED', source:'client' }));
-    expect(JSON.stringify(log.mock.calls) + await response.text()).not.toMatch(/fixture-token|relay-key|echo.example|after=123/);
+    expect(chatResponseFailure(response, false)).toBe('http');
+    expect(response.headers.get(chatNetworkCodeHeader)).toBe(code);
+    expect(response.headers.get('Access-Control-Expose-Headers')?.split(', ')).toEqual(
+      expect.arrayContaining([chatFailureHeader, chatNetworkCodeHeader]),
+    );
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ failure: 'network', code, source: 'client' }));
+    expect(JSON.stringify([log.mock.calls, [...response.headers], await response.text()]))
+      .not.toMatch(/fixture-token|relay-key|echo\.example|after=123|net::/);
+  });
+
+  it('keeps Chromium timeout codes in diagnostics only', async () => {
+    const log = vi.fn();
+    const proxy = new ChatProxy(() => connection, async () => {
+      throw new Error('net::ERR_CONNECTION_TIMED_OUT ' + connection.link);
+    }, undefined, undefined, false, log);
+    const response = await proxy.handle(request());
+    expect(response.status).toBe(504);
+    expect(chatResponseFailure(response, true)).toBe('timeout');
+    expect(response.headers.has(chatNetworkCodeHeader)).toBe(false);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ failure: 'timeout', code: 'ERR_CONNECTION_TIMED_OUT' }));
   });
 
   it.each([[401, 'credentials'], [403, 'forbidden'], [408, 'timeout'], [504, 'timeout'], [502, 'http']] as const)(
@@ -175,11 +205,17 @@ describe('Being request diagnostics', () => {
       const log = vi.fn();
       const body = '   raw-private-body\n';
       const proxy = new ChatProxy(() => connection, async () => new Response(body, {
-        status, headers: { 'Content-Type':'text/plain', [chatFailureHeader]:'network' },
+        status, headers: {
+          'Content-Type': 'text/plain',
+          [chatFailureHeader]: 'network',
+          [chatNetworkCodeHeader]: 'ERR_TUNNEL_CONNECTION_FAILED',
+        },
       }), undefined, undefined, false, log);
       const response = await proxy.handle(request());
       expect(response.status).toBe(status);
       expect(response.headers.get('Content-Type')).toBe('text/plain');
+      expect(response.headers.has(chatFailureHeader)).toBe(false);
+      expect(response.headers.has(chatNetworkCodeHeader)).toBe(false);
       expect(await response.text()).toBe(body);
       expect(chatResponseFailure(response, true)).toBe(failure);
       expect(log).toHaveBeenCalledWith(expect.objectContaining({ status, failure, source:'upstream' }));

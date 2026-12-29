@@ -1,5 +1,6 @@
-// Only the desktop proxy sets this header. Upstream errors keep their HTTP response.
+// Only the desktop proxy sets these headers. Upstream errors keep their HTTP response.
 export const chatFailureHeader = 'X-Portal-Chat-Error';
+export const chatNetworkCodeHeader = 'X-Portal-Chat-Network-Code';
 
 export function chatResponseFailure(response: Response, desktopProxy: boolean) {
   if (response.ok) return;

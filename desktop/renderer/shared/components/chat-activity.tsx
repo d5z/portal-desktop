@@ -390,6 +390,7 @@ export function ChatActivity({
     );
   }
   const attention = !superseded && !repeatError && ['error', 'timeout', 'stopped'].includes(status);
+  const title = status === 'error' && run.label ? run.label : CHAT_SCENE_ACTIVITY_LABELS[status];
   const artifacts = [
     ...new Set(run.entries.flatMap((entry) => (entry.artifactPath ? [entry.artifactPath] : []))),
   ];
@@ -405,11 +406,8 @@ export function ChatActivity({
     <div className="chat-run">
       {attention ? (
         <ChatStatusRow
-          title={CHAT_SCENE_ACTIVITY_LABELS[status]}
-          detail={[
-            sceneLabel,
-            run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : ''),
-          ]
+          title={title}
+          detail={[sceneLabel, run.hint || (run.label !== title ? run.label : '')]
             .filter(Boolean)
             .join(' · ')}
           tone={status === 'stopped' ? 'stopped' : 'error'}
