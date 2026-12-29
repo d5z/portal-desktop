@@ -1,3 +1,6 @@
+import { FeishuPersonalSlot } from '../../shared/components/feishu-personal-slot';
+import { personalReceipt } from '../models/tool-activity';
+import { inCurrentScene } from '../models/scenes';
 import { LetterArchive } from './letter-card';
 import { withLetterHistory, letterRowId } from '../models/letter-history';
 import { ChatApprovalSlot } from '../../shared/components/chat-host';
@@ -95,6 +98,23 @@ export function ChatFlow({
 }: ChatFlowProps) {
   const { state, runtime } = rows.view;
   const approvalSlot = useContext(ChatApprovalSlot);
+  const PersonalCard = useContext(FeishuPersonalSlot);
+  // Only accept the current scene's most recent, user-initiated tool receipt.
+  let personal: string | undefined;
+  if (PersonalCard && !state.historyLoading) {
+    for (let i = timelineItems.length - 1; i >= 0; i--) {
+      const item = timelineItems[i];
+      if (!inCurrentScene(item, state.currentScene)) continue;
+      if (item.kind === 'message' && item.role === 'user') break;
+      if (item.kind !== 'run' || item.autonomousOrigin || item.outcome === 'stopped') continue;
+      const receipt = personalReceipt(item.entries);
+      if (receipt?.personalReference && !receipt.personalStatusOnly) {
+        personal = receipt.personalReference;
+        break;
+      }
+      personal ??= receipt?.personalReference;
+    }
+  }
   const { visibleItems } = groupedMessages;
   const scope = JSON.stringify([
     state.currentScene.sceneId,
@@ -193,6 +213,16 @@ export function ChatFlow({
   }, [scope, state, rows.view.mobileWeb, visibleItems, messageElements, reader.scrollLock]);
   return (
     <>
+      {PersonalCard && !state.historyLoading && (
+        <PersonalCard
+          scene={JSON.stringify([
+            state.historyScope,
+            state.currentScene.sceneId,
+            state.showSbsMessages,
+          ])}
+          reference={personal}
+        />
+      )}
       <div
         id="messages"
         ref={container}

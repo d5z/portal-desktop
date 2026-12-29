@@ -1,4 +1,5 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
+import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { appMethods, computerMethod } from './app-routes';
 import { PortalError, portalFileContent, portalRequest, type PortalRequestOptions } from './portal';
@@ -64,7 +65,7 @@ export async function homeResponse(
     throw Error(t('homeUnavailable'));
   const response = await fetch(target, {
     method,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(path === personalPath ? 60000 : 15000)]),
     credentials: 'include',
     redirect: 'error',
     cache: 'no-store',

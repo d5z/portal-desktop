@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const origin = 'http://127.0.0.1:5174';
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: process.env.PORTAL_TEST_BROWSER_CHANNEL || 'chrome' });
 try {
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1240, height: 820 } });
   page.setDefaultTimeout(8000);
@@ -43,6 +43,17 @@ try {
     '/v1/me/eligibility': { state: 'active', can_redeem: false },
     '/v1/me/onboarding': { status: 'linked', being_id: 'chat-id' },
     '/v1/me/first-use': { being_id: 'chat-id', version: '1', requires_read: false },
+    '/v1/me/feishu-bot': { being_id: 'chat-id', state: 'not_connected' },
+    '/v1/me/feishu-cli': {
+      being_id: 'chat-id',
+      binding: 'a'.repeat(64),
+      state: 'connected',
+      account: 'Cloud user',
+      app_id: 'cli_cloudtest',
+      connection_id: '10000000-0000-4000-8000-000000000000',
+      enabled: [],
+      pending: [],
+    },
     '/v1/me/app-catalog': {
       enabled: true,
       items: [
@@ -135,6 +146,26 @@ try {
   const panel = page.locator('#settings-panel-apps');
   const text = (name) => panel.getByText(name, { exact: true });
   await text('Cloud Demo').waitFor();
+  const heading = page.locator('#web-settings-heading');
+  const detailBack = page.locator('.settings-page-back');
+  await text('飞书 · Bot 与 CLI').click();
+  await text('我的飞书账号（CLI）').click();
+  await text('Cloud user').waitFor();
+  assert.equal(await heading.innerText(), '应用详情');
+  assert.equal(await panel.locator('.web-app-back').count(), 0);
+  assert.equal(await text('本地连接').isDisabled(), true);
+  assert.equal(await text('云端托管').getAttribute('aria-pressed'), 'true');
+  for (const width of [1240, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await detailBack.isVisible());
+    assert.ok(await text('请使用桌面客户端').isVisible());
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await detailBack.click();
+  await text('Cloud Demo').waitFor();
+  assert.equal(await heading.textContent(), '应用');
+  assert.equal(await detailBack.count(), 0);
+  await page.setViewportSize({ width: 1240, height: 820 });
   await text('本地').click();
   await text('Local Demo').waitFor();
   assert.equal(await text('Cloud Demo').count(), 0);

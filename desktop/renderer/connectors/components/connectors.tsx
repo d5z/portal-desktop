@@ -518,6 +518,11 @@ function ConnectorManager({
   const chatTarget = model.chatConnectorTarget;
   useEffect(() => {
     if (!chatTarget || model.chatConnectorTarget !== chatTarget) return;
+    if (isFeishuEntry(chatTarget.kit)) {
+      model.chatConnectorTarget = undefined;
+      void connect(chatTarget.kit);
+      return;
+    }
     const request = ++navigation.current;
     void session.restore().then(() => {
       if (request !== navigation.current || model.chatConnectorTarget !== chatTarget) return;
@@ -826,11 +831,12 @@ function ConnectorManager({
           {error}
         </p>
       )}
-      {catalogError && (
-        <p className="form-error" role="alert">
-          {catalogError}
-        </p>
-      )}
+      {catalogError &&
+        !(authenticated && !authenticating && selected && isFeishuEntry(selected) && resources) && (
+          <p className="form-error" role="alert">
+            {catalogError}
+          </p>
+        )}
       {localKitsError && (!selected || localSourceId(selected)) && (
         <div className="connector-action-row">
           <p className="form-error" role="alert">
@@ -849,6 +855,7 @@ function ConnectorManager({
         authenticated &&
         !authenticating && (
           <FeishuDetail
+            key={selected.expectedBeingId}
             kit={selected}
             api={api}
             resources={resources}

@@ -246,7 +246,7 @@ export function ChatMessages({
   const chatConnectorCards = useMemo(() => {
     if (webRenderer) return webRenderer.prepare(timelineItems, state.currentScene);
     if (enableDesktopCards)
-      return { cards: connectorCards(timelineItems, state.currentScene), bodies: undefined };
+      return { cards: connectorCards(timelineItems, state.currentScene, true), bodies: undefined };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.historyRevision, enableDesktopCards, webRenderer, state.currentScene]);
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());

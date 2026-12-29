@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { ConnectorResources } from '../../../shared/home/connectors';
 import { feishuAppId, feishuChatUrl, type FeishuSetting } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
@@ -13,7 +13,9 @@ import type { BotToolAPI } from '../hooks/use-connector-tools';
 import { useFeishuBot } from '../hooks/use-feishu-bot';
 import { FeishuVerification } from './feishu-verification';
 import { FeishuTools } from './feishu-tools';
+import { FeishuPersonal } from './feishu-personal';
 import styles from './feishu.module.scss';
+import personal from './feishu-personal.module.scss';
 
 function Setting({
   title,
@@ -69,9 +71,12 @@ export function FeishuDetail({
   const { bot, run, busy, error, toolError, refresh, request, timedOut, openPage } = useFeishuBot(
     resources,
     openBrowser,
+    kit.expectedBeingId,
   );
   const { confirm, dialog } = useConfirmation();
+  const [tab, setTab] = useState<'bot' | 'cloud' | 'local'>('bot');
   const [manual, setManual] = useState(false);
+  const desktopHintId = useId();
   const state = bot?.state;
   const expired = state === 'expired' || (state === 'pending' && timedOut);
   const setup = state === 'not_connected' || state === 'check_app' || expired;
@@ -90,7 +95,13 @@ export function FeishuDetail({
       }))
     )
       return;
-    await run({ configure: { setting, enabled } });
+    await run({
+      configure: {
+        setting:
+          setting === 'allow_other_mentions' && enabled ? 'allow_other_mentions_with_cli' : setting,
+        enabled,
+      },
+    });
   };
   const change = async (action: 'disable' | 'unlink') => {
     const [title, message] =
@@ -142,88 +153,8 @@ export function FeishuDetail({
       {children}
     </Setting>
   );
-  return (
-    <div className={'connector-detail ' + styles.detail}>
-      {dialog}
-      <header className={styles.header}>
-        {back}
-        <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
-        <div className={styles.identity}>
-          <div className="connector-detail-name">
-            <h3>{kit.name}</h3>
-            <span className="connector-runtime-tab">{t('cloud')}</span>
-          </div>
-          <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
-            {state
-              ? feishuStatus(expired ? 'expired' : state)
-              : error?.kind === 'restricted'
-                ? t('fsAccessRestricted')
-                : busy
-                  ? common('loading')
-                  : t('loadFailed')}
-            {bot && <span>{bot.being_id}</span>}
-          </div>
-        </div>
-        <div className={styles.actions}>
-          {chatUrl && (
-            <button
-              type="button"
-              className={styles.primary}
-              onClick={() => window.open(chatUrl, '_blank', 'noopener,noreferrer')}
-            >
-              {t('fsChat')}
-              <Icon
-                className="connector-line-icon"
-                name="arrow-up-right-16"
-                width="16"
-                height="16"
-                aria-hidden="true"
-              />
-            </button>
-          )}
-          {state === 'disabled' && (
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={busy}
-              onClick={() => void run('resume')}
-            >
-              {t('fsResume')}
-            </button>
-          )}
-          {canStop && (
-            <button
-              type="button"
-              className={styles.secondary}
-              disabled={busy}
-              onClick={() => void change('disable')}
-            >
-              {t('fsStop')}
-            </button>
-          )}
-          {online && (
-            <button
-              type="button"
-              className={styles.destructive}
-              disabled={busy}
-              onClick={() => void change('unlink')}
-            >
-              {t('fsUnlink')}
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="connector-refresh"
-          title={t('fsRefresh')}
-          aria-label={t('fsRefresh')}
-          aria-busy={busy}
-          disabled={busy}
-          onClick={() => void refresh()}
-        >
-          <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
-        </button>
-      </header>
+  const botBody = (
+    <>
       {error?.kind === 'toast' ? (
         <Toast id="feishu-create-toast" message={error.message} tone="error" />
       ) : error?.kind === 'restricted' ? (
@@ -439,6 +370,133 @@ export function FeishuDetail({
               </>
             ))}
         </>
+      )}
+    </>
+  );
+  return (
+    <div className={'connector-detail ' + styles.detail}>
+      {dialog}
+      <header className={styles.header}>
+        {back}
+        <ConnectorIcon name={kit.name} iconURL={kit.icon_url} />
+        <div className={styles.identity}>
+          <div className="connector-detail-name">
+            <h3>{kit.name}</h3>
+            <span className="connector-runtime-tab">
+              {tab === 'local' ? t('local') : t('cloud')}
+            </span>
+          </div>
+          {tab === 'bot' && (
+            <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
+              {state
+                ? feishuStatus(expired ? 'expired' : state)
+                : error?.kind === 'restricted'
+                  ? t('fsAccessRestricted')
+                  : busy
+                    ? common('loading')
+                    : t('loadFailed')}
+              {bot && <span>{bot.being_id}</span>}
+            </div>
+          )}
+        </div>
+        {tab === 'bot' && (
+          <>
+            <div className={styles.actions}>
+              {chatUrl && (
+                <button
+                  type="button"
+                  className={styles.primary}
+                  onClick={() => window.open(chatUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  {t('fsChat')}
+                  <Icon
+                    className="connector-line-icon"
+                    name="arrow-up-right-16"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+              {state === 'disabled' && (
+                <button
+                  type="button"
+                  className={styles.primary}
+                  disabled={busy}
+                  onClick={() => void run('resume')}
+                >
+                  {t('fsResume')}
+                </button>
+              )}
+              {canStop && (
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => void change('disable')}
+                >
+                  {t('fsStop')}
+                </button>
+              )}
+              {online && (
+                <button
+                  type="button"
+                  className={styles.destructive}
+                  disabled={busy}
+                  onClick={() => void change('unlink')}
+                >
+                  {t('fsUnlink')}
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="connector-refresh"
+              title={t('fsRefresh')}
+              aria-label={t('fsRefresh')}
+              aria-busy={busy}
+              disabled={busy}
+              onClick={() => void refresh()}
+            >
+              <Icon className="connector-line-icon" name="refresh-20" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </header>
+      <div className={personal.tabs}>
+        <button type="button" aria-pressed={tab === 'bot'} onClick={() => setTab('bot')}>
+          {t('fcBot')}
+        </button>
+        <button type="button" aria-pressed={tab !== 'bot'} onClick={() => setTab('cloud')}>
+          {t('fcPersonal')}
+        </button>
+      </div>
+      {tab !== 'bot' ? (
+        <>
+          <div className={personal.modes}>
+            <button type="button" aria-pressed={tab === 'cloud'} onClick={() => setTab('cloud')}>
+              {t('fcCloud')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={tab === 'local'}
+              disabled={!resources.localFeishu}
+              aria-describedby={resources.localFeishu ? undefined : desktopHintId}
+              onClick={() => setTab('local')}
+            >
+              {t('fcLocal')}
+            </button>
+            {!resources.localFeishu && <span id={desktopHintId}>{t('fcDesktop')}</span>}
+          </div>
+          <FeishuPersonal
+            key={tab + String(sessionVersion?.())}
+            resources={resources}
+            openBrowser={openBrowser}
+            local={tab === 'local'}
+          />
+        </>
+      ) : (
+        botBody
       )}
     </div>
   );

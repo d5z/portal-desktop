@@ -40,6 +40,8 @@ export function feishuError(error: unknown, operation?: FeishuReadTool | 'begin'
   if (botAccessDenied(error)) return t('fsAccessHint');
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
+    case 'network':
+      return t('fsNetworkError');
     case 'feishu_bot_permission_denied':
       return operation && operation !== 'begin'
         ? t('fsScope', { scope: scopes[operation] })

@@ -9,6 +9,18 @@ export interface WebScenes extends SceneGroup {
 const key = (endpoint: string) => 'town-web:scenes:' + endpoint;
 const validId = (id: unknown): id is string =>
   typeof id === 'string' && id.length > 0 && id.length <= 256 && !/[\u0000-\u0020]/.test(id);
+
+// Feishu messages belong to the current Being's history, but the gateway owns
+// their scene. Open them via the history jump without adding a Web send target.
+export function searchableScene(group: WebScenes | undefined, id: string) {
+  return (
+    !id ||
+    (group !== undefined &&
+      (group.scenes.some((scene) => scene.scene_id === id) ||
+        (id.startsWith('feishu-') && validId(id.slice('feishu-'.length)))))
+  );
+}
+
 const make = (name: string): ChatScene => ({
   scene_id: 'web-' + crypto.randomUUID(),
   scene_meta: { client: 'town-web', scene_label: name },

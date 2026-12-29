@@ -1,8 +1,149 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  feishuName: { en: 'Feishu Bot', zh: '飞书机器人' },
+  feishuName: { en: 'Feishu · Bot & CLI', zh: '飞书 · Bot 与 CLI' },
+  fcBot: { en: 'Bot', zh: '飞书机器人' },
+  fcPersonal: { en: 'Personal account (CLI)', zh: '我的飞书账号（CLI）' },
+  fcActive: { en: 'Personal account connected', zh: '个人账号已连接' },
+  fcReady: { en: 'Connect your personal account', zh: '连接个人账号' },
+  fcCloud: { en: 'Managed by Home', zh: '云端托管' },
+  fcLocal: { en: 'On this computer', zh: '本地连接' },
+  fcStatusOn: { en: 'Connected', zh: '已连接' },
+  fcStatusOff: { en: 'Not connected', zh: '未连接' },
+  fcStatusUnknown: { en: 'Unknown', zh: '未知' },
+  fcCloudHint: {
+    en: 'Home encrypts the credentials and refreshes access when you use a tool. Your computer can be off.',
+    zh: 'Home 加密保存凭据，使用工具时自动续期。电脑离线也能从 Web 操作。',
+  },
+  fcLocalHint: {
+    en: 'Credentials stay on this computer and are refreshed here. Keep the desktop app online to run tools.',
+    zh: '凭据仅保存在这台电脑，由本机续期。使用时需要桌面客户端在线。',
+  },
+  fcNewApp: { en: 'Create a Feishu app', zh: '创建飞书应用' },
+  fcExisting: { en: 'Connect an existing app', zh: '接入已有应用' },
+  fcChoose: { en: 'Choose another method', zh: '换一种接入方式' },
+  fcChooseHint: {
+    en: 'Create an app in Feishu or use one your organization already owns. Then authorize your personal account.',
+    zh: '可在飞书创建应用，或使用企业已有的应用。接入后还需授权你的个人账号。',
+  },
+  fcUseBot: { en: 'Use bot credentials', zh: '复用机器人凭据' },
+  fcBotApp: { en: 'Current bot app', zh: '已绑定的机器人应用' },
+  fcReuseHint: {
+    en: 'Requires user scopes and your consent. Disconnecting this bot will also stop this personal connection.',
+    zh: '需开通用户身份权限并由你授权。解绑机器人后，这个个人连接也会失效。',
+  },
+  fcCreating: {
+    en: 'Finish creating the app in Feishu. You can come back and continue the same request.',
+    zh: '请在飞书完成应用创建。关闭窗口后可以继续本次申请。',
+  },
+  fcContinueCreation: { en: 'Continue creating the app', zh: '继续创建飞书应用' },
+  fcCreated: {
+    en: 'App created. Start personal authorization within one hour. Check user scopes if prompted.',
+    zh: '应用已创建。请在一小时内开始个人授权。如果飞书提示权限不足，请在该应用开通用户身份权限。',
+  },
+  fcCancel: { en: 'Cancel connection', zh: '取消接入' },
+  fcCancelDetail: {
+    en: 'Stop this connection? Apps already created in Feishu and existing bot connections will be kept.',
+    zh: '确认取消本次接入？已在飞书创建的应用和原有机器人连接都会保留。',
+  },
+  fcSetup: {
+    en: 'Use your organization’s self-built app, then sign in to Feishu. This is separate from the bot and the internal OAuth connector.',
+    zh: '填写企业自建应用的凭据，再登录飞书授权。',
+  },
+  fcUserScopesNotice: {
+    en: 'Review the user permissions in Feishu, including sending messages as you, deleting data and exporting documents.',
+    zh: '请在飞书确认用户权限，包含以你名义发消息、删除数据和导出文档。',
+  },
+  fcCopyScopes: { en: 'Copy permission template', zh: '复制权限模板' },
+  fcCopiedScopes: { en: 'Template copied', zh: '已复制模板' },
+  fcCopyScopesFailed: {
+    en: 'Could not copy the template. Try again.',
+    zh: '复制失败，请重试。',
+  },
+  fcScopeRejected: {
+    en: 'Feishu rejected the requested permissions. Check the user permission template against the published app, then try again.',
+    zh: '飞书未接受本次权限申请。请对照用户权限模板检查应用已发布的用户身份权限，再重新授权。',
+  },
+  fcUnavailable: {
+    en: 'Cloud CLI is not installed or enabled on this server.',
+    zh: '当前服务器尚未配置云端飞书 CLI。',
+  },
+  fcNativeUnavailable: {
+    en: 'Install lark-cli and enable secure storage on this device.',
+    zh: '请在本机安装 lark-cli，并确保系统安全存储可用。',
+  },
+  fcFailed: {
+    en: 'Unable to complete the request. Check the app, user scopes and connection, then refresh.',
+    zh: '操作未完成，请检查应用凭据、用户权限和连接状态，再刷新。',
+  },
+  fcChanged: {
+    en: 'The connection has changed. Refresh before continuing.',
+    zh: '连接已变更，请刷新后继续。',
+  },
+  fcTimeout: {
+    en: 'Authorization expired. Disconnect, then sign in again.',
+    zh: '授权已失效，请断开后重新连接。',
+  },
+  fcDisconnect: {
+    en: 'Remove the saved personal credentials for this mode? Your bot and other connections will stay active.',
+    zh: '确认移除此连接保存的个人凭据？机器人和其他连接将保留。',
+  },
+  fcPending: {
+    en: 'Finish authorization in Feishu. You can reopen the same request.',
+    zh: '请在飞书完成授权。关闭窗口后可以继续同一次申请。',
+  },
+  fcResume: { en: 'Continue in Feishu', zh: '继续飞书授权' },
+  fcStart: { en: 'Authorize in Feishu', zh: '前往飞书授权' },
+  fcRefresh: { en: 'Refresh status', zh: '刷新状态' },
+  fcListChats: { en: 'List my groups', zh: '查询我加入的群' },
+  fcMessages: { en: 'Read recent messages', zh: '读取群消息' },
+  fcCreateDocument: { en: 'Create a blank document', zh: '创建空白文档' },
+  fcDocCreated: { en: 'Document created', zh: '文档已创建' },
+  fcBusy: {
+    en: 'This computer is busy. This request did not run. Try again when available.',
+    zh: '本机正忙，本次未执行。请空闲后重新发起。',
+  },
+  fcChecking: {
+    en: 'Cannot display this result yet. Verify the connection without repeating the operation.',
+    zh: '暂时无法核实连接，结果尚未显示。请重新检查连接，不要重复执行。',
+  },
+  fcCheckResult: { en: 'Check connection', zh: '重新检查连接' },
+  fcCardExpired: { en: 'This request is no longer available.', zh: '申请已失效，请重新发起。' },
+  fcDocument: { en: 'Read a document', zh: '读取新版文档' },
+  fcCalendars: { en: 'List calendars', zh: '查询日历' },
+  fcEvents: { en: 'List events', zh: '查询日程' },
+  fcCreate: { en: 'Create event', zh: '创建日程' },
+  fcInvalid: {
+    en: 'Check the app credentials or tool parameters. End time must be after start time.',
+    zh: '请检查凭据或工具参数。结束时间需晚于开始时间。',
+  },
+  fcApp: { en: 'App ID', zh: '应用 ID（App ID）' },
+  fcSecret: { en: 'App Secret', zh: '应用密钥（App Secret）' },
+  fcPrefix: { en: 'cli_…', zh: 'cli_…' },
+  fcNoRoute: {
+    en: 'This account is unavailable. Check your Feishu connection.',
+    zh: '当前账号不可用，请检查飞书连接。',
+  },
+  fcDisabled: {
+    en: 'This action is disabled. Enable it in Feishu permissions.',
+    zh: '这个操作已关闭，请在飞书的权限管理里开启。',
+  },
+  fcEmpty: { en: 'No matching items.', zh: '没有找到相关内容。' },
+  fcComplete: { en: 'Event created', zh: '日程已创建' },
+  fcPrimary: { en: 'My primary calendar', zh: '我的主日历' },
+  fcResult: { en: 'Result', zh: '执行结果' },
+  fcUnknown: {
+    en: 'Could not confirm the outcome. Check Feishu before trying again.',
+    zh: '未能确认执行结果，请先在飞书核对，避免重复创建。',
+  },
+  fcClear: { en: 'Clear', zh: '清除' },
+  fcWaiting: { en: 'Working…', zh: '处理中…' },
+  fcDesktop: { en: 'Use the desktop app', zh: '请使用桌面客户端' },
   feishuIntro: { en: 'Add Being to Feishu', zh: '让 Being 加入飞书' },
+  fsReconnectHint: {
+    en: 'Your bot is disconnected. Choose Connect existing app to reuse it.',
+    zh: '机器人已断开。选择「接入已有应用」即可重新连接原机器人。',
+  },
   fsNotConnected: { en: 'Bot not connected', zh: '机器人未接入' },
   fsPending: { en: 'Waiting for confirmation in Feishu', zh: '等待飞书确认' },
   fsCheck: { en: 'Check your existing app', zh: '请核对已有应用' },
@@ -57,6 +198,10 @@ export const messages = {
   fsReadFailed: {
     en: 'Could not read. Check the ID, bot permissions and connection.',
     zh: '读取失败，请检查输入、机器人权限和连接状态。',
+  },
+  fsNetworkError: {
+    en: 'Could not reach Home. Check your network and refresh the bot status.',
+    zh: '暂时无法连接 Home，请检查网络后刷新机器人状态。',
   },
   fsError: {
     en: 'Could not update the bot status. Refresh and try again.',

@@ -2,13 +2,13 @@ import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
-import { messageScene, stripSceneTransition } from '../models/scenes';
+import { messageScene } from '../models/scenes';
 import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
 import { localAttachmentMessageId } from '../../../shared/chat/guide';
 import { messageReferences } from '../attachments/services/messages';
-import { stripClientMessageContext } from '../services/local-file-context';
+import { visibleUserText } from '../services/user-message-text';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { normalizeHistoryRows, type HistoryMessage } from './history-cache';
 
@@ -110,8 +110,13 @@ function formatMessageTime(date: Date, fallback = '') {
   });
 }
 
-export function visibleMessageText(role: string, text: string, streaming = false) {
-  if (role === 'user') return stripSceneTransition(stripClientMessageContext(text)).trim();
+export function visibleMessageText(
+  role: string,
+  text: string,
+  streaming = false,
+  sceneId?: string,
+) {
+  if (role === 'user') return visibleUserText(text, sceneId).trim();
   if (role === 'being' || role === 'assistant') text = beingReplyBody(text, streaming);
   return cleanContent(text, streaming);
 }
@@ -454,7 +459,7 @@ export function createHistoryReconciler(
       row.role !== 'user' && !row.content.trim() && !message.text.trim();
     if (row.content.trim()) {
       message.archived = false;
-      message.persistedText = visibleMessageText(row.role, row.content);
+      message.persistedText = visibleMessageText(row.role, row.content, false, message.sceneId);
       if (!message.streaming && message.text !== message.persistedText) {
         message.text = message.persistedText;
         if (message.role === 'user') options.onUserTextChanged(message);
@@ -724,7 +729,7 @@ export function createHistoryReconciler(
     hasUploads = true,
   ) {
     if (hasUploads && role === 'user') {
-      const body = visibleMessageText(role, text || '');
+      const body = visibleMessageText(role, text || '', false, scene.sceneId);
       const ids = messageReferences(body, history.attachmentRef);
       if (ids.length) {
         const matching = state.items.filter(
@@ -868,7 +873,7 @@ export function createHistoryReconciler(
         continue;
       const text = marker
         ? `· ${breathMarkerLabel(message.content)} · ${identity.timestamp} ·`
-        : visibleMessageText(role, message.content);
+        : visibleMessageText(role, message.content, false, identity.sceneId);
       const historyContentError = !marker && role === 'being' && !message.content.trim();
       if (!text && !historyContentError && !message.attachmentRef && !message.missingImage)
         continue;

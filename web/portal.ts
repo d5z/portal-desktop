@@ -1,3 +1,4 @@
+import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { llmMethods } from '../desktop/shared/llm';
 import { connectorGuide } from '../desktop/shared/chat/connectors';
@@ -100,7 +101,7 @@ export async function portalResponse(
     credentials: 'include',
     redirect: 'error',
     cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(path === personalPath ? 60000 : 20000)]),
   });
   if (response.status === 401 && path === '/auth/session') return null;
   if (!response.ok) {

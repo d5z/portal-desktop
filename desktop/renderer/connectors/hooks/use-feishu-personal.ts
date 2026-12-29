@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  connectorContextChanged,
+  type ConnectorContext,
+  type ConnectorResources,
+} from '../../../shared/home/connectors';
+import {
+  localPersonalPath,
+  personalPath,
+  safePersonalURL,
+  validPersonalChange,
+  type PersonalView,
+  type PersonalAction,
+} from '../../../shared/home/feishu-cli';
+import { t } from '../../locales/home';
+
+type Options = {
+  resources: ConnectorResources;
+  local: boolean;
+  openBrowser?: (url: string) => Promise<void>;
+};
+type Call = (action?: PersonalAction) => Promise<PersonalView>;
+
+export function useFeishuPersonal({ resources, local, openBrowser }: Options) {
+  const [view, setView] = useState<PersonalView>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef<{
+    signal: AbortSignal;
+    context?: Promise<ConnectorContext>;
+    busy: boolean;
+    announced?: string;
+  } | null>(null);
+  const perform = useCallback(
+    async (job: (call: Call) => Promise<void>) => {
+      const current = active.current;
+      if (!current || current.busy || current.signal.aborted) return;
+      current.busy = true;
+      setBusy(true);
+      setError('');
+      try {
+        if (!view?.binding || !current.context) current.context = resources.context();
+        const context = await current.context;
+        const call: Call = async (action) => {
+          current.signal.throwIfAborted();
+          const ownerAction =
+            action && ('claim' in action || 'reject' in action || 'share' in action);
+          const body = action
+            ? { action, binding: view?.binding, expected_being_id: view?.being_id }
+            : undefined;
+          const native = local && !ownerAction;
+          if (native && !resources.localFeishu) throw new Error();
+          if (body && !validPersonalChange(body, native)) throw new RangeError();
+          const data = await resources.request<PersonalView>(
+            context,
+            native ? localPersonalPath : personalPath,
+            action ? 'PUT' : 'GET',
+            body,
+            current.signal,
+          );
+          current.signal.throwIfAborted();
+          if (
+            !data?.being_id ||
+            !/^[a-f0-9]{64}$/.test(data.binding) ||
+            !Array.isArray(data.pending) ||
+            !Array.isArray(data.enabled) ||
+            (body && view?.binding !== data.binding)
+          )
+            throw Object.assign(new Error(), { status: 409 });
+          if (native) {
+            const id = data.state === 'connected' ? data.connection_id : null;
+            if (!id) current.announced = undefined;
+            const retired =
+              action && 'disconnect' in action ? action.disconnect.connection_id : undefined;
+            if (retired || (id && current.announced !== id)) {
+              const presence = {
+                binding: data.binding,
+                expected_being_id: data.being_id,
+                action: retired
+                  ? { local_offline: { connection_id: retired } }
+                  : { turn_online: { connection_id: id } },
+              };
+              if (!validPersonalChange(presence, false)) throw new RangeError();
+              // A failed heartbeat must not hide a saved local account or prevent disconnection.
+              const reply = await resources
+                .request<PersonalView>(context, personalPath, 'PUT', presence, current.signal)
+                .catch((reason: unknown) => {
+                  if ((reason as { status?: number })?.status === 409) throw reason;
+                  return undefined;
+                });
+              current.signal.throwIfAborted();
+              if (reply) {
+                if (reply.binding !== data.binding || reply.being_id !== data.being_id)
+                  throw Object.assign(new Error(), { status: 409 });
+                current.announced = id ?? undefined;
+              }
+            }
+          }
+          if (ownerAction && local) setView((old) => old && { ...old, pending: data.pending });
+          else {
+            setView({ ...data, result: null });
+          }
+          return data;
+        };
+        await job(call);
+      } catch (reason) {
+        if (current.signal.aborted) return;
+        if (reason instanceof RangeError) setError(t('fcInvalid'));
+        else if ((reason as { code?: string })?.code === 'feishu_cli_invalid_scope')
+          setError(t('fcScopeRejected'));
+        else if ((reason as { status?: number })?.status === 409) {
+          setView(undefined);
+          setError(t('fcChanged'));
+        } else setError(t('fcFailed'));
+      } finally {
+        current.busy = false;
+        if (!current.signal.aborted) setBusy(false);
+      }
+    },
+    [resources, local, view?.binding, view?.being_id],
+  );
+
+  const start = useEffectEvent((signal: AbortSignal) => {
+    active.current = { signal, busy: false };
+    void perform(async (call) => {
+      await call();
+    });
+  });
+  useEffect(() => {
+    let controller = new AbortController();
+    const stop = () => {
+      controller.abort();
+      active.current = null;
+    };
+    const reset = () => {
+      stop();
+      setView(undefined);
+      setBusy(false);
+      setError('');
+      controller = new AbortController();
+      start(controller.signal);
+    };
+    start(controller.signal);
+    window.addEventListener(connectorContextChanged, reset);
+    return () => {
+      stop();
+      window.removeEventListener(connectorContextChanged, reset);
+    };
+  }, [resources, local]);
+  const request = useCallback(
+    (action?: PersonalAction) =>
+      perform(async (call) => {
+        await call(action);
+      }),
+    [perform],
+  );
+  useEffect(() => {
+    if (
+      busy ||
+      error ||
+      (view?.state !== 'pending' && view?.state !== 'creating') ||
+      !view.connection_id
+    )
+      return;
+    const connection_id = view.connection_id;
+    const timer = window.setTimeout(
+      () => void request({ poll: { connection_id } }),
+      Math.min(60, Math.max(2, view.interval ?? 5)) * 1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [view, busy, error, request]);
+
+  const open = (
+    action?: Extract<
+      PersonalAction,
+      { begin: unknown } | { create: unknown } | { reuse_bot: unknown } | { authorize: unknown }
+    >,
+    permissionsApp?: string,
+  ) => {
+    if (!active.current || active.current.busy || active.current.signal.aborted) return;
+    const tab = openBrowser ? null : window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    let navigated = false;
+    void perform(async (call) => {
+      let target =
+        permissionsApp &&
+        permissionsApp === view?.app_id &&
+        /^cli_[a-z0-9_]{2,76}$/i.test(permissionsApp)
+          ? 'https://open.feishu.cn/app/' + permissionsApp + '/auth'
+          : view?.verification_url;
+      if (action) target = (await call(action)).verification_url;
+      else if (!target && view?.connection_id)
+        target = (await call({ poll: { connection_id: view.connection_id } })).verification_url;
+      if (!target) return;
+      const url = safePersonalURL(target);
+      if (!url) throw new Error();
+      if (openBrowser) await openBrowser(url);
+      else if (tab && !tab.closed) {
+        tab.location.replace(url);
+        navigated = true;
+      } else throw new Error();
+    }).finally(() => {
+      if (!navigated) tab?.close();
+    });
+  };
+  return { view, busy, error, request, open };
+}

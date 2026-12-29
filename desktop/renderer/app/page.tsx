@@ -30,6 +30,7 @@ import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
 import { ChatApprovalSlot, ChatHostContext } from '../shared/components/chat-host';
+import { FeishuChatHost } from '../connectors/components/feishu-chat-requests';
 import { DesktopConversation } from '../chat/desktop-conversation';
 import { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import type { AppModel } from './models/app';
@@ -431,7 +432,16 @@ export function App({ model }: { model: AppModel }) {
                                 }
                               >
                                 <FeedbackProvider app={app}>
-                                  <DesktopConversation key={source} host={host} />
+                                  <FeishuChatHost
+                                    key={JSON.stringify([
+                                      source,
+                                      account?.accountId,
+                                      account?.sessionVersion,
+                                    ])}
+                                    client={account?.authenticated ? app : undefined}
+                                  >
+                                    <DesktopConversation key={source} host={host} />
+                                  </FeishuChatHost>
                                 </FeedbackProvider>
                               </LetterArchive.Provider>
                             )}

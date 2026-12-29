@@ -38,7 +38,7 @@ import { createTownAPI, savedTownName } from './town-api';
 import type { WebConnection } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
-import { editScenes, openScenes, type WebScenes } from './scenes';
+import { editScenes, openScenes, searchableScene, type WebScenes } from './scenes';
 import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
@@ -653,10 +653,8 @@ function Workspace({
       )
     )
       setEntries(
-        data.entries.filter(
-          (entry: { sceneId: string }) =>
-            !entry.sceneId ||
-            sceneRef.current?.scenes.some((scene) => scene.scene_id === entry.sceneId),
+        data.entries.filter((entry: { sceneId: string }) =>
+          searchableScene(sceneRef.current, entry.sceneId),
         ),
       );
     if (data.type === 'beings:scene-draft-result' && !town?.receiveContactDraft(data))

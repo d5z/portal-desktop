@@ -152,6 +152,7 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
     return value as T;
   }
   return {
+    localFeishu: true,
     context: () => access.context(),
     request<T>(
       context: ConnectorContext,
@@ -160,6 +161,19 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
       body?: unknown,
       signal?: AbortSignal,
     ): Promise<T> {
+      // Retry only the read-only Bot status, never a registration or binding change.
+      if (method === 'GET' && path === feishuBotPath) {
+        return request<T>(context, path, method, body, signal).catch(async (error) => {
+          if (
+            signal?.aborted ||
+            !(error instanceof TypeError || [502, 503, 504].includes(error?.status))
+          )
+            throw error;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          signal?.throwIfAborted();
+          return request<T>(context, path, method, body, signal);
+        });
+      }
       if (method !== 'GET' || !path.startsWith('/v1/me/connector-imports/') || signal)
         return request<T>(context, path, method, body, signal);
       const key = JSON.stringify([context.session, context.endpoint, context.account, path]);

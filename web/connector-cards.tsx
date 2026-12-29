@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
+import { FeishuChatHost } from '../desktop/renderer/connectors/components/feishu-chat-requests';
 import { ConnectorCard } from '../desktop/renderer/chat/components/connector-card';
 import {
   enableChatConnectorBatch,
@@ -31,7 +32,7 @@ import { appIdentity, appRequest, currentConnection } from './home';
 import { t } from './locales';
 
 type Props = ComponentProps<typeof ConnectorCard>;
-type Session = { bridge: Props['bridge']; active: () => boolean };
+type Session = { client: BrowserConnectorClient; bridge: Props['bridge']; active: () => boolean };
 const SessionContext = createContext<Session | null>(null);
 
 function createSession(
@@ -196,6 +197,7 @@ function createSession(
   );
   return {
     active,
+    client,
     bridge: {
       connectorIcons: async () => [],
       subscribeConnectorCards(listener) {
@@ -370,7 +372,11 @@ export function WebConnectorSession({
   }, [connection, attempt, onProfileName]);
   return (
     <WebConnectionContext.Provider value={connection}>
-      <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
+      <SessionContext.Provider value={session}>
+        <FeishuChatHost client={session?.active() ? session.client : undefined}>
+          {children}
+        </FeishuChatHost>
+      </SessionContext.Provider>
     </WebConnectionContext.Provider>
   );
 }
