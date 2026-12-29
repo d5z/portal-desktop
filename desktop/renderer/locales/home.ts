@@ -71,8 +71,8 @@ export const messages = {
     zh: '允许其他群成员使用你的机器人？',
   },
   fsGuestsRisk: {
-    en: 'Anyone in a group with this bot can mention it and may use enabled tools. Answers may reveal private information or data from other groups.',
-    zh: '机器人所在群的其他成员也能通过 @ 唤醒它，并可能使用已开启的工具。回复可能包含私人信息或其他群的内容。',
+    en: 'Other group members can mention the bot to use enabled tools. They can read documents and create tasks as you without further approval. Personal actions use your Feishu CLI first. If it is not connected, they use your linked Feishu Public OAuth account. Results may appear in the group.',
+    zh: '开启后，群成员可 @ 机器人使用已启用的工具，以你的身份读取文档、创建待办等，无需你再次确认。个人操作优先使用飞书 CLI，未连接 CLI 时使用已授权的飞书 Public OAuth。结果可能直接发到群里。',
   },
   fsGuestsConfirm: { en: 'Allow others', zh: '确认开启' },
   fsCreate: { en: 'Create a Feishu app', zh: '创建飞书应用' },
@@ -140,16 +140,16 @@ export const messages = {
   fsMessages: { en: 'Messaging', zh: '消息收发' },
   fsPrivate: { en: 'Direct messages', zh: '私聊收发' },
   fsPrivateHint: {
-    en: 'Reply when you message the bot directly.',
-    zh: '接收并回复发给机器人的私聊消息。',
+    en: 'Anyone who can message the bot can use your Feishu CLI or, if it is not connected, your linked Public OAuth account.',
+    zh: '能私聊机器人的人可使用你的飞书 CLI。未连接 CLI 时，可使用你已授权的 Public OAuth。',
   },
   fsGroup: { en: 'Group mentions', zh: '群聊 @ 回复' },
   fsGroupHint: { en: 'Reply in the same group when mentioned.', zh: '在群里被 @ 时回复到原群。' },
   fsGuests: { en: 'Allow mentions from other members', zh: '允许其他成员 @ 机器人' },
   fsGuestsOff: { en: 'Only respond to your own mentions.', zh: '仅回复你本人的群聊提及。' },
   fsGuestsOn: {
-    en: 'Group members can use enabled tools by mentioning the bot.',
-    zh: '群成员可以通过 @ 使用已启用的工具。',
+    en: 'Group members can mention the bot to act as you using your Feishu CLI or, if it is not connected, your linked Public OAuth account. Results may appear in the group.',
+    zh: '群成员可 @ 机器人以你的身份操作，优先用飞书 CLI，未连接时用已授权的 Public OAuth。结果可能发到群里。',
   },
   fsVerified: { en: 'Feishu identity verified', zh: '已验证本人身份' },
   fsVerifyNeeded: {

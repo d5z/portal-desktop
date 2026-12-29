@@ -201,6 +201,32 @@ try {
     await input.waitFor();
     assert.equal((await writes()).at(-1), 'poll');
     assert.equal((await writes()).filter((action) => action === 'begin').length, 1);
+
+    // Existing settings survive a visit and cancelling the group access warning.
+    const previousWrites = await writes();
+    const connected = (allow_other_mentions) => ({
+      state: 'connected',
+      app_id: 'cli_test',
+      settings: {
+        private_chat: true,
+        group_mention: true,
+        owner_verified: true,
+        proactive: false,
+        allow_other_mentions,
+      },
+    });
+    const guests = page.getByRole('switch', { name: /允许其他成员|Allow mentions/ });
+    const personal = /CLI.*Public OAuth/;
+    await reopenDetail(connected(true));
+    await guests.waitFor();
+    assert.equal(await guests.isChecked(), true);
+    assert.equal(await page.getByText(personal).count(), 2);
+    await reopenDetail(connected(false));
+    await guests.click();
+    assert.match(await page.getByRole('dialog').innerText(), personal);
+    await choices.first().click();
+    assert.equal(await guests.isChecked(), false);
+    assert.deepEqual(await writes(), previousWrites);
     assert.deepEqual(errors, []);
     console.log('PASS: Feishu registration on ' + (desktop ? 'Desktop' : 'Web'));
     await page.close();
