@@ -39,7 +39,7 @@ if (defaultWorkDirectoryOnly) {
  const workModule=path.join(root,'work-network.cjs');
  await build({stdin:{contents:`export { WorkNetwork } from './desktop/main/work/network';
  export { publicSceneTasks } from './desktop/main/subagent/tasks';
- export { subagentModelGroups } from './desktop/main/work/model-selection';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:workModule});
+ export { subagentModelGroups } from './desktop/main/work/model-selection';`,resolveDir:process.cwd()},bundle:true,platform:'node',target:'node22',format:'cjs',outfile:workModule});
  const {WorkNetwork,publicSceneTasks,subagentModelGroups}=createRequire(import.meta.url)(workModule);
  openWorkNetwork=()=>{
   const endpoint=desktopEndpoint;
