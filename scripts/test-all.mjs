@@ -68,6 +68,7 @@ try {
   if (flags.has('--reuse-package')) await step('prepare-desktop', process.execPath, ['scripts/prepare-desktop.mjs']);
   else await pnpm('package', ['run', 'package']);
   if (process.platform === 'win32') {
+    await pnpm('subagent-windows-restart', ['run', 'test:subagent-runtime', '--windows-restart']);
     await step('sandbox-cancellation-native', process.execPath, ['tests/windows/windows-sandbox-cancellation-native.mjs']);
     await step('portal-permissions-native', process.execPath, ['tests/portal/portal-permissions-native.mjs']);
   }

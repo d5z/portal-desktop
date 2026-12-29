@@ -114,6 +114,7 @@ For an existing checkout, run `git submodule update --init --recursive` before b
 | `pnpm run check` and `pnpm test` | Type, architecture, React and style checks, then the test suite |
 | `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
 | `pnpm run test:subagent-runtime` | Local Portal and built-in executor |
+| `pnpm run test:subagent-runtime --windows-restart` | Isolated Windows process cleanup and task recovery after forced and graceful restarts |
 | `pnpm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
 | `pnpm run package` or `pnpm run make` | Build an application directory or distributable packages |
 | `pnpm run dev:web` | Start the [standalone web client](web/README.md) |
