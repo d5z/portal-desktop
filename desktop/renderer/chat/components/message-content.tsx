@@ -14,7 +14,6 @@ import { attachmentProcessing } from '../attachments/components/processing';
 import { formatBytes } from '../../shared/lib/format-bytes';
 import {
   useContext,
-  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -28,6 +27,7 @@ import {
   hasCachedAttachmentMessages,
   messageReferences,
   type AttachmentMessage,
+  type AttachmentPart,
 } from '../attachments/services/messages';
 import { viewRequest } from '../attachments/services/view';
 import { AttachmentCard } from '../attachments/components/attachments';
@@ -159,7 +159,7 @@ export function originalMessageText(message: Message) {
         : message.text)
   );
 }
-function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
+function useLocalPreviews(message: Message, imageCache?: HistoryCache) {
   const { attachmentRef, sceneId, attachmentUploads, localDocumentNames } = message;
   const scopeKey = `${sceneId ?? ''}\0${attachmentRef ?? ''}`;
   const cached = useMemo(() => {
@@ -167,20 +167,14 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
       file.direct && file.blob ? [{ name: file.name, blob: file.blob }] : [],
     );
     if (live?.length) return { images: live, localNames: localDocumentNames };
-    return attachmentRef ? imageCache?.peekPreviews(sceneId ?? '', attachmentRef) : { images: [] };
+    return attachmentRef && imageCache
+      ? imageCache.peekPreviews(sceneId ?? '', attachmentRef)
+      : { images: [] };
   }, [attachmentUploads, attachmentRef, imageCache, sceneId, localDocumentNames]);
   const [fetched, setFetched] = useState<{ key: string; previews: AttachmentPreviews }>();
   const previews = cached ?? (fetched?.key === scopeKey ? fetched.previews : undefined);
-  const names = localDocumentNames ?? previews?.localNames;
-  const files = previews?.images;
-  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
-  const [selected, select] = useState<string>();
   useEffect(() => {
-    if (cached !== undefined) return;
-    if (!attachmentRef || !imageCache) {
-      setFetched({ key: scopeKey, previews: { images: [] } });
-      return;
-    }
+    if (cached !== undefined || !attachmentRef || !imageCache) return;
     let active = true;
     void imageCache.readPreviews(sceneId ?? '', attachmentRef).then(
       (loaded) => {
@@ -194,6 +188,22 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
       active = false;
     };
   }, [attachmentRef, sceneId, imageCache, cached, scopeKey]);
+  return {
+    scopeKey,
+    images: previews?.images,
+    localNames: localDocumentNames ?? previews?.localNames,
+  };
+}
+
+function LocalPhotos({
+  attachmentRef,
+  files,
+}: {
+  attachmentRef?: string;
+  files?: AttachmentPreviews['images'];
+}) {
+  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
+  const [selected, select] = useState<string>();
   useLayoutEffect(() => {
     if (!files?.length) {
       setImages(files ? [] : undefined);
@@ -205,26 +215,14 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
       next.forEach((item) => URL.revokeObjectURL(item.src));
     };
   }, [files]);
-  const documents = names?.length ? (
-    <div className="attachment-file-label">
-      {names.map((name, index) => (
-        <FileName key={index} name={name} />
-      ))}
-    </div>
-  ) : null;
-  if (!files) {
-    return imageMessageId.test(attachmentRef ?? '') ? (
-      <AttachmentImageUpload src="" name={t('attachmentMessage')} />
-    ) : (
-      documents
-    );
-  }
-  if (!files.length)
-    return imageMessageId.test(attachmentRef ?? '') ? (
+  if (!files?.length) {
+    if (!imageMessageId.test(attachmentRef ?? '')) return null;
+    return files ? (
       <small>{commonText('unableToLoadImage')}</small>
     ) : (
-      documents
+      <AttachmentImageUpload src="" name={t('attachmentMessage')} />
     );
+  }
   const resolved =
     images &&
     images.length === files.length &&
@@ -235,7 +233,7 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
     const src = resolved?.[index]?.src ?? '';
     return (
       <AttachmentImageUpload
-        key={`${scopeKey}:${index}`}
+        key={index}
         name={file.name}
         blob={file.blob}
         src={src}
@@ -245,7 +243,6 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
   });
   return (
     <>
-      {documents}
       {photos.length > 1 ? <PhotoGrid photos={photos} /> : photos}
       {selected && resolved && (
         <RemoteImageGalleryPreview
@@ -273,19 +270,29 @@ export function AttachmentMessageContent({
   const { ref, ready } = useNearViewport<HTMLDivElement>(
     !!message.attachmentUploads?.length || !!message.attachmentViews?.length || cached,
   );
+  const previews = useLocalPreviews(
+    message,
+    ready && !message.missingImage ? imageCache : undefined,
+  );
+  const photos = (
+    <LocalPhotos
+      key={previews.scopeKey}
+      attachmentRef={message.attachmentRef}
+      files={previews.images}
+    />
+  );
   return (
     <div ref={ref} className="attachment-message-host">
       {ready && direct ? (
         <div className="content attachment-message">
           <div>
-            {message.missingImage ? (
-              <small>{commonText('unableToLoadImage')}</small>
-            ) : (
-              <LocalAttachments
-                key={message.attachmentRef}
-                message={message}
-                imageCache={imageCache}
-              />
+            {message.missingImage ? <small>{commonText('unableToLoadImage')}</small> : photos}
+            {!!previews.localNames?.length && (
+              <div className="attachment-file-label">
+                {previews.localNames.map((name, index) => (
+                  <FileName key={index} name={name} />
+                ))}
+              </div>
             )}
             {!message.attachmentOnly && message.text && (
               <div className="attachment-caption">
@@ -301,7 +308,8 @@ export function AttachmentMessageContent({
         </div>
       ) : ready ? (
         <LoadedAttachmentMessage
-          imageCache={imageCache}
+          photos={photos}
+          localNames={previews.localNames}
           message={message}
           onLoaded={onLoaded}
           processing={processing}
@@ -317,13 +325,19 @@ export function AttachmentMessageContent({
   );
 }
 function LoadedAttachmentMessage({
-  imageCache,
+  photos,
+  localNames,
   message,
   onLoaded,
   processing,
   endpoint,
   cacheScope,
-}: AttachmentMessageProps & { endpoint: string; cacheScope: string }) {
+}: AttachmentMessageProps & {
+  endpoint: string;
+  cacheScope: string;
+  photos: ReactNode;
+  localNames?: string[];
+}) {
   const [fetched, setFetched] = useState<{ key: string; views: AttachmentMessage[] }>({
       key: '',
       views: [],
@@ -547,90 +561,73 @@ function LoadedAttachmentMessage({
   return (
     <div className="content attachment-message">
       {groups.map((view) => {
-        const parts = view.parts.filter((part) => part.type === 'attachment' || part.text.trim());
-        {
-          parts.sort((a, b) => Number(a.type === 'text') - Number(b.type === 'text'));
-        }
-        const content: ReactNode[] = [];
-        let attachmentIndex = 0;
-        for (let start = 0; start < parts.length;) {
-          const type = parts[start].type;
-          let end = start + 1;
-          while (parts[end]?.type === type) end++;
-          const run = parts.slice(start, end);
-          if (type === 'text') {
-            content.push(
-              <div key={start} className="attachment-caption">
-                <div className="attachment-message-copy">
-                  {run.map(
-                    (part, index) =>
-                      part.type === 'text' && (
-                        <p className="attachment-original-text" key={index}>
-                          <CommandMessageText text={part.text} />
-                        </p>
-                      ),
-                  )}
-                </div>
-                <MessageCaptionAnchor />
-              </div>,
-            );
-          } else {
-            const attachments = run.filter((part) => part.type === 'attachment');
-            const expandedFiles =
-              attachments.filter((part) => !isPreviewImage(part.mime)).length <= 2;
-            content.push(
-              <Fragment key={start}>
-                {renderAttachmentRuns(
-                  attachments,
-                  (part) => isPreviewImage(part.mime),
-                  (part, index) => (
-                    <AttachmentCard
-                      key={part.attachment_id}
-                      showExcerpt={expandedFiles}
-                      part={part}
-                      endpoint={endpoint}
-                      processing={processing?.part === part ? processing.content : undefined}
-                      localImage={
-                        views.length === 1 ? localImages[attachmentIndex + index] : undefined
-                      }
-                    />
-                  ),
-                  !overlay || hasBrowserAttachments(),
-                )}
-              </Fragment>,
-            );
-            attachmentIndex += attachments.length;
-          }
-          start = end;
-        }
+        const rows: (AttachmentPart | string)[] = view.parts.filter(
+          (part) => part.type === 'attachment',
+        );
+        const captions = view.parts.flatMap((part) =>
+          part.type === 'text' && part.text.trim() ? [part.text] : [],
+        );
+        const local = message.attachmentRef === view.message_id;
+        // Indexed by document position. forEach skips the gateway slots.
+        if (local) localNames?.forEach((name, index) => rows.splice(index, 0, name));
+        const isImage = (part: AttachmentPart | string) =>
+          typeof part !== 'string' && isPreviewImage(part.mime);
+        const expandedFiles = rows.filter((part) => !isImage(part)).length <= 2;
         return (
           <div key={view.message_id}>
-            {message.attachmentRef === view.message_id && (
-              <LocalAttachments message={message} imageCache={imageCache} />
-            )}
+            {local && photos}
             {view.channel !== 'portal' && (
               <small>
                 {view.channel} · {view.scene_label}
               </small>
             )}
             <AttachmentImageGallery
-              images={parts
-                .filter((part) => part.type === 'attachment')
-                .flatMap((part, index) =>
-                  isPreviewImage(part.mime)
-                    ? [
-                        {
-                          id: part.attachment_id,
-                          name: part.name,
-                          src: views.length === 1 ? localImages[index]?.src : undefined,
-                        },
-                      ]
-                    : [],
-                )}
+              images={rows.flatMap((part, index) =>
+                typeof part !== 'string' && isPreviewImage(part.mime)
+                  ? [
+                      {
+                        id: part.attachment_id,
+                        name: part.name,
+                        src: views.length === 1 ? localImages[index]?.src : undefined,
+                      },
+                    ]
+                  : [],
+              )}
               endpoint={endpoint}
             >
-              {content}
+              {renderAttachmentRuns(
+                rows,
+                isImage,
+                (part, index) =>
+                  typeof part === 'string' ? (
+                    <div className="attachment-file-label" key={`local-${index}`}>
+                      <FileName name={part} />
+                    </div>
+                  ) : (
+                    <AttachmentCard
+                      key={part.attachment_id}
+                      showExcerpt={expandedFiles}
+                      part={part}
+                      endpoint={endpoint}
+                      processing={processing?.part === part ? processing.content : undefined}
+                      localImage={views.length === 1 ? localImages[index] : undefined}
+                    />
+                  ),
+                !overlay || hasBrowserAttachments(),
+              )}
             </AttachmentImageGallery>
+            {!!captions.length && (
+              <div className="attachment-caption">
+                <div className="attachment-message-copy">
+                  {captions.map((text, index) => (
+                    <p className="attachment-original-text" key={index}>
+                      <CommandMessageText text={text} />
+                    </p>
+                  ))}
+                </div>
+                <MessageCaptionAnchor />
+              </div>
+            )}
           </div>
         );
       })}

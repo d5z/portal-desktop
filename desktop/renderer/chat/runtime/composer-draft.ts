@@ -13,6 +13,7 @@ import type {
   ChatState,
 } from '../models/chat';
 import { registerAttachmentSource } from '../attachments/services/source';
+import { imagesFirst } from '../attachments/services/image-previews';
 import {
   MAX_ATTACHMENT_BYTES,
   LEGACY_WEB_ATTACHMENT_BYTES,
@@ -37,6 +38,7 @@ export function createComposerDraft(
 ) {
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
+  const gateway = (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
 
   function releasePreviews() {
     for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
@@ -53,8 +55,6 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const gateway =
-        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
       const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
@@ -200,6 +200,7 @@ export function createComposerDraft(
     const msg = (text || '').trim();
     const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
     if (!msg && !files.length) return null;
+    if (gateway) files.sort(imagesFirst);
     // An unsent draft must not change the active turn's grouping or run position.
     const message: Message = {
       ...state.currentScene,

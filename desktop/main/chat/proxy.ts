@@ -515,6 +515,10 @@ export class ChatProxy {
               key,
               meta.attachment_sources,
               controller.signal,
+              // chatText validated an optional caption followed by inline images.
+              message.content
+                ? message.content.length - Number(message.content[0].type === 'text')
+                : 0,
             )
           : undefined;
         controller.signal.throwIfAborted();

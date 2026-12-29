@@ -84,6 +84,14 @@ export function ComposerQueueContent({
   const role = useRole(context, { role: 'dialog' });
   const { getReferenceProps, getFloatingProps } = useInteractions([click, dismiss, role]);
   const src = blob ? objectUrl : image?.src;
+  const thumbnail = src && (
+    <img
+      className="composer-queue-thumbnail"
+      src={src}
+      alt={t('imageAttachment')}
+      draggable={false}
+    />
+  );
   const caption = text || (documents.length === names.length ? '' : summary);
   return (
     <div className="composer-queue-copy">
@@ -99,6 +107,7 @@ export function ComposerQueueContent({
           }),
         })}
       >
+        {documents.length > 0 && thumbnail}
         {documents.map(({ name, size }, index) => {
           const extension = attachmentExtension(name);
           return (
@@ -111,16 +120,9 @@ export function ComposerQueueContent({
             </span>
           );
         })}
-        {(src || caption) && (
+        {((!documents.length && src) || caption) && (
           <span className="composer-queue-caption">
-            {src && (
-              <img
-                className="composer-queue-thumbnail"
-                src={src}
-                alt={t('imageAttachment')}
-                draggable={false}
-              />
-            )}
+            {!documents.length && thumbnail}
             {caption && <span className="composer-queue-content">{caption}</span>}
             {progress && <span className="composer-queue-status">{progress}</span>}
           </span>

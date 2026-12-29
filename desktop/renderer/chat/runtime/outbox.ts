@@ -41,17 +41,21 @@ type QueuedSend = {
 function localDocumentNames(saved: SavedSceneSend) {
   // A local file-only message already shows every name in the submitted summary.
   if (saved.attachment?.localRef && !saved.text) return [];
-  return saved.files
-    .filter(
-      (file) =>
-        !directImage(file) &&
-        (saved.attachment?.localRef || file.uploadProgress?.phase === 'local'),
-    )
-    .map((file) => file.name);
+  // Preserve each document's slot, leaving holes for the gateway cards.
+  // IndexedDB preserves sparse arrays and older dense lists still render.
+  const names: string[] = [];
+  let index = 0;
+  for (const file of saved.files) {
+    if (directImage(file)) continue;
+    if (saved.attachment?.localRef || file.uploadProgress?.phase === 'local')
+      names[index] = file.name;
+    index++;
+  }
+  return names;
 }
 
 // Heart has accepted this send, but the gateway can no longer serve its card.
-// Only uploaded files have IDs. Other originals are displayed by LocalAttachments.
+// Only uploaded files have IDs. Other originals are displayed from local previews.
 function acceptedAttachmentView(saved: SavedSceneSend, messageId: string): AttachmentMessage {
   const parts: AttachmentMessage['parts'] = [];
   if (saved.text) parts.push({ type: 'text', text: saved.text });
@@ -803,6 +807,7 @@ export function createSceneOutbox(
                 key: next.saved.id,
                 text: next.saved.text,
                 files,
+                imageCount: images.length,
                 localFallback: state.desktop,
                 sceneId: next.saved.scene.sceneId!,
                 sceneLabel: next.saved.scene.sceneLabel,
@@ -995,6 +1000,8 @@ export function createSceneOutbox(
       const entry = target.runtime.stageQueuedSend(text, row.files, row.sendOptions);
 
       if (!entry) continue;
+      // Older queues stored picker order. Keep preview and upload indexes together.
+      if (row.attachment) row.files = entry.files;
       entry.message.createdAt = row.createdAt;
       if (row.phase === 'sending' && row.text) entry.message.text = row.text;
       if (row.attachment?.messageId) {

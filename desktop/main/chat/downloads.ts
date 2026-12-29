@@ -78,7 +78,13 @@ export class AttachmentDownloads {
     });
     for (const file of files) this.sources.delete(file.sourceToken!);
   }
-  async sourcePaths(endpoint: string, scene: string, refs: unknown, signal: AbortSignal) {
+  async sourcePaths(
+    endpoint: string,
+    scene: string,
+    refs: unknown,
+    signal: AbortSignal,
+    imageCount = 0,
+  ) {
     const paths: Record<number, string | null> = {};
     if (!Array.isArray(refs) || refs.length > 100) return paths;
     await this.ready;
@@ -87,7 +93,8 @@ export class AttachmentDownloads {
       signal.throwIfAborted();
       const local = ref?.id === undefined && ref?.localOnly === true;
       if (!local && typeof ref?.id !== 'string') continue;
-      if (ref.localOnly === true) paths[index + 1] = null;
+      const position = imageCount + index + 1;
+      if (ref.localOnly === true) paths[position] = null;
       if (typeof ref.token !== 'string') continue;
       const selected = local ? this.sources.get(ref.token) : undefined;
       // Upload completion can bind the original before the page gets its attachment ID.
@@ -102,8 +109,8 @@ export class AttachmentDownloads {
         file.sourceToken === ref.token &&
         (await this.verified(file, signal))
       ) {
-        if (selected) pending.push({ position: index + 1, file });
-        else paths[index + 1] = file.path;
+        if (selected) pending.push({ position, file });
+        else paths[position] = file.path;
       }
     }
     if (pending.length) {
