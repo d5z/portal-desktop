@@ -44,7 +44,7 @@ The bar opens at the top center of the screen with the microphone off. Click the
 
 When the microphone is on, the bar uses the bundled Silero VAD model to detect speech locally. The transcription service receives speech and up to eight recent messages from this bar session, capped at 800 characters in total. Your main chat history and unsent draft stay out of transcription requests. Click the square stop button to turn off the microphone and bring the settings gear back.
 
-Click the gear to choose between `qwen4-35b-a3b` and `deepseek-v4.1-flash` separately for execution and planning. Execution defaults to Qwen and planning to DeepSeek. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
+Click the gear to choose separate models for execution and planning. The defaults are `qwen4-35b-a3b` for execution and `deepseek-v4.1-flash` for planning. Both menus offer these two models and `qwen4-cua-grpo`. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
 
 Task status and replies move with the bar. They appear below the input, or above it if space is tight. Click a reply or its **×** to dismiss just that reply. The bar stays open so you can keep talking or start another task.
 
@@ -52,7 +52,7 @@ Click **×** at the far right of the input bar to exit beingdive and return to t
 
 **Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
 
-This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/1173d8537fa48aaa94254ef982b923e33b217182/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/564d9b0caf34ee2a17d165e56e0c9653467df895/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
 Desktop control starts off. beingdive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, beingdive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 
@@ -60,7 +60,7 @@ On macOS, beingdive uses the Accessibility and Screen Recording permissions alre
 
 Being checks these permissions without requesting access when you open the bar or run a task. Official releases with the same signing identity usually retain access. beingdive still handles the microphone and voice input separately. On Windows, beingdive continues to handle desktop control directly.
 
-With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same.
+With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same. To resume a task you stopped, explicitly ask beingdive to continue it.
 
 ## Other features
 

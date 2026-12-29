@@ -9,7 +9,6 @@ import socket
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -119,12 +118,13 @@ class NativeSession(unittest.TestCase):
                 bridge.panel.settings_window.reject()
 
     def test_model_choices_are_scoped_and_do_not_authorize_control(self):
-        changed = {"model": "deepseek-v4.1-flash", "plan_model": "qwen4-35b-a3b"}
+        changed = {"model": "qwen4-cua-grpo", "plan_model": "qwen4-35b-a3b"}
         with self.session(self.control) as bridge:
             panel = bridge.panel
             panel.gear.click()
             for key, combo in panel.models.items():
                 self.assertEqual(combo.currentText(), self.settings[key])
+                self.assertGreaterEqual(combo.findText("qwen4-cua-grpo"), 0)
                 combo.setCurrentText(changed[key])
             panel.settings_window.reject()
             panel.gear.click()
@@ -174,6 +174,7 @@ class NativeSession(unittest.TestCase):
         with self.session(self.control) as bridge:
             channel = self.launch_bar(bridge)
             self.assertFalse(bridge.engine.auto_voice)
+            self.assertEqual(bridge.runtime.device.desktop.resolution, "high")
             self.listen.assert_not_called()
             panel = bridge.panel
             dialog = panel.settings_window
@@ -484,12 +485,15 @@ class NativeSession(unittest.TestCase):
                 {"type": "done", "result": "已整理。"},
             ])
 
-    def test_missing_reply_does_not_disclose_screen_evidence(self):
+    def test_review_replans_until_verified_without_disclosing_screen_evidence(self):
         wire = AsyncMock()
-        wire.plan.return_value = {"decision": "done", "evidence": "仅供验收的画面内容"}
+        retry = {"decision": "replan", "directive": "继续核对"}
+        wire.plan.side_effect = [retry] * 3 + [{"decision": "done", "evidence": "仅供验收的画面内容"}]
         task = Run(wire, AsyncMock(return_value=(b"frame",)), lambda *args: None, "检查报表", {})
         task.stream = AsyncMock(return_value=("done", "已完成"))
-        self.assertEqual(asyncio.run(task.execute()), "任务已完成。")
+        with patch("being_cu.brain.asyncio.sleep", new=AsyncMock()):
+            self.assertEqual(asyncio.run(task.execute()), "任务已完成。")
+        self.assertEqual(task.stream.await_count, 4)
 
 
 class EngineUpdates(unittest.IsolatedAsyncioTestCase):
@@ -502,34 +506,44 @@ class EngineUpdates(unittest.IsolatedAsyncioTestCase):
             self.assertIn("continue", log)
             self.assertNotIn("private", log)
 
-    async def test_game_batch_stops_on_replan_or_expired_frame(self):
-        ws = AsyncMock()
-        device = AsyncMock(return_value={"ok": True})
-        run = Run(Mock(), device, Mock(), "游戏", {})
-        run.stream_started = time.monotonic()
-        run.seq = 1
-        run.samples[1] = time.monotonic()
-        steps = [dict(action="key_hold", keys=k, duration_ms=200) for k in "wad"]
+    async def test_stop_marker_is_kept_for_intent_only(self):
+        device = AsyncMock()
+        device.cancelled = threading.Event()
+        chat = Conversation(Mock(), device, Mock())
+        chat.history.append({"role": "user", "text": "整理报表"})
+        chat.turn = asyncio.create_task(asyncio.sleep(60))
+        chat.submit("停止", spoken=True)
+        await chat.release_task
+        self.assertTrue(chat.turn.cancelled())
+        self.assertEqual(chat.history[-1]["role"], "system")
+        self.assertEqual(chat._asr_context(), ["整理报表"])
 
-        async def batch(actions):
-            await run._action(ws, dict(type="action", action=steps[0], actions=actions, frame_seq=run.seq), [])
-            return ws.send_json.await_args.args[0]
-
-        self.assertFalse((await batch(steps))["ok"])
-        run.scene.mode = "game"
-        self.assertFalse((await batch(steps + steps))["ok"])
-        self.assertFalse((await batch([steps[0], None]))["ok"])
-        device.assert_not_awaited()
-        self.assertEqual((await batch(steps))["executed_count"], 1)
-        run.samples[1] -= 2
-        await run._tail_task
-        self.assertEqual(device.await_count, 1)
-        run.samples[1] = time.monotonic()
-        await batch(steps)
-        await run._guidance(ws, {"decision": "replan", "directive": "重新规划"})
-        await run._tail_task
-        self.assertEqual(device.await_count, 2)
-        self.assertEqual(ws.send_json.await_args.args[0]["type"], "interrupt")
+    async def test_single_action_limit_in_both_modes(self):
+        step = dict(action="key_hold", keys="w", duration_ms=200)
+        for mode in ("office", "game"):
+            with self.subTest(mode=mode):
+                ws = AsyncMock()
+                ws.send_bytes.side_effect = StopAsyncIteration
+                device = AsyncMock(return_value=(b"frame", 1440, 900))
+                run = Run(Mock(), device, Mock(), "按住 W", {})
+                run.scene.mode = mode
+                with self.assertRaises(StopAsyncIteration):
+                    await run._frames(ws)
+                start = ws.send_json.await_args.args[0]
+                self.assertEqual((start["type"], start["mode"], start["max_actions"]), ("start_task", mode, 1))
+                device.reset_mock()
+                device.return_value = {"ok": True}
+                event = dict(type="action", action=step, frame_seq=run.seq)
+                for invalid in ([step, step], [None], [{}], "invalid"):
+                    await run._action(ws, dict(event, actions=invalid), [])
+                    self.assertEqual(ws.send_json.await_args.args[0]["error"], "invalid_action")
+                device.assert_not_awaited()
+                await run._action(ws, dict(event, actions=[step]), [])
+                self.assertTrue(ws.send_json.await_args.args[0]["executed"])
+                run.samples[run.seq] -= 2 if mode == "game" else 16
+                await run._action(ws, event, [])
+                self.assertEqual(ws.send_json.await_args.args[0]["effect"], "stale_frame")
+                device.assert_awaited_once_with("execute", step)
 
     async def test_mic_fallback_and_speech_buffer_during_connect_retry(self):
         # Queue 14 s of synthetic speech while the ASR socket is connecting.
@@ -642,15 +656,17 @@ class MacDevices(unittest.TestCase):
         result = self.desktop.capture(960, (250, 200, 750, 900))
         self.assertEqual(result, (b"mock", 1440, 900))
         self.assertEqual(self.requests[-1], dict(id=3, op="capture", turn=3, left=360, top=180,
-                                                 width=720, height=630, maxWidth=960, quality=80))
+                                                 width=720, height=630, maxWidth=1280, quality=85))
         self.host.device("takeover")
         run = self.desktop.execute
         self.assertTrue(run(dict(action="double_click", x=500, y=500))["ok"])
+        self.assertTrue(run(dict(action="right_click", x=500, y=500))["ok"])
         self.assertTrue(run(dict(action="drag", x=500, y=500, x2=700, y2=700, duration_ms=1))["ok"])
         self.assertTrue(run(dict(action="scroll", delta_y=-5))["ok"])
         pointers = [r for r in self.requests if r["op"] == "pointer"]
         self.assertEqual([r["kind"] for r in pointers],
-                         ["move", "double_click", "move", "down", "drag", "drag", "up", "move", "scroll"])
+                         ["move", "down", "up", "second_down", "up", "move", "right_down", "up",
+                          "move", "down", "drag", "drag", "up", "move", "scroll"])
         self.assertEqual((pointers[0]["x"], pointers[0]["y"]), (720, 450))
         self.assertEqual((pointers[-1]["dx"], pointers[-1]["dy"]), (0, -5))
         self.assertTrue(run(dict(action="hotkey", keys="cmd+s"))["ok"])
@@ -667,6 +683,20 @@ class MacDevices(unittest.TestCase):
         self.device.disarm()
         self.assertEqual(self.requests[-1]["op"], "disarm")
         self.assertTrue(all(r["turn"] == 3 for r in self.requests[1:]))
+
+    def test_held_keys_reach_host_on_renewal_and_refocus(self):
+        asyncio.run(self.device.arm())
+        self.host.device("takeover")
+        run = self.desktop.execute
+        hold = dict(action="key_hold", keys="right+j", duration_ms=3000)
+        self.assertTrue(run(hold)["ok"])
+        self.assertTrue(run(hold)["ok"])
+        self.assertTrue(run(dict(action="click", x=500, y=500))["ok"])
+        self.assertTrue(run(hold)["ok"])
+        self.desktop.release()
+        self.assertEqual([(r["key"], r["down"]) for r in self.requests if r["op"] == "key"],
+                         [("right", True), ("j", True), ("right", True), ("right", True), ("j", True),
+                          ("j", False), ("right", False)])
 
     def test_escape_cancels_delayed_frames_without_stalling_input(self):
         asyncio.run(self.device.arm())

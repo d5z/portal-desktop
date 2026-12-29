@@ -263,11 +263,13 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 任务状态和回复组成与输入栏等宽的详情区，跟随悬浮栏移动，底部空间不足时移至上方。状态栏允许鼠标事件穿透，回复区独立接收滚动和点击。点击回复正文或旁边的「×」只收起回复。点击输入栏最右侧的「×」退出整个悬浮栏。
 
-执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭，画面分辨率为中档。`parent.py` 从上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES` 中排除 `gpt-6.1-terra`，设置窗口和本地配置共用过滤后的列表。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
+执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭。设置窗口和本地配置共用上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES`，两者均可选 `qwen4-cua-grpo`。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
 
-用户打开麦克风后，悬浮栏优先用 16 kHz 单声道采音，设备不支持时按原生采样率采集并重采样。[打包配置](../scripts/skydive/beingdive.spec)随程序分发 Silero VAD 模型和 ONNX Runtime，在本地检测人声。若模型不可用，引擎会按音量检测。WSS 转写开启双遍识别和文本规范化，仅附带本次悬浮栏最近的对话文本，最多 8 条、每条 200 字、总计 800 字。建立连接或发送配置超时可重试一次，语音缓冲区最多容纳 80 个分包。主对话历史和输入框草稿不参与转写。
+用户打开麦克风后，悬浮栏优先用 16 kHz 单声道采音，设备不支持时按原生采样率采集并重采样。[打包配置](../scripts/skydive/beingdive.spec)随程序分发 Silero VAD 模型和 ONNX Runtime，在本地检测人声。若模型不可用，引擎会按音量检测。WSS 转写开启双遍识别和文本规范化，仅附带本次悬浮栏最近的对话文本，最多 8 条、每条 200 字、总计 800 字。建立连接或发送配置超时可重试一次，语音缓冲区最多容纳 80 个分包。主对话历史和输入框草稿不参与转写。用户主动停止进行中的任务时，引擎会在本次悬浮栏的历史中标记取消，提示规划模型将后续输入视为新目标，除非用户明确要求继续。取消标记不参与语音转写。
 
-执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions`。办公模式每次接收一个动作，允许画面最长 15 秒，规划返回 `continue` 时保持正在执行的动作。游戏模式每批最多三个动作，画面时限为 1.5 秒。首步立即回执，后续动作间隔 120 毫秒。新批次会取消待执行动作，延迟执行前还会核对规划版本、模式和帧时效。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
+画面默认使用高档，JPEG 质量为 85。办公模式全屏图宽度上限为 1280 像素，游戏模式执行图为 768 像素，意图识别、局部放大和最终验收图为 1440 像素。缩放不改变鼠标坐标系。
+
+执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions=1`。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。规划请求携带任务、加载和最近操作的实际耗时。引擎通过比较画面和点击区域判断操作后是否有变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
 
 收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。
 
@@ -287,9 +289,11 @@ macOS 由 Being 主进程复用[辅助功能和屏幕录制权限](../desktop/ma
 
 macOS 启动器为每个子进程创建私有双向管道（`fd 3`）。[子进程适配器](../scripts/skydive/mac_desktop.py)和[主进程](../desktop/main/computer/skydive.ts)按行交换 JSON，用 `id` 匹配请求与响应。主进程将管道绑定到子进程 PID 和当前 `controlScope`，核对授权标记后由 `arm` 分配轮次编号 `turn`。设备请求必须属于当前轮次。意图识别可先请求[主屏截图](../desktop/main/computer/skydive-capture.m)，主进程过滤自身和 beingdive 子进程的窗口，丢弃过期轮次的截图。收到 `takeover` 后才允许[键鼠输入和剪贴板粘贴](../desktop/main/computer/skydive-input.m)。原剪贴板内容留在原生模块内，仅在粘贴期间未被其他操作修改时恢复。
 
-按下 Esc 时，主进程先结束当前轮次，释放按键和拖动中的鼠标按钮，清理临时剪贴板，再通过 `{escape: turn}` 通知子进程停止任务和语音监听。开关状态保持不变。轮次结束、切换 Being 或管道断开时也会清理输入状态。会话断开后，子进程终止待处理的设备请求并退出。
+macOS 上，子进程分开发送鼠标按下和松开请求。单击和右键按住 55 毫秒，双击每次按住 25 毫秒、间隔 40 毫秒。主进程记录按下的按钮和位置，按原键释放。续按方向键、WASD 或 Shift，以及点击后重新按住原键时，主进程再次检查前台应用和受保护的快捷键，再发送按下事件。
 
-[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/1173d8537fa48aaa94254ef982b923e33b217182)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
+按下 Esc 时，主进程先结束当前轮次，释放按键和按住的鼠标按钮，清理临时剪贴板，再通过 `{escape: turn}` 通知子进程停止任务和语音监听。开关状态保持不变。轮次结束、切换 Being 或管道断开时也会清理输入状态。会话断开后，子进程终止待处理的设备请求并退出。
+
+[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/564d9b0caf34ee2a17d165e56e0c9653467df895)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
 
 打包后使用 `node tests/updates/packaged-resources.mjs` 验证离屏启动和登录管道，使用 `node tests/chat/composer-commands.mjs` 核对按钮和草稿。macOS 可用 `node tests/app/skydive-electron.mjs` 验证真实窗口的隐藏和恢复、切换 Being 和退出。该测试注入模拟任务事件，通过本地服务核对取消、确认及消息正文。
 

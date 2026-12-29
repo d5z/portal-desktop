@@ -9,8 +9,8 @@ import signing from '../desktop/macos-signing.json' with { type: 'json' };
 import { download, extractPortalPython, portalPython } from './prepare-portal-runtime.mjs';
 import { useLocalMacSigning } from './release-tag.mjs';
 
-const commit = '1173d8537fa48aaa94254ef982b923e33b217182';
-const checksum = '478fb23a87865cc9f53f0663edc46e3bafc07e01c52379f2582af2c8f0612d7d';
+const commit = '564d9b0caf34ee2a17d165e56e0c9653467df895';
+const checksum = '36765bb67947d3832e2fa723431186fe365ac9b5081c9300e7154b8b52c9a2c9';
 
 export async function prepareSkydive(development) {
   const mac = process.platform === 'darwin';
