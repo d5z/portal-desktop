@@ -1,3 +1,4 @@
+import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { llmMethods } from '../desktop/shared/llm';
 import { connectorGuide } from '../desktop/shared/chat/connectors';
@@ -100,14 +101,17 @@ export async function portalResponse(
     credentials: 'include',
     redirect: 'error',
     cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(path === personalPath ? 60000 : 20000)]),
   });
   if (response.status === 401 && path === '/auth/session') return null;
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     if (promptOnReauth && data?.error === 'reauthentication_required')
       requestVerification(portal, user);
-    const code = path === feishuBotPath ? (data?.error?.code ?? data?.error) : data?.error;
+    const code =
+      path === feishuBotPath || path === personalPath
+        ? (data?.error?.code ?? data?.error)
+        : data?.error;
     throw new PortalError(response.status, typeof code === 'string' ? code : undefined);
   }
   return response;

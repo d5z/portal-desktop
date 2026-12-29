@@ -1,3 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import {
+  personalPath,
+  localPersonalPath,
+  validPersonalChange,
+  type PersonalView,
+  type PersonalChange,
+} from '../../shared/home/feishu-cli';
+import { HOME_BASE_URL } from '../../shared/home/api';
 import { feishuBotPath, validFeishuRequest } from '../../shared/home/feishu';
 import { connectorResourceMethods } from '../../shared/home/connectors';
 import { HomeSessionExpired, type HomeClient } from './client';
@@ -7,6 +16,15 @@ import { HomeError } from './protocol';
 export class HomeConnectorResources {
   private activeQR = new Map<string, number>();
   private loggingOut = false;
+  private feishuDesktop?: { version: number; nonce: string };
+
+  // Never accept the nonce from the renderer or expose it in the response.
+  private desktopProof() {
+    const version = this.client.sessionVersion;
+    if (this.feishuDesktop?.version !== version)
+      this.feishuDesktop = { version, nonce: randomUUID() };
+    return this.feishuDesktop.nonce;
+  }
   constructor(
     private client: HomeClient,
     private home: HomeService,
@@ -72,6 +90,11 @@ export class HomeConnectorResources {
       const check = file ? await this.home.fileAccess() : current;
       current();
       const body = await request.text();
+      const local = url.pathname === localPersonalPath;
+      const personal = local || url.pathname === personalPath;
+      let change: PersonalChange | undefined;
+      if (personal && request.method === 'PUT' && !body)
+        return Response.json({ error: 'invalid_request' }, { status: 400 });
       if (body || (url.pathname === feishuBotPath && request.method === 'PUT')) {
         let value: any;
         try {
@@ -86,16 +109,74 @@ export class HomeConnectorResources {
           (url.pathname === feishuBotPath && !validFeishuRequest(value))
         )
           return Response.json({ error: 'invalid_request' }, { status: 400 });
+        if (personal) {
+          if (request.method !== 'PUT' || !validPersonalChange(value, local))
+            return Response.json({ error: 'invalid_request' }, { status: 400 });
+          change = value;
+        }
         if (
           url.pathname.endsWith('/weixin-qr/verify') &&
           (typeof value.code !== 'string' || !value.code.trim() || value.code.length > 128)
         )
           return Response.json({ error: 'invalid_pairing_code' }, { status: 400 });
       }
+      if (local) {
+        current();
+        if (change && !this.client.scopes.includes('being:write'))
+          return Response.json({ error: 'insufficient_scope' }, { status: 403 });
+        // The only remote request here reads the signed-in binding, never the local payload.
+        const status = () =>
+          this.client.request<PersonalView>(personalPath, {
+            method: 'GET',
+            signal: request.signal,
+          });
+        const origin = change && 'run' in change.action ? change.action.run : undefined;
+        const checkBot = (status: PersonalView) => {
+          if (
+            (origin?.channel_id &&
+              (origin.channel_id !== status.bot_channel_id || !origin.deadline)) ||
+            (origin?.deadline !== undefined && Date.now() >= origin.deadline * 1000)
+          )
+            throw new HomeError(409, 'home_session_changed');
+        };
+        const ensureActive = () => {
+          current();
+          if (change && !this.client.scopes.includes('being:write'))
+            throw new HomeError(403, 'insufficient_scope');
+        };
+        const view = await status();
+        checkBot(view);
+        ensureActive();
+        const { localPersonal } = await import('./feishu-cli-local');
+        current();
+        const response = await localPersonal(
+          HOME_BASE_URL,
+          this.client.accountId,
+          view,
+          change,
+          request.signal,
+          ensureActive,
+          async () => {
+            const latest = await status();
+            checkBot(latest);
+            ensureActive();
+            if (view.binding !== latest.binding || view.being_id !== latest.being_id)
+              throw new HomeError(409, 'home_session_changed');
+          },
+        );
+        current();
+        return response;
+      }
       const init: RequestInit = {
         method: request.method,
         signal: request.signal,
-        ...(body ? { body, headers: { 'Content-Type': 'application/json' } } : {}),
+        ...(body ? { body } : {}),
+        headers: {
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(url.pathname === personalPath
+            ? { 'X-Feishu-Desktop-Session': this.desktopProof() }
+            : {}),
+        },
       };
       current();
       const qrMatch = /^(.*\/weixin-qr)(?:\/(advance|verify))?$/.exec(url.pathname);
@@ -112,7 +193,7 @@ export class HomeConnectorResources {
               ? { 'Content-Type': upstream.headers.get('Content-Type')! }
               : {},
           }),
-        url.pathname.endsWith('/weixin-qr/advance') ? 60_000 : 20_000,
+        personal || url.pathname.endsWith('/weixin-qr/advance') ? 60_000 : 20_000,
       );
       current();
       check();

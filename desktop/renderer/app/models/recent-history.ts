@@ -1,7 +1,6 @@
 import { localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/app';
-import { stripClientMessageContext } from '../../chat/services/local-file-context';
-import { stripSceneTransition } from '../../chat/models/scenes';
+import { visibleUserText } from '../../chat/services/user-message-text';
 import { isHistoryQuestion } from '../../../shared/chat/history';
 import type { RecentChatMessage } from '../../../shared/chat/scenes';
 
@@ -50,7 +49,7 @@ export function recentQuestionGroups(rows: RecentChatMessage[]) {
     }
     group.questions.push({
       message,
-      preview: recentMessagePreview(message.content),
+      preview: recentMessagePreview(message.content, message.scene_id),
       time: date
         ? date.toLocaleTimeString(localeTag, { hour: '2-digit', minute: '2-digit', hour12: false })
         : '',
@@ -59,8 +58,8 @@ export function recentQuestionGroups(rows: RecentChatMessage[]) {
   return [...groups.values()];
 }
 
-export function recentMessagePreview(content: string): string {
-  const text = stripSceneTransition(stripClientMessageContext(content))
+export function recentMessagePreview(content: string, sceneId?: string): string {
+  const text = visibleUserText(content, sceneId)
     .replace(/```[^\n]*\n[\s\S]*?(?:```|$)/g, t('codeOrInterface'))
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) => t('imagePreview', { alt }))
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

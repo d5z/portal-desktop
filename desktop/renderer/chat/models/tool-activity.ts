@@ -1,3 +1,4 @@
+import { isPersonalId } from '../../../shared/home/feishu-cli';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import { connectorImport, isConnectorImportId } from '../../../shared/home/connectors';
@@ -9,6 +10,14 @@ import {
 } from '../../../shared/chat/connectors';
 import type { ActivityEntry } from '../../shared/models/chat-activity';
 import { localFileReference } from '../../../shared/files/local';
+
+// Concurrent status checks may end after the action, even within the same run.
+export function personalReceipt(entries: readonly ActivityEntry[]) {
+  return (
+    entries.findLast((entry) => entry.personalReference && !entry.personalStatusOnly) ??
+    entries.findLast((entry) => entry.personalReference)
+  );
+}
 
 const DETAIL_LIMIT = 20_000;
 type Payload = Record<string, unknown>;
@@ -226,7 +235,8 @@ export function completeToolActivity(
   const metadata = { ...result, ...data };
   const structured = object(data.structuredContent || result.structuredContent);
   const name = entry.name?.split('.').at(-1);
-  const actInput = name === 'act' ? jsonObject(entry.inputDetail || '').body : undefined;
+  const input = jsonObject(entry.inputDetail || '');
+  const actInput = name === 'act' ? input.body : undefined;
   const actCommand = typeof actInput === 'string' ? actInput.trim() : '';
   const statusCommand = actCommand.match(
     /^connector_workspace_import_status\s+import_id="([a-zA-Z0-9_-]+)"$/,
@@ -294,6 +304,67 @@ export function completeToolActivity(
     .filter(Boolean);
   const connectorNames =
     name === 'act' ? commands.map((line) => line.split(/\s/, 1)[0]) : name ? [name] : [];
+  // Only accept a complete receipt paired with one specific Home invocation.
+  const personal = (s: unknown) =>
+    s === 'feishu_personal_request' || s === 'feishu_cli_read' || s === 'feishu_cli_status';
+  const request =
+    name === 'act'
+      ? commands.length === 1 &&
+        (personal(connectorNames[0]) ||
+          /^kit_call_tool\s+(?:name|tool)="?(?:feishu_personal_request|feishu_cli_read|feishu_cli_status)"?(?:\s|$)/.test(
+            actCommand,
+          ))
+      : personal(name) || (name === 'kit_call_tool' && personal(input.name ?? input.tool));
+  if (request && !entry.error && !errorCode && !actCommand.endsWith('?')) {
+    const items = Array.isArray(data.structured) ? data.structured : undefined;
+    const row = object(items?.[0]);
+    const origin = /^\[([^\]]+)\]/.exec(detail)?.[1];
+    const evidence = [
+      row,
+      object(row.result),
+      object(row.structuredContent),
+      object(data.structuredContent),
+      object(result.structuredContent),
+      result,
+    ];
+    if (name !== 'act' || (homeAct && actSuccessPlace(detail) === CHAT_HOME_PLACE)) {
+      evidence.push(output);
+    }
+    const places = [origin, input.place, data.place, ...evidence.map((v) => v.place)].filter(
+      (p) => p !== undefined,
+    );
+    const trusted = places.length > 0 && places.every((p) => p === CHAT_HOME_PLACE);
+    const failedResult = [data, ...evidence].some(
+      (v) =>
+        v.is_error || v.isError || v.error || v.error_code || v.ok === false || v.success === false,
+    );
+    if (trusted && !failedResult && (!items || (items.length === 1 && (row.step ?? 1) === 1))) {
+      const receipts = evidence.filter(
+        (v) => v.status === 'submitted' || 'feishu_cli_request' in v || 'fs_req' in v,
+      );
+      const id = receipts[0]?.feishu_cli_request ?? receipts[0]?.fs_req;
+      if (
+        isPersonalId(id) &&
+        receipts.every(
+          (v) =>
+            v.status === 'submitted' &&
+            'feishu_cli_request' in v !== 'fs_req' in v &&
+            (v.feishu_cli_request ?? v.fs_req) === id,
+        )
+      ) {
+        entry.personalReference = id;
+        const op = name === 'act' ? connectorNames[0] : name;
+        if (
+          op === 'feishu_cli_status' ||
+          (op === 'kit_call_tool' &&
+            (name === 'act'
+              ? /^kit_call_tool\s+(?:name|tool)="?feishu_cli_status"?(?:\s|$)/.test(actCommand)
+              : (input.name ?? input.tool) === 'feishu_cli_status'))
+        )
+          entry.personalStatusOnly = true;
+      }
+    }
+  }
   if (
     errorCode === 'feishu_app_scope_required' ||
     [metadata.error, structured.error, output.error].includes('feishu_app_scope_required')
@@ -380,7 +451,7 @@ export function completeToolActivity(
         connectorImport(structured) ??
         connectorImport(metadata) ??
         connectorImport(output);
-      const requestedId = statusCommand?.[1] ?? jsonObject(entry.inputDetail || '').import_id;
+      const requestedId = statusCommand?.[1] ?? input.import_id;
       if (status && status.import_id === requestedId) entry.workspaceFile = status;
       // Older Heart streams send only a truncated act summary. The successful
       // status call still identifies its task. Home confirms ownership and state.

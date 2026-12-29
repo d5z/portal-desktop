@@ -112,7 +112,8 @@ export function createTranscript(
     proactive?: boolean,
   ) {
     if (lifetime.aborted) return null;
-    if (!streaming && role !== 'system') text = visibleMessageText(role, text);
+    if (!streaming && role !== 'system')
+      text = visibleMessageText(role, text, false, scene.sceneId);
     if (!text && !streaming) return null; // skip empty after cleaning
 
     const ts = timestamp || formatTime();

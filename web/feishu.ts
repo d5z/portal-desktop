@@ -1,3 +1,8 @@
+import {
+  personalPath,
+  validPersonalChange,
+  type PersonalView,
+} from '../desktop/shared/home/feishu-cli';
 import type { HomeConnectorTool } from '../desktop/shared/home/api';
 import type {
   ConnectorResourceMethod,
@@ -50,6 +55,23 @@ export function createFeishuClient(
       const signal = child ? AbortSignal.any([lifetime, child]) : lifetime;
       signal.throwIfAborted();
       if (current !== context) throw new Error();
+      if (path === personalPath) {
+        const options = { promptOnReauth: false };
+        if (method === 'PUT') {
+          if (!validPersonalChange(body)) throw new Error();
+          await verify(signal, options);
+        } else if (method !== 'GET' || body !== undefined) throw new Error();
+        const result = await appRequest<PersonalView>(
+          connection,
+          path,
+          signal,
+          method,
+          body,
+          options,
+        );
+        await verify(signal, options);
+        return result as T;
+      }
       if (path !== feishuBotPath) {
         // Only the connected bot's installation may serve the batch preview and write.
         if (!botToolsPath) throw new Error();

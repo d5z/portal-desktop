@@ -1,5 +1,5 @@
 import { t } from '../../locales/chat-runtime';
-import { stripClientMessageContext } from '../services/local-file-context';
+import { visibleUserText } from '../services/user-message-text';
 import { beingReplyBody } from '../models/being-reply';
 import {
   mergeHistoryRow,
@@ -34,11 +34,10 @@ export function searchEntries(rows: HistoryMessage[], query: string): SearchEntr
   return rows
     .filter((row) => ['user', 'being', 'assistant'].includes(row.role))
     .flatMap((row) => {
-      const text = stripSceneTransition(
+      const text =
           row.role === 'user'
-            ? stripClientMessageContext(row.content)
-            : beingReplyBody(row.content),
-        ),
+            ? visibleUserText(row.content, row.scene_id)
+            : stripSceneTransition(beingReplyBody(row.content)),
         position = text.toLocaleLowerCase().indexOf(needle);
       if (position < 0) return [];
       const start = Math.max(0, position - 55);
@@ -80,7 +79,12 @@ export class ConversationSearch {
       const row = mergeHistoryRow(this.matches.get(incoming.seq), incoming);
       const excerpt = this.query
         ? searchEntries([row], this.query)[0]?.text
-        : structuredClone(row.content.slice(0, 720));
+        : structuredClone(
+            (row.role === 'user' ? visibleUserText(row.content, row.scene_id) : row.content).slice(
+              0,
+              720,
+            ),
+          );
       if (excerpt === undefined) this.matches.delete(row.seq);
       else this.matches.set(row.seq, { ...row, content: excerpt });
     }

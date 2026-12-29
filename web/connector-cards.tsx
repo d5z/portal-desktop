@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
+import { FeishuChatHost } from '../desktop/renderer/connectors/components/feishu-chat-requests';
 import { ConnectorCard } from '../desktop/renderer/chat/components/connector-card';
 import {
   enableChatConnectorBatch,
@@ -26,12 +27,17 @@ import {
   type HomeConnectorEnableState,
 } from '../desktop/shared/home/api';
 import type { ChatConnectorAction } from '../desktop/shared/chat/connectors';
+import {
+  localPersonalPath,
+  personalPath,
+  validPersonalChange,
+} from '../desktop/shared/home/feishu-cli';
 import type { WebConnection } from './connection';
 import { appIdentity, appRequest, currentConnection } from './home';
 import { t } from './locales';
 
 type Props = ComponentProps<typeof ConnectorCard>;
-type Session = { bridge: Props['bridge']; active: () => boolean };
+type Session = { client: BrowserConnectorClient; bridge: Props['bridge']; active: () => boolean };
 const SessionContext = createContext<Session | null>(null);
 
 function createSession(
@@ -101,14 +107,26 @@ function createSession(
         path: string,
         method: ConnectorResourceMethod = 'GET',
         body?: unknown,
+        child?: AbortSignal,
       ) {
-        if (ctx !== context || !active() || !connectorResourceMethods(path)?.includes(method))
+        const lifetime = child ? AbortSignal.any([signal, child]) : signal;
+        lifetime.throwIfAborted();
+        if (
+          ctx !== context ||
+          !active() ||
+          path === localPersonalPath ||
+          !connectorResourceMethods(path)?.includes(method) ||
+          (path === personalPath &&
+            (method === 'GET' ? body !== undefined : !validPersonalChange(body)))
+        )
           throw Error(t('homeMismatch'));
+        const options = path === personalPath ? { promptOnReauth: false } : undefined;
         if (method !== 'GET') {
-          const me = await appIdentity(connection, signal);
+          const me = await appIdentity(connection, lifetime, options);
+          lifetime.throwIfAborted();
           if (me.user.id !== account || !active()) throw Error(t('homeMismatch'));
         }
-        return appRequest<T>(connection, path, signal, method, body);
+        return appRequest<T>(connection, path, lifetime, method, body, options);
       },
     },
   };
@@ -193,6 +211,7 @@ function createSession(
   );
   return {
     active,
+    client,
     bridge: {
       connectorIcons: async () => [],
       subscribeConnectorCards(listener) {
@@ -367,7 +386,11 @@ export function WebConnectorSession({
   }, [connection, attempt, onProfileName]);
   return (
     <WebConnectionContext.Provider value={connection}>
-      <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
+      <SessionContext.Provider value={session}>
+        <FeishuChatHost client={session?.active() ? session.client : undefined}>
+          {children}
+        </FeishuChatHost>
+      </SessionContext.Provider>
     </WebConnectionContext.Provider>
   );
 }
