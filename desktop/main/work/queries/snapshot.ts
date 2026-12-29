@@ -237,7 +237,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       : data;
   const savedItems = savedData.items;
   const associated = nativeSourceScenes(data);
-  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
+  const blockers = new Map(openBlockers(savedData, projects).map((row) => [row.itemId, row]));
   const resultsById = new Map(data.results.map((result) => [result.id, result]));
   const runDirectories = new Map(
     [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),

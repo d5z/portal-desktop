@@ -54,10 +54,14 @@ export function setWorkStage(
 
 export function isReviewRun(item: WorkItem, taskId: string) {
   const root = workRunRoot(item, taskId);
-  return (
+  if (
     workRunRoot(item, item.handoff?.runId) === root ||
     workRunRoot(item, item.workflow?.reviewTaskId) === root
-  );
+  )
+    return true;
+  // Replacing an automation rule does not change the role of its earlier sessions.
+  const launch = item.launches?.findLast((row) => row.taskId === root)?.recovery;
+  return launch?.automatic === 'handoff' || !!launch?.workflowHandoff;
 }
 
 export function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['activeRun']>) {
@@ -279,7 +283,7 @@ export function applyWorkOutcome(data: WorkData, result: WorkResult | undefined,
       result &&
       item.handoff?.status === 'started' &&
       item.handoff.executor !== 'being' &&
-      item.handoff.runId !== result.taskId
+      !isReviewRun(item, result.taskId)
     ) {
       item.handoff.id = randomUUID();
       item.handoff.status = 'armed';

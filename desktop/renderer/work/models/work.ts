@@ -22,6 +22,7 @@ import type {
   WorkDispatchFailure,
   WorkGoalFields,
   WorkGoal,
+  WorkInputRequest,
   WorkItem,
   WorkItemFields,
   WorkStage,
@@ -89,16 +90,26 @@ export class WorkModel extends Store {
   readonly retry = this.runs.retry;
   readonly stopSessionRun = this.runs.stopSessionRun;
   private answering = new Set<string>();
-  async answerInput(id: string, answers: string[]) {
+  async answerInput(
+    { id, planVersion }: WorkInputRequest,
+    answers: string[],
+    reloadQuestion?: () => Promise<void>,
+  ) {
     // The dialog, task and chat can submit the same question.
     const answering = this.answering;
     if (answering.has(id)) throw new Error(t('answerInProgress'));
     answering.add(id);
     try {
-      await this.workRequest('blockers', 'POST', { id, action: 'retry', answers });
+      await this.workRequest('blockers', 'POST', { id, action: 'retry', answers }, 'work', {
+        planVersion,
+      });
       if (answering !== this.answering) return;
       this.choices.delete(id);
       await this.refresh({ changed: true });
+    } catch (error) {
+      // Refresh the presenting view before a manual retry. The form retains the original draft.
+      if (planVersion && answering === this.answering) await reloadQuestion?.();
+      throw error;
     } finally {
       answering.delete(id);
     }

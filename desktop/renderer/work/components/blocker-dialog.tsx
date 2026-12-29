@@ -3,7 +3,7 @@ import local from './blocker-dialog.module.scss';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shouldPromptWorkBlocker, type WorkBlocker } from '../../../shared/work/domain';
 import { externalExecutorNames } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
@@ -39,31 +39,37 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
     : pinned
       ? pending.find(matchesResult)
       : (requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ?? pending[0]);
+  const questionId = request?.inputRequest?.id;
+  const revision = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++revision.current;
+    try {
+      const rows = await app.work.workRequest<WorkBlocker[]>('blockers');
+      if (current !== revision.current) return;
+      const open = new Set(rows.map((row) => row.id));
+      for (const id of dismissed.current) if (!open.has(id)) dismissed.current.delete(id);
+      setRequests(rows);
+    } catch {
+      /* Keep an outstanding decision available during a reconnect. */
+    }
+  }, [app]);
   useEffect(() => {
-    let revision = 0;
-    const refresh = () => {
-      const current = ++revision;
-      void app.work
-        .workRequest<WorkBlocker[]>('blockers')
-        .then((rows) => {
-          if (current !== revision) return;
-          const open = new Set(rows.map((row) => row.id));
-          for (const id of dismissed.current) if (!open.has(id)) dismissed.current.delete(id);
-          setRequests(rows);
-        })
-        .catch(() => {
-          /* Keep an outstanding decision available during a reconnect. */
-        });
-    };
     const stop = app.api.onWorkBlockersChanged?.(refresh);
-    refresh();
+    // A task or goal edit leaves the blocker ID unchanged.
+    const stopPlan = questionId
+      ? app.api.onWorkChanged?.((endpoint) => {
+          if (endpoint === app.work.endpoint) void refresh();
+        })
+      : undefined;
+    void refresh();
     window.addEventListener('focus', refresh);
     return () => {
-      revision++;
+      revision.current += 1;
       stop?.();
+      stopPlan?.();
       window.removeEventListener('focus', refresh);
     };
-  }, [app]);
+  }, [app, questionId, refresh]);
   const issue = work.submissionIssue;
   if (!request && !dispatch && issue && (!pinned || matchesResult(issue))) {
     const close = () => {
@@ -87,6 +93,7 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
       key={request.id}
       app={app}
       request={request}
+      refresh={refresh}
       close={() => {
         dismissed.current.add(request.id);
         work.blockerItemId = '';
@@ -116,11 +123,13 @@ function InputReason({ reason }: { reason: string }) {
 function Decision({
   app,
   request,
+  refresh,
   close,
   submission,
 }: {
   app: AppModel;
   request: WorkBlocker;
+  refresh?: () => Promise<void>;
   close: () => void;
   submission?: WorkModel['submissionIssue'];
 }) {
@@ -215,7 +224,7 @@ function Decision({
           submit={async (answers) => {
             setBusy(true);
             try {
-              await app.work.answerInput(input.id, answers);
+              await app.work.answerInput(input, answers, refresh);
               close();
             } finally {
               setBusy(false);

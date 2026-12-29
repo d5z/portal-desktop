@@ -302,7 +302,9 @@ export function WorkTaskDetail({
           {...work.choiceProps(item.id, input.id)}
           drafts={work.items.answerDrafts}
           readOnly={busy}
-          submit={(answers) => work.answerInput(input.id, answers)}
+          submit={(answers) =>
+            work.answerInput(input, answers, () => work.refresh({ changed: true }))
+          }
         />
       )}
       {attentionQuestions.map(renderQuestion)}

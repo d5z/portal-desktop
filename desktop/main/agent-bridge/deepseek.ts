@@ -14,7 +14,6 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/subagent/tasks';
 import { workTurnIdHeader, type WorkModelSelection } from '../../shared/work/domain';
-import { appendWorkOutputDirectory } from '../../shared/work/prompts';
 import {
   deepseekUploadPath,
   type DeepSeekImageRef,
@@ -316,8 +315,7 @@ export class DeepSeekAdapter implements AgentAdapter {
       if (value.mode !== 'queue' || !Array.isArray(value.content))
         throw new AgentError(t('invalidDeepSeekResume'), 400);
     }
-    const submit = async (deliveryDirectory?: string) => {
-      appendWorkOutputDirectory(value.content, deliveryDirectory);
+    const submit = async () => {
       const auth = await this.connection();
       if (!readOnly && method !== 'session/cancel')
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -349,7 +347,7 @@ export class DeepSeekAdapter implements AgentAdapter {
         : send();
     };
     return method === 'session/prompt' && lifecycle
-      ? lifecycle.turn(value.sessionId, submit)
+      ? lifecycle.turn(value.sessionId, value.content, submit)
       : (await submit()).response;
   }
 

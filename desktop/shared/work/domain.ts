@@ -126,6 +126,8 @@ export interface WorkInputQuestion {
 export interface WorkInputRequest {
   id: string;
   questions: WorkInputQuestion[];
+  /** Task and project goal versions at read time. Standalone sessions have no plan. */
+  planVersion?: string;
 }
 
 export interface WorkQuestion {

@@ -16,7 +16,7 @@ import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge/deepseek';
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
-import { WorkItems } from '../../desktop/main/work/items';
+import { newWorkItem, recordPlanChange, WorkItems } from '../../desktop/main/work/items';
 import { defaultPermissionMode } from '../../desktop/shared/security';
 import { workExecutors, workSessionTransport } from '../../desktop/shared/work/transport';
 function adapter(id: string): AgentAdapter {
@@ -1005,28 +1005,44 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     expect(prompt).toEqual([{type:'text',text:'Check the homepage'}]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
     const attachment = { type: 'file', receiptId: 'fixture' };
-    const native = (mode: 'queue' | 'steer', turnId?: string) => adapter.native(new Request('beings://deepseek/api/session/prompt', {
+    const ledger = path.join(home, 'work-projects', 'items');
+    await new WorkItems(ledger).update('being', data => {
+      const item = newWorkItem('work_site', {
+        title: 'Homepage', description: 'Draft', projectId: '', executor: 'deepseek',
+        stage: 'review', priority: 'none', labels: [], dueDate: '', parentId: '',
+      }, 1, 'user');
+      item.runIds.push('agent_deepseek_website');
+      recordPlanChange(item, { ...item, description: 'Final mobile report' }, 2, 'user');
+      item.description = 'Final mobile report';
+      data.items.push(item);
+    });
+    const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:home,endpoint:'being'}));
+    work.bridge = bridge;
+    work.sceneIds = () => ['scene'];
+    const native = (mode: 'queue' | 'steer', turnId?: string) => work.native(new Request('beings://deepseek/api/session/prompt', {
       method: 'POST',
-      headers: turnId ? { 'X-Work-Turn-Id': encodeURIComponent(turnId) } : {},
+      headers: { 'X-Being-Endpoint': 'being', 'X-Work-Scene': 'scene',
+        ...(turnId && { 'X-Work-Turn-Id': encodeURIComponent(turnId) }) },
       body: JSON.stringify({
         type: 'client-request', method: 'session/prompt',
         payload: { args: { request: { sessionId: 'website', requestId: mode, mode,
           content: [{ type: 'text', text: 'Write a report' }, attachment],
         } } },
       }),
-    }), {
-      checkRequest: () => {},
-      created: async () => {},
-      turn: async (_id, submit) => (await submit(home)).response,
-    });
+    }));
     expect((await native('queue')).ok).toBe(true);
-    expect(prompt).toEqual([{ type: 'text', text: 'Write a report' + workOutputDirectoryPrompt(home) }, attachment]);
-    await expect(native('steer')).rejects.toMatchObject({status:409});
-    await expect(native('steer', original)).rejects.toMatchObject({status:409});
-    await expect(native('queue', original)).rejects.toMatchObject({status:409});
+    const saved = await new WorkItems(ledger).read('being');
+    expect(saved.pending[0].planVersion).toBe(2);
+    const revised = (prompt as {text:string}[])[0].text;
+    expect(revised).toMatch(/^Write a report\n\n.*v2.*\nHomepage\nFinal mobile report/);
+    expect(revised.endsWith(workOutputDirectoryPrompt(saved.pending[0].deliveryDirectory!))).toBe(true);
+    expect(prompt).toEqual([{ type: 'text', text: revised }, attachment]);
+    expect((await native('steer')).status).toBe(409);
+    expect((await native('steer', original)).status).toBe(409);
+    expect((await native('queue', original)).status).toBe(409);
     await expect(adapter.steer('website', '补充说明', original)).rejects.toMatchObject({status:409});
     turnSeq += 2;
-    await expect(native('steer', original)).rejects.toMatchObject({status:409});
+    expect((await native('steer', original)).status).toBe(409);
     await expect(adapter.steer('website', 'Old draft', 'agent_deepseek_website:' + turnSeq)).rejects.toMatchObject({status:409});
     failed = true;
     const failure = (await adapter.read('website')).turns!.at(-1)!;
@@ -1040,7 +1056,7 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     expect(prompts).toEqual([
       expected('update homepage'), expected('update homepage'), expected('Check the homepage'),
       [undefined, { mode:'queue', sessionId:'website', requestId:'queue', content:[
-        {type:'text', text:'Write a report' + workOutputDirectoryPrompt(home)}, attachment,
+        {type:'text', text:revised}, attachment,
       ] }],
     ]);
     expect(presets).toEqual(['/permission danger-full-access','/permission read-only','/permission workspace-write','/permission workspace-write']);

@@ -101,6 +101,9 @@ export async function runBookExchange({
     await original.waitFor();
     await dialog.getByRole('button', { name: '周五', exact: true }).click();
 
+    // Wait for a visible change from the new progress snapshot before submitting.
+    // Work is closed and still has v1, while Chat sees v2 and a remote source.
+    await update(book, { specification: '活动地点改为北馆。' });
     await app.evaluate((_, id) => globalThis.setRemoteSource(id), book.id);
     await page.evaluate(() => dispatchEvent(new Event('focus')));
     // Focus also brings up the global prompt. Return to the answer already entered in Chat.
@@ -124,6 +127,20 @@ export async function runBookExchange({
       app.changeChatSession = change;
       return calls;
     }, book.id), [['select', 'other-device', 42]]);
+    assert.equal(await page.evaluate(id =>
+      window.workApp.work.snapshot.items.find(row => row.id === id).planHistory.at(-1).version, book.id), 1);
+    const [response] = await Promise.all([
+      page.waitForResponse(response =>
+        response.url().endsWith('/work/blockers') && response.request().method() === 'POST'),
+      dialog.getByRole('button', { name: '答复并继续', exact: true }).click(),
+    ]);
+    assert.equal(response.request().headers()['x-work-plan-version'], '2:' + goal.id + ':' + goal.version);
+    assert.equal(response.status(), 200);
+    const resumed = tasks.filter(row => row.parentTaskId === task_id);
+    assert.equal(resumed.length, 1);
+    assert.match(resumed[0].brief, /周五/);
+    assert.match(resumed[0].brief, /活动地点改为北馆/);
+    console.log('PASS 聊天小窗拦截跨设备来源跳转，按最新进度答复并续作一次');
     return;
   }
   const board = page.getByRole('region', { name: '事项目标', exact: true });
@@ -499,7 +516,11 @@ export async function runBookExchange({
   assert.equal(response.request().postDataJSON().message,
     note + '\n\n- `' + source + '`\n\n- 时间和地点在手机首屏\n  ' + locationFeedback);
   next = await response.json();
-  assert.equal(tasks.find(task => task.id === next.task_id).parentTaskId, first.task_id);
+  const followUp = tasks.find(task => task.id === next.task_id);
+  assert.equal(followUp.parentTaskId, first.task_id);
+  assert(followUp.brief.startsWith(response.request().postDataJSON().message + '\n\n'));
+  assert.match(followUp.brief, /换书改在二楼阅览室，签到仍在一楼入口。/);
+  assert.match(followUp.brief, /断网也能打开/);
   await showGoal();
   await checkpoint(transcript.at(-1).message, ['done', 'in_progress', 'cancelled', 'todo']);
   await deliver(next.task_id, '现场指南.html', guide('二楼阅览室'));
@@ -510,6 +531,7 @@ export async function runBookExchange({
   });
   await checkpoint('再看一次手机上的地点。', ['done', 'review', 'cancelled', 'todo']);
   const after = await current(book);
+  assert.deepEqual(after.executions.map(row => row.planVersion), [1, 2]);
   assert.deepEqual(
     after.executions.map((row) => row.deliveryVersion),
     [1, 2],

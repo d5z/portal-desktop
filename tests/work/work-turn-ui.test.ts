@@ -174,8 +174,9 @@ it('allows only one pending answer across the dialog and chat', async () => {
     await ready;
     return Response.json({ id: 'question', action: 'retry' });
   });
-  const first = work.answerInput('question', ['HTML']);
-  const duplicate = work.answerInput('question', ['PDF']);
+  const request = { id: 'question', questions: [{ prompt: 'Format?', options: ['HTML', 'PDF'] }] };
+  const first = work.answerInput(request, ['HTML']);
+  const duplicate = work.answerInput(request, ['PDF']);
   release();
   await Promise.all([first, expect(duplicate).rejects.toThrow()]);
   expect(received).toEqual([
@@ -201,7 +202,8 @@ it('keeps a rejected answer for correction and isolates late receipts across Bei
     requests.push([url, JSON.parse(String(init.body))]);
     return new Promise<Response>((resolve) => pending.push(resolve));
   });
-  const respond = () => work.answerInput(id, [answer]);
+  const respond = () =>
+    work.answerInput({ id, questions: [{ prompt: 'Format?', options: [] }] }, [answer]);
   const rejected = respond();
   pending.shift()!(Response.json({ error: 'turn changed' }, { status: 409 }));
   await expect(rejected).rejects.toThrow('turn changed');

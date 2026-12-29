@@ -522,6 +522,7 @@ export function useChatBridge(
             !request ||
             task?.stage !== 'blocked' ||
             request.id !== message.requestId ||
+            request.planVersion !== message.planVersion ||
             !Array.isArray(message.answers) ||
             message.answers.length !== request.questions.length ||
             !request.questions.every((_, index) => {
@@ -532,7 +533,7 @@ export function useChatBridge(
             finish(t('theQuestionChangedReviewItAgain'));
             return;
           }
-          void app.work.answerInput(request.id, message.answers).then(() => finish(), fail);
+          void app.work.answerInput(request, message.answers).then(() => finish(), fail);
         } else if (message.kind === 'accept') {
           if (!task?.result || task.result.id !== message.resultId || task.upstreamChanged) {
             finish(t('theDeliveryChangedCheckTheLatest'));

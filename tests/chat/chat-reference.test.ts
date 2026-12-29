@@ -252,17 +252,18 @@ it('keeps executor answers tied to the original Work request and a trusted reply
   const f = fixture();
   f.state.currentScene.sceneId = 'main';
   const question = { prompt: '选择主题', options: ['深色', '浅色'], descriptions: ['夜间', '日间'] };
-  const publish = (questions: unknown) => f.send({
+  const publish = (questions: unknown, planVersion: unknown = '2') => f.send({
     type: 'beings:work-splits',
     sceneId: 'main',
-    progress: { records: [], targets: [{ id: 'work_one', stage: 'blocked', inputRequest: { id: 'turn-1', questions } }] },
+    progress: { records: [], targets: [{ id: 'work_one', stage: 'blocked', inputRequest: { id: 'turn-1', questions, planVersion } }] },
   });
   for (const questions of [[], [null], [{ ...question, options: [5] }],
     [{ ...question, descriptions: ['夜间'] }], [{ ...question, multiSelect: 'yes' }]]) publish(questions);
+  publish([question], 2);
   expect(f.state.workSplits).toBeUndefined();
   publish([question]);
   expect(f.state.workSplits?.progress?.targets[0].inputRequest?.questions).toEqual([question]);
-  const decision = { kind: 'input' as const, requestId: 'turn-1', answers: ['浅色'] };
+  const decision = { kind: 'input' as const, requestId: 'turn-1', planVersion: '2', answers: ['浅色'] };
   const pending = f.bridge.submitWorkDecision('work_one', decision);
   const request = f.parent.postMessage.mock.calls.at(-1)![0];
   expect(request).toMatchObject({ ...decision, type: 'beings:work-decision', revision: 'fixture', itemId: 'work_one', sceneId: 'main' });

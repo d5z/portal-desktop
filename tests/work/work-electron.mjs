@@ -612,7 +612,7 @@ workTest: try {
               const task=nativeTasks.find(row=>row.executor===id && row.nativeId===threadId);
               Object.assign(task,{latestTurnId:task.id+':image-turn',endedAt:Date.now()});
             }
-            return lifecycle.turn(threadId,async()=>({
+            return lifecycle.turn(threadId,input,async()=>({
               response:Response.json({turn:{id:turnId,status:'completed'}}),receipt:{turnId},
             }));
           }

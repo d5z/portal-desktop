@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -107,7 +107,7 @@ async function launchCodex(choice: 'follow' | 'full-access' | 'ask' | 'auto-revi
       if (method === 'thread/resume') await resume();
       if (method === 'turn/start') {
         const turn = {
-          id: turns.length ? 'reply' : 'turn',
+          id: ['turn', 'reply'][turns.length] ?? 'reply-' + turns.length,
           status: 'inProgress',
           items: [
             { id: 'request', type: 'userMessage', content: (params as { input: unknown }).input },
@@ -160,6 +160,19 @@ async function launchCodex(choice: 'follow' | 'full-access' | 'ask' | 'auto-revi
   };
   return {
     ...client,
+    native(method: string, body: object, planVersion?: string) {
+      return client.network.native(
+        new Request('beings://codex/' + method, {
+          method: 'POST',
+          headers: {
+            'X-Being-Endpoint': 'being',
+            'X-Work-Scene': 'scene',
+            ...(planVersion && { 'X-Work-Plan-Version': planVersion }),
+          },
+          body: JSON.stringify({ threadId: thread.id, ...body }),
+        }),
+      );
+    },
     runtime,
     readTurns,
     request,
@@ -508,17 +521,177 @@ it.each(['delayed', 'immediate'])(
   },
 );
 
+it.each(['', '核对图片'])('sends the new plan once with a Codex image and "%s"', async (caption) => {
+  const f = await launchCodex();
+  await f.finish({ text: 'First delivery' });
+  await f.command('task update', {
+    item_id: f.itemId,
+    specification: '活动地点改为北馆',
+    acceptanceCriteria: ['核对会场照片'],
+  });
+  const [task] = await f.adapter.selectedTasks(new Set([f.thread.id]));
+  const url = 'data:image/png;base64,aW1hZ2U=';
+  const transport = workSessionTransport(
+    'codex',
+    'being',
+    'scene',
+    (target, init) => f.network.native(new Request(target, init)),
+    async () => url,
+  );
+  await transport.send(task, caption, {
+    action: 'messages',
+    files: [new File(['image'], 'hall.png', { type: 'image/png' })],
+    turnId: task.latestTurnId,
+    planVersion: '2',
+  });
+  const starts = f.calls.mock.calls.filter(([method]) => method === 'turn/start');
+  expect(starts).toHaveLength(2);
+  const { input } = starts[1][1] as { input: { type: string; text?: string }[] };
+  expect(input).toHaveLength(2);
+  expect(input).toContainEqual({ type: 'image', url });
+  const text = input.find((part) => part.type === 'text')?.text ?? '';
+  const item = await (await f.request(f.route)).json();
+  const directory = item.activeRun.deliveryDirectory;
+  expect(directory).toBeTruthy();
+  expect(directory).not.toBe(item.executions[0].deliveryDirectory);
+  expect(text.split(workOutputDirectoryPrompt(directory))).toEqual([
+    withoutWorkOutputDirectory(text),
+    '',
+  ]);
+  if (caption) expect(text.startsWith(caption)).toBe(true);
+  expect(text).toContain('Test questions');
+  expect(text.match(/活动地点改为北馆/g)).toEqual(['活动地点改为北馆']);
+  expect(text).toContain('核对会场照片');
+  await f.finish({ text: 'Second delivery' });
+  const saved = await (await f.request(f.route)).json();
+  expect(saved.executions.at(-1)).toMatchObject({ planVersion: 2, deliveryDirectory: directory });
+});
+
+it('does not resend an unchanged plan while the last Codex result is pending collection', async () => {
+  const f = await launchCodex();
+  await f.finish({ text: 'First delivery' });
+  const description = '会场改为北馆';
+  await f.command('task update', { item_id: f.itemId, description });
+  const transport = workSessionTransport('codex', 'being', 'scene', (url, init) =>
+    f.network.native(new Request(url, init)),
+  );
+  const send = async (message: string) => {
+    const [task] = await f.adapter.selectedTasks(new Set([f.thread.id]));
+    expect(task.status).toBe('done');
+    await transport.send(task, message, {
+      action: 'messages',
+      turnId: task.latestTurnId,
+      planVersion: '2',
+    });
+    const { activeRun } = await (await f.request(f.route)).json();
+    const start = f.calls.mock.calls.findLast(([method]) => method === 'turn/start')![1];
+    const { input } = start as { input: { text: string }[] };
+    return { text: input[0].text, directory: activeRun.deliveryDirectory };
+  };
+  const first = await send('核对会场');
+  expect(first.text).toContain(description);
+
+  // Codex has finished the turn, but Work has not collected its receipt yet.
+  vi.spyOn(f.network, 'collectResults').mockResolvedValueOnce(undefined);
+  await f.finish({ text: 'Second delivery' });
+  f.bridge.invalidate();
+  const second = await send('核对日期');
+  expect(f.started).toHaveBeenCalledTimes(3);
+  expect(second.directory).toBeTruthy();
+  expect(second.directory).not.toBe(first.directory);
+  expect(second.text).toBe('核对日期' + workOutputDirectoryPrompt(second.directory));
+});
+
+it('continues the original Codex task with its new plan after its chat is removed', async () => {
+  const f = await launchCodex();
+  await f.finish({ text: 'First delivery' });
+  await f.command('task update', {
+    item_id: f.itemId,
+    specification: '会场改为北馆',
+    acceptanceCriteria: ['列明开幕日期'],
+  });
+  f.network.sceneIds = () => ['other'];
+  const work = new WorkModel();
+  work.configure('being');
+  work.snapshot = await f.network.snapshot();
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const request = new Request(url, init);
+    return new URL(url).hostname === 'codex'
+      ? f.network.native(request)
+      : f.network.handle(request);
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  work.select('agent_codex_thread');
+  await vi.waitFor(() => expect(work.details).toHaveLength(1));
+  expect(work.itemId).toBe(f.itemId);
+  const task = work.selected!.tasks.at(-1)!;
+  expect(task.sceneId).toBe('scene');
+  work.drafts[work.selectedId] = '核对日期';
+  await work.send(false, 'other');
+  const starts = f.calls.mock.calls.filter(([method]) => method === 'turn/start');
+  expect(starts).toHaveLength(2);
+  const { input } = starts[1][1] as { input: { text: string }[] };
+  expect(input).toHaveLength(1);
+  for (const text of ['核对日期', 'Test questions', '会场改为北馆', '列明开幕日期'])
+    expect(input[0].text).toContain(text);
+  f.bridge.invalidate();
+  await f.finish({ text: 'Second delivery' });
+  const store = new WorkItems(path.join(f.thread.cwd, 'work-projects', 'items'));
+  const { items, results } = await store.read('being');
+  expect(items).toMatchObject([
+    { id: f.itemId, executions: [{ planVersion: 1 }, { planVersion: 2 }] },
+  ]);
+  expect(results.find((row) => row.id === task.id + ':reply')).toMatchObject({
+    workItemId: f.itemId,
+    sceneId: 'scene',
+    planVersion: 2,
+  });
+});
+
+it('checks all Codex text blocks with the new plan before creating a directory or starting a turn', async () => {
+  const f = await launchCodex();
+  await f.finish({ text: 'First delivery' });
+  const description = '北馆' + '甲'.repeat(4000);
+  await f.command('task update', { item_id: f.itemId, description });
+  const { deliveryDirectory } = await (await f.request(f.route)).json();
+  const before = await readdir(deliveryDirectory);
+  const send = async (text: string) => {
+    expect((await f.native('thread/resume', {})).status).toBe(200);
+    const input = [{ type: 'text', text }, { type: 'text', text: '核对' }];
+    return f.native('turn/start', { input }, '2');
+  };
+  // Only the sum of the first block and the updated requirements exceeds 16,000 UTF-8 bytes.
+  const rejected = await send('乙'.repeat(1500));
+  expect(rejected.status).toBe(400);
+  expect(await rejected.text()).toContain('16000');
+  expect(f.started).toHaveBeenCalledOnce();
+  expect(await readdir(deliveryDirectory)).toEqual(before);
+  expect(f.adapter.cli.busy()).toBe(false);
+
+  expect((await send('周五')).status).toBe(200);
+  expect(f.started).toHaveBeenCalledTimes(2);
+  const item = await (await f.request(f.route)).json();
+  expect(await readdir(deliveryDirectory)).toHaveLength(before.length + 1);
+  const start = f.calls.mock.calls.findLast(([method]) => method === 'turn/start')![1];
+  expect(start).toMatchObject({
+    input: [
+      { type: 'text', text: '周五' },
+      { type: 'text', text: expect.stringContaining(description) },
+    ],
+  });
+  await f.finish({ text: 'Second delivery' });
+  const saved = await (await f.request(f.route)).json();
+  expect(saved.executions.at(-1)).toMatchObject({
+    planVersion: 2,
+    deliveryDirectory: item.activeRun.deliveryDirectory,
+  });
+});
+
 it('binds a native image-only follow-up to its own output directory and preserves the attachment', async () => {
-  const { network, request, route, finish, calls, thread } = await launchCodex();
+  const { native, request, route, finish, calls } = await launchCodex();
   await finish({ text: 'First delivery' });
-  const native = (method: string, body: object) =>
-    network.native(
-      new Request('beings://codex/' + method, {
-        method: 'POST',
-        headers: { 'X-Being-Endpoint': 'being', 'X-Work-Scene': 'scene' },
-        body: JSON.stringify({ threadId: thread.id, ...body }),
-      }),
-    );
   const image = { type: 'image', url: 'data:image/png;base64,AQID' };
   expect((await native('thread/resume', {})).status).toBe(200);
   expect((await native('turn/start', { input: [image] })).status).toBe(200);

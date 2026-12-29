@@ -19,8 +19,9 @@ import { requireCollectedRun } from './lifecycle';
 import { bindDeliveryDirectory, planDeliveryDirectory } from './output';
 import type { RunVersions, WorkState } from '../runtime';
 import type { RunSubmission } from './requests';
-import { sessionPromptError } from '../../../shared/work/attachments';
+import { followUpBytes, sessionPromptError } from '../../../shared/work/attachments';
 import { withoutWorkOutputDirectory } from '../../../shared/work/prompts';
+import { executorPrompt } from '../prompts';
 
 export function pendingTurn(root: string, turn: AgentTurn) {
   return 'turnId' in turn
@@ -80,11 +81,18 @@ export async function recordContinuation(
   });
 }
 
+interface Continuation {
+  owner?: WorkItem;
+  goal?: WorkGoal;
+  answers?: string;
+  pendingPlanVersion?: number;
+}
+
 export async function withContinuation<T>(
   ctx: WorkState,
   endpoint: string,
   root: string,
-  submit: (owner?: WorkItem, goal?: WorkGoal, answers?: string) => Promise<T>,
+  submit: (continuation: Continuation) => Promise<T>,
   resume?: { id: string; taskId: string; sceneId: string | null },
 ) {
   const owner = await requireCollectedRun(ctx, endpoint, root);
@@ -101,7 +109,7 @@ export async function withContinuation<T>(
       !workQuestionMatchesRun(owner, question.resume))
   )
     throw new AgentError(t('answerChanged'), 409);
-  if (!owner) return submit();
+  if (!owner) return submit({});
   if (workBlockingQuestion(owner)) throw new AgentError(t('blockingAnswerRequired'), 409);
   if (owner.workflow && !owner.workflow.callback)
     throw new AgentError(t('continuationDuringReview'), 409);
@@ -111,8 +119,11 @@ export async function withContinuation<T>(
   try {
     const [projects, data] = await Promise.all([
       ctx.projects.list(endpoint),
-      ctx.items.read(endpoint),
+      ctx.items.readAfterWrites(endpoint),
     ]);
+    const current = data.items.find((item) => item.id === owner.id);
+    if (!current || current.planHistory?.at(-1)?.version !== owner.planHistory?.at(-1)?.version)
+      throw new AgentError(t('goalOrRequirementsChanged'), 409);
     const project = projects.find((row) => row.id === owner.projectId);
     const answers =
       question &&
@@ -120,21 +131,27 @@ export async function withContinuation<T>(
         .filter((row) => row.status === 'answered')
         .map((row) => row.prompt + '\n' + row.answer)
         .join('\n\n');
-    return await submit(
-      owner,
-      data.goals?.find((goal) => goal.id === project?.goalId),
+    // A native turn can finish before the collector has recorded its execution.
+    const active = current.activeRun;
+    const pending =
+      active?.taskId === root &&
+      data.pending.findLast(
+        (row) =>
+          row.taskId === root &&
+          (active.submittedAt === undefined || row.submittedAt === active.submittedAt),
+      );
+    return await submit({
+      owner: current,
+      goal: data.goals?.find((goal) => goal.id === project?.goalId),
       answers,
-    );
+      pendingPlanVersion: pending ? pending.planVersion : undefined,
+    });
   } finally {
     ctx.startingItems.delete(key);
   }
 }
 
-export function continuationVersions(
-  owner: WorkItem | undefined,
-  goal: WorkGoal | undefined,
-  request: Request,
-): RunVersions {
+export function continuationVersions({ owner, goal }: Continuation, request: Request): RunVersions {
   const selected = request.headers.get(workPlanVersionHeader);
   const planVersion = owner ? owner.planHistory?.at(-1)?.version || 1 : undefined;
   if (selected !== null && (!planVersion || selected !== workPlanVersionToken(planVersion, goal)))
@@ -142,29 +159,60 @@ export function continuationVersions(
   return { planVersion, goalRevision: workGoalRevision(goal) };
 }
 
-export function planContinuationOutput(
-  ctx: WorkState,
-  endpoint: string,
-  owner: WorkItem | undefined,
-  root: string,
-) {
-  if (owner && !isReviewRun(owner, root))
-    return planDeliveryDirectory(ctx.projectDirectory, endpoint, owner.id);
-}
-
 export async function followUpMessage(
   ctx: WorkState,
   endpoint: string,
-  owner: WorkItem | undefined,
-  root: string,
-  message: string,
-  answers?: string,
+  { owner, answers, pendingPlanVersion }: Continuation,
+  taskId: string,
+  message: string | unknown[],
 ) {
-  let text = answers ? `${answers}\n\n${message}` : message;
-  const output = text.trim() ? await planContinuationOutput(ctx, endpoint, owner, root) : undefined;
-  if (output) text = withoutWorkOutputDirectory(text) + output.prompt;
-  const error = sessionPromptError('messages', Buffer.byteLength(text));
-  if (error) throw new AgentError(error, 400);
+  // Native composers may send only attachments. Keep their order and existing text ranges.
+  const parts = typeof message === 'string' ? undefined : message;
+  const blocks = parts?.filter(
+    (part): part is { type: 'text'; text: string } =>
+      !!part &&
+      typeof part === 'object' &&
+      'type' in part &&
+      part.type === 'text' &&
+      'text' in part &&
+      typeof part.text === 'string',
+  );
+  const last = blocks?.at(-1);
+  let text = typeof message === 'string' ? message : (last?.text ?? '');
+  if (answers) text = `${answers}\n\n${text}`;
+  const hasInput = !!parts || !!text.trim();
+  // Pi continues a child task, while native sessions reuse the same task ID across turns.
+  const previous =
+    pendingPlanVersion ??
+    (owner && (workRunExecution(owner, taskId)?.planVersion ?? owner.runPlans?.[taskId]));
+  const plan = hasInput ? owner?.planHistory?.at(-1) : undefined;
+  const updated = plan && plan.version !== (previous ?? 1);
+  const review = owner && isReviewRun(owner, taskId);
+  const output =
+    owner && hasInput && !review
+      ? await planDeliveryDirectory(ctx.projectDirectory, endpoint, owner.id)
+      : undefined;
+  if (output) text = withoutWorkOutputDirectory(text);
+  if (updated) text += '\n\n' + executorPrompt.updatedPlan(plan, !!review);
+  if (output) text += output.prompt;
+  // Unchanged native turns retain their executor's existing prompt limits.
+  if (!parts || updated) {
+    const bytes =
+      Buffer.byteLength(text) +
+      (blocks?.slice(0, -1).reduce((sum, block) => sum + Buffer.byteLength(block.text), 0) ?? 0);
+    const error = sessionPromptError('messages', bytes);
+    if (error)
+      throw new AgentError(
+        updated
+          ? t('dispatchTooLong', { limit: followUpBytes, excess: bytes - followUpBytes })
+          : error,
+        400,
+      );
+  }
+  if (parts && (output || updated)) {
+    if (last) last.text = text;
+    else parts.push({ type: 'text', text });
+  }
   return { text, deliveryDirectory: await output?.create() };
 }
 
@@ -188,7 +236,8 @@ export async function continueNative(
     ctx,
     endpoint,
     task.id,
-    async (owner, goal, answers) => {
+    async (continuation) => {
+      const { owner } = continuation;
       // A saved answer belongs to the collected execution, even when the caller
       // only supplied question_id and the native session has since advanced.
       const inputTurnId =
@@ -202,9 +251,9 @@ export async function continueNative(
         ? owner?.executions?.find(
             (run) => run.taskId === task.id && run.resultId === retryTurnId,
           ) || {}
-        : continuationVersions(owner, goal, request);
+        : continuationVersions(continuation, request);
       if (!retryTurnId) {
-        const prompt = await followUpMessage(ctx, endpoint, owner, task.id, message, answers);
+        const prompt = await followUpMessage(ctx, endpoint, continuation, task.id, message);
         message = prompt.text;
         versions.deliveryDirectory = prompt.deliveryDirectory;
       }

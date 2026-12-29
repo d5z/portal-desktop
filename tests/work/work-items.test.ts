@@ -449,7 +449,12 @@ it.each(['internal', 'codex', 'deepseek'])('reconciles an accepted %s launch and
     expect(followUp).toBe('');
     const continuation = { task_id: root, scene_id: 'scene', message: '增加标题搜索' };
     await network.context(`send ${JSON.stringify(continuation)}`, undefined, 'scene');
-    expect(withoutWorkOutputDirectory(followUp)).toBe(continuation.message);
+    const prompt = withoutWorkOutputDirectory(followUp);
+    expect(prompt.startsWith(continuation.message + '\n\n')).toBe(true);
+    for (const value of ['v2', plan.title, plan.goal, changed.specification, ...plan.acceptanceCriteria])
+      expect(prompt).toContain(value);
+    expect(prompt).not.toContain(plan.specification);
+    expect(prompt).not.toContain(supporting.outcome);
     if (executor === 'internal') {
       const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/messages'));
       expect(calls).toHaveLength(1);

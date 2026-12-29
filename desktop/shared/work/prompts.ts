@@ -84,15 +84,6 @@ export function withoutWorkOutputDirectory(text: string) {
     : text;
 }
 
-/** Native composers keep their original attachments and text ranges. */
-export function appendWorkOutputDirectory(parts: unknown, directory?: string) {
-  if (!directory || !Array.isArray(parts) || !parts.length) return;
-  const prompt = workOutputDirectoryPrompt(directory);
-  const text = parts.findLast((part) => part?.type === 'text' && typeof part.text === 'string');
-  if (text) text.text = withoutWorkOutputDirectory(text.text) + prompt;
-  else parts.push({ type: 'text', text: prompt });
-}
-
 export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';
 
 export const workReceiptMarker =

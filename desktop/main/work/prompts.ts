@@ -1,7 +1,7 @@
 // i18n-data: Instructions for Portal tools and executors are independent of the host UI language.
 import { externalExecutorNames } from '../../shared/work/executor';
-import type { WorkExecutionVersion, WorkItem } from '../../shared/work/domain';
-import { workTurnInstructions } from '../../shared/work/prompts';
+import type { WorkExecutionVersion, WorkItem, WorkPlanVersion } from '../../shared/work/domain';
+import { workTaskRequirements, workTurnInstructions } from '../../shared/work/prompts';
 
 export const workReviewerInstructions =
   '用户指定审核方式时，先在已创建的任务上用 task.automate 保存审核人，成功后再 run.start。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。仅人工审核时填 handoff:null。若用户要求执行器先复核、最终由人验收，在该任务的 handoff 中指定审核执行器并传 requireHumanAcceptance:true，待用户明确确认后再登记验收。未指定时沿用项目设置，必选人工确认项交还用户。';
@@ -103,6 +103,18 @@ export function beingReviewPrompt(
 }
 
 export const executorPrompt = {
+  updatedPlan: (plan: WorkPlanVersion, review: boolean) =>
+    [
+      review
+        ? `继续按原审核职责复核已有交付。以下更新后的任务要求（v${plan.version}）仅作为审核标准，请勿代为执行或修改交付。`
+        : `本轮以更新后的任务要求（v${plan.version}）为准，替换原任务要求。`,
+      plan.title,
+      !review && plan.role && `执行角色：${plan.role}`,
+      plan.description,
+      workTaskRequirements(plan),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   role: '执行角色：',
   delivery: '交付：',
   reviewInput: '待验收交付：\n',

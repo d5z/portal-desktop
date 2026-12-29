@@ -408,6 +408,7 @@ export function ChatView({
                             bridge.submitWorkDecision(peekTask.id, {
                               kind: 'input',
                               requestId,
+                              planVersion: peekTask.inputRequest?.planVersion,
                               answers,
                             })
                           }

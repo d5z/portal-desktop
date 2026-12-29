@@ -116,6 +116,7 @@ const reworkQuestions={
  reworkDetails:'报告标题和日期都要改吗？',
  reworkPath:"Please provide the missing path. I haven't changed any files.",
 };
+const revisedPlan={description:'给北馆志愿者',specification:'更新会场安排',acceptanceCriteria:['写明日期','保留文件名']};
 const loopEdit=old_text=>['portal_file_edit',{path:'loop.txt',old_text,new_text:'verified'}];
 const steps={
  repeatedEdit:Array(4).fill(loopEdit('private-needle')),
@@ -241,6 +242,12 @@ const server=createServer(async(req,res)=>{
    assert.doesNotMatch(JSON.stringify(d.messages[promptIndex].content),/WORK_(?:REVIEW|DELIVERED|NEEDS_INPUT|PROGRESS)|任务：CASE:/);
   if(name==='unknown'){res.setHeader('Content-Type','text/event-stream');res.end('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');return;}
   if(name==='workDirectoryA' && workDirectoryGate) await workDirectoryGate;
+  if(defaultWorkDirectoryOnly && ['reworkDetails','reworkPath','workDirectoryUpdate'].includes(name)){
+   // Check only the new user message. Earlier requirements remain in Pi's session history.
+   const prompt=JSON.stringify(d.messages[promptIndex].content);
+   for(const field of ['CASE:workDirectoryB',revisedPlan.description,revisedPlan.specification,...revisedPlan.acceptanceCriteria])
+    assert.equal(prompt.split(field).length-1,name==='reworkDetails'?1:0,name+' '+field);
+  }
   if(name==='workDirectoryUpdate'){
    const history=d.messages.slice(0,promptIndex).filter(message=>message.role==='assistant');
    for(const previous of ['[交付文件](report.txt)',...Object.values(reworkQuestions)])
@@ -875,6 +882,11 @@ async function runDefaultWorkDirectoryCases() {
   await workNetwork.collectResults();
  };
  const reworkRequest='CASE:reworkDetails 请调整报告。';
+ const edit=await workNetwork.handle(new Request('beings://desktop/api/work/items/'+itemB.id,{
+  method:'PATCH',headers:{'X-Being-Endpoint':desktopEndpoint,'Content-Type':'application/json'},
+  body:JSON.stringify({expectedVersion:1,...revisedPlan}),
+ }));
+ assert.ok(edit.ok,await edit.text());
  await workNetwork.context('send '+JSON.stringify({task_id:second.id,scene_id,message:reworkRequest}));
  for(const [question,note] of [
   [reworkQuestions.reworkDetails,'CASE:reworkPath 将报告改成 Revised work B'],
@@ -909,6 +921,8 @@ async function runDefaultWorkDirectoryCases() {
  assert.deepEqual(revised.runIds,[second.id]);
  assert.deepEqual((await workNetwork.readTasks()).tasks.filter(task=>task.session===second.session).map(task=>task.id),reworkTurns);
  assert.deepEqual(revised.executions.map(run=>run.deliveryVersion),[1,2,3,4]);
+ assert.deepEqual(revised.executions.map(run=>run.planVersion),[1,2,2,2]);
+ console.log('PASS ordinary follow-up sends the complete new plan once across Work restarts (real Portal + Pi)');
  const update=revised.executions.at(-1).files[0];
  assert.equal(update.source,original.files[0].source);
  assert.equal(await readFile(original.files[0].path,'utf8'),'Independent work B');

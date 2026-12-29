@@ -1,5 +1,5 @@
 import { t } from '../../locales/work';
-import { workRunExecution } from '../../../shared/work/domain';
+import { workPlanVersionHeader, workRunExecution } from '../../../shared/work/domain';
 import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
 import { AgentError } from '../../agent-bridge/protocol';
 import { setWorkStage } from '../execution';
@@ -114,6 +114,7 @@ export async function answerBlocker(
           message = withoutWorkReceiptInstructions(message);
           if (!message) throw new AgentError(t('originalInstructionsMissing'), 409);
         }
+        const selected = request.headers.get(workPlanVersionHeader);
         response = await ctx.host.handle(
           new Request(
             `beings://desktop/api/subagent/tasks/${row.taskId}/${message ? 'messages' : 'retry'}`,
@@ -122,6 +123,7 @@ export async function answerBlocker(
               headers: {
                 'X-Being-Endpoint': endpoint,
                 'X-Work-Scene': row.sceneId,
+                ...(selected !== null && { [workPlanVersionHeader]: selected }),
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify({ message: message || undefined, input_turn_id: inputTurn }),

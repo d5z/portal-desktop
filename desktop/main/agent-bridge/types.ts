@@ -48,7 +48,8 @@ export interface AgentNativeLifecycle {
   created(nativeId: string): Promise<void>;
   turn(
     nativeId: string,
-    submit: (deliveryDirectory?: string) => Promise<{ response: Response; receipt?: AgentTurn }>,
+    content: unknown,
+    submit: () => Promise<{ response: Response; receipt?: AgentTurn }>,
   ): Promise<Response>;
 }
 /** Native IDs are adapter-owned; the bridge only namespaces them and routes operations. */

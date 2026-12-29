@@ -402,7 +402,8 @@ export async function subagentRequest(
       ctx,
       runtime.endpoint,
       continuing,
-      async (owner, goal, answers) => {
+      async (continuation) => {
+        const { owner } = continuation;
         const versions =
           action === 'retry'
             ? {
@@ -410,16 +411,9 @@ export async function subagentRequest(
                 goalRevision: owner?.runGoals?.[task.id],
                 deliveryDirectory: owner?.runDeliveryDirectories?.[task.id],
               }
-            : continuationVersions(owner, goal, request);
+            : continuationVersions(continuation, request);
         if (action === 'messages' && typeof input.message === 'string') {
-          const prompt = await followUpMessage(
-            ctx,
-            endpoint,
-            owner,
-            continuing,
-            input.message,
-            answers,
-          );
+          const prompt = await followUpMessage(ctx, endpoint, continuation, task.id, input.message);
           input.message = prompt.text;
           versions.deliveryDirectory = prompt.deliveryDirectory;
         }

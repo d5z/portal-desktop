@@ -116,7 +116,7 @@ export function createChatBridge(state: ChatState) {
   function submitWorkDecision(
     itemId: string,
     decision:
-      | { kind: 'input'; requestId: string; answers: string[] }
+      | { kind: 'input'; requestId: string; planVersion?: string; answers: string[] }
       | { kind: 'delegate'; requestId: string }
       | { kind: 'answer'; questionId: string; action: string; answer?: string }
       | { kind: 'accept'; resultId: string; expectedVersion: number },
@@ -855,6 +855,7 @@ function validTaskPreview(target: WorkTaskOverview) {
     if (
       typeof request?.id !== 'string' ||
       !request.id ||
+      (request.planVersion !== undefined && typeof request.planVersion !== 'string') ||
       !Array.isArray(request.questions) ||
       !request.questions.length ||
       request.questions.length > 8

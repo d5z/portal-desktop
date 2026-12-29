@@ -49,7 +49,7 @@ export function sceneProgressReader(
           if (progress) send();
         });
       progress = await work
-        .workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', sceneId, signal)
+        .workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', { sceneId, signal })
         .catch(() => null);
       if (!current()) break;
       if (!changed) send();

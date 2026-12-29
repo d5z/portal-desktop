@@ -38,10 +38,7 @@ import {
 } from '../../shared/work/domain';
 import { workRequestId } from '../../shared/work/location';
 import type { WorkAttachment } from '../../shared/work/attachments';
-import {
-  appendWorkOutputDirectory,
-  withoutWorkReceiptInstructions,
-} from '../../shared/work/prompts';
+import { withoutWorkReceiptInstructions } from '../../shared/work/prompts';
 import { codexDirectoryProjectId, directoryProject } from './project-identity';
 import { localFileReference } from '../../shared/files/local';
 import { JsonRpcError, JsonRpcProcess } from './json-rpc';
@@ -859,13 +856,12 @@ export class CodexAdapter implements AgentAdapter {
       try {
         if (method === 'thread/unsubscribe') return Response.json(await this.releaseThread(id));
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-        const submit = async (deliveryDirectory?: string) => {
+        const submit = async () => {
           const expected = request.headers.get(workTurnIdHeader);
           if (expected !== null) await this.checkPredecessor(id, expected);
           checkRequest();
           if (this.prepared.get(id) !== prepared)
             throw new AgentError(t('codexApprovalUnavailable'), 409);
-          appendWorkOutputDirectory(params.input, deliveryDirectory);
           const { result, runPolicy } = await this.submitTurn(
             id,
             params.input,
@@ -876,7 +872,9 @@ export class CodexAdapter implements AgentAdapter {
             receipt: { turnId: result.turn.id, runPolicy },
           };
         };
-        return lifecycle ? await lifecycle.turn(id, submit) : (await submit()).response;
+        return lifecycle
+          ? await lifecycle.turn(id, params.input, submit)
+          : (await submit()).response;
       } finally {
         if (this.prepared.get(id) === prepared) await this.releaseThread(id).catch(() => {});
         this.starting.delete(id);

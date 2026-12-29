@@ -26,6 +26,7 @@ it('restores an unanswered tool request and resumes its original session exactly
   const [{ id }] = await f.api('work/blockers');
   const inputRequest = {
     id,
+    planVersion: '1',
     questions: [
       {
         prompt: 'Which formats?',
@@ -99,6 +100,7 @@ it('accepts native choices and expires the old form when the next question arriv
   const [first] = await f.api('work/blockers');
   expect(first.inputRequest).toEqual({
     id: first.id,
+    planVersion: '1',
     questions: [{ prompt: '要导出哪种格式？', options: ['PDF', 'HTML'] }],
   });
   const reply = { id: first.id, action: 'retry', answers: ['HTML'] };
@@ -110,6 +112,7 @@ it('accepts native choices and expires the old form when the next question arriv
   expect(second.id).not.toBe(first.id);
   expect(second.inputRequest).toEqual({
     id: second.id,
+    planVersion: '1',
     questions: [{ prompt: '请选择版式：', options: ['单栏', '双栏'] }],
   });
   expect((await f.request('work/blockers', reply)).status).toBe(409);
@@ -139,6 +142,60 @@ it('resumes a free-text tool prompt with the exact answer and uses the completed
   expect(workLatestDelivery(await f.get(item))?.taskId).toBe(resumed.id);
   expect((await f.get(item)).stage).toBe('review');
   await f.accept(item);
+});
+
+it('compares a second Pi question with its own turn after reopening', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('开幕简报', { specification: '南馆' });
+  await f.run(item);
+  await f.finish('初稿');
+  await f.api('subagent/tasks/' + f.tasks[0].id + '/messages', { message: '核实日期' });
+  await f.ask('日期？');
+  const [first] = await f.api('work/blockers');
+  await f.api('work/items/' + item.id, { expectedVersion: 1, specification: '北馆' }, 'PATCH');
+  await f.reopen().collectResults();
+  await f.api('work/blockers', { id: first.id, action: 'retry', answers: ['周五'] });
+  expect(f.tasks[2].parentTaskId).toBe(f.tasks[1].id);
+  expect(withoutWorkOutputDirectory(f.tasks[2].brief!)).toContain('北馆');
+  await f.ask('几点？');
+  const [next] = await f.api('work/blockers');
+  await f.api('work/blockers', { id: next.id, action: 'retry', answers: ['九点'] });
+  expect(f.tasks[3].parentTaskId).toBe(f.tasks[2].id);
+  expect(withoutWorkOutputDirectory(f.tasks[3].brief!)).toBe('九点');
+});
+
+it('fits the revised plan, every saved answer and output hint atomically into 16000 UTF-8 bytes', async () => {
+  const f = await createDeliveryFixture();
+  const item = await f.make('开幕简报', { specification: '南馆' });
+  await f.run(item);
+  await f.finish('初稿');
+  const base = 'work/items/' + item.id;
+  const questions = base + '/questions';
+  const date = await f.api(questions, { prompt: '日期？', blocking: true });
+  const time = await f.api(questions, { prompt: '时间？', blocking: true });
+  await f.api(questions, { id: date.id, action: 'answer', answer: '周五' });
+  await f.api(questions, { id: time.id, action: 'answer', answer: '九点📎' });
+  await f.api(base, { expectedVersion: 1, specification: '北馆' }, 'PATCH');
+  const send = (message: string) => f.request('subagent/tasks/' + f.tasks[0].id + '/messages', {
+    question_id: date.id, message,
+  });
+  const message = 'x'.repeat(16_000);
+  const over = await send(message);
+  expect(over.status).toBe(400);
+  const excess = Number(/至少缩短 (\d+) 个 UTF-8 字节/.exec(await over.text())?.[1]);
+  const exact = message.slice(excess);
+  const oneOver = await send(exact + 'x');
+  expect(oneOver.status).toBe(400);
+  expect(await oneOver.text()).toContain('至少缩短 1 个 UTF-8 字节');
+  expect(f.tasks).toHaveLength(1);
+  expect((await send(exact)).status).toBe(201);
+  const brief = f.tasks[1].brief!;
+  expect(Buffer.byteLength(brief)).toBe(16_000);
+  expect(brief.startsWith('日期？\n周五\n\n时间？\n九点📎\n\n' + exact + '\n\n')).toBe(true);
+  expect(withoutWorkOutputDirectory(brief)).toContain('北馆');
+  expect(brief.endsWith(workOutputDirectoryPrompt((await f.get(item)).activeRun!.deliveryDirectory!))).toBe(true);
+  expect((await send(exact)).status).toBe(409);
+  expect(f.tasks).toHaveLength(2);
 });
 
 it('never reopens a question already answered inside the agent session', async () => {
