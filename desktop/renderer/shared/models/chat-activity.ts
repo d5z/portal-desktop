@@ -25,6 +25,8 @@ export interface ActivityEntry {
   totalOutputBytes?: number;
   artifactPath?: string;
   workspaceFile?: import('../../../shared/home/connectors').ConnectorImportReceipt;
+  personalReference?: string;
+  personalStatusOnly?: boolean;
   connectorAction?: import('../../../shared/chat/connectors').ChatConnectorAction;
   connectorActions?: import('../../../shared/chat/connectors').ChatConnectorAction[];
   workspaceError?: string;

@@ -1,3 +1,4 @@
+import { bindBrowserAttachments } from '../desktop/renderer/shared/services/attachment-transport';
 import { useSwipe } from './swipe';
 import { applyInitialWebTheme } from './appearance';
 import { inspectPortal, portalConnection, sessionChannel } from './portal';
@@ -49,6 +50,14 @@ async function chatConnection() {
   return connection;
 }
 const connection = await chatConnection();
+if (connection?.portalFetch) {
+  const { endpoint, api, portalFetch } = connection;
+  bindBrowserAttachments({
+    endpoint,
+    readOnly: true,
+    request: (path, init) => portalFetch(api + path, init),
+  });
+}
 
 const revision = new URL(location.href).searchParams.get('revision');
 

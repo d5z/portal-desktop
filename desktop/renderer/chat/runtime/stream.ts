@@ -460,6 +460,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     if (!turn.streaming) await checkActiveStream();
   }
 
+  const personalTurns = new WeakSet<object>();
+  const personalChecks = new WeakSet<object>();
   function recordSceneProgress(type: string, data: RoutedEvent, source: 'sse' | 'replay') {
     if (
       type === 'meta' &&
@@ -482,6 +484,22 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
       if (type === 'tool_result') {
         const entry = activityLog.finishTool(data);
         if (!entry) return false;
+        if (entry.personalReference) {
+          const reply = turn.pendingReply;
+          if (
+            source !== 'sse' ||
+            turn.autonomous ||
+            turn.replayTransportOnly ||
+            data.persisted ||
+            !reply ||
+            (entry.ts ?? 0) < reply.submittedAt ||
+            personalTurns.has(reply) ||
+            (entry.personalStatusOnly && personalChecks.has(reply))
+          ) {
+            delete entry.personalReference;
+          } else if (entry.personalStatusOnly) personalChecks.add(reply);
+          else personalTurns.add(reply);
+        }
         // An earlier parallel call may finish after the cutoff. Only a final
         // reply can resolve it for this request.
         if (
@@ -673,7 +691,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
-    const error = replyFailureMessage(data.message);
+    const error = replyFailureMessage(data.message, 'stream');
     const target = currentReplyBubble() ?? state.items.find((item) => item.id === requestId);
     const notice = addMessageNotice('⚠ ' + error, target?.kind === 'message' ? target : undefined);
     if (notice && turn.run && !turn.run.end) notice.statusRunId = turn.run.id;

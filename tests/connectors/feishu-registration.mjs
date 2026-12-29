@@ -25,7 +25,7 @@ const { outputFiles } = await build({
             openBrowser: async url => window.links.push(url),
           }
         : createFeishuClient(connection, 'user', 'profile', 1, new AbortController().signal);
-      window.show = () => root.render(<FeishuDetail kit={{name:'Feishu Bot'}} {...client} />);
+      window.show = () => root.render(<FeishuDetail kit={{name:'Feishu Bot', expectedBeingId: window.desktop ? 'bot' : undefined}} {...client} />);
       window.leave = () => root.render(null);
       window.fetch = async (url, init) => {
         const path = new URL(url).pathname;
@@ -33,6 +33,10 @@ const { outputFiles } = await build({
         if (path !== '/v1/me/feishu-bot') throw Error('Unexpected route');
         const reply = fields => Response.json({being_id: 'bot', ...fields});
         if (init.method === 'GET') {
+          if (window.failReads > 0) {
+            window.failReads--;
+            return Response.json({error:'network'}, {status:502});
+          }
           const snapshot = window.statusReply;
           if (window.pause) await new Promise(resolve => window.release = resolve);
           return reply(snapshot);
@@ -111,6 +115,20 @@ try {
       await set({ statusReply });
       await page.evaluate(() => window.show());
     };
+
+    if (desktop) {
+      await create.waitFor();
+      await reopenDetail({ ...idle, being_id: 'other' });
+      await page.getByRole('alert').waitFor();
+      assert.equal(await create.count(), 0);
+      assert.equal(await existing.count(), 0);
+      await set({ failReads: 1 });
+      await reopenDetail(idle);
+      await create.waitFor();
+      await existing.waitFor();
+      assert.equal(await page.evaluate(() => window.failReads), 0);
+      assert.deepEqual(await writes(), []);
+    }
 
     await create.evaluate((control) => {
       control.click();
@@ -201,6 +219,32 @@ try {
     await input.waitFor();
     assert.equal((await writes()).at(-1), 'poll');
     assert.equal((await writes()).filter((action) => action === 'begin').length, 1);
+
+    // Existing settings survive a visit and cancelling the group access warning.
+    const previousWrites = await writes();
+    const connected = (allow_other_mentions) => ({
+      state: 'connected',
+      app_id: 'cli_test',
+      settings: {
+        private_chat: true,
+        group_mention: true,
+        owner_verified: true,
+        proactive: false,
+        allow_other_mentions,
+      },
+    });
+    const guests = page.getByRole('switch', { name: /允许其他成员|Allow mentions/ });
+    const personal = /CLI.*Public OAuth/;
+    await reopenDetail(connected(true));
+    await guests.waitFor();
+    assert.equal(await guests.isChecked(), true);
+    assert.equal(await page.getByText(personal).count(), 2);
+    await reopenDetail(connected(false));
+    await guests.click();
+    assert.match(await page.getByRole('dialog').innerText(), personal);
+    await choices.first().click();
+    assert.equal(await guests.isChecked(), false);
+    assert.deepEqual(await writes(), previousWrites);
     assert.deepEqual(errors, []);
     console.log('PASS: Feishu registration on ' + (desktop ? 'Desktop' : 'Web'));
     await page.close();

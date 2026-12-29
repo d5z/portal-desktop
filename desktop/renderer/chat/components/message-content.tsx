@@ -1,3 +1,4 @@
+import { t as attachmentText } from '../../shared/locales/attachments';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
 import { localAttachmentMessageId } from '../../../shared/chat/guide';
@@ -375,7 +376,12 @@ function LoadedAttachmentMessage({
         onLoaded?.(message, views);
       })
       .catch(() => {
-        if (active) setError(t('unableToLoadAttachmentMessage'));
+        if (active)
+          setError(
+            hasBrowserAttachments()
+              ? attachmentText('webAttachmentUnavailable')
+              : t('unableToLoadAttachmentMessage'),
+          );
       });
     return () => {
       active = false;

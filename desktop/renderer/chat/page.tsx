@@ -199,10 +199,22 @@ export function ChatView({
   const { releaseAnchor } = reader;
   const bindings = useShortcutBindings();
   const quoteKeys = shortcutKeys('quote', bindings);
+  const webHome = homeChat && !state.desktop;
+  const [uploadNotice, setUploadNotice] = useState(false);
+  useEffect(() => {
+    if (!uploadNotice) return;
+    const timer = setTimeout(() => setUploadNotice(false), 6000);
+    return () => clearTimeout(timer);
+  }, [uploadNotice]);
+  function receiveFiles(files: FileList | File[]) {
+    if (!files.length) return;
+    if (webHome) setUploadNotice(true);
+    else runtime.handleFiles(files);
+  }
   const { dragging, dropHandlers } = useFileDrop(
     JSON.stringify([state.currentScene.sceneId, state.historyScope]),
-    (files) => runtime.handleFiles(files),
-    !homeChat,
+    receiveFiles,
+    !homeChat || webHome,
   );
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const messageMenu = useMessageMenu(
@@ -328,15 +340,15 @@ export function ChatView({
                         .filter((item) => item.kind === 'file')
                         .map((item) => item.getAsFile())
                         .filter((file): file is File => !!file);
-                      if (files.length && !homeChat) {
+                      if (files.length && (!homeChat || webHome)) {
                         event.preventDefault();
-                        runtime.handleFiles(files);
+                        receiveFiles(files);
                       }
                     }}
                   >
                     {!mobileWeb && <TemperatureGlow items={visibleItems} />}
                     <div id="drop-zone" className={dragging ? 'active' : ''}>
-                      {t('dropToAddAttachments')}
+                      {webHome ? t('webUploadsUnavailable') : t('dropToAddAttachments')}
                     </div>
                     <div
                       id="app"
@@ -473,7 +485,13 @@ export function ChatView({
                           }
                         />
                       )}
-                      {!toastHosted && <Toast message={connectionNotice} />}
+                      {!toastHosted && (
+                        <Toast
+                          message={
+                            webHome && uploadNotice ? t('webUploadsUnavailable') : connectionNotice
+                          }
+                        />
+                      )}
                       <ChatIndex
                         items={visibleTimeline}
                         revision={state.historyRevision}

@@ -64,6 +64,18 @@ With control enabled, even a question may send a screenshot of your primary disp
 
 ## Other features
 
+### Feishu Bot and personal account
+
+“Personal account connected” only confirms tool access. If direct messages go unanswered, check that the bot is online and Direct messages is on. If the bot is disconnected, choose Connect existing app under Bot and reconnect the Feishu app used by the original chat.
+
+Under Apps → Feishu · Bot & CLI, connect the bot for messages, a personal account for user tools, or both. Where available, Feishu Public OAuth has a separate entry. For a personal connection, create an app in Feishu or enter the App ID and App Secret of an existing self-built app. You can resume the same creation request after closing the window. Begin personal authorization within an hour of creating the app. Cloud connections can also reuse the linked bot app. Unlinking that bot invalidates the associated personal connection. All methods request the same 200 user scopes. Review the scope list in Feishu, including sending as you, deleting data and exporting documents. Choose Feishu permissions to open the connected app in the Feishu console.
+
+- Managed by Home keeps an encrypted grant on the server. You can use it on the web with your computer offline.
+- On this computer uses an existing [lark-cli](https://github.com/larksuite/cli) when available. Otherwise, starting a connection downloads and verifies the official CLI and installs it in Being’s user data directory. Set `FEISHU_CLI_BIN` to an absolute executable path to override detection. Credentials use secure OS storage and refresh on this device. Sign in to Home and keep the client online. Disconnect here before switching devices.
+- You can ask Being to read a wiki page, create a task or delete a single event. Once authorized, supported personal CLI commands run without an extra confirmation in Being. Feishu permissions still apply. Uploads require you to choose a file (up to 384 KiB). Save downloads and exports (up to 4 MiB) from the client.
+- Home prefers the personal CLI and defaults to the cloud when both modes are available. Ask explicitly to run locally or as the bot. Only when no CLI is connected does Home use an already authorized Public OAuth connection. If neither is connected, Being prompts you to connect the CLI. Permission errors, failures and unknown outcomes do not trigger a switch.
+- People who can message the bot privately can use your linked personal account. Allowing other group members to mention the bot also lets them act as you through the CLI or Public OAuth. Results can be visible to the entire group.
+
 Choose **Settings → Appearance & reading → Message layout → Flow** to give code, charts and long replies the full width of chats and Work sessions. The default is **Bubbles**. Switching layouts preserves your draft.
 
 Choose **Settings → General → Display language** for English, Simplified Chinese or the system preference. The new language takes effect immediately without restarting the desktop app. With no explicit preference, the app uses the first supported system language and falls back to English.

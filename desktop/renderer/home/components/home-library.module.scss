@@ -156,6 +156,7 @@
   }
 }
 
+.previewFeedback button,
 .feedback button {
   padding: 7px 10px;
   border-radius: var(--radius-sm);
@@ -464,6 +465,10 @@
   margin: 0;
   padding: 12px 20px;
   overflow-wrap: anywhere;
+
+  button {
+    margin-inline-start: 8px;
+  }
 }
 
 .previewLoading {

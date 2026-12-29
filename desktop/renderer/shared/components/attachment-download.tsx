@@ -168,6 +168,7 @@ export function AttachmentDownload({
         );
         if (!response.ok) throw Error(t('downloadFailed'));
         const blob = await response.blob();
+        if (file && !artifact && blob.size !== file.size) throw Error(t('downloadFailed'));
         pending.signal.throwIfAborted();
         downloadBlob(name, blob);
         setStatus('');
@@ -230,7 +231,13 @@ export function AttachmentDownload({
       );
       if (!pending.signal.aborted) {
         failedAction.current = kind;
-        setError(e instanceof Error ? e.message : t('actionFailed'));
+        setError(
+          hasBrowserAttachments()
+            ? t('webAttachmentUnavailable')
+            : e instanceof Error
+              ? e.message
+              : t('actionFailed'),
+        );
       }
     } finally {
       if (controller.current === pending) {

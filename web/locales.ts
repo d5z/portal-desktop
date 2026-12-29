@@ -14,6 +14,15 @@ export const messages = {
   showPreview: { zh: '查看画面', en: 'Show preview' },
   previewStopped: { zh: '只读画面已结束', en: 'Read-only preview ended' },
 
+  workDesktopOnly: {
+    zh: '事项仅限桌面端使用',
+    en: 'Work is only available on desktop',
+  },
+  workDesktopGuidance: {
+    zh: '请在 Being 桌面端登录同一账号，切换到同一个 Being，打开这段对话并点击事项链接。也可以在「事项」中按标题查找事项或结果。',
+    en: 'Sign in to the Being desktop app with the same account and select the same Being. Open this chat and click the Work link, or search for the item or result by title in Work.',
+  },
+
   pluginDesktop: {
     en: 'Browse public plugins here. Use the desktop client to import, install, run or manage plugins.',
     zh: '这里展示公开插件。导入、安装、运行和管理本机插件请使用桌面客户端。',

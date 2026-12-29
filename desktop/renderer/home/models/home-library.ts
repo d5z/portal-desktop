@@ -14,7 +14,7 @@ export class HomeLibrary extends Store {
   readonly folderCounts = new Map<string, number>();
   loading = false;
   loaded = false;
-  error = '';
+  private failure?: { message: string; download?: { path: string; reveal: boolean } };
   notice = '';
   busy = false;
   selected: Selection | null = null;
@@ -27,6 +27,17 @@ export class HomeLibrary extends Store {
   constructor(private api: HomeFilesAPI) {
     super();
   }
+  get error() {
+    return this.failure?.message ?? '';
+  }
+  get failedDownload() {
+    return this.failure?.download;
+  }
+  async retry() {
+    const download = this.failedDownload;
+    if (download) await this.download(download.path, download.reveal);
+    else if (this.failure) await this.load();
+  }
   reset() {
     this.generation++;
     this.folderCounts.clear();
@@ -37,7 +48,7 @@ export class HomeLibrary extends Store {
     this.loaded = false;
     this.loading = false;
     this.busy = false;
-    this.error = '';
+    this.failure = undefined;
     this.notice = '';
     this.selected = null;
     this.preview = null;
@@ -54,7 +65,7 @@ export class HomeLibrary extends Store {
     }
     this.path = path;
     this.loading = true;
-    this.error = '';
+    this.failure = undefined;
     this.changed();
     try {
       const result = await this.api.list(path);
@@ -70,7 +81,7 @@ export class HomeLibrary extends Store {
       // Failed auth/identity validation must not leave old private entries visible.
       this.entries = [];
       this.loaded = false;
-      this.error = errorText(error);
+      this.failure = { message: errorText(error) };
     } finally {
       if (ticket === this.listing) {
         this.loading = false;
@@ -114,7 +125,7 @@ export class HomeLibrary extends Store {
     const request = new AbortController();
     this.previewRequest = request;
     this.notice = '';
-    this.error = '';
+    this.failure = undefined;
     this.selected = entry;
     this.preview = null;
     this.previewError = '';
@@ -143,7 +154,7 @@ export class HomeLibrary extends Store {
     if (this.busy) return false;
     const generation = this.generation;
     this.busy = true;
-    this.error = '';
+    this.failure = undefined;
     this.notice = '';
     this.changed();
     try {
@@ -152,7 +163,8 @@ export class HomeLibrary extends Store {
       this.notice = t('fileSaved');
       return true;
     } catch (error) {
-      if (generation === this.generation) this.error = errorText(error);
+      if (generation === this.generation)
+        this.failure = { message: errorText(error), download: { path, reveal } };
       return false;
     } finally {
       if (generation === this.generation) {

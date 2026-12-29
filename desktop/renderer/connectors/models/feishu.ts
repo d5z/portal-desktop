@@ -1,4 +1,5 @@
 import type { FeishuReadTool } from '../../../shared/home/feishu';
+import type { PersonalView } from '../../../shared/home/feishu-cli';
 import { t } from '../../locales/home';
 
 const statusKeys = {
@@ -14,6 +15,21 @@ const statusKeys = {
 
 export function feishuStatus(state: keyof typeof statusKeys) {
   return t(statusKeys[state]);
+}
+
+const personalStatusKeys = {
+  not_connected: 'fcReady',
+  unavailable: 'fcStatusOff',
+  creating: 'fsPending',
+  app_ready: 'fcAuthorize',
+  pending: 'fsPending',
+  connected: 'fcActive',
+  expired: 'fsExpired',
+} as const;
+
+export function personalStatus(view: PersonalView) {
+  if (view.state === 'connected' && view.account) return view.account;
+  return t(personalStatusKeys[view.state]);
 }
 
 const scopes: Record<FeishuReadTool, string> = {
@@ -40,6 +56,8 @@ export function feishuError(error: unknown, operation?: FeishuReadTool | 'begin'
   if (botAccessDenied(error)) return t('fsAccessHint');
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
+    case 'network':
+      return t('fsNetworkError');
     case 'feishu_bot_permission_denied':
       return operation && operation !== 'begin'
         ? t('fsScope', { scope: scopes[operation] })

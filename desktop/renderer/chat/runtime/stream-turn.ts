@@ -70,7 +70,12 @@ export class StreamTurn {
     return this.splice!;
   }
   // Keep late results available after a timeout or a tool loop cutoff.
-  unresolvedReply: { reply: PendingReply; run: Run } | null = null;
+  unresolvedReply: {
+    reply: PendingReply;
+    run: Run;
+    sendTimeoutNoticeId?: string;
+    confirmDraft?: () => void;
+  } | null = null;
   settled = false;
   stopped = false;
   context = '';

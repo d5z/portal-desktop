@@ -8,7 +8,9 @@ import { readHistoryPage } from './pagination';
 
 export async function readBodies(cache: HistoryCache, messages: Message[]) {
   const rows = await cache.readMessages(messages.map((message) => message.historySeq!));
-  return new Map(rows.map((row) => [row.seq, visibleMessageText(row.role, row.content)]));
+  return new Map(
+    rows.map((row) => [row.seq, visibleMessageText(row.role, row.content, false, row.scene_id)]),
+  );
 }
 
 // A single session owns both ends of the transcript and all outstanding reads.

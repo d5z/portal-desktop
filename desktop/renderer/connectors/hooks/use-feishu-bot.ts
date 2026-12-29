@@ -15,6 +15,7 @@ export type BotRequest = (action?: FeishuAction, signal?: AbortSignal) => Promis
 export function useFeishuBot(
   resources: ConnectorResources,
   openBrowser?: (url: string) => Promise<void>,
+  expectedBeingId?: string,
 ) {
   const [bot, setBot] = useState<FeishuBot>();
   const [error, setError] = useState<{
@@ -53,6 +54,7 @@ export function useFeishuBot(
       );
       signal.throwIfAborted();
       if (
+        (expectedBeingId && expectedBeingId !== result.being_id) ||
         (target && target.being_id !== result.being_id) ||
         (typeof action === 'object' &&
           'reopen' in action &&
@@ -218,7 +220,7 @@ export function useFeishuBot(
     flight.current = null;
     void run();
     return () => controller.abort();
-  }, [resources, run]);
+  }, [resources, run, expectedBeingId]);
 
   const refresh = useMemoizedFn((background = false) => {
     if (bot?.state === 'pending' && !bot.registration_id) return run('poll');

@@ -325,7 +325,7 @@ function QueueRow({
     }
   }
   const desktop =
-    hasBrowserAttachments() ||
+    hasBrowserAttachments('write') ||
     (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop');
   const text = originalMessageText(item).trim();
   const label =

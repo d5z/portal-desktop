@@ -314,6 +314,14 @@ export const messages = {
     en: 'Request timed out. Delivery is unconfirmed. Check chat history to avoid sending twice.',
     zh: '发送请求超时，送达未确认。请先核对聊天记录，避免重复发送。',
   },
+  sendStorageFull: {
+    en: 'There is not enough storage to save the message. Free up space and check the chat before resending.',
+    zh: '存储空间不足，无法保存消息。请清理空间并核对聊天记录后再重发。',
+  },
+  sendUnavailable: {
+    en: 'The service is temporarily unavailable. Check the chat before resending to avoid duplicates.',
+    zh: '服务暂不可用。请先核对聊天记录，确认未送达后再重发。',
+  },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
     zh: '网络连接失败。请检查网络和代理设置，重发前先刷新聊天记录。',
@@ -382,6 +390,26 @@ export const messages = {
   serverIdle: {
     en: 'No server updates. Checking again in {value}s.',
     zh: '服务端也没有新进展，{value} 秒后再检查一次',
+  },
+  documentPermission: {
+    en: 'I couldn’t read the document. Ask the owner for viewing access, then send the link again.',
+    zh: '无法读取文档。请向文档所有者申请查看权限，再发送链接。',
+  },
+  documentReconnect: {
+    en: 'I couldn’t read the document. Reconnect the app in Settings, then send the link again.',
+    zh: '无法读取文档。请在设置中重新连接应用，再发送链接。',
+  },
+  documentMissing: {
+    en: 'I couldn’t find the document. Check that it still exists and send the latest link.',
+    zh: '找不到文档。请确认文档仍然存在，再发送最新链接。',
+  },
+  documentRetry: {
+    en: 'I couldn’t read the document. Check the link and try again, or paste the relevant text here.',
+    zh: '暂时无法读取文档。请核对链接后重试，或直接粘贴需要处理的内容。',
+  },
+  replyRetry: {
+    en: 'I couldn’t complete the reply. Check the conversation and try again.',
+    zh: '回复未完成。请核对对话内容后重试。',
   },
   replyFailed: { en: 'Reply failed', zh: '回复失败' },
   replyStalled: {

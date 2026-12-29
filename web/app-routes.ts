@@ -1,4 +1,5 @@
 import { CONNECTOR_NETWORK_ROUTES } from '../desktop/shared/home/api';
+import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { connectorResourceMethods } from '../desktop/shared/home/connectors';
 
@@ -29,7 +30,7 @@ const routes = (
 });
 
 export function appMethods(path: string) {
-  if (path === feishuBotPath) return connectorResourceMethods(path) ?? [];
+  if (path === personalPath || path === feishuBotPath) return connectorResourceMethods(path) ?? [];
   if (/^\/v1\/me\/kit-installations\/[A-Za-z0-9_-]+\/connector-tools\/enable-all$/.test(path))
     return ['POST'] as const;
   return routes.filter((route) => route.pattern.test(path)).map((route) => route.method);
