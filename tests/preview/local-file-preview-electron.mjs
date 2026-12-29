@@ -42,7 +42,15 @@ try {
   await writeFile(path.join(dir, 'pdf.worker.min.js'), await readFile('node_modules/pdfjs-dist/build/pdf.worker.min.mjs'));
   const document = heading => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><h1>${heading}</h1><button id="counter">0</button><p id="isolation"></p><script src="script.js"></script>`;
   await writeFile(file, document('当前对话生成的页面'));
-  await writeFile(markdownFile, '# 一周健身计划\n\n- 记录每日训练\n\n[查看明细](./清单.csv)\n');
+  const target = path.join(delivery, 'out', '.hidden', '(rev)', '报告 100%.txt');
+  const adjacent = path.join(delivery, 'out.hidden(rev)', '报告 100%.txt');
+  for (const [file, content] of [[target, 'TARGET'], [adjacent, 'DECOY']]) {
+    await mkdir(path.dirname(file), {recursive: true});
+    await writeFile(file, content);
+  }
+  const root = process.platform === 'win32' ? delivery : pathToFileURL(delivery).href;
+  const link = `[指定文件](<${root}\\out\\.hidden\\(rev)\\报告 100%25.txt>)`;
+  await writeFile(markdownFile, '# 一周健身计划\n\n- 记录每日训练\n\n[查看明细](./清单.csv)\n\n' + link);
   await writeFile(detailFile, '训练,次数\n深蹲,21\n');
   await writeFile(path.join(workspace, '清单.csv'), '训练,次数\n根目录,0\n');
   await mkdir(path.join(workspace,'Example.app'));
@@ -101,7 +109,15 @@ try {
       registerLocalProtocol(${JSON.stringify(dir)},{handle:async()=>new Response('fixture')}, { localFiles: files });configureLocalSession();
       const {window}=createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:()=>{},onBrowser:()=>{},onClosed:()=>{}});
       globalThis.revealFile=p=>files.reveal(p,file=>console.log('Revealed file: '+file));
-      for(const [channel,run] of [['beings:local-file-preview',p=>files.preview(p)],['beings:local-file-release',id=>files.release(id)],['beings:local-files-check',paths=>files.available(paths)],['beings:local-file-reveal',globalThis.revealFile]])ipcMain.handle(channel,(event,value)=>{if(event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted');return run(value);});
+      for(const [channel,run] of [
+        ['beings:local-file-preview',(p,hash)=>files.preview(p,hash===true,window.webContents)],
+        ['beings:local-file-release',id=>files.release(id,window.webContents)],
+        ['beings:local-files-check',paths=>files.available(paths)],
+        ['beings:local-file-reveal',globalThis.revealFile],
+      ]) ipcMain.handle(channel,(event,...args)=>{
+        if(event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted');
+        return run(...args);
+      });
     });
   `, 'node');
   application = await launchDesktop({ args: [path.join(dir, 'main.cjs')], env: { ...process.env, PORTAL_DESKTOP_USER_DATA: path.join(dir, 'profile') } });
@@ -218,7 +234,13 @@ try {
   await page.getByText('记录每日训练', {exact: true}).waitFor();
   await taskPreview.waitFor({state:'hidden'});
   await revealAndCheck(markdownFile);
-  await page.locator('.client-file-viewer [data-local-file]').click({timeout: 5000});
+  const previewLinks = page.locator('.client-file-viewer [data-local-file]');
+  await previewLinks.filter({hasText: '报告 100%.txt'}).click({timeout: 5000});
+  assert.equal(await page.locator('.client-file-viewer pre').innerText(), 'TARGET');
+  await revealAndCheck(target);
+  await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
+  await markdownLink.click();
+  await previewLinks.filter({hasText: '清单.csv'}).click({timeout: 5000});
   await page.getByRole('cell', {name:'深蹲', exact:true}).waitFor({timeout: 5000});
   await revealAndCheck(detailFile);
   await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();

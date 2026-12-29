@@ -36,7 +36,9 @@ if (liveAgent) assert(['codex','agv','parallel'].includes(liveAgent));
 const workCallbackQuestions = !!liveAgent || process.argv.includes('--work-callback-questions');
 const sessionRuns = workCallbackQuestions || process.argv.includes('--session-runs');
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
-const workArtifactSource = process.argv.includes('--work-artifact-source');
+const deliveryPreview = process.argv.includes('--work-delivery-preview');
+const deliveryDeclarations = process.argv.includes('--work-delivery-declarations');
+const workArtifactSource = deliveryPreview || deliveryDeclarations || process.argv.includes('--work-artifact-source');
 const workProgressDock = process.argv.includes('--work-progress-dock');
 const chatCollaboration = workProgressDock || process.argv.includes('--work-chat-collaboration') || process.argv.includes('--work-chat-collaboration-plan');
 const attentionDelivery = process.argv.includes('--attention-delivery');
@@ -500,6 +502,10 @@ workTest: try {
           tasks:nativeTasks.filter(t=>t.executor===id).map(task=>({...task,nativeOpen:id==='codex'?{label:'在 Codex 打开'}:undefined}))}),
         nativeSessionLaunch:id==='codex'?async threadId=>({kind:'codex',threadId}):undefined,
         read:async nativeId=>{
+          if((id==='deepseek' && nativeId==='research') || (id==='codex' && nativeId==='paired-work')) {
+            const task=nativeTasks.find(row=>row.executor===id && row.nativeId===nativeId);
+            return {taskId:task.id,steps:[],turns:[{task:{...task,id:task.activeTurnId || task.latestTurnId || task.id+':1'},steps:[]}]};
+          }
           if(id==='codex' && nativeId==='created') {
             const task=nativeTasks.find(row=>row.executor===id && row.nativeId===nativeId);
             return {taskId:task.id,steps:[],turns:task.latestTurnId?[{
@@ -546,6 +552,7 @@ workTest: try {
               const task = nativeTasks.find(task => task.nativeId === input.threadId);
               if (!task || task.activeTurnId !== task.id + ':' + input.turnId) return Response.json({ error: '运行编号已变化' }, { status: 409 });
               task.status = 'interrupted'; task.endedAt = Date.now();
+              task.latestTurnId = task.activeTurnId; delete task.activeTurnId;
               network.bridge.invalidate();
             }
             return Response.json({});
@@ -697,6 +704,7 @@ workTest: try {
       const collect=setInterval(()=>{ if (collecting) void network.collectResults(); },250);
       app.once('will-quit',()=>clearInterval(collect));
       const files=new LocalFilePreviews(()=>${JSON.stringify(root)});
+      if (${deliveryPreview}) globalThis.deliveryPreviews = files;
       const town=new TownClient(()=>'',(url,init)=>net.fetch(String(url),init),'http://127.0.0.1:${port}');
       network.contactDirectory=signal=>town.contactDirectory(signal);
       network.openNativeSession=async launch=>{globalThis.workOpenedCodex=launch.threadId};
@@ -791,9 +799,9 @@ workTest: try {
       });
       globalThis.workApproval=title=>commands.confirmOperation({title,message:'允许执行器写入首页？',detail:'index.html',signal:new AbortController().signal});
       ipcMain.handle('beings:local-files-check',(_event,paths)=>files.available(paths));
-      if (${workResults || attentionDelivery}) ipcMain.handle('beings:local-file-reveal',(_event,reference)=>files.reveal(reference,file=>{globalThis.fixtureRevealedLocalFile=file}));
-      ipcMain.handle('beings:local-file-preview',(_event,reference)=>files.preview(reference));
-      ipcMain.handle('beings:local-file-release',(_event,id)=>files.release(id));
+      if (${workResults || attentionDelivery || deliveryPreview}) ipcMain.handle('beings:local-file-reveal',(_event,reference)=>files.reveal(reference,file=>{globalThis.fixtureRevealedLocalFile=file}));
+      ipcMain.handle('beings:local-file-preview',(event,reference,withHash)=>files.preview(reference,withHash,event.sender));
+      ipcMain.handle('beings:local-file-release',(event,id)=>files.release(id,event.sender));
       ipcMain.handle('beings:clipboard-copy',(_event,text)=>{ globalThis.workCopied=text; });
       await window.loadURL('beings://desktop/');
     });
@@ -821,6 +829,18 @@ workTest: try {
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.reload();
+  if (deliveryDeclarations) {
+    const { runDeliveryDeclarations } = await import('../support/work-delivery-declarations.mjs');
+    await runDeliveryDeclarations({ page, root, projectDirectory, tasks, details });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
+  if (deliveryPreview) {
+    const { runDeliveryPreview } = await import('../support/work-delivery-preview.mjs');
+    await runDeliveryPreview({ app, page, projectDirectory, tasks, details, output });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (workArtifactSource) {
     const { runWorkArtifactSource } = await import('../support/work-artifact-source.mjs');
     await runWorkArtifactSource({ page, root, workspace, projectDirectory, tasks, details });
@@ -5753,7 +5773,7 @@ workTest: try {
   await app.evaluate(()=>globalThis.setWorkTestStatus('agent_deepseek_research','done'));
   assert.equal((await confirmedWork('send-with-files',{task_id:'agent_deepseek_research',message:'附图复测'})).task_id,'agent_deepseek_research');
   await app.evaluate(()=>globalThis.setWorkTestStatus('agent_deepseek_research','running'));
-  assert.equal((await confirmedWork('steer-with-files',{task_id:'agent_deepseek_research',message:'附图补充'})).task_id,'agent_deepseek_research');
+  assert.equal((await confirmedWork('steer-with-files',{task_id:'agent_deepseek_research',expected_turn_id:'agent_deepseek_research:1',message:'附图补充'})).task_id,'agent_deepseek_research');
   await app.evaluate(()=>globalThis.setWorkTestStatus('agent_deepseek_research','done'));
   const attachedRun=await confirmedWork('start-with-files',{executor:'internal',project_id:addedProject.id,message:'附件接口复测'});
   assert(attachedRun.task_id);

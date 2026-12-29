@@ -5,7 +5,12 @@ import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/them
 import { computerUseGuide, delegatedComputerUseGuide } from '../../../shared/chat/computer-use';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
 import { intelligentUIGuide } from '../../shared/intelligent-ui/context';
-import { workCommandHint, workPageHint, workPromptStages } from '../../../shared/work/prompts';
+import {
+  workCommandHint,
+  workPageHint,
+  workPromptStages,
+  workTurnInstructions,
+} from '../../../shared/work/prompts';
 import { submittedWorkSplits } from '../../../shared/work/split';
 import type { WorkStage } from '../../../shared/work/domain';
 import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
@@ -25,7 +30,9 @@ const workPlanningGuide =
 const workDelegation = '派发只写要做什么、交付什么、怎么验收。';
 const workLaunchInstructions = '开工后报告派发回执；未确认时查 run.status，重试沿用原请求。';
 const workResumeInstructions =
-  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id，并传 question_id 和续跑指令 message。操作后用 task.get 读回状态。';
+  '用户明确要求处理阻塞并继续执行时，查 run.list。运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。' +
+  workTurnInstructions +
+  '有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id，并传 question_id 和续跑指令 message。操作后用 task.get 读回状态。';
 const workStageInstructions = {
   backlog: () =>
     '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',

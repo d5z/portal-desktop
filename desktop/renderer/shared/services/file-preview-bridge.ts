@@ -1,4 +1,13 @@
+import { deliveryFileReference, localFileReference } from '../../../shared/files/local';
+import { workResultFileResource } from '../../../shared/work/location';
 import { t } from '../locales/attachments';
+
+export function localPreviewReference(value: unknown, snapshotUrl?: unknown) {
+  if (snapshotUrl !== undefined)
+    return workResultFileResource(snapshotUrl) ? deliveryFileReference(value) : undefined;
+  if (typeof value === 'string' && workResultFileResource(value)) return value;
+  return localFileReference(value);
+}
 
 export function postFilePreview(
   data: Record<string, unknown>,

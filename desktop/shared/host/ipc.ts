@@ -159,6 +159,7 @@ export type DesktopResult<K extends keyof DesktopRequests> = Awaited<
 
 /** Main-to-preload notifications. Each tuple contains only the public payload. */
 export interface DesktopEvents {
+  'beings:local-preview-navigated': [id: string];
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];
   'beings:confirmation-changed': [];

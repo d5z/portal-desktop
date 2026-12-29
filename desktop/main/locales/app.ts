@@ -235,6 +235,10 @@ export const messages = {
     en: 'This file is being written. Refresh the preview in a moment.',
     zh: '文件正在写入，请稍后刷新预览。',
   },
+  previewCapacityExceeded: {
+    en: 'Close a preview in another window and try again.',
+    zh: '请先关闭其他窗口中的一个预览，再试一次。',
+  },
   invalidLocalPath: { en: 'Invalid local path.', zh: '无效的本地文件路径。' },
   chooseAWorkingDirectoryInSettings: {
     en: 'Choose a working directory in Settings or use an absolute path.',

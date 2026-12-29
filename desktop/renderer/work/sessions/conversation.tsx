@@ -75,6 +75,7 @@ export function WorkConversation({
     });
   });
   const attachmentInput = useRef<HTMLInputElement>(null);
+  const pickerTarget = useRef<{ id: string | undefined } | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const followBottom = useRef(true);
   const conversationKey = work.creating ? work.newDraftKey() : selected?.id;
@@ -155,10 +156,11 @@ export function WorkConversation({
   const draft = work.creating ? work.newDraft : selected ? work.drafts[selected.id] || '' : '';
   const draftAttachments = work.runs.draftAttachments;
   const missingReworkFeedback = work.runs.missingReworkFeedback;
-  const addAttachments = (files: FileList) => {
+  const shownTurnId = work.runs.shownTurnId;
+  const addAttachments = (files: FileList, target = { id: shownTurnId }) => {
     if (!files.length || work.sending) return;
     try {
-      work.runs.addDraftAttachments(Array.from(files));
+      work.runs.addDraftAttachments(Array.from(files), target);
     } catch (error) {
       app.toastError(error);
     }
@@ -168,7 +170,14 @@ export function WorkConversation({
     : work.projects.find((item) => item.id === selected?.tasks[0].projectId);
   const steering = latest?.status === 'running';
   const waitingForTurn = steering && work.currentAgent?.capabilities?.steer === false;
-  const syncing = !work.creating && (!!work.syncError || latest?.status === 'unknown');
+  const failed =
+    latest &&
+    !isActiveTaskStatus(latest.status) &&
+    latest.status !== 'done' &&
+    latest.status !== 'unknown';
+  const retryUnavailable = !work.canRetryTurn(latest);
+  const syncing = work.runs.statusUnconfirmed;
+  const needsConfirmation = !work.creating && work.runs.needsTurnConfirmation;
   const archiving =
     !work.creating &&
     !syncing &&
@@ -179,12 +188,14 @@ export function WorkConversation({
   const canSubmit =
     !work.sending &&
     !archiving &&
+    !syncing &&
+    !needsConfirmation &&
     !missingReworkFeedback &&
     (!!draft.trim() || draftAttachments.length > 0) &&
     (!draftAttachments.length || !!work.attachmentMode) &&
     !waitingForTurn &&
     work.ready &&
-    (work.creating ? !!sceneId : !syncing && latest?.status !== 'queued');
+    (work.creating ? !!sceneId : latest?.status !== 'queued');
   return (
     <div className={styles.sessionChat} data-composing={work.creating || undefined}>
       {selected && !work.creating && (
@@ -211,8 +222,13 @@ export function WorkConversation({
                   {t('openParentTask')}
                 </WorkButton>
               )}
-              {(work.syncError || syncing) && (
-                <WorkButton compact variant="secondary" onClick={refreshSession}>
+              {syncing && (
+                <WorkButton
+                  compact
+                  variant="secondary"
+                  disabled={work.refreshingSession}
+                  onClick={refreshSession}
+                >
                   {t('checkAgain')}
                 </WorkButton>
               )}
@@ -406,8 +422,8 @@ export function WorkConversation({
               )}
               {!work.creating && latest && (
                 <span className={styles.sessionState} role="status" aria-label={t('runStatus')}>
-                  <WorkRunStatusIcon status={latest.status} />
-                  {workStatus[latest.status]}
+                  <WorkRunStatusIcon status={syncing ? 'unknown' : latest.status} />
+                  {syncing ? t('statusUnconfirmed') : workStatus[latest.status]}
                 </span>
               )}
               {work.creating && (
@@ -443,7 +459,7 @@ export function WorkConversation({
                   void (
                     work.creating
                       ? work.createTask(sceneId, app.api.prepareWorkSessionDirectory)
-                      : work.send(false, sceneId)
+                      : work.send(false, sceneId, shownTurnId)
                   ).catch(app.toastError);
               }}
             >
@@ -482,7 +498,7 @@ export function WorkConversation({
                 disabled={work.sending}
                 onChange={(value) => {
                   if (work.creating) work.newDraft = value;
-                  else if (selected) work.drafts[selected.id] = value;
+                  else if (selected) work.runs.editDraft(selected.id, value, shownTurnId);
                   work.changed();
                 }}
                 aria-keyshortcuts={shortcutAria(workSendKeys)}
@@ -551,14 +567,20 @@ export function WorkConversation({
                   {work.attachmentMode && (
                     <>
                       <input
+                        key={conversationKey}
                         ref={attachmentInput}
                         aria-label={t('chooseAttachments')}
                         type="file"
                         multiple
                         hidden
                         accept={work.attachmentMode === 'image' ? workImageAccept : undefined}
+                        onClick={() => {
+                          pickerTarget.current = { id: shownTurnId };
+                        }}
                         onChange={(event) => {
-                          if (event.currentTarget.files) addAttachments(event.currentTarget.files);
+                          if (event.currentTarget.files)
+                            addAttachments(event.currentTarget.files, pickerTarget.current);
+                          pickerTarget.current = undefined;
                           event.currentTarget.value = '';
                         }}
                       />
@@ -576,10 +598,7 @@ export function WorkConversation({
                       type="button"
                       label={latest.status === 'queued' ? t('withdrawQueuedRun') : t('stopThisRun')}
                       disabled={
-                        work.sending ||
-                        !!work.awaitingStop ||
-                        !!work.syncError ||
-                        !work.sessionRunTarget
+                        work.sending || !!work.awaitingStop || syncing || !work.sessionRunTarget
                       }
                       onClick={() => {
                         const target = work.sessionRunTarget;
@@ -589,18 +608,17 @@ export function WorkConversation({
                       <WorkIcon name="stop" width="14" height="14" />
                     </IconButton>
                   )}
-                  {latest &&
-                    !isActiveTaskStatus(latest.status) &&
-                    latest.status !== 'done' &&
-                    latest.status !== 'unknown' && (
-                      <button
-                        type="button"
-                        disabled={work.sending || !work.ready || archiving}
-                        onClick={() => void work.retry(latest, sceneId).catch(app.toastError)}
-                      >
-                        {t('retryThisRun')}
-                      </button>
-                    )}
+                  {failed && !retryUnavailable && (
+                    <button
+                      type="button"
+                      disabled={work.sending || !work.ready || syncing || archiving}
+                      onClick={() =>
+                        void work.retry(latest, sceneId, shownTurnId).catch(app.toastError)
+                      }
+                    >
+                      {t('retryThisRun')}
+                    </button>
+                  )}
                   {(!latest ||
                     !isActiveTaskStatus(latest.status) ||
                     (steering && !waitingForTurn)) && (
@@ -638,9 +656,37 @@ export function WorkConversation({
               {t('collectingPreviousDelivery')}
             </p>
           )}
+          {!syncing && needsConfirmation && selected && shownTurnId && (
+            <p role="status" className={styles.hint}>
+              {t('draftTurnChanged')}
+              <WorkButton
+                compact
+                variant="secondary"
+                disabled={work.sending}
+                onClick={() => work.runs.confirmDraftTurn(selected.id, shownTurnId)}
+              >
+                {t('confirmCurrentTurn')}
+              </WorkButton>
+            </p>
+          )}
           {syncing && (
             <p role="status" className={styles.hint}>
               {t('syncingRun')}
+            </p>
+          )}
+          {!syncing && waitingForTurn && retryUnavailable && (
+            <p role="status" className={styles.hint}>
+              {t('reviewAfterThisTurn')}
+            </p>
+          )}
+          {!syncing && failed && retryUnavailable && (
+            <p role="status" className={styles.hint}>
+              {t('retryUnavailable')}
+            </p>
+          )}
+          {!work.creating && latest && !isActiveTaskStatus(latest.status) && canSubmit && (
+            <p role="status" className={styles.hint}>
+              {t('runEndedDraft')}
             </p>
           )}
 

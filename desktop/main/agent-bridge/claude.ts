@@ -21,8 +21,8 @@ import { ClaudeHistory } from './claude-history';
 import { unresolvedToolDenial } from './denial';
 import type { CLICommand, ManagedCLI } from './managed-cli';
 import { requireExternalExecution } from './permissions';
-import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentFile } from './types';
+import { AgentError, agentTaskId, checkedReplayTurn } from './protocol';
+import type { AgentAdapter, AgentFile, AgentTurnTarget } from './types';
 
 type Session = {
   turns: NonNullable<SubagentTaskDetail['turns']>;
@@ -348,9 +348,9 @@ export class ClaudeAdapter implements AgentAdapter {
     return id;
   }
 
-  async send(id: string, message: string, replayTurnId?: string, files?: AgentFile[]) {
+  async send(id: string, message: string, target?: AgentTurnTarget, files?: AgentFile[]) {
     if (id.startsWith('history_')) throw new AgentError(t('historyOnly'), 409);
-    return this.submit(id, message, { replayTurnId, uploads: files });
+    return this.submit(id, message, { target, uploads: files });
   }
 
   private async submit(
@@ -358,7 +358,7 @@ export class ClaudeAdapter implements AgentAdapter {
     message: string,
     input: {
       directory?: string;
-      replayTurnId?: string;
+      target?: AgentTurnTarget;
       onCreated?: (id: string) => Promise<void>;
       uploads?: AgentFile[];
     },
@@ -371,10 +371,10 @@ export class ClaudeAdapter implements AgentAdapter {
     this.active.set(id, active);
     let discardFiles: (() => Promise<void>) | undefined;
     try {
-      const { directory, replayTurnId, onCreated, uploads } = input;
+      const { directory, onCreated, uploads } = input;
       const session: Session = directory ? { turns: [] } : await this.load(id);
       const last = session.turns.at(-1)?.task;
-      if (replayTurnId && last?.id !== replayTurnId) throw new AgentError(t('runChanged'), 409);
+      const replayTurnId = checkedReplayTurn(input.target, last?.id);
       const { command } = await this.cli.lookup();
       if (!command) throw new AgentError(t('cliMissing'), 503);
       const workdir = directory ?? last!.workdir!;

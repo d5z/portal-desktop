@@ -46,6 +46,183 @@ function setup() {
   return work;
 }
 
+function runningDetail(task: SceneTask) {
+  return Response.json({
+    taskId: task.id,
+    steps: [],
+    turns: [{ task: { ...task, id: task.latestTurnId }, steps: [] }],
+  });
+}
+
+function runningSession(task: SceneTask = { ...session, status: 'running' }) {
+  const work = setup();
+  work.selectedId = task.id;
+  work.snapshot = task.executor
+    ? snapshot([task])
+    : { endpoint: 'first', tasks: [task], subagentReady: true };
+  work.drafts[task.id] = 'Keep this draft';
+  const writes: string[] = [];
+  const read = vi.fn(async (url: string) => {
+    if (url.endsWith('/tasks')) return Response.json(work.snapshot);
+    const taskId = url.split('/').at(-1);
+    const row = work.snapshot?.tasks.find((entry) => entry.id === taskId);
+    return row?.executor ? runningDetail(row) : Response.json({ taskId, steps: [] });
+  });
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (init.method === 'GET') return read(url);
+    writes.push(url);
+    return Response.json({ task_id: task.id });
+  });
+  return { work, task, read, writes };
+}
+
+it('keeps the draft unsent through a timed-out query and both phases of Check again', async () => {
+  const { work, task, read, writes } = runningSession();
+  read.mockRejectedValueOnce(new Error('query timed out'));
+  await work.refresh();
+  expect(work.syncError).toContain('timed out');
+
+  let finishList!: (response: Response) => void;
+  let finishDetail!: (response: Response) => void;
+  read
+    .mockImplementationOnce(() => new Promise((resolve) => (finishList = resolve)))
+    .mockImplementationOnce(() => new Promise((resolve) => (finishDetail = resolve)));
+  const checking = work.refresh({ session: true });
+  const beforeList = work.send();
+  expect(writes).toEqual([]);
+  await beforeList;
+  work.drafts[task.id] += ' edited';
+  finishList(Response.json(snapshot([task])));
+  await vi.waitFor(() => expect(finishDetail).toBeDefined());
+  const beforeDetail = work.send();
+  expect(writes).toEqual([]);
+  await beforeDetail;
+  finishDetail(runningDetail(task));
+  await checking;
+  expect(work.drafts[task.id]).toBe('Keep this draft edited');
+  expect(writes).toEqual([]);
+  await work.send();
+  expect(writes).toEqual(['beings://desktop/api/subagent/tasks/agent_codex_one/steer']);
+  expect(work.drafts[task.id]).toBe('');
+});
+
+it.each(['list', 'detail'])(
+  'blocks steering after a failed %s recheck despite a late poll',
+  async (phase) => {
+    const { work, task, read, writes } = runningSession();
+    let late!: (response: Response) => void;
+    read.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    const poll = work.refresh();
+    if (phase === 'detail') read.mockResolvedValueOnce(Response.json(snapshot([task])));
+    read.mockRejectedValueOnce(new Error('query timed out'));
+    await expect(work.refresh({ session: true })).rejects.toThrow('timed out');
+    late(Response.json(snapshot([task])));
+    await poll;
+    await work.send();
+    expect(writes).toEqual([]);
+    expect(work.drafts[task.id]).toBe('Keep this draft');
+    expect(work.syncError).toContain('timed out');
+  },
+);
+
+it('stays read-only if Retry restores the list but the session still times out', async () => {
+  const { work, task, read, writes } = runningSession();
+  read.mockRejectedValueOnce(new Error('list timed out'));
+  await work.refresh();
+  read
+    .mockResolvedValueOnce(Response.json(snapshot([task])))
+    .mockRejectedValueOnce(new Error('detail timed out'));
+  await work.refresh({ revalidateNative: true });
+  await work.send();
+  expect(writes).toEqual([]);
+  expect(work.drafts[task.id]).toBe('Keep this draft');
+});
+
+it('does not restore an old run after a newer run in the same session was confirmed', async () => {
+  const { work, task, read, writes } = runningSession({
+    id: 'sub_first',
+    sceneId: 'room',
+    status: 'running',
+    createdAt: 1,
+  });
+  const previous = Response.json(work.snapshot);
+  let late!: (response: Response) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+  const poll = work.refresh();
+  const next = { ...task, id: 'sub_next', parentTaskId: task.id, createdAt: 2 };
+  read.mockResolvedValueOnce(
+    Response.json({
+      ...work.snapshot,
+      tasks: [{ ...task, status: 'done' }, next],
+    }),
+  );
+  await work.refresh({ session: true });
+  late(previous);
+  await poll;
+  expect(writes).toEqual([]);
+  expect(work.drafts[task.id]).toBe('Keep this draft');
+  await work.send();
+  expect(writes).toEqual([]);
+  expect(work.runs.needsTurnConfirmation).toBe(true);
+  work.runs.confirmDraftTurn(task.id, task.id);
+  await work.send();
+  expect(writes).toEqual([]);
+  work.runs.confirmDraftTurn(task.id, next.id);
+  expect(writes).toEqual([]);
+  await work.send();
+  expect(writes).toEqual(['beings://desktop/api/subagent/tasks/sub_next/steer']);
+});
+
+it('does not send a draft to another session when a previous detail resolves late', async () => {
+  const { work, task, read, writes } = runningSession();
+  const other = {
+    ...task,
+    id: 'agent_codex_two',
+    nativeId: 'two',
+    latestTurnId: 'agent_codex_two:latest',
+  };
+  work.snapshot = snapshot([task, other]);
+  let finish!: (response: Response) => void;
+  read
+    .mockResolvedValueOnce(Response.json(work.snapshot))
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+  const checking = work.refresh({ session: true });
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  work.select(other.id);
+  work.drafts[other.id] = 'For two';
+  finish(detail('stale'));
+  await checking;
+  expect(work.selected?.id).toBe(other.id);
+  expect(work.details.map((row) => row.taskId)).toEqual([other.id]);
+  expect(writes).toEqual([]);
+  await work.send();
+  expect(writes).toEqual(['beings://desktop/api/subagent/tasks/agent_codex_two/steer']);
+  expect(work.drafts[task.id]).toBe('Keep this draft');
+});
+
+it.each(['unknown', 'queued'] as const)('does not submit after a %s response', async (status) => {
+  const { work, task, read, writes } = runningSession();
+  read.mockResolvedValueOnce(Response.json(snapshot([{ ...task, status }])));
+  await work.refresh({ session: true });
+  await work.send();
+  expect(writes).toEqual([]);
+  expect(work.drafts[task.id]).toBe('Keep this draft');
+});
+
+it('keeps a running session read-only when the executor cannot steer', async () => {
+  const { work, task, read, writes } = runningSession();
+  read.mockResolvedValueOnce(
+    Response.json({
+      ...snapshot([task]),
+      agents: [{ id: 'codex', name: 'Codex', available: true, capabilities: { steer: false } }],
+    }),
+  );
+  await work.refresh({ session: true });
+  await work.send();
+  expect(writes).toEqual([]);
+  expect(work.drafts[task.id]).toBe('Keep this draft');
+});
+
 it('keeps the visible transcript while reopening a native session whose summary did not change', async () => {
   const work = setup();
   const reads = vi

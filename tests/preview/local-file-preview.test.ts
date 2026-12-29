@@ -7,9 +7,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { workResultFileResource } from '../../desktop/shared/work/location';
 import { localFileReference } from '../../desktop/shared/files/local';
+import { deliveryManifest } from '../../desktop/main/work/delivery-manifest';
 import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
 import { LocalFileLink } from '../../desktop/renderer/shared/components/local-file-link';
+import { localPreviewReference } from '../../desktop/renderer/shared/services/file-preview-bridge';
 import { Markdown } from '../../desktop/renderer/shared/components/markdown';
 import { stripClientMessageContext } from '../../desktop/renderer/chat/services/local-file-context';
 
@@ -76,6 +78,49 @@ describe('local file references', () => {
     expect(html).toContain('unlisted');
     expect(html).toContain('missing.csv');
   });
+  it('only activates checksum links belonging to a Work manifest', () => {
+    const content = '[校验](SHA256SUMS) `SHA256SUMS` [另一个](MD5SUMS)';
+    const render = (fileLinks?: Map<string, string>) => renderToStaticMarkup(
+      createElement(LocalFileAction.Provider, { value: vi.fn() },
+        createElement(Markdown, { content, fileLinks })),
+    );
+    expect(render()).not.toMatch(/<button|data-local-file/);
+    const url = 'beings://desktop/api/work/results/report/files/1';
+    expect(localPreviewReference('SHA256SUMS')).toBeUndefined();
+    expect(localPreviewReference('SHA256SUMS', 'https://example.com/')).toBeUndefined();
+    expect(localPreviewReference('SHA256SUMS', url)).toBe('SHA256SUMS');
+    const html = render(new Map([['SHA256SUMS', url]]));
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).not.toContain('另一个</button>');
+  });
+  it('keeps Markdown escapes independent of an adjacent Windows link', () => {
+    const summary = String.raw`本轮交付：[报告](report\(x\).md)、[附件](C:\out\file.txt)`;
+    expect(deliveryManifest(summary).references).toEqual(['report(x).md', String.raw`C:\out\file.txt`]);
+  });
+  it.each([
+    [String.raw`[目标](docs/report\(rev\).md)、[附件](C:\out\file.txt)`, 'docs/report(rev).md'],
+    [String.raw`[目标](docs/report\(.md)、[附件](C:\out\file.txt)`, 'docs/report(.md'],
+    [String.raw`[目标](<C:\交付 空间\out\.hidden\(rev)\报告 100%.txt> "打开")`, 'C:/交付 空间/out/.hidden/(rev)/报告 100%.txt'],
+    [String.raw`[目标](C:\资料\out\(rev)\中文%20报告%2520.txt)`, 'C:/资料/out/(rev)/中文 报告%20.txt'],
+    [String.raw`[目标](out\.hidden\_报告.txt)`, 'out/.hidden/_报告.txt'],
+    [String.raw`[目标](out\.hidden/report.txt)`, 'out/.hidden/report.txt'],
+    [String.raw`[目标](<C:/Task/out\_rev/report.txt>)`, 'C:/Task/out/_rev/report.txt'],
+    [String.raw`[目标](<file:///C:/Task/out\_rev/report.txt>)`, 'C:/Task/out/_rev/report.txt'],
+    [String.raw`[目标](<file:///tmp/out\_rev/report.txt>)`, '/tmp/out/_rev/report.txt'],
+    [String.raw`[目标](out\_rev/report.txt)`, 'out/_rev/report.txt'],
+    ['[目标][ref]\n\n[ref]: <C:/Task/out\\_rev/report.txt>', 'C:/Task/out/_rev/report.txt'],
+    ['[目标][ref]\n\n[ref]: <C:\\资料\\out\\.hidden\\报告 100%.txt>', 'C:/资料/out/.hidden/报告 100%.txt'],
+    [String.raw`[目标](docs/report\(rev\).md)`, 'docs/report(rev).md'],
+    [String.raw`[目标](C:/Task/report\(rev\).md)`, 'C:/Task/report(rev).md'],
+    [String.raw`[目标](file:///C:/Task/report\(rev\).md)`, 'C:/Task/report(rev).md'],
+    [String.raw`[目标](file:///tmp/report\(rev\).md)`, '/tmp/report(rev).md'],
+  ])('activates the exact snapshot for %s', (content, key) => {
+    const url = 'beings://desktop/api/work/results/report/files/0';
+    const render = (path: string) => renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: vi.fn() },
+      createElement(Markdown, { content, fileLinks: new Map([[path, url]]) })));
+    expect(render(key)).toContain('class="chat-local-file-link">目标</button>');
+    expect(render(key.replace(/\/(?=[.(_])/g, '').replace(/report\((?:rev\))?/, 'report'))).not.toContain('<button');
+  });
   it('keeps paths inert until the host confirms availability, preserving ordinary web links', () => {
     const markdown = createElement(Markdown, { chat: true, content: '[预览](</tmp/页面 demo.html>) 和 `/tmp/report.md` [网络](https://example.com/a.html)' });
     const html = renderToStaticMarkup(createElement(LocalFileAction.Provider, { value: () => {} }, markdown));
@@ -94,6 +139,18 @@ describe('local file references', () => {
 });
 
 describe('local preview capabilities', () => {
+  it('previews and reveals a Work checksum as text without guessing extensionless chat files', async () => {
+    const { workspace, previews } = await fixture();
+    const file = path.join(workspace, 'SHA256SUMS');
+    const text = 'a'.repeat(64) + '  report.md\n';
+    await writeFile(file, text);
+    expect(localFileReference(file)).toBeUndefined();
+    expect(await previews.available([file, path.join(workspace, 'README')])).toEqual([true, 'invalid-path']);
+    expect(await previews.preview(file)).toMatchObject({ text, name: 'SHA256SUMS' });
+    const showItem = vi.fn();
+    expect(await previews.reveal(file, showItem)).toEqual({ ok: true });
+    expect(showItem).toHaveBeenCalledWith(await realpath(file));
+  });
   it('previews a Rust delivery as plain text', async () => {
     const { workspace, previews } = await fixture();
     const text = 'fn main() { println!("<code>"); }';

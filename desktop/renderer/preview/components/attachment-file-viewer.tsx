@@ -9,12 +9,14 @@ import {
   LocalFileAction,
   LocalFileDirectory,
   LocalFilePreviewOpen,
+  type SnapshotForSource,
 } from '../../shared/components/local-file-context';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workResultFileResource } from '../../../shared/work/location';
-import { localFileReference } from '../../../shared/files/local';
+import { deliveryFileReference } from '../../../shared/files/local';
+import { localPreviewReference } from '../../shared/services/file-preview-bridge';
 import {
   checkLocalFiles,
   localFileUnavailableMessage,
@@ -29,9 +31,16 @@ import { useEffect, useState, useCallback, useRef, type RefObject, type ReactNod
 import { PptxPreview } from './pptx-preview';
 import { AttachmentDownload } from '../../shared/components/attachment-download';
 import { Markdown } from '../../shared/components/markdown';
+import { deliveryLinkKey } from '../../shared/components/markdown/links';
 import { localArchiveText } from '../lib/local-archive';
 import { validFilePreview } from '../lib/file-preview-data';
 import { TextFile, FileImage } from './file-preview-content';
+type LocalTarget = {
+  reference: string;
+  snapshotUrl?: string;
+  snapshotForSource?: SnapshotForSource;
+  openerPort?: MessagePort;
+};
 type FileView = {
   id: string;
   name: string;
@@ -39,6 +48,8 @@ type FileView = {
   blob?: Blob;
   text?: string;
   links?: ReadonlyMap<string, string>;
+  snapshotForSource?: SnapshotForSource;
+  sha256?: string;
   segments?: { label: string; text: string }[];
   endpoint: string;
   path?: string;
@@ -48,48 +59,95 @@ type FileView = {
 export function AttachmentFileViewer({
   frame = noChatFrame,
   workRequest,
+  isLegacyAcceptedFile,
   children,
   scope,
 }: {
-  workRequest?: (resource: string) => Promise<{ path: string; links?: [string, string][] }>;
+  workRequest?: (resource: string) => Promise<{
+    path: string;
+    links?: [string, string][];
+    acceptedSha256?: string;
+  }>;
+  isLegacyAcceptedFile?: (url: string) => boolean;
   frame?: RefObject<HTMLIFrameElement | null>;
   children?: ReactNode;
   scope?: string;
 }) {
   const host = useContext(ChatHostContext);
   const [file, setFile] = useState<FileView | null>(null);
-  const [localReference, setLocalReference] = useState<string | null>(null),
+  const [local, setLocal] = useState<LocalTarget>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [source, setSource] = useState(false);
-  const [localOpenerPort, setLocalOpenerPort] = useState<MessagePort>();
+  const localReference = local?.reference;
+  const localOpenerPort = local?.openerPort;
+  const [acceptance, setAcceptance] = useState<{ sha256?: string; snapshotUrl?: string }>();
+  const snapshotUrl = acceptance?.snapshotUrl;
   const [revealError, setRevealError] = useState('');
   const [revealPath, setRevealPath] = useState<string>();
   const sequence = useRef(0);
+  const localId = useRef<string | undefined>(undefined);
+  const [navigated, setNavigated] = useState(false);
+  useEffect(
+    () =>
+      window.beings.onLocalPreviewNavigated?.((id) => {
+        if (id === localId.current) setNavigated(true);
+      }),
+    [],
+  );
   const localOpener = useRef<HTMLElement | null>(null);
+  const cancelPreview = useCallback(() => {
+    sequence.current++;
+    if (localId.current) void window.beings.releaseLocalFilePreview?.(localId.current);
+    localId.current = undefined;
+  }, []);
   const loadLocal = useCallback(
-    async (reference: string, openerPort?: MessagePort) => {
-      const ticket = ++sequence.current;
+    async (target: LocalTarget) => {
+      const { reference, snapshotUrl, snapshotForSource } = target;
+      cancelPreview();
+      const ticket = sequence.current;
       setRevealError('');
       setRevealPath(undefined);
-      setLocalOpenerPort(openerPort);
-      setLocalReference(reference);
+      setLocal(target);
+      setAcceptance(undefined);
+      setNavigated(false);
       setFile(null);
       setError('');
       setBusy(true);
       setSource(false);
-      const resource = workResultFileResource(reference);
+      const resource = workResultFileResource(snapshotUrl || reference);
       let path = reference;
       let links: FileView['links'];
+      let siblingSnapshot: SnapshotForSource | undefined;
+      let acceptedSha256: string | undefined;
+      const readDelivery = async (resource: string, originalUrl?: string) => {
+        if (!workRequest) throw new Error(t('localPreviewUnavailable'));
+        const result = await workRequest(resource);
+        // An original keeps live links. Only siblings in this delivery have snapshots.
+        if (originalUrl && result.links) {
+          const siblings = new Map(result.links);
+          siblingSnapshot = (source) => siblings.get(deliveryLinkKey(source));
+        }
+        // Without a digest, only the accepted delivery in the ledger can identify a snapshot.
+        if (
+          ticket === sequence.current &&
+          (result.acceptedSha256 || isLegacyAcceptedFile?.(originalUrl || reference))
+        )
+          setAcceptance({ sha256: result.acceptedSha256, snapshotUrl: originalUrl });
+        return result;
+      };
       if (resource) {
         try {
-          if (!workRequest) throw new Error(t('localPreviewUnavailable'));
-          const result = await workRequest(resource);
+          const result = await readDelivery(resource, snapshotUrl);
           if (ticket !== sequence.current) return;
-          const archived = localFileReference(result.path);
-          if (!archived) throw new Error(t('fileMissingUnreadableOrUnsupported'));
-          path = archived;
-          links = new Map(result.links);
+          acceptedSha256 = result.acceptedSha256;
+          // Keep project-relative links and HTML assets rooted at the original.
+          if (!snapshotUrl) {
+            const archived = deliveryFileReference(result.path);
+            if (!archived) throw new Error(t('fileMissingUnreadableOrUnsupported'));
+            path = archived;
+            links = new Map(result.links);
+          }
         } catch (error) {
           if (ticket !== sequence.current) return;
           setBusy(false);
@@ -123,16 +181,36 @@ export function AttachmentFileViewer({
       }
       try {
         if (!window.beings.previewLocalFile) throw new Error(t('localPreviewUnavailable'));
-        const result = await window.beings.previewLocalFile(path);
+        const result = await window.beings.previewLocalFile(
+          path,
+          !!(snapshotForSource || acceptedSha256),
+        );
         if (ticket !== sequence.current) {
           void window.beings.releaseLocalFilePreview?.(result.id);
           return;
+        }
+        // Own the ID even while the alias's delivery metadata is in flight.
+        localId.current = result.id;
+        if (!snapshotUrl && acceptedSha256 && result.sha256 !== acceptedSha256) {
+          cancelPreview();
+          setError(t(result.sha256 ? 'snapshotMismatch' : 'snapshotUnverified'));
+          setBusy(false);
+          return;
+        }
+        // A card selects a delivery even after a rename or symlink replacement.
+        // Only an unbound alias follows the resolved path on every read.
+        const resolved = resource ? undefined : snapshotForSource?.(result.path);
+        const delivery = workResultFileResource(resolved);
+        if (delivery) {
+          await readDelivery(delivery, resolved);
+          if (ticket !== sequence.current) return;
         }
         const { bytes, extension, ...metadata } = result;
         const archive = extension === 'docx' || extension === 'zip';
         setFile({
           ...metadata,
           links,
+          snapshotForSource: siblingSnapshot,
           extension,
           endpoint: '',
           text: bytes && archive ? localArchiveText(bytes, extension) : result.text,
@@ -143,48 +221,33 @@ export function AttachmentFileViewer({
         });
         homeRecentFiles.recordLocal(result);
       } catch {
-        if (ticket === sequence.current) setError(t('fileMissingUnreadableOrUnsupported'));
-      } finally {
-        if (ticket === sequence.current) setBusy(false);
+        if (ticket !== sequence.current) return;
+        cancelPreview();
+        setError(t('fileMissingUnreadableOrUnsupported'));
       }
+      setBusy(false);
     },
-    [frame, workRequest],
+    [cancelPreview, frame, workRequest, isLegacyAcceptedFile],
   );
   const openLocal = useCallback(
-    (path: string) => {
+    (reference: string, snapshotUrl?: string, snapshotForSource?: SnapshotForSource) => {
       localOpener.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      void loadLocal(path);
+      void loadLocal({ reference, snapshotUrl, snapshotForSource });
     },
     [loadLocal],
   );
-  useEffect(() => {
-    sequence.current++;
-    setFile(null);
-    setLocalReference(null);
-    setBusy(false);
-    setError('');
-  }, [scope]);
-  useEffect(
-    () => () => {
-      sequence.current++;
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!file?.path) return;
-    const id = file.id;
-    return () => {
-      void window.beings.releaseLocalFilePreview?.(id);
-    };
-  }, [file?.id, file?.path]);
   const close = useCallback(() => {
-    sequence.current++;
+    cancelPreview();
     setFile(null);
-    setLocalReference(null);
+    setLocal(undefined);
     setBusy(false);
     setError('');
-  }, []);
+  }, [cancelPreview]);
+  useEffect(() => {
+    close();
+    return cancelPreview;
+  }, [scope, close, cancelPreview]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       const target = frame.current,
@@ -225,15 +288,18 @@ export function AttachmentFileViewer({
         return;
       }
       if (data.type === 'beings:local-file-preview') {
-        const path = workResultFileResource(data.path) ? data.path : localFileReference(data.path);
-        if (path) {
-          void loadLocal(path, event.ports[0]);
-        }
+        const path = localPreviewReference(data.path, data.snapshotUrl);
+        if (!path) return;
+        void loadLocal({
+          reference: path,
+          snapshotUrl: data.snapshotUrl,
+          openerPort: event.ports[0],
+        });
         return;
       }
       if (!validFilePreview(data)) return;
-      sequence.current++;
-      setLocalReference(null);
+      cancelPreview();
+      setLocal(undefined);
       setBusy(false);
       setError('');
       setSource(false);
@@ -258,7 +324,7 @@ export function AttachmentFileViewer({
       unsubscribe?.();
       window.removeEventListener('message', receive);
     };
-  }, [frame, host, loadLocal]);
+  }, [cancelPreview, frame, host, loadLocal]);
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const target = frame.current;
@@ -272,6 +338,13 @@ export function AttachmentFileViewer({
   const name =
     file?.name || (resultFile ? t('workResultFile') : localPath?.split(/[\\/]/).pop()) || '';
   const html = !!file && ['html', 'htm'].includes(file.extension);
+  const openChild = (reference: string) =>
+    void loadLocal({
+      reference,
+      snapshotUrl: file?.snapshotForSource?.(reference),
+      snapshotForSource: file?.snapshotForSource,
+      openerPort: localOpenerPort,
+    });
   const reveal = async () => {
     if (!revealPath) return;
     const ticket = sequence.current;
@@ -299,7 +372,11 @@ export function AttachmentFileViewer({
                   <FilePreviewModes
                     extension={file.extension}
                     source={source}
-                    onChange={setSource}
+                    onChange={(next) => {
+                      // Switching back from the pinned source mounts a fresh main frame.
+                      if (source && !next) setNavigated(false);
+                      setSource(next);
+                    }}
                   />
                 )}
                 {localReference && (
@@ -307,7 +384,7 @@ export function AttachmentFileViewer({
                     className="file-preview-icon"
                     label={commonText('refresh')}
                     disabled={busy}
-                    onClick={() => void loadLocal(localReference, localOpenerPort)}
+                    onClick={() => void loadLocal(local)}
                   >
                     <Icon
                       name="refresh-library"
@@ -356,6 +433,34 @@ export function AttachmentFileViewer({
                 </AttachmentDownload>
               </div>
             )}
+            {local && acceptance && (file || snapshotUrl) && !busy && (source || !navigated) && (
+              <div className="client-file-actions file-preview-notice" role="status">
+                {snapshotUrl ? (
+                  <>
+                    <span>
+                      {!acceptance.sha256 || !file?.sha256
+                        ? t('originalUnverified')
+                        : t(
+                            file.sha256 === acceptance.sha256
+                              ? 'originalMatches'
+                              : 'originalChanged',
+                          )}
+                    </span>
+                    <button
+                      className="chat-local-file-link"
+                      type="button"
+                      onClick={() =>
+                        void loadLocal({ reference: snapshotUrl, openerPort: localOpenerPort })
+                      }
+                    >
+                      {t('viewAcceptedSnapshot')}
+                    </button>
+                  </>
+                ) : (
+                  t(acceptance.sha256 ? 'acceptedSnapshot' : 'snapshotUnverified')
+                )}
+              </div>
+            )}
             {localReference && file?.extension === 'docx' && (
               <div className="client-file-actions">
                 {t('contentPreviewOriginalFormattingMayDiffer')}
@@ -396,7 +501,7 @@ export function AttachmentFileViewer({
                     localReference
                       ? {
                           label: t('retry'),
-                          run: () => void loadLocal(localReference, localOpenerPort),
+                          run: () => void loadLocal(local),
                         }
                       : undefined
                   }
@@ -431,11 +536,7 @@ export function AttachmentFileViewer({
                     ))
                   ) : (
                     <LocalFileDirectory.Provider value={file.path?.replace(/[^\\/]+$/, '')}>
-                      <LocalFileAction.Provider
-                        value={
-                          file.path ? (path) => void loadLocal(path, localOpenerPort) : openLocal
-                        }
-                      >
+                      <LocalFileAction.Provider value={file.path ? openChild : openLocal}>
                         <TextFile
                           fileLinks={file.links}
                           source={source}

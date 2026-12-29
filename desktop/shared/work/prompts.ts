@@ -20,6 +20,8 @@ export const workCommandHint = [
   '授权才开工或续发。request_id 唯一，重试不变。超时查 task.create-status、run.status、run.request-status。',
 ].join('\n');
 export const workPageHint = '用户和你正并排查看事项。';
+export const workTurnInstructions =
+  '外部会话用 run.list 核对所选记录，独立会话用 task_id 查 run.history，将 run_id 填入 task_id，完整 turn_id 填入 run.steer 的 expected_turn_id 或 run.retry 的 input_turn_id。缺少轮次、轮次变化或执行器不支持时停止提交，请用户核对，不自动改投或改用 run.send。';
 export const workDispatchReply =
   '收到各项启动回执后立即结束本轮，回复派发状态和可点击的任务标题。派发轮只确认启动。queued 表示等待空位，会自动启动，无需重新派发。任务在后台执行。默认由 Portal 完成回调唤醒 SBS，由 Being 查回结果并在原对话汇总交付。notifyBeing 为 false 的任务不发送完成通知，勿承诺主动汇报。';
 

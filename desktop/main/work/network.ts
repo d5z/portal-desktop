@@ -11,6 +11,8 @@ import {
   workReviewing,
   workAttentionItems,
   workPlanVersionHeader,
+  workPreparationIdHeader,
+  workTurnIdHeader,
   workReviewExecution,
   type WorkChatSource,
   type WorkResult,
@@ -37,7 +39,7 @@ import {
   pendingTurn,
   recordContinuation,
   withContinuation,
-  continuationOutput,
+  planContinuationOutput,
   continuationVersions,
 } from './runs/continuation';
 import { itemRequest } from './routes/items';
@@ -305,21 +307,23 @@ export class WorkNetwork {
         headers: {
           ...headers,
           'Access-Control-Allow-Methods': 'POST',
-          'Access-Control-Allow-Headers': `Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}`,
+          'Access-Control-Allow-Headers': `Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}, ${workTurnIdHeader}, ${workPreparationIdHeader}`,
         },
       });
-    const endpoint = ctx.current().endpoint;
-    if (!endpoint || request.headers.get('X-Being-Endpoint') !== endpoint)
+    const url = new URL(request.url);
+    const resource = url.hostname + url.pathname;
+    // A departed Being can only return its own unconsumed Codex writer.
+    const release = resource === 'codex/thread/unsubscribe';
+    const endpoint = request.headers.get('X-Being-Endpoint');
+    if (!endpoint || (!release && endpoint !== ctx.current().endpoint))
       return new Response(null, { status: 409, headers });
     if (request.method !== 'POST') return new Response(null, { status: 405, headers });
-    if (this.workspacePaused)
+    if (this.workspacePaused && !release)
       return Response.json({ error: t('workspaceBusy') }, { status: 409, headers });
     this.mutations++;
     try {
-      const url = new URL(request.url);
       const sceneId = request.headers.get('X-Work-Scene');
       const adapter = this.bridge!.adapter(url.hostname);
-      const resource = url.hostname + url.pathname;
       if (
         resource === 'codex/thread/start' ||
         resource === 'deepseek/api/workspace/create' ||
@@ -347,8 +351,10 @@ export class WorkNetwork {
             throw new AgentError(t('defaultFolderNotProject'), 403);
         }
       }
-      if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+      if (!release && ctx.current().endpoint !== endpoint)
+        throw new AgentError(t('beingChanged'), 409);
       const response = await adapter.native!(request, {
+        checkRequest: () => ctx.checkRequest(endpoint, request.signal),
         created: async (nativeId) => {
           await ctx.items.rememberNative(endpoint, agentTaskId(adapter.id, nativeId));
         },
@@ -359,7 +365,8 @@ export class WorkNetwork {
             const versions: RunVersions = request.headers.has(workPlanVersionHeader)
               ? continuationVersions(owner, goal, request)
               : {};
-            versions.deliveryDirectory = await continuationOutput(ctx, endpoint, owner, root);
+            const output = await planContinuationOutput(ctx, endpoint, owner, root);
+            versions.deliveryDirectory = await output?.create();
             ctx.checkRequest(endpoint, request.signal);
             const submittedAt = Date.now();
             const { response, receipt } = await submit(versions.deliveryDirectory);

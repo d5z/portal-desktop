@@ -870,7 +870,7 @@ review: try {
     const endpoint = 'https://fixture.test/being';
     const key = endpoint + ':' + homeTask.id;
     // A restart loses the live owner while the persisted dispatch still says "starting".
-    if (state === 'starting') work.state.startingItems.set(key, 'check-launch');
+    if (state === 'starting') work.state.startingItems.set(key, { id: 'check-launch', answersLocked: true });
     else work.state.startingItems.delete(key);
     await work.state.items.update(endpoint, data => {
       const item=data.items.find(row=>row.id===homeTask.id);

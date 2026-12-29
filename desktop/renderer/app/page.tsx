@@ -233,6 +233,7 @@ export function App({ model }: { model: AppModel }) {
           <CodeClipboard.Provider value={app.api.copyText}>
             <AttachmentFileViewer
               workRequest={app.work.workRequest}
+              isLegacyAcceptedFile={app.work.results.isLegacyAcceptedFile}
               scope={`${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.view === 'work'}`}
             >
               <DshPluginSurfaces />

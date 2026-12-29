@@ -13,6 +13,7 @@ import { Dialog } from '../../shared/components/dialog';
 import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkIcon } from '../../shared/icons/work-icon';
+import type { WorkModel } from '../models/work';
 import type { AppModel } from '../../app/models/app';
 import styles from '../../shared/components/permissions.module.scss';
 
@@ -105,8 +106,19 @@ function Decision({
   app: AppModel;
   request: WorkBlocker;
   close: () => void;
-  submission?: { retry?: () => Promise<void> };
+  submission?: WorkModel['submissionIssue'];
 }) {
+  const retryUnavailable =
+    !submission &&
+    !request.checkOnly &&
+    !request.launchId &&
+    !request.rule &&
+    !!request.taskId &&
+    !app.work.canRetryTurn(
+      app.work.snapshot?.tasks.find((task) => task.id === request.taskId),
+      request.executor,
+    );
+  const retryBlocked = retryUnavailable || (submission?.canRetry && !submission.canRetry());
   const [choice, choose] = useState<'retry' | 'abandon' | undefined>(
     request.needsInput ? 'retry' : undefined,
   );
@@ -119,7 +131,7 @@ function Decision({
     title.current?.focus({ preventScroll: true });
   }, []);
   async function answer(action: 'retry' | 'abandon' | 'ignore' | 'discuss') {
-    if (busy) return;
+    if (busy || (action === 'retry' && retryBlocked)) return;
     setBusy(true);
     setError('');
     try {
@@ -247,7 +259,7 @@ function Decision({
             onValueChange={(value) => choose(value as 'retry' | 'abandon')}
           >
             <h3 id="work-decision-heading">{t('howWouldYouLikeToProceed')}</h3>
-            <RadioGroup.Item value="retry">
+            <RadioGroup.Item value="retry" disabled={retryBlocked}>
               <span className={styles.decisionMark}>
                 <RadioGroup.Indicator />
               </span>
@@ -278,6 +290,9 @@ function Decision({
             />
           </label>
         )}
+        {retryBlocked && !busy && (
+          <p role="status">{t(retryUnavailable ? 'retryUnavailable' : 'retryNeedsCheck')}</p>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -288,6 +303,18 @@ function Decision({
         <button className={styles.manage} disabled={busy} onClick={() => void answer('ignore')}>
           {t('ignore')}
         </button>
+        {submission && retryBlocked && app.work.runs.statusUnconfirmed && (
+          <button
+            type="button"
+            disabled={busy || app.work.refreshingSession}
+            onClick={() => {
+              setError('');
+              void app.work.refresh({ session: true }).catch((e) => setError(e.message));
+            }}
+          >
+            {t('checkAgain')}
+          </button>
+        )}
         {request.itemId && !submission && (
           <button disabled={busy} onClick={close}>
             {t('decideLater')}
@@ -313,7 +340,11 @@ function Decision({
         ) : (
           <button
             className="primary"
-            disabled={!choice || busy || (choice === 'retry' && request.needsInput && !note.trim())}
+            disabled={
+              !choice ||
+              busy ||
+              (choice === 'retry' && (retryBlocked || (request.needsInput && !note.trim())))
+            }
             onClick={() => choice && void answer(choice)}
           >
             {request.needsInput && choice === 'retry' ? t('provideDetailsAndContinue') : t('ok')}

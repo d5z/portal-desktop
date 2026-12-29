@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom';
 import { marked } from 'marked';
 import {
   workAwaitingContinuation,
+  workDirectoryKey,
   workLatestDelivery,
   workReviewExecution,
   workReviewing,
@@ -27,6 +28,7 @@ import {
   type WorkResult,
 } from '../../../shared/work/domain';
 import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
+import { lexFileMarkdown } from '../../../shared/files/markdown';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
 import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
@@ -35,7 +37,11 @@ import {
   LocalFileDirectory,
   LocalFileLink,
 } from '../../shared/components/local-file-link';
-import { ChatMessageMarkdown, markdownText } from '../../shared/components/markdown';
+import {
+  ChatMessageMarkdown,
+  markdownText,
+  WorkResultFiles,
+} from '../../shared/components/markdown';
 import { cleanContent } from '../../shared/lib/clean-content';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkIcon } from '../../shared/icons/work-icon';
@@ -113,12 +119,7 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
       {
         ...result,
         result,
-        files: new Map(
-          (result.files || []).map((file, index) => [
-            file.source || file.path,
-            { ...file, snapshotUrl: workResultFileUrl(result.id, index) },
-          ]),
-        ),
+        files: new Map(),
       },
     ]),
   );
@@ -150,35 +151,36 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
       ownersBySession.get(source?.id || entry.taskId);
     const projectId = owner?.projectId ?? root?.projectId ?? '';
     if (scopeProjectId && projectId !== scopeProjectId) return [];
-    for (const file of execution?.run.files || []) {
-      const key = file.source || file.path;
-      if (!entry.files.has(key)) entry.files.set(key, file);
-    }
+    const deliveryVersion = entry.deliveryVersion ?? execution?.run.deliveryVersion;
     const latestDelivery = workLatestDelivery(owner);
     const historical =
       !!latestDelivery && !!execution?.run.deliveryVersion && latestDelivery.resultId !== entry.id;
     const project = projects.get(projectId);
-    if (!historical && entry.result?.summary) {
-      const sources = new Set(
-        [...(entry.result.files || []), ...(execution?.run.files || [])].map((file) =>
-          fileKey(file.source || file.path),
-        ),
-      );
-      const directory =
-        entry.result.workdir || root?.workdir || owner?.workspace?.directory || project?.directory;
-      marked.walkTokens(marked.lexer(cleanContent(entry.result.summary)), (token) => {
+    const directory =
+      entry.result?.workdir || root?.workdir || owner?.workspace?.directory || project?.directory;
+    const manifest = entry.result?.files ?? execution?.run.files;
+    if (manifest) {
+      // A partial recent index must never add files to a loaded manifest or renumber its URLs.
+      entry.files.clear();
+      manifest.forEach((file, index) => {
+        entry.files.set(
+          file.source || file.path,
+          entry.result?.files ? { ...file, snapshotUrl: workResultFileUrl(entry.id, index) } : file,
+        );
+      });
+    } else if (entry.result?.summary && deliveryVersion === undefined && !entry.files.size) {
+      // Legacy summaries can be the only remaining record of a file.
+      marked.walkTokens(lexFileMarkdown(cleanContent(entry.result.summary)), (token) => {
         if (token.type !== 'link') return;
         const reference = localFileReference(token.href, true);
         if (!reference || !isRecentWorkArtifact(reference)) return;
         const path = resolveLocalFilePath(reference, directory);
         if (
           (!directory && path === reference && !/^(?:[\\/]|[a-z]:[\\/]|~\/)/i.test(path)) ||
-          sources.has(fileKey(path)) ||
-          entry.files.has(path)
+          entry.files.has(fileKey(path))
         )
           return;
-        sources.add(fileKey(path));
-        entry.files.set(path, { path, name: path.split(/[\\/]/).at(-1)! });
+        entry.files.set(fileKey(path), { path, name: path.split(/[\\/]/).at(-1)! });
       });
     }
     const title = entry.title.split('\n', 1)[0].trim() || owner?.title || t('results');
@@ -197,11 +199,66 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
         sourceName,
         historical,
         canOpenDelivery: !!execution,
-        deliveryVersion: entry.deliveryVersion ?? execution?.run.deliveryVersion,
+        directory,
+        deliveryVersion,
       },
     ];
   });
   return { rows, executions };
+}
+
+type DisplayResult = ReturnType<typeof workResultRows>['rows'][number];
+
+export function workResultLinks(delivery?: DisplayResult) {
+  const sources = new Map<string, ResultFile>();
+  for (const file of delivery?.files ?? []) {
+    if (file.source) sources.set(file.source, file);
+  }
+  if (!sources.size) return;
+  const { workdir, archivedWorkdir } = delivery?.result ?? {};
+  const previous = archivedWorkdir && workDirectoryKey(archivedWorkdir);
+  function lookup(path: string) {
+    return (
+      sources.get(path) ??
+      (/^[a-z]:\//i.test(path) ? sources.get(path.replaceAll('/', '\\')) : undefined)
+    );
+  }
+  return {
+    fileForLink(path: string) {
+      const direct = lookup(path);
+      // Absolute links in old replies can still use the pre-migration project root.
+      if (
+        !direct &&
+        previous &&
+        workdir &&
+        path[previous.length] === '/' &&
+        workDirectoryKey(path.slice(0, previous.length)) === previous
+      )
+        return lookup(fileKey(workdir).replace(/\/+$/, '') + path.slice(previous.length));
+      return direct;
+    },
+    // The main process resolves aliases at preview time. Never fold case or match by basename.
+    snapshotForSource: (source: string) => sources.get(source)?.snapshotUrl,
+  };
+}
+
+export function WorkResultBody({
+  delivery,
+  ...props
+}: {
+  delivery?: DisplayResult;
+  content: string;
+  className: string;
+  onPlace: (target: PlaceTarget) => void;
+}) {
+  const preview = useContext(LocalFileAction);
+  return (
+    <LocalFileAction.Provider value={delivery?.historical ? undefined : preview}>
+      <WorkResultFiles.Provider value={workResultLinks(delivery)}>
+        <ChatMessageMarkdown {...props} />
+      </WorkResultFiles.Provider>
+    </LocalFileAction.Provider>
+  );
 }
 
 export function WorkResultsPanel({
@@ -253,12 +310,12 @@ export function WorkResultsPanel({
   }, [searchResult]);
   const previewLocal = useContext(LocalFileAction);
   const previewListFile = useCallback(
-    (path: string) => {
+    (path: string, snapshotUrl?: string) => {
       if (work.results.selectedId) {
         work.results.selectedId = '';
         work.changed();
       }
-      previewLocal?.(path);
+      previewLocal?.(path, snapshotUrl);
     },
     [previewLocal, work],
   );
@@ -269,14 +326,13 @@ export function WorkResultsPanel({
   const scope = scopeProjectId && work.projects.find((row) => row.id === scopeProjectId);
   const deliveredPaths = new Set(
     scope
-      ? rows.flatMap(({ id, owner, files, result }) =>
+      ? rows.flatMap(({ owner, files }) =>
           owner
-            ? [
-                ...files.map((file) => file.path),
-                ...[...(result?.files || []), ...(executions.get(id)?.run.files || [])].map(
-                  (file) => file.source || file.path,
+            ? files.flatMap((file) =>
+                [file.path, file.source || file.path].map((path) =>
+                  JSON.stringify([owner.id, fileKey(path)]),
                 ),
-              ].map((path) => JSON.stringify([owner.id, fileKey(path)]))
+              )
             : [],
         )
       : [],
@@ -402,7 +458,6 @@ export function WorkResultsPanel({
             (!task || task === material.owner.id) &&
             (!extension || extension === material.extension),
         );
-  type DisplayResult = (typeof rows)[number];
   const listRows = visible.flatMap<{ row: DisplayResult; file?: ResultFile; first: boolean }>(
     (row) =>
       row.files.length
@@ -849,18 +904,13 @@ export function WorkResultsPanel({
                   {detailProject && <span>{detailProject}</span>}
                 </div>
                 {fullResult && !placeholderSummary.test(markdownText(fullResult).trim()) && (
-                  <LocalFileDirectory.Provider
-                    value={selected.result?.workdir || selected.root?.workdir}
-                  >
-                    <LocalFileAction.Provider
-                      value={selected.historical ? undefined : previewLocal}
-                    >
-                      <ChatMessageMarkdown
-                        content={fullResult}
-                        className={styles.resultBody}
-                        onPlace={openPlace}
-                      />
-                    </LocalFileAction.Provider>
+                  <LocalFileDirectory.Provider value={selected.directory}>
+                    <WorkResultBody
+                      delivery={selected}
+                      content={fullResult}
+                      className={styles.resultBody}
+                      onPlace={openPlace}
+                    />
                   </LocalFileDirectory.Provider>
                 )}
                 {!!selected.files.length && (

@@ -15,7 +15,14 @@ import type {
   WorkRunPolicy,
 } from '../../shared/work/executor';
 import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentDescriptor, AgentFile, AgentSnapshot } from './types';
+import type {
+  AdmitTurn,
+  AgentAdapter,
+  AgentDescriptor,
+  AgentFile,
+  AgentSnapshot,
+  AgentTurnTarget,
+} from './types';
 import type { CLIAction, CLIInstaller } from './managed-cli';
 import { workExecutionDisabled } from './permissions';
 
@@ -583,27 +590,32 @@ export class AgentBridge {
   async read(task: Pick<SceneTask, 'executor' | 'nativeId'>) {
     return this.adapter(task.executor!).read(task.nativeId!);
   }
-  async send(task: SceneTask, message: string, replayTurnId?: string, files?: AgentFile[]) {
+  async send(
+    task: SceneTask,
+    message: string,
+    target?: AgentTurnTarget,
+    files?: AgentFile[],
+    admit?: AdmitTurn,
+  ) {
+    const adapter = this.adapter(task.executor!);
+    if (!adapter.admitsTurn && admit) await admit();
     if (task.historyOnly) throw new AgentError(t('historyOnly'), 409);
     if (
       !this.executionEnabled(task.executor!) ||
       (task.runtimeExecutor && !this.executionEnabled(task.runtimeExecutor))
     )
       throw new AgentError(workExecutionDisabled(), 403);
-    const turn = await this.adapter(task.executor!).send(
-      task.nativeId!,
-      message,
-      replayTurnId,
-      ...(files ? [files] : []),
-    );
+    const turn = adapter.admitsTurn
+      ? await adapter.send(task.nativeId!, message, target, files, admit)
+      : await adapter.send(task.nativeId!, message, target, ...(files ? [files] : []));
     this.invalidate();
     return turn;
   }
-  async steer(task: SceneTask, message: string) {
+  async steer(task: SceneTask, message: string, expectedTurnId: string) {
     if (!this.executionEnabled(task.executor!)) throw new AgentError(workExecutionDisabled(), 403);
     const adapter = this.adapter(task.executor!);
     if (!adapter.steer) throw new AgentError(t('steerUnsupported'), 409);
-    await adapter.steer(task.nativeId!, message);
+    await adapter.steer(task.nativeId!, message, expectedTurnId);
   }
   async cancel(task: SceneTask) {
     await this.adapter(task.executor!).cancel(task.nativeId!);

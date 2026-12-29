@@ -20,6 +20,9 @@ export interface AgentSnapshot {
 export type AgentTurn = ({ turnId: string } | { requestId: string }) & {
   runPolicy?: WorkRunPolicy;
 };
+/** A string replays that turn, including its files. An answer only binds the predecessor. */
+export type AgentTurnTarget = string | { inputTurnId: string };
+export type AdmitTurn = () => Promise<void> | void;
 export type AgentSessionLaunch =
   { kind: 'codex'; threadId: string } | { kind: 'work'; detail?: SubagentTaskDetail };
 /** Temporary uploads are available until start or send returns. */
@@ -41,6 +44,7 @@ export interface AgentCliTurn {
   steps: SubagentStep[];
 }
 export interface AgentNativeLifecycle {
+  checkRequest(): void;
   created(nativeId: string): Promise<void>;
   turn(
     nativeId: string,
@@ -50,6 +54,9 @@ export interface AgentNativeLifecycle {
 /** Native IDs are adapter-owned; the bridge only namespaces them and routes operations. */
 export interface AgentAdapter {
   nativeRequests?: NativeRequests;
+  readonly supportsTurnTarget?: boolean;
+  /** Calls admit after its own preflight, immediately before sending the turn. */
+  readonly admitsTurn?: boolean;
   readonly localHistory?: boolean;
   readonly cli?: ManagedCLI;
   readonly permissionOptions?: readonly ExecutorPermission[];
@@ -82,10 +89,11 @@ export interface AgentAdapter {
   send(
     id: string,
     message: string,
-    replayTurnId?: string,
+    target?: AgentTurnTarget,
     files?: AgentFile[],
+    admit?: AdmitTurn,
   ): Promise<AgentTurn | void>;
-  steer?(id: string, message: string): Promise<void>;
+  steer?(id: string, message: string, expectedTurnId: string): Promise<void>;
   cancel(id: string): Promise<void>;
   connect?(): Promise<void>;
   native?(request: Request, lifecycle: AgentNativeLifecycle): Promise<Response>;

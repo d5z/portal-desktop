@@ -1533,8 +1533,11 @@ it('counts UTF-8 bytes for direct sessions, file references, follow-ups and asse
     expect(oversized.status).toBe(400);
     expect((await oversized.json()).error).toContain('65536');
     expect((await post(start, { scene_id, brief: message + '!', file_receipts: ['file'] })).status).toBe(400);
+    expect((await post(task + '/steer', { message: brief })).status).toBe(409);
+    network.readTasks = async () => ({ endpoint, tasks: [{ ...rootTask, status: 'running' }], subagentReady: true });
     expect((await post(task + '/steer', { message: brief })).status).toBe(201);
     expect((await post(task + '/steer', { message: brief + '!' })).status).toBe(400);
+    network.readTasks = async () => ({ endpoint, tasks: [rootTask], subagentReady: true });
     expect((await post(task + '/messages', { message })).status).toBe(201);
     expect((await post(task + '/messages', { message: message + '!' })).status).toBe(400);
     const item = await (await post('work/items', { title: 'Report', executor: 'internal' })).json();
@@ -1560,7 +1563,9 @@ it('controls existing Pi runs without discovering native executors', async () =>
     const post = (action: string, body: object = {}, id = task.id) => network.handle(new Request(`beings://desktop/api/subagent/tasks/${id}/${action}`, {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
+    expect((await post('steer', { message: 'Other task', expected_turn_id: 'sub_other' })).status).toBe(409);
     expect((await post('steer', { message: 'One more step' })).ok).toBe(true);
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).toEqual({ message: 'One more step' });
     expect((await post('cancel')).ok).toBe(true);
     task.status = 'failed';
     expect((await post('retry')).ok).toBe(true);

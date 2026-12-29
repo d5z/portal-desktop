@@ -675,6 +675,10 @@ export const messages = {
   retryThisTask: { en: 'Retry this task', zh: '重试这项任务' },
   provideDetailsAndContinue: { en: 'Provide details and continue', zh: '补充信息并继续' },
   replyToExecutor: { en: 'Reply to the executor', zh: '答复执行器' },
+  answerInProgress: {
+    en: 'An answer is already being sent for this question.',
+    zh: '正在提交这道问题的答复。',
+  },
   progressOnly: { en: 'Progress report', zh: '进度汇报' },
   continueOriginalRun: { en: 'Continue in the same session', zh: '在原会话继续' },
   noFinalOutput: { en: 'No final answer', zh: '未返回最终回复' },
@@ -1422,6 +1426,15 @@ export const messages = {
   standaloneSession: { en: 'Standalone session', zh: '独立会话' },
   waitingForStopConfirmation: { en: 'Waiting for stop confirmation', zh: '等待停止回执' },
   checkAgain: { en: 'Check again', zh: '重新核对' },
+  confirmCurrentTurn: { en: 'Confirm current turn', zh: '确认当前轮次' },
+  draftTurnChanged: {
+    en: 'The turn changed. Your draft is saved. Review the current turn before sending.',
+    zh: '轮次已变化，草稿已保留。请核对当前轮次后再发送。',
+  },
+  retryNeedsCheck: {
+    en: 'Check the session and draft before retrying.',
+    zh: '请先核对会话状态和草稿，再重试。',
+  },
   sessionDetails: { en: 'Session details', zh: '会话信息' },
   workingFolder: { en: 'Working folder', zh: '工作目录' },
   runHistoryList: { en: 'Run history', zh: '运行历史' },
@@ -1441,6 +1454,14 @@ export const messages = {
   sendAMessageToStart: { en: 'Send a message to start', zh: '发送消息开始工作' },
   continueWithTheSubagent: { en: 'Continue with the Subagent', zh: '继续与子智能体对话' },
   sendAfterThisTurnEnds: { en: 'Send after this turn ends…', zh: '本轮结束后可发送…' },
+  reviewAfterThisTurn: {
+    en: 'This executor cannot target a running turn. Review the conversation after this turn ends, then send your draft.',
+    zh: '此执行器无法指定运行中的轮次。请等本轮结束，核对会话后再发送草稿。',
+  },
+  retryUnavailable: {
+    en: 'This executor cannot retry a specific turn here. Open its app or review the conversation and send a new message.',
+    zh: '此处无法指定轮次重试。请在执行器原生客户端处理，或核对会话后发送新消息。',
+  },
   addInstructionsToThisTurn: { en: 'Add instructions to this turn', zh: '向本轮追加要求' },
   taskPlaceholder: {
     en: 'Ask a question or describe a task…',
@@ -1465,6 +1486,10 @@ export const messages = {
   syncingRun: {
     en: 'Syncing run status. You can keep editing your draft.',
     zh: '正在同步运行状态，草稿可继续编辑。',
+  },
+  runEndedDraft: {
+    en: 'This run has ended. Send your draft to start a new turn.',
+    zh: '本轮已结束。发送草稿将开始新一轮对话。',
   },
   executorIsNotReady: { en: 'Executor is not ready.', zh: '执行器尚未就绪。' },
   viewSettings: { en: 'View settings', zh: '查看配置' },
@@ -1680,10 +1705,6 @@ export const messages = {
     zh: '会话已创建，首轮发送未得到成功回执。草稿已保留，请核对执行记录。',
   },
   standaloneRunSession: { en: 'Standalone run session', zh: '独立执行会话' },
-  draftOrExecutorChanged: {
-    en: 'The task draft or executor state changed. Return to Work to check.',
-    zh: '任务草稿或执行器状态已变化，请返回事项检查。',
-  },
   runStatusChanged: {
     en: 'Run status changed. Check the current session.',
     zh: '运行状态已经变化，请核对当前会话。',
@@ -1691,10 +1712,6 @@ export const messages = {
   attachmentDraftSaved: {
     en: 'Attachments are currently unavailable for this session. Your draft is saved.',
     zh: '此会话暂时无法发送附件，草稿已保留。',
-  },
-  draftOrSessionChanged: {
-    en: 'The session or draft changed. Return to Work to check.',
-    zh: '会话或草稿已变化，请返回事项检查。',
   },
 } as const;
 

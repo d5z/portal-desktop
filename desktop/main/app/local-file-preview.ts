@@ -1,12 +1,15 @@
 import { t } from '../locales/app';
+import type { WebContents } from 'electron';
 import { access, open, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { sendDesktopEvent } from './events';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
 import {
-  localFileReference,
+  deliveryFileReference,
+  isChecksumManifest,
   type LocalFilePreview,
   type LocalFileRevealResult,
   type LocalFileCheckResult,
@@ -64,14 +67,19 @@ const resourceTypes: Record<string, string> = {
   woff2: 'font/woff2',
   ttf: 'font/ttf',
 };
-async function readBounded(file: string, limit: number) {
-  const handle = await open(file, 'r');
+async function readBounded(file: string, limit: number, pinned?: PreviewDocument) {
+  // A save by atomic rename still names the pinned document. A hard link can
+  // also name the original inode after the directory entry has been replaced.
+  if (pinned && file === pinned.file) return pinned;
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    const stat = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
     if (!stat.isFile()) throw new Error(t('selectAFileFoldersCannotBe'));
+    const identity = stat.ino ? `${stat.dev}:${stat.ino}:${stat.birthtimeNs}` : undefined;
+    if (identity && pinned?.identity === identity) return pinned;
     if (stat.size > limit)
       throw new Error(t('fileTooLargeThePreviewLimit', { value: limit / 1024 / 1024 }));
-    const bytes = Buffer.alloc(stat.size + 1);
+    const bytes = Buffer.alloc(Number(stat.size) + 1);
     let offset = 0;
     while (offset < bytes.length) {
       const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, null);
@@ -79,22 +87,54 @@ async function readBounded(file: string, limit: number) {
       offset += bytesRead;
     }
     if (offset > stat.size) throw new Error(t('thisFileIsBeingWrittenRefresh'));
-    return bytes.subarray(0, offset);
+    return { bytes: bytes.subarray(0, offset), identity };
   } finally {
     await handle.close();
   }
 }
 
+type PreviewOwner = { contents: WebContents };
+type PreviewDocument = {
+  file: string;
+  identity?: string;
+  bytes: Buffer;
+  owner?: PreviewOwner;
+};
+
 /** Only the trusted shell creates/revokes capabilities. HTML receives no filesystem or IPC access. */
 export class LocalFilePreviews {
-  private roots = new Map<string, string>();
+  private documents = new Map<string, PreviewDocument>();
+  private pages = new WeakMap<WebContents, PreviewOwner>();
   constructor(private workspace: () => string) {}
-  release(id: unknown) {
-    if (typeof id === 'string') this.roots.delete(id);
+
+  private page(contents?: WebContents) {
+    if (!contents) return;
+    const current = this.pages.get(contents);
+    if (current) return current;
+    let owner = { contents };
+    this.pages.set(contents, owner);
+    const retire = () => {
+      for (const [id, document] of this.documents) {
+        if (document.owner === owner) this.documents.delete(id);
+      }
+      owner = { contents };
+      this.pages.set(contents, owner);
+    };
+    // A reload reuses WebContents. Only a committed main document navigation
+    // replaces the owner, not iframe navigation or a same-document history update.
+    contents.on('did-navigate', retire);
+    contents.on('render-process-gone', retire);
+    contents.once('destroyed', retire);
+    return owner;
+  }
+
+  release(id: unknown, contents?: WebContents) {
+    if (typeof id === 'string' && this.documents.get(id)?.owner?.contents === contents)
+      this.documents.delete(id);
   }
 
   private async resolveFile(reference: unknown) {
-    const input = localFileReference(reference);
+    const input = deliveryFileReference(reference);
     if (!input) throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
     const expanded = input.startsWith('~/') ? path.join(os.homedir(), input.slice(2)) : input;
     if (!path.isAbsolute(expanded) && !this.workspace())
@@ -136,7 +176,7 @@ export class LocalFilePreviews {
 
   async resolvePreviewFile(reference: unknown): Promise<{ file: string; extension: string }> {
     const { file, info } = await this.resolveFile(reference);
-    const extension = path.extname(file).slice(1).toLowerCase();
+    const extension = isChecksumManifest(file) ? 'txt' : path.extname(file).slice(1).toLowerCase();
     if (!textTypes.has(extension) && !binaryTypes[extension])
       throw Object.assign(new Error(t('theClientCantPreviewThisFile')), { code: 'UNSUPPORTED' });
     if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024)
@@ -176,48 +216,75 @@ export class LocalFilePreviews {
     );
   }
 
-  async preview(reference: unknown): Promise<LocalFilePreview> {
+  async preview(
+    reference: unknown,
+    withHash = false,
+    contents?: WebContents,
+  ): Promise<LocalFilePreview> {
+    const owner = this.page(contents);
     const { file, extension } = await this.resolvePreviewFile(reference);
-    const bytes = await readBounded(file, (textTypes.has(extension) ? 2 : 128) * 1024 * 1024);
+    const { bytes, identity } = await readBounded(
+      file,
+      (textTypes.has(extension) ? 2 : 128) * 1024 * 1024,
+    );
     const result: LocalFilePreview = {
       id: randomUUID(),
       path: file,
       name: path.basename(file),
       extension,
     };
+    if (withHash) result.sha256 = createHash('sha256').update(bytes).digest('hex');
     if (textTypes.has(extension)) result.text = bytes.toString('utf8');
     else {
       result.bytes = new Uint8Array(bytes);
       result.mime = binaryTypes[extension];
     }
     if (['html', 'htm'].includes(extension)) {
-      // A bounded capability exposes only preview assets inside this document's directory.
-      if (this.roots.size >= 32) this.roots.delete(this.roots.keys().next().value!);
-      this.roots.set(result.id, path.dirname(file));
-      result.url = `beings://preview/${result.id}/${encodeURIComponent(path.basename(file))}`;
+      // Pin the bytes used for the source view and digest until refresh or release.
+      if (contents && this.pages.get(contents) !== owner)
+        throw new DOMException('Preview closed', 'AbortError');
+      if (this.documents.size >= 32) {
+        const oldest = [...this.documents].find(([, document]) => document.owner === owner);
+        if (!oldest) throw new Error(t('previewCapacityExceeded'));
+        this.documents.delete(oldest[0]);
+      }
+      this.documents.set(result.id, { file, identity, bytes, owner });
+      result.url = `beings://preview/${result.id}/${encodeURIComponent(result.name)}`;
     }
     return result;
   }
 
   async resource(request: Request): Promise<Response> {
     if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
+    const url = new URL(request.url);
+    const [, id, ...segments] = url.pathname.split('/');
+    const document = this.documents.get(id);
+    if (!document) return new Response('Preview closed', { status: 404 });
+    let otherDocument = /\.html?$/i.test(url.pathname);
     try {
-      const url = new URL(request.url);
-      const [, id, ...segments] = url.pathname.split('/');
-      const root = this.roots.get(id);
-      if (!root) return new Response('Preview closed', { status: 404 });
       const relative = decodeURIComponent(segments.join('/'));
       if (relative.includes('\\') || relative.includes('\0'))
         return new Response('Forbidden', { status: 403 });
-      const file = await realpath(path.resolve(root, relative));
-      if (!file.startsWith(root + path.sep)) return new Response('Forbidden', { status: 403 });
-      const type = resourceTypes[path.extname(file).slice(1).toLowerCase()];
-      if (!type) return new Response('Unsupported resource', { status: 403 });
+      let type = 'text/html';
+      let bytes = document.bytes;
+      if (relative !== path.basename(document.file)) {
+        const root = path.dirname(document.file);
+        const file = await realpath(path.resolve(root, relative));
+        if (!file.startsWith(root + path.sep)) return new Response('Forbidden', { status: 403 });
+        type = resourceTypes[path.extname(file).slice(1).toLowerCase()];
+        if (!type) return new Response('Unsupported resource', { status: 403 });
+        ({ bytes } = await readBounded(file, 20 * 1024 * 1024, document));
+        if (this.documents.get(id) !== document)
+          return new Response('Preview closed', { status: 404 });
+      }
+      otherDocument = bytes !== document.bytes && (otherDocument || type === 'text/html');
       const scope = `beings://preview/${id}/`;
-      const bytes = await readBounded(file, 20 * 1024 * 1024);
       return new Response(
         type === 'text/html'
-          ? '<!doctype html><meta charset="utf-8">' + previewLinkScript + bytes.toString('utf8')
+          ? Buffer.concat([
+              Buffer.from('<!doctype html><meta charset="utf-8">' + previewLinkScript),
+              bytes,
+            ])
           : new Uint8Array(bytes),
         {
           headers: {
@@ -231,6 +298,11 @@ export class LocalFilePreviews {
       );
     } catch {
       return new Response('File unavailable', { status: 404 });
+    } finally {
+      // Only revoke. A resource fetch cannot prove which page is visible, and
+      // the sandboxed HTML must never be allowed to assert a successful match.
+      if (otherDocument && this.documents.get(id) === document)
+        sendDesktopEvent(document.owner?.contents, 'beings:local-preview-navigated', id);
     }
   }
 }

@@ -530,6 +530,8 @@ await showTasks();
 
 在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。客户端宿主负责选择目录和连接执行器。
 
+Grove SDK 1.11 的 `work.runs` 提供 `start` 和 `status`，`work.sessions` 提供只读的 `list` 和 `get`。桌面工具的 `run.steer`、`run.retry` 未向插件开放。插件需要用户追加指令或重试某轮时，请引导用户在客户端核对执行记录。请勿改用 `work.runs.start` 重发。
+
 | SDK 方法 | DevTools Network 中的资源 | 用法 |
 | --- | --- | --- |
 | `work.projects.list()` | `GET /api/subagent/projects?view=overview` | 返回已登记项目及其 `hasDirectory` |

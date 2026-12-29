@@ -32,14 +32,15 @@ export class WorkItems {
     { note?: string; link?: string; title?: TaskTextDraft; description?: TaskTextDraft }
   >();
   readonly taskRequirementsDrafts = new Map<string, TaskRequirementsDraft>();
-  readonly answerDrafts = new Map<string, string>();
+  answerDrafts = new Map<string, string>();
   readonly reviewDrafts = new Map<string, WorkCriterionReview>();
   readonly automationDrafts = new Map<string, WorkAutomationDraft>();
   private manualTaskDrafts = new Map<string, WorkItemFields>();
   configure(endpoint: string) {
     this.taskTextDrafts.clear();
     this.taskRequirementsDrafts.clear();
-    this.answerDrafts.clear();
+    // A form awaiting a reply can still clear its submitted values after unmount.
+    this.answerDrafts = new Map();
     this.reviewDrafts.clear();
     this.automationDrafts.clear();
     this.manualTaskDrafts.clear();

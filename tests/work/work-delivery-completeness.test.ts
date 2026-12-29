@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -28,6 +29,7 @@ async function chain(requirement: string, review = false) {
     expect(receipt.needsInput).toBeUndefined();
     expect(receipt.deliveryVersion).toBeUndefined();
     expect(receipt.files).toBeUndefined();
+    expect((await fixture.request('work/results/' + receipt.resultId + '/files/0')).status).toBe(404);
     expect(await api('work/blockers')).toEqual([]);
     for (const name of missing) expect(receipt.deliveryError).toContain(name);
     await fixture.reopen().collectResults();
@@ -38,6 +40,85 @@ async function chain(requirement: string, review = false) {
   }
   return { fixture, item, archiveFailed, accept };
 }
+
+// Only the reply names the output. A required filename in the plan would mask a bad fallback.
+const agendaReply = '本轮交付：[议程](missing.html)。另一项任务的签到在 `brief.txt`。\nWORK_DELIVERED';
+
+it.for([
+  ['empty project', '不存在'],
+  ['directory', '目录'],
+  ['oversized', '32 MiB'],
+  ['unreadable', '权限'],
+])('rejects an unavailable agenda without substituting the attendance sheet (%s)', async ([kind, reason], { skip }) => {
+  if (kind === 'unreadable' && (process.platform === 'win32' || process.getuid?.() === 0))
+    skip('Requires a non-root user and POSIX permissions');
+  const { fixture: f, archiveFailed } = await chain('交一份议程');
+  const source = path.join(f.project, 'missing.html');
+  if (kind !== 'empty project') await writeFile(path.join(f.project, 'brief.txt'), '另一任务签到');
+  if (kind === 'directory') await mkdir(source);
+  if (kind === 'oversized' || kind === 'unreadable') {
+    await writeFile(source, '');
+    if (kind === 'oversized') await truncate(source, 32 * 1024 * 1024 + 1);
+    else await chmod(source, 0);
+  }
+  await f.finish(agendaReply);
+  await archiveFailed('missing.html', reason);
+});
+
+it.each([
+  ['missing', agendaReply],
+  ['present', agendaReply],
+  ...['，', '；', '\n'].flatMap(separator =>
+    ['`brief.txt`', '[签到表](brief.txt)'].map(other => [
+      'missing', agendaReply.replace('。', separator).replace('`brief.txt`', other),
+    ]),
+  ),
+])('previews and dispatches only the declared agenda (initially %s) in %s', async (initial, reply) => {
+  const { fixture: f, item, archiveFailed } = await chain('交一份议程');
+  const source = path.join(f.project, 'missing.html');
+  const html = '<h1>本轮议程</h1>';
+  await writeFile(path.join(f.project, 'brief.txt'), '另一任务签到');
+  if (initial === 'present') await writeFile(source, html);
+  await f.finish(reply);
+  if (initial === 'missing') {
+    const resultId = await archiveFailed('missing.html', '不存在');
+    const retry = 'work/items/' + item.id + '/retry-archive';
+    expect((await f.request(retry, { resultId })).status).toBe(409);
+    await writeFile(source, html);
+    await f.api(retry, { resultId });
+  }
+
+  await f.reopen().collectResults();
+  const saved = await f.get(item);
+  expect(saved.stage).toBe('review');
+  expect(saved.executions).toHaveLength(1);
+  const { resultId, deliveryVersion, files } = saved.executions![0];
+  expect(resultId).toBe(f.tasks[0].id);
+  expect(deliveryVersion).toBe(1);
+  expect(files).toMatchObject([{ source, name: 'missing.html' }]);
+  const snapshot = files![0].path;
+  const preview = JSON.parse(await f.network.context(
+    'delivery-file ' + JSON.stringify({ item_id: item.id, resultId, source }),
+  ));
+  expect(preview).toMatchObject({ path: source, snapshotPath: snapshot });
+  expect(await readFile(preview.path, 'utf8')).toBe(html);
+  expect(f.tasks).toHaveLength(1);
+  await f.accept(item);
+  await writeFile(source, '已修改的原件');
+  await f.reopen().collectResults();
+  expect(await f.get(item)).toMatchObject({
+    stage: 'done', acceptedResultId: resultId, acceptedDeliveryVersion: 1, executions: saved.executions,
+  });
+  expect(await f.api('work/results/' + resultId + '/files/0')).toEqual({
+    path: snapshot,
+    acceptedSha256: createHash('sha256').update(Buffer.from(html, 'utf8')).digest('hex'),
+  });
+  expect(f.tasks).toHaveLength(2);
+  expect(f.tasks[1].brief).not.toContain('brief.txt');
+  const inputs = f.tasks[1].brief!.split('\n').filter(line => line.startsWith(f.root));
+  expect(inputs).toEqual([snapshot]);
+  expect(await readFile(inputs[0], 'utf8')).toBe(html);
+});
 
 it.each(['`B/report.txt`', '[签到表](B/report.txt)'])('never substitutes another task’s %s for a missing or repaired output', async other => {
   const { fixture: f, item, archiveFailed, accept } = await chain('必须交 A/report.txt', true);

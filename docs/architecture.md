@@ -335,6 +335,8 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 已有任务用 `run.start` 传 `item_id` 派发。准备阶段也返回 `starting`。收到 `starting` 或 `unconfirmed` 时，按回执的 `suggested_call` 用 `run.status` 传 `item_id` 和原 `request_id` 核对该次派发。仅传任务 ID 查询最近一次派发。`queued` 表示已排队，会自动启动。原有的 `dispatch_id` 仍可用于派发，与 `request_id` 互斥。
 
+[派发器](../desktop/main/work/runs/dispatch.ts)在执行器预检结束后暂停接收本轮新答复，等待已开始的账本写入完成，再按保存顺序组装问答，相同内容只发一次。此时提交新的普通答复会收到 HTTP 409，启动结束后可重试。重复提交同一答复和回复原生工具请求不受影响。主进程先计算本轮交付路径，必需内容连同目录提示超过 16,000 个 UTF-8 字节时返回 HTTP 400，说明至少需要缩短的字节数。通过后才创建工作树、执行目录和交付目录。
+
 独立开会话用 `run.start-session`。续发用 `run.send`，`task_id` 取自 `task.get` 返回的 `latest_run.id`（`agent_…` 或 `sub_…`），新要求放入 `message`。每次新操作指定独立的 `request_id`，由 1–80 个英文字母、数字、下划线或连字符组成。同一次重试保持 ID、对话和参数一致。独立开会话和续发省略 ID 时客户端为本次调用生成一个，分别发起的无 ID 请求仍算两次操作。
 
 独立会话与续发在[提交前登记请求](../desktop/main/work/runs/requests.ts)，确认后保存执行标识。等待约 6 秒仍未收到最终回执时，只有请求意图已落盘且通过最后一次取消检查，工具才能返回 `pending`。预检期间仍受调用方超时限制。可用 `portal_work` 传 `{"operation":"run.request-status","input":{"operation":"run.send","request_id":"follow-up-1"}}`，开会话时把内层操作改为 `run.start-session`。查询只读，按 Being、来源对话、操作和请求 ID 隔离。
@@ -346,11 +348,29 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 | `unconfirmed` | 有提交记录，进程中断或回执不完整 | 核实原生执行记录，不换 ID 重发 |
 | `unknown` | 这个范围内没有回执 | 先核对范围，再按原 ID 和参数重试 |
 
+Codex 续跑时，[适配器](../desktop/main/agent-bridge/codex.ts)先读取并恢复原会话。若 `thread/resume` 因会话占用被拒，客户端尚未调用 `turn/start`，会撤销本次请求的占位。核对原请求为 `unknown` 后，等占用解除再用原参数和 ID 续跑。若已调用 `turn/start` 但回执丢失，保留 `unconfirmed`，先用 `run.history` 查看原会话的轮次。重开不会自动重发或清理历史未确认请求。
+
 摘要查询优先读本地任务和已收集的轮次，只向对应执行器核对必要的会话。实时状态读取最多等待约 2 秒，超时保留已知提交状态或标记未知。派发和续发要求核实的状态缺失时停止提交。导入项目仍需检查目录授权及别名。
 
 [事项查询](../desktop/main/work/queries/tasks.ts)为对话进度和 `task.list` 的 `scope="scene"` 共用关联范围。主进程优先在同一对话的用户消息中核实 `sourceRef` 或确认方案的 `splitRef`。自然语言委托没有回传标识时，只有同一账号、Being 和对话恰有一轮发送仍在进行，且最近 100 条历史中该轮原文摘要唯一匹配最新一条用户消息，才记录其序号。请求释放时清除临时摘要。创建时核实的消息保存在 `chatSource`，后续按对话和消息序号去重写入 `chatUpdates`。原来只记录了来源对话时，后续补充不会覆盖原始来源。显式引用优先。标题和时间只能帮助显示旧消息。
 
 [任务摘要](../desktop/main/work/reads.ts)区分执行状态、派发状态和交付。未确认的派发用原请求核对。阻塞问题重复提交同一答案可读回原记录。`pending_resume` 表示仍在等待续跑，写入同一会话的续跑回执后才设置 `resumedTaskId`。Being 审核先记录发送回执，再用 `delivery.review-start` 核对场景、交付和计划版本，记录接手时间。验收单独校验。
+
+[追加指令](../desktop/renderer/work/runtime/session-runs.ts)绑定编辑时所见的轮次。列表和详情不一致、读取失败或重新核对期间，发送、快捷键和提交被拒后的重试都暂停。确认新轮只更新草稿目标。成功回执只清理该次提交的内容。
+
+内置 Pi 的任务路径定位单轮，旧调用可省略目标。传入目标时必须等于该任务 ID，本地条件不转给 Portal。外部执行器复用会话 ID。关联事项用 `run.list` 查轮次。独立会话用 `run.start-session` 返回的 `task_id` 查 [`run.history`](../desktop/main/work/reads.ts)。默认读取末轮，外部会话有轮次记录时每页都返回 `run_id`、完整 `turn_id` 和 `status`，翻页时传同一 `turn_id` 和 `cursor`。从同一记录取 `run_id` 作为 `task_id`，按下表传入 `turn_id`。
+
+| 意图 | 桌面入口 | 执行条件 |
+| --- | --- | --- |
+| 向运行中的轮次追加 | `run.steer`、`steer-with-files`、`POST /api/subagent/tasks/:task_id/steer` | `expected_turn_id` 对应当前活动轮次。Codex 的 `turn/steer.expectedTurnId` 使用原生 ID |
+| 重放所见失败 | `run.retry`、任务的 `/retry` | `input_turn_id` 仍是末次未成功轮次。重放该轮输入和附件 |
+| 回答已结束轮次的提问 | 阻塞卡转入 `/messages`，或 `run.send` 携带 `question_id` | 前者携带 `input_turn_id`，后者从对应执行回执取前序轮次。发送新答案，保留原问题和失败恢复上下文直到提交成功 |
+
+[Codex](../desktop/main/agent-bridge/codex.ts) 在 `thread/resume` 获得写权之后再查末轮，确认后才调用 `turn/start`。桌面端用本地头 `X-Work-Preparation-Id` 关联准备与提交，图文续聊还用 `X-Work-Turn-Id` 传编码后的前序 ID，两个请求头均不进入 RPC。查完末轮再核对取消信号和当前 Being。结构化工具的 Codex 续跑也在这一步完成后才登记提交意图。慢预检期间仍能取消，已接纳的请求可在调用方收到 `pending` 后独立完成并保存回执。切换会话、请求取消或核对失败时，释放本次尚未提交的写权。新建会话后保存记录失败、恢复后权限变化等在 `turn/start` 发出前中止的情况也会释放已取得的写权。切换 Being 后，原请求仍可用原 Being、线程和准备 ID 归还对应写权。旧版缺少轮次列表方法时只回退到实时读取。只查末轮却返回多条时停止提交。若已发出请求但回执缺少轮次 ID，先查会话，不自动重发。普通消息和 `send-with-files` 携带追加专用的 `expected_turn_id` 时，在写入和选择文件前拒绝。Work 托管的 Claude、Gemini 和 Antigravity 在本机会话的排他写入期间核对，旧 agv 记录沿用原来的 Gemini 执行器。这个约束仅适用于 Work 管理的账本。
+
+[DeepSeek](../desktop/main/agent-bridge/deepseek.ts) 的 `session/prompt` 无法按轮次条件提交。运行中追加、按轮重试及定向答复返回 409 和 `work_turn_unsupported`，无需遍历历史。可在原生客户端处理，或等本轮结束后核对会话，明确发送新的 `queue` 消息。由外部 CLI 继续写入的 Gemini 导入历史同样不接受定向答复和重放。普通会话新消息不保证前序轮次。
+
+外部追加或重试缺少目标、目标已变化时返回 409。保留草稿并核对，禁止省略条件重发、自动选择最新失败或改用普通消息。桌面渲染层与主进程须配套升级，旧主进程可能忽略新字段。插件的 `work.runs` 仍只开放 `start` 和 `status`。
 
 智能体提问参考 [Orca 的问题与选项](https://github.com/stablyai/orca/blob/269d57447edaf64446ad23efeb0083a9c1ed7d6b/src/shared/bots/bot-item-ask.ts)和[多题合并答复](https://github.com/stablyai/orca/blob/269d57447edaf64446ad23efeb0083a9c1ed7d6b/src/renderer/src/components/bots/items/use-bot-item-question-steps.ts)。[原生提问](../desktop/main/agent-bridge/native-requests.ts)由所属连接登记，答案落盘后才回复。Codex 的 `item/tool/requestUserInput` 直接回原请求，带 `delivery: "async"` 和结构化问题的消息通过 `turn/steer` 指定原轮次，等待服务端确认。Antigravity 在 ACP 握手声明支持表单，按字段标识和选项原值回传，选项附带的可选自填字段并入同一道题。工具权限审批始终走独立通道。
 
@@ -360,7 +380,7 @@ macOS 普通操作优先后台执行，主对话与 Pi 都省略 `activate` 和 
 
 [执行结果](../desktop/main/work/execution.ts)按执行器的原生轮次 ID 和状态归集。排队、运行和原生等待状态保持跟踪，状态未确认时继续核查。成功结束且交付完整的工作轮次进入待验收，即使回复为空、包含问句或文件内容未变。取消同步到已取消，失败、中断、超时和预算耗尽进入阻塞。未答复的请求、未解决的工具拒绝和文件归档错误仍阻止验收。复核轮次保留原交付，复核报告正文不能触发自动验收或退回。
 
-参考 Orca 的[执行回报](https://github.com/stablyai/orca/blob/65039e67577f280e1ddf0ec0d2219aac73e49851/src/main/runtime/orchestration/workers/lifecycle/lifecycle-reconciliation.ts#L265-L284)和[附件存储](https://github.com/stablyai/orca/blob/65039e67577f280e1ddf0ec0d2219aac73e49851/src/main/bots/items/bot-item-comment-attachments.ts#L51-L99)，Town 分开记录执行、交付和通知结果。归档失败时，`task.get` 返回 `latest_run.status=done`、`delivery.status=failed` 和 `stage=delivery_failed`。显式调用 `delivery.retry-archive`，传 `item_id` 和取自 `delivery.id` 的 `resultId`。对应[主进程路由](../desktop/main/work/routes/items.ts)为 `POST /api/work/items/:id/retry-archive`，请求体只含 `resultId`。复制前和提交时核对本轮身份，成功后保留原通知状态。
+参考 Orca 的[执行回报](https://github.com/stablyai/orca/blob/65039e67577f280e1ddf0ec0d2219aac73e49851/src/main/runtime/orchestration/workers/lifecycle/lifecycle-reconciliation.ts#L265-L284)和[附件存储](https://github.com/stablyai/orca/blob/65039e67577f280e1ddf0ec0d2219aac73e49851/src/main/bots/items/bot-item-comment-attachments.ts#L51-L99)，Town 分开记录执行、交付和通知结果。[交付清单](../desktop/main/work/delivery-manifest.ts)把连续枚举的文件与后续说明分开。预览与归档共用[文件链接解析器](../desktop/shared/files/markdown.ts)，在 Markdown 转义前保留 Windows 目录分隔符。归档失败时，`task.get` 返回 `latest_run.status=done`、`delivery.status=failed` 和 `stage=delivery_failed`。显式调用 `delivery.retry-archive`，传 `item_id` 和取自 `delivery.id` 的 `resultId`。对应[主进程路由](../desktop/main/work/routes/items.ts)为 `POST /api/work/items/:id/retry-archive`，请求体只含 `resultId`。复制前和提交时核对本轮身份，成功后保留原通知状态。
 
 轮次结束后，客户端只从未答复的[提问工具](../desktop/main/work/input-questions.ts)读取问题和选项。Codex 轮末表单要求每题都有明确选项。运行中的原生请求按原字段接收答复。普通回复和旧记录中的问句、编号列表和状态标记不会生成表单。
 
@@ -620,9 +640,13 @@ After about six seconds, a keyed create can return `pending` once the write has 
 
 Dispatch with `run.start` and the Work `item_id`. A `starting` or `unconfirmed` receipt suggests `run.status` with the same `item_id` and `request_id`. Passing only the item ID checks the latest launch. A `queued` task starts automatically when capacity is available. Legacy launches can supply `dispatch_id` in place of `request_id`.
 
+[Dispatch](../desktop/main/work/runs/dispatch.ts) closes answer admission after executor discovery, waits for pending ledger writes and includes saved answers in order, sending identical text once. New ordinary answers receive HTTP 409 until startup finishes. Identical replays and native tool responses remain valid. The host measures the full prompt with its planned output path before creating any worktree or execution and output directories. Above 16,000 UTF-8 bytes it returns HTTP 400 with the number of bytes to remove.
+
 For `run.send`, use the execution ID from `task.get`’s `latest_run.id` as `task_id` and put the follow-up in `message`. Supply a distinct `request_id` of 1–80 ASCII letters, digits, underscores or hyphens for each new operation. For `run.send` and `run.start-session` the [request ledger](../desktop/main/work/runs/requests.ts) records intent before submission and confirms the execution ID after acceptance. After about six seconds the tool can return a pending receipt once the intent is durable and the last cancellation check has passed. Preflight still observes the caller’s deadline. Omitting the ID generates a fresh one for each invocation.
 
 Use `run.request-status` with the original `operation` and `request_id` in the same Being and conversation. Wait on `pending`. A `submitted` receipt identifies the execution, which can still be running. Check native history for `unconfirmed` and avoid resubmission. For `unknown`, verify the scope and retry with the original ID and inputs. Summaries reuse collected turns and bound live status lookups to about two seconds per lookup. Writes that require current state stop if it cannot be verified. Imported projects still require directory and alias resolution.
+
+The [Codex adapter](../desktop/main/agent-bridge/codex.ts) reads and resumes the thread before calling `turn/start`. If another writer blocks `thread/resume`, Work releases the request reservation. Verify `unknown`, wait for the writer to release the thread and retry with the same ID and inputs. A lost reply to `turn/start` leaves the request `unconfirmed`. Check the existing turns with `run.history`. Reopening Work preserves unconfirmed requests without replaying them.
 
 Scene progress and `task.list` with `scope="scene"` share the same task selection. Verified message references preserve the first source and deduplicate subsequent links by scene and sequence. An unconfirmed dispatch requires checking the original request. Identical answers are idempotent. The continuation receipt records the resumed session. A Being reviewer acknowledges the assigned scene, result and plan with `delivery.review-start`. Acceptance remains a separate operation.
 
@@ -631,6 +655,12 @@ Work sends each executor the task, explicit rules, required inputs and user mess
 While dispatch is underway, unconfirmed or awaiting a run receipt, the snapshot marks the task with `stageLocked`. The main process checks the ledger again before changing its stage. Work matches visible and queued Pi approvals by connection and task. Group members report `check_kind=approval` and the inactivity timer resumes after the decision.
 
 Live native questions return answers to the original request. At the end of a Codex turn, only a native request with explicit options for every question opens a form. The client skips choice inference from prose and saved text, including replies ending in `WORK_NEEDS_INPUT`. [Work](../desktop/main/work/input-questions.ts) reads options only from the executor’s question tool.
+
+[Session drafts](../desktop/renderer/work/runtime/session-runs.ts) retain the displayed turn across refreshes. Sending and rejected-submission retries wait for a consistent list and transcript. Confirming a changed turn updates the draft target without sending. Use `run.list` for a task or call `run.history` with the `task_id` from `run.start-session` for a standalone session. Each page with an external turn includes its `run_id`, `turn_id` and `status`. The default is the latest turn. Pass the same `turn_id` with the next cursor. Use the selected record’s `run_id` as `task_id` and its full `turn_id` as `expected_turn_id` for `run.steer`, `steer-with-files` and `/steer`, or as `input_turn_id` for `run.retry` and `/retry`. Missing or stale external targets return 409. Pi addresses one turn per task and accepts old requests without the local condition. Keep the draft and ask before changing the target. Upgrade both desktop processes together. Older hosts can ignore the condition.
+
+Codex receives the original native ID in `turn/steer.expectedTurnId`. For a reply or replay, the adapter checks the predecessor after acquiring the writer and before `turn/start`. The host checks cancellation and the active Being again after reading the predecessor. Work admits a Codex continuation only after this check. A slow preflight remains cancellable. Once admitted, the request can finish and save its receipt after the caller receives `pending`. The desktop keeps `X-Work-Turn-Id` and `X-Work-Preparation-Id` out of RPC parameters. On cancellation or a view change, only the original Being, thread and preparation ID can release the unused writer. If recording a new thread fails or permissions change after resume, the adapter releases the writer before exiting. Once it issues `turn/start`, a lost receipt cannot release a writer that may already be executing. A reply carries fresh input. A replay reuses the original input and files. A latest-turn query returning multiple turns blocks submission. A missing turn ID after submission leaves the outcome unconfirmed. Check the conversation before sending again. Both ordinary messages and `send-with-files` reject the steer-only field `expected_turn_id` before opening a file picker or writing. Work-managed CLI sessions check the local journal under exclusive ownership.
+
+DeepSeek Harness accepts session messages without an atomic turn condition. Work rejects steering, replay and turn-bound answers with `409 work_turn_unsupported` before prompting. Imported Gemini logs can change outside Work, so bound replies and retries are also unavailable there. Users can review the conversation and explicitly send a new session message. No request falls back to that action automatically.
 
 The ledger keeps the task in `blocked` to prevent acceptance. Task and parallel group summaries report `answer_executor` for an open form. [Submission](../desktop/main/work/routes/blockers.ts) checks the current request ID and all answers before continuing the original session once. A duplicate in flight or an expired request returns 409. Permission prompts keep their own approval channel. Scene-scoped blocker requests can only list and act on blockers from that scene. Retrying a failed native run from a blocker, with or without a note, checks the original turn against the latest one. The [session view](../desktop/renderer/work/runtime/session-runs.ts) binds retries to the displayed turn, including a retry after a rejected submission. An unknown or superseded turn stops submission. Codex scopes file previews and asynchronous questions to the thread, turn and item. Codex and DeepSeek both recheck the permission choice before granting a tool request.
 
@@ -684,7 +714,7 @@ For manual approvals, Antigravity must confirm `mode=default` after model select
 
 Executor adapters use turn-level errors from Codex, DeepSeek and legacy Gemini even when a completion flag is present. Pi uses the Portal ledger. [Antigravity ACP](../desktop/main/agent-bridge/antigravity-acp.ts) sometimes sends a standalone access denial warning followed by `end_turn`. The adapter recognizes this terminal diagnostic on completion, when opening older sessions and during native history replay. A discussion of HTTP 403 or a tool error alone does not fail the turn.
 
-[Result collection](../desktop/main/work/runs/collection.ts) selects the declared files before archiving them. Missing or unreadable outputs block review and leave the execution history available for resubmission. Supplementing a pending delivery creates a new result ID and version. Previous decisions remain on the previous version. Adding task materials after acceptance leaves the accepted list intact. Automated review and downstream dispatch use the same archived paths and identify nested assets by their original relative paths.
+[Result collection](../desktop/main/work/runs/collection.ts) selects the declared files before archiving them. [File lists](../desktop/main/work/delivery-manifest.ts) end when explanatory prose resumes. The [shared link parser](../desktop/shared/files/markdown.ts) preserves Windows directory separators before Markdown unescaping. Missing or unreadable outputs block review and leave the execution history available for resubmission. Supplementing a pending delivery creates a new result ID and version. Previous decisions remain on the previous version. Adding task materials after acceptance leaves the accepted list intact. Automated review and downstream dispatch use the same archived paths and identify nested assets by their original relative paths.
 
 Request changes opens a [draft](../desktop/renderer/work/models/rework-context.ts) in the worker session that produced the delivery. The user must enter feedback unless the draft already includes failed checks and their evidence. It lists original source paths when available. For unarchived work it looks for local paths in the receipt, then in earlier loaded deliveries from that session. These hints leave the working directory and access permissions unchanged.
 

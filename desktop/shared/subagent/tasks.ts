@@ -71,6 +71,8 @@ export interface SceneTask {
   nativeId?: string;
   /** Imported history with no supported way to write to the original session. */
   historyOnly?: true;
+  /** Ordinary messages are allowed, but this session cannot enforce a turn condition. */
+  supportsTurnTarget?: false;
   historySummary?: true;
   nativeOpen?: { label: string; target?: 'work' | 'history' };
   activeTurnId?: string;

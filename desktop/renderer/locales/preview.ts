@@ -2,6 +2,28 @@ import { translator } from '../../shared/i18n';
 
 export const messages = {
   workResultFile: { en: 'Work result file', zh: '事项成果文件' },
+  originalMatches: {
+    en: 'Project file · Matches the accepted snapshot',
+    zh: '项目原件 · 与已验收快照一致',
+  },
+  originalChanged: {
+    en: 'Project file · Differs from the accepted snapshot',
+    zh: '项目原件 · 与已验收快照不同',
+  },
+  originalUnverified: {
+    en: 'Unable to verify the project file',
+    zh: '无法核对项目原件',
+  },
+  acceptedSnapshot: { en: 'Accepted snapshot', zh: '已验收快照' },
+  snapshotMismatch: {
+    en: 'The archived file differs from the acceptance record. Restore the snapshot and try again.',
+    zh: '归档文件与验收记录不一致。请恢复快照后重试。',
+  },
+  snapshotUnverified: {
+    en: 'Unable to verify the archived snapshot.',
+    zh: '无法核对归档快照。',
+  },
+  viewAcceptedSnapshot: { en: 'View accepted snapshot', zh: '查看验收快照' },
   localPreviewUnavailable: {
     en: 'Local file preview is unavailable in this client.',
     zh: '当前客户端不支持本地文件预览。',

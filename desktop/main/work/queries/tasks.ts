@@ -104,7 +104,7 @@ export function withCurrentLaunch(ctx: WorkState, endpoint: string, item: WorkIt
   const launch = item.launches?.at(-1);
   if (
     launch?.status !== 'starting' ||
-    ctx.startingItems.get(endpoint + ':' + item.id) === launch.id
+    ctx.startingItems.get(endpoint + ':' + item.id)?.id === launch.id
   )
     return item;
   return {

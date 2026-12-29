@@ -1,5 +1,5 @@
 /** A local reference, never a network URL. Relative paths resolve against the Portal workspace. */
-export function localFileReference(value: unknown, decodeURLPath = false): string | undefined {
+function localPath(value: unknown, decodeURLPath: boolean): string | undefined {
   if (
     typeof value !== 'string' ||
     value.length > 4096 ||
@@ -30,9 +30,25 @@ export function localFileReference(value: unknown, decodeURLPath = false): strin
   }
   file = file.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$/, '');
   if (!file || /[\x00-\x1f\x7f]/.test(file) || /^(?:\/\/|\\\\)/.test(file)) return;
-  // Require a filename extension so ordinary inline code is not turned into a link.
-  if (!/(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i.test(file) || /[<>"|?*]/.test(file)) return;
-  return file;
+  if (!/[<>"|?*]/.test(file)) return file;
+}
+
+const filename = /(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i;
+
+export function localFileReference(value: unknown, decodeURLPath = false) {
+  const file = localPath(value, decodeURLPath);
+  // Require an extension so ordinary inline code is not turned into a link.
+  if (file && filename.test(file)) return file;
+}
+
+export function isChecksumManifest(file: string) {
+  return /(?:^|[\\/])(?:SHA(?:1|224|256|384|512)?|MD5|CHECK)SUMS$/i.test(file);
+}
+
+/** Only explicit Work deliveries may also name a checksum manifest without an extension. */
+export function deliveryFileReference(value: unknown, decodeURLPath = false) {
+  const file = localPath(value, decodeURLPath);
+  if (file && (filename.test(file) || isChecksumManifest(file))) return file;
 }
 
 export function resolveLocalFilePath(reference: string, directory?: string): string {
@@ -56,6 +72,7 @@ export type LocalFileCheckResult = boolean | (typeof localFileUnavailableReasons
 
 export interface LocalFilePreview {
   id: string;
+  sha256?: string;
   path: string;
   name: string;
   extension: string;
@@ -75,8 +92,9 @@ export type LocalFileRevealResult =
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
-  previewLocalFile?(path: string): Promise<LocalFilePreview>;
+  previewLocalFile?(path: string, withHash?: boolean): Promise<LocalFilePreview>;
   releaseLocalFilePreview?(id: string): Promise<void>;
+  onLocalPreviewNavigated?(callback: (id: string) => void): () => void;
   downloadDirectory?(change?: boolean): Promise<string | undefined>;
   registerAttachmentSource?(file: File): Promise<string | null>;
 }

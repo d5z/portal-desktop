@@ -64,7 +64,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`帮我为 ${workDraftLink('目标', goal, { kind: 'plan' })} 编排`, [`goal.get id=${goal}`, '可编辑的 work-plan', '复用已有任务']],
     [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`task.get id=${item}`, `parentId 固定为 ${item}`, '单项交付沿用该任务']],
     [`双击说明也加到 ${workDraftLink('目标', goal, { kind: 'continue' })}`, [`goal.get id=${goal}`, 'goal.update', 'expectedVersion']],
-    [`请解决 ${workDraftLink('报表', item, { kind: 'continue' })} 的阻塞并继续。`, [`task.get id=${item}`, 'run.retry', 'run.send', '操作后用 task.get 读回状态']],
+    [`请解决 ${workDraftLink('报表', item, { kind: 'continue' })} 的阻塞并继续。`, [`task.get id=${item}`, 'run.retry 的 input_turn_id', 'run.steer 的 expected_turn_id', '不自动改投或改用 run.send', '操作后用 task.get 读回状态']],
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`goal.get id=${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`project.get id=${project}`, `projectId 固定为 ${project}`, 'task.create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],

@@ -197,7 +197,7 @@ export function supplementWorkDelivery(
   result: WorkResult,
   file: WorkDeliveryFile,
 ) {
-  const files = [...(delivery.files ?? result.files ?? [])];
+  const files = [...(result.files ?? delivery.files ?? [])];
   const index = files.findIndex((entry) => entry.source === file.source);
   if (index === -1) files.push(file);
   else {
@@ -316,6 +316,7 @@ export function applyWorkOutcome(data: WorkData, result: WorkResult | undefined,
       {
         itemId: item?.id,
         taskId: result.taskId,
+        ...(result.taskId.startsWith('agent_') && { inputTurnId: result.id }),
         title: item?.title || result.title,
         executor: result.executor,
         sceneId: result.sceneId,

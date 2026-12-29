@@ -6,7 +6,7 @@ import {
   type WorkBlocker,
   type WorkResult,
 } from '../../../shared/work/domain';
-import { archiveWorkResult } from '../deliveries';
+import { archiveWorkResult, DeliveryArchive } from '../deliveries';
 import { agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { agentSnapshotCacheMs } from '../../agent-bridge/registry';
 import {
@@ -349,6 +349,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       ? [{ old, reason }]
       : [];
   });
+  await using archive = new DeliveryArchive();
   if (results.some((result) => result.status === 'done')) {
     const projects = await ctx.projects.list(endpoint);
     await Promise.all(
@@ -393,7 +394,10 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           )
             return;
           if (result.needsInput || result.noOutput) return;
-          Object.assign(result, await archiveWorkResult(ctx.projectDirectory, result, item));
+          Object.assign(
+            result,
+            await archiveWorkResult(ctx.projectDirectory, result, item, archive),
+          );
         }),
     );
   }
@@ -408,8 +412,8 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     continuations.length ||
     continuationRoots.length ||
     data.blockers?.some(supersededBlocker)
-  )
-    await ctx.items.update(endpoint, (current) => {
+  ) {
+    const applyResults = (current: typeof data) => {
       for (const item of current.items) checks.get(item.id)?.(item);
       // Once an original request has been matched, future polls address that exact turn.
       for (const pending of current.pending) {
@@ -521,5 +525,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           .sort((a, b) => b.at - a.at)[0];
         if (outcome) applyWorkOutcome(current, outcome, item);
       }
-    });
+    };
+    await ctx.items.update(endpoint, applyResults, true, archive);
+  }
 }

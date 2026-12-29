@@ -4,6 +4,9 @@ import { isUnsupportedCodexMethod } from './executor';
 import {
   workDirectoryKey,
   workFailureReason,
+  workFailure,
+  workPreparationIdHeader,
+  workTurnIdHeader,
   WorkSubmissionRejected,
   workPlanVersionHeader,
   type WorkModelSelection,
@@ -36,6 +39,8 @@ export async function workAgentRequest<T>(
   return response.json();
 }
 
+export class WorkTurnChanged extends Error {}
+
 export class WorkSessionStartError extends Error {
   constructor(
     readonly nativeId: string,
@@ -58,7 +63,7 @@ export interface WorkExecutorTransport {
   send(
     id: string,
     message: string,
-    options?: { planVersion?: string; files?: readonly File[] },
+    options?: { planVersion?: string; files?: readonly File[]; turnId?: string },
   ): Promise<void>;
   steer(id: string, message: string, files: readonly File[], turnId?: string): Promise<void>;
   readImage?(id: string, reference: unknown, signal: AbortSignal): Promise<string | null>;
@@ -91,8 +96,17 @@ export function workExecutors(
     agent: string,
     method: string,
     body: object,
-    signal?: AbortSignal,
-    planVersion?: string,
+    {
+      signal,
+      planVersion,
+      turnId,
+      preparationId,
+    }: {
+      signal?: AbortSignal;
+      planVersion?: string;
+      turnId?: string;
+      preparationId?: string;
+    } = {},
   ) => {
     const upload = body instanceof Blob;
     const response = await transport(
@@ -104,6 +118,8 @@ export function workExecutors(
           'X-Being-Endpoint': endpoint,
           ...(sceneId ? { 'X-Work-Scene': sceneId } : {}),
           ...(planVersion ? { [workPlanVersionHeader]: planVersion } : {}),
+          ...(turnId ? { [workTurnIdHeader]: encodeURIComponent(turnId) } : {}),
+          ...(preparationId ? { [workPreparationIdHeader]: preparationId } : {}),
         },
         body: upload ? body : JSON.stringify(body),
         signal,
@@ -123,7 +139,8 @@ export function workExecutors(
         )
       )
         return null;
-      const body = await workFailureReason(response);
+      const { reason: body, turnChanged } = await workFailure(response);
+      if (turnChanged) throw new WorkTurnChanged(body);
       if (
         agent === 'codex' &&
         method === 'thread/resume' &&
@@ -139,13 +156,14 @@ export function workExecutors(
     }
     return response.json();
   };
-  const codex = (method: string, body: object, signal?: AbortSignal, planVersion?: string) =>
-    call('codex', method, body, signal, planVersion);
+  const codex = (method: string, body: object, options?: Parameters<typeof call>[3]) =>
+    call('codex', method, body, options);
   const deepseek = async (
     method: string,
     request?: object,
     signal?: AbortSignal,
     planVersion?: string,
+    turnId?: string,
   ) => {
     const value = await call(
       'deepseek',
@@ -156,8 +174,7 @@ export function workExecutors(
         method,
         payload: { args: request ? { request } : {} },
       },
-      signal,
-      planVersion,
+      { signal, planVersion, turnId },
     );
     if (!value.result.ok) throw new WorkSubmissionRejected(value.result.error.message);
     return value.result.value;
@@ -169,19 +186,19 @@ export function workExecutors(
     )),
   ];
   const codexSend = async (
-    id: string,
+    threadId: string,
     input: Awaited<ReturnType<typeof codexInput>>,
+    preparationId: string,
     planVersion?: string,
+    turnId?: string,
   ) => {
-    await codex(
-      'turn/start',
-      {
-        threadId: id,
-        input,
-      },
-      undefined,
-      planVersion,
-    );
+    try {
+      await codex('turn/start', { threadId, input }, { preparationId, planVersion, turnId });
+    } catch (error) {
+      // The view can reject the send before turn/start ever reaches the host.
+      await codex('thread/unsubscribe', { threadId }, { preparationId }).catch(() => {});
+      throw error;
+    }
   };
   const deepseekSend = async (
     id: string,
@@ -189,6 +206,7 @@ export function workExecutors(
     files: readonly File[],
     mode: 'queue' | 'steer',
     planVersion?: string,
+    turnId?: string,
   ) => {
     const content: ({ type: 'text'; text: string } | { type: 'file'; receiptId: string })[] =
       message ? [{ type: 'text', text: message }] : [];
@@ -199,6 +217,7 @@ export function workExecutors(
         'deepseek',
         deepseekUploadPath.slice('/api/'.length) + '?' + query,
         file,
+        { turnId },
       );
       if (!uploaded.ok) throw new Error(uploaded.error.message);
       content.push({ type: 'file', receiptId: uploaded.value.receiptId });
@@ -208,6 +227,7 @@ export function workExecutors(
       { sessionId: id, requestId: crypto.randomUUID(), mode, content },
       undefined,
       planVersion,
+      turnId,
     );
   };
   return {
@@ -219,7 +239,7 @@ export function workExecutors(
           const page: {
             data: { model: string; displayName: string; hidden: boolean }[];
             nextCursor: string | null;
-          } = await codex('model/list', { cursor, limit: 100 }, signal);
+          } = await codex('model/list', { cursor, limit: 100 }, { signal });
           models.push(
             ...page.data
               .filter((model) => !model.hidden)
@@ -256,25 +276,29 @@ export function workExecutors(
               })
             )?.project.id;
         }
-        const { thread } = await codex('thread/start', {
-          cwd: directory,
-          ...(projectId && { projectId }),
-          ephemeral: false,
-          model: modelSelection?.model,
-        });
+        const preparationId = crypto.randomUUID();
+        const { thread } = await codex(
+          'thread/start',
+          {
+            cwd: directory,
+            ...(projectId && { projectId }),
+            ephemeral: false,
+            model: modelSelection?.model,
+          },
+          { preparationId },
+        );
         try {
-          await codexSend(thread.id, input);
+          await codexSend(thread.id, input, preparationId);
         } catch (error) {
           throw new WorkSessionStartError(thread.id, error);
         }
         return thread.id;
       },
-      async send(id, message, { planVersion, files = [] } = {}) {
+      async send(id, message, { planVersion, files = [], turnId } = {}) {
         const input = await codexInput(message, files);
-        await codex('thread/resume', {
-          threadId: id,
-        });
-        await codexSend(id, input, planVersion);
+        const preparationId = crypto.randomUUID();
+        await codex('thread/resume', { threadId: id }, { preparationId });
+        await codexSend(id, input, preparationId, planVersion, turnId);
       },
       async steer(id, message, files, turnId) {
         if (!turnId) throw new Error(t('refreshBeforeAttaching'));
@@ -308,9 +332,12 @@ export function workExecutors(
         }
         return sessionId;
       },
-      send: (id, message, { planVersion, files = [] } = {}) =>
-        deepseekSend(id, message, files, 'queue', planVersion),
-      steer: (id, message, files) => deepseekSend(id, message, files, 'steer'),
+      send: (id, message, { planVersion, files = [], turnId } = {}) =>
+        deepseekSend(id, message, files, 'queue', planVersion, turnId),
+      async steer(id, message, files, turnId) {
+        if (!turnId) throw new WorkTurnChanged(t('turnChanged'));
+        await deepseekSend(id, message, files, 'steer', undefined, turnId);
+      },
       async readImage(sessionId, attachment, signal) {
         const image = await deepseek('session/attachment', { sessionId, attachment }, signal);
         return workImageMime.test(image.attachment.mediaType)
@@ -391,10 +418,9 @@ export function workSessionTransport(
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      const message = t('workRequestFailed', {
-        status: response.status,
-        value: await workFailureReason(response),
-      });
+      const { reason, turnChanged } = await workFailure(response);
+      const message = t('workRequestFailed', { status: response.status, value: reason });
+      if (turnChanged) throw new WorkTurnChanged(message);
       if ([401, 402, 403, 404, 429].includes(response.status))
         throw new WorkSubmissionRejected(message);
       throw new Error(message);
@@ -436,10 +462,30 @@ export function workSessionTransport(
       },
     ) {
       const { action, files = [], planVersion, turnId } = options;
+      // Portal addresses one run per task. Native sessions reuse a task across turns.
+      const expected = action === 'steer' && native ? turnId : undefined;
+      if (
+        action === 'steer' &&
+        native &&
+        (!expected?.startsWith(task.id + ':') || !expected.slice(task.id.length + 1).trim())
+      )
+        throw new WorkTurnChanged(t('turnChanged'));
       if (native && (action !== 'steer' || files.length)) {
         if (action === 'cancel') await native.cancel(task.nativeId!, turnId);
-        else if (action === 'steer') await native.steer(task.nativeId!, message, files, turnId);
-        else await native.send(task.nativeId!, message, { files, planVersion });
+        else if (action === 'steer')
+          await native.steer(
+            task.nativeId!,
+            message,
+            files,
+            executor === 'codex' ? expected?.slice(task.id.length + 1) : expected,
+          );
+        else
+          await native.send(task.nativeId!, message, {
+            files,
+            planVersion,
+            // Harness only accepts a new session message. Never convert a steer into one.
+            turnId: executor === 'codex' ? turnId : undefined,
+          });
       } else {
         const text = message || files[0]?.name || '';
         return submit(
@@ -448,6 +494,11 @@ export function workSessionTransport(
             ? {}
             : {
                 message: text,
+                ...(expected && { expected_turn_id: expected }),
+                ...(task.executor &&
+                  task.supportsTurnTarget !== false &&
+                  action === 'messages' &&
+                  turnId && { input_turn_id: turnId }),
                 ...(executor === 'internal' &&
                   action === 'messages' && { modelSelection: options.modelSelection }),
                 ...(files.length && (await prepareAttachments(files, action, text))),

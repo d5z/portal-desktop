@@ -1,3 +1,4 @@
+import type { DeliveryArchive } from './deliveries';
 import { AgentUploads } from './agent-uploads';
 import { WorkRequests } from './requests';
 import { t } from '../locales/work';
@@ -6,7 +7,7 @@ import { shouldPromptWorkBlocker, type WorkResult } from '../../shared/work/doma
 import { WorkProjects, codexProjectAliases } from './projects';
 import { WorkImports } from './imports';
 import { WorkItems, type WorkData } from './items';
-import { AgentError } from '../agent-bridge/protocol';
+import { AgentError, TurnNotSubmitted } from '../agent-bridge/protocol';
 import { openBlockers } from './queries/tasks';
 import { choiceTarget, type ChoiceGrant } from './delegation';
 import type { WorkNetwork } from './network';
@@ -32,6 +33,7 @@ export type LaunchTransport = RunVersions & {
 export const workDispatchBytes = 16_000;
 
 export function workErrorResponse(error: unknown, headers: Record<string, string>) {
+  if (error instanceof TurnNotSubmitted) error = error.cause;
   if (error instanceof AgentError)
     return new Response(error.body, {
       status: error.status,
@@ -52,7 +54,7 @@ export class WorkState {
   readonly items: WorkItems;
   readonly answeringBlockers = new Set<string>();
   readonly choiceGrants = new Map<string, ChoiceGrant>();
-  readonly startingItems = new Map<string, string | undefined>();
+  readonly startingItems = new Map<string, { id: string; answersLocked: boolean } | undefined>();
   readonly startingGroups = new Set<string>();
   readonly runRequests = new WorkRequests<Response>(() => t('runRequestConflict'));
   readonly resultJobs = new Map<string, Promise<void>>();
@@ -69,13 +71,23 @@ export class WorkState {
 
   // Only for request-owned ledger edits. Receipts of a submitted execution
   // still belong to its original ledger after the caller disconnects.
-  updateRequest<T>(endpoint: string, request: Request, edit: (data: WorkData) => T) {
-    return this.items.update(endpoint, async (data) => {
-      this.checkRequest(endpoint, request.signal);
-      const result = await edit(data);
-      this.checkRequest(endpoint, request.signal);
-      return result;
-    });
+  updateRequest<T>(
+    endpoint: string,
+    request: Request,
+    edit: (data: WorkData) => T,
+    archive?: DeliveryArchive,
+  ) {
+    return this.items.update(
+      endpoint,
+      async (data) => {
+        this.checkRequest(endpoint, request.signal);
+        const result = await edit(data);
+        this.checkRequest(endpoint, request.signal);
+        return result;
+      },
+      true,
+      archive,
+    );
   }
 
   constructor(

@@ -6,23 +6,21 @@ import {
   workPlanVersionHeader,
   workPlanVersionToken,
   workQuestionMatchesRun,
+  workRunExecution,
   workRunQuestions,
   type WorkGoal,
   type WorkItem,
 } from '../../../shared/work/domain';
 import { nativeSourceScenes, type PendingWorkResult } from '../items';
-import { AgentError } from '../../agent-bridge/protocol';
+import { AgentError, workTurnChanged } from '../../agent-bridge/protocol';
 import type { AgentTurn } from '../../agent-bridge/types';
 import { applyWorkOutcome, isReviewRun, recordWorkExecution, setContinuedRun } from '../execution';
 import { requireCollectedRun } from './lifecycle';
-import { allocateDeliveryDirectory, bindDeliveryDirectory } from './output';
+import { bindDeliveryDirectory, planDeliveryDirectory } from './output';
 import type { RunVersions, WorkState } from '../runtime';
 import type { RunSubmission } from './requests';
 import { sessionPromptError } from '../../../shared/work/attachments';
-import {
-  withoutWorkOutputDirectory,
-  workOutputDirectoryPrompt,
-} from '../../../shared/work/prompts';
+import { withoutWorkOutputDirectory } from '../../../shared/work/prompts';
 
 export function pendingTurn(root: string, turn: AgentTurn) {
   return 'turnId' in turn
@@ -144,14 +142,14 @@ export function continuationVersions(
   return { planVersion, goalRevision: workGoalRevision(goal) };
 }
 
-export async function continuationOutput(
+export function planContinuationOutput(
   ctx: WorkState,
   endpoint: string,
   owner: WorkItem | undefined,
   root: string,
 ) {
   if (owner && !isReviewRun(owner, root))
-    return allocateDeliveryDirectory(ctx.projectDirectory, endpoint, owner.id);
+    return planDeliveryDirectory(ctx.projectDirectory, endpoint, owner.id);
 }
 
 export async function followUpMessage(
@@ -163,14 +161,11 @@ export async function followUpMessage(
   answers?: string,
 ) {
   let text = answers ? `${answers}\n\n${message}` : message;
-  const deliveryDirectory = text.trim()
-    ? await continuationOutput(ctx, endpoint, owner, root)
-    : undefined;
-  if (deliveryDirectory)
-    text = withoutWorkOutputDirectory(text) + workOutputDirectoryPrompt(deliveryDirectory);
+  const output = text.trim() ? await planContinuationOutput(ctx, endpoint, owner, root) : undefined;
+  if (output) text = withoutWorkOutputDirectory(text) + output.prompt;
   const error = sessionPromptError('messages', Buffer.byteLength(text));
   if (error) throw new AgentError(error, 400);
-  return { text, deliveryDirectory };
+  return { text, deliveryDirectory: await output?.create() };
 }
 
 export async function continueNative(
@@ -182,6 +177,7 @@ export async function continueNative(
   request: Request,
   options: {
     retryTurnId?: string;
+    inputTurnId?: string;
     questionId?: string;
     submission?: RunSubmission;
     fileReceipts?: unknown;
@@ -193,6 +189,15 @@ export async function continueNative(
     endpoint,
     task.id,
     async (owner, goal, answers) => {
+      // A saved answer belongs to the collected execution, even when the caller
+      // only supplied question_id and the native session has since advanced.
+      const inputTurnId =
+        questionId && owner ? workRunExecution(owner, task.id)?.resultId : options.inputTurnId;
+      if (
+        questionId &&
+        (!inputTurnId || (options.inputTurnId && options.inputTurnId !== inputTurnId))
+      )
+        throw workTurnChanged(t('answerChanged'));
       const versions: RunVersions = retryTurnId
         ? owner?.executions?.find(
             (run) => run.taskId === task.id && run.resultId === retryTurnId,
@@ -210,9 +215,15 @@ export async function continueNative(
         sceneId,
         task.runtimeExecutor || task.executor!,
         fileReceipts,
-        async (files) => {
-          await submission?.admit();
-          return ctx.host.bridge!.send(task, message, retryTurnId, files);
+        (files) => {
+          const target = retryTurnId ?? (inputTurnId ? { inputTurnId } : undefined);
+          return ctx.host.bridge!.send(
+            task,
+            message,
+            target,
+            files,
+            submission?.admit ?? (() => ctx.checkRequest(endpoint, request.signal)),
+          );
         },
       );
       const pending = {

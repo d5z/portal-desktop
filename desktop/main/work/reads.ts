@@ -25,18 +25,23 @@ export function workReadPage<T extends { id: string }>(
   rows: T[],
   after: string | null,
   limit = workPageLimit,
+  metadata?: Record<string, string>,
 ) {
   const offset = after === null ? 0 : rows.findIndex((row) => row.id === after) + 1;
   if (after !== null && !offset) throw new AgentError(t('cursorExpired'), 400);
   const entries: T[] = [];
   for (const row of rows.slice(offset, offset + limit)) {
     const next = [...entries, row];
-    if (Buffer.byteLength(JSON.stringify({ entries: next, next_cursor: row.id })) > pageBytes)
+    if (
+      Buffer.byteLength(JSON.stringify({ ...metadata, entries: next, next_cursor: row.id })) >
+      pageBytes
+    )
       break;
     entries.push(row);
   }
   if (!entries.length && offset < rows.length) throw new AgentError(t('recordTooLarge'), 413);
   return {
+    ...metadata,
     entries,
     next_cursor: offset + entries.length < rows.length ? entries.at(-1)!.id : null,
   };
@@ -315,5 +320,11 @@ export function workRunLogPage(detail: SubagentTaskDetail | undefined, query: UR
   const turnId = query.get('turn_id');
   const turn = turnId ? detail.turns?.find((row) => row.task.id === turnId) : detail.turns?.at(-1);
   if (turnId && !turn && turnId !== detail.taskId) throw new AgentError(t('runTurnNotFound'), 404);
-  return workReadPage(workReadLog(turn?.steps ?? detail.steps), query.get('cursor'));
+  // Standalone sessions have no item for run.list. Bind each page to the turn it actually read.
+  return workReadPage(
+    workReadLog(turn?.steps ?? detail.steps),
+    query.get('cursor'),
+    workPageLimit,
+    turn ? { run_id: detail.taskId, turn_id: turn.task.id, status: turn.task.status } : undefined,
+  );
 }

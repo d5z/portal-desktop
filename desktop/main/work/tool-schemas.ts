@@ -43,7 +43,11 @@ const project_id = {
 const task_id = {
   ...text,
   pattern: workSessionId.source,
-  description: 'Execution session ID from task.get latest_run.id.',
+  description: 'Session ID from task.get latest_run.id or run.start-session task_id.',
+};
+const runTaskId = {
+  ...task_id,
+  description: 'Copy run_id from run.list or run.history for the selected turn.',
 };
 const resultId = {
   ...text,
@@ -438,8 +442,31 @@ export const toolInputs: Record<string, ReturnType<typeof object> & SchemaObject
     'task_id',
     'message',
   ),
-  steer: object({ task_id, message: { ...bytes(briefBytes), ...nonblank } }, 'task_id', 'message'),
-  retry: object({ task_id, modelSelection: internalModel }, 'task_id'),
+  steer: object(
+    {
+      task_id: runTaskId,
+      expected_turn_id: {
+        ...nonblank,
+        description:
+          'Required for external sessions. Copy the running turn_id from run.list or run.history.',
+      },
+      message: { ...bytes(briefBytes), ...nonblank },
+    },
+    'task_id',
+    'message',
+  ),
+  retry: object(
+    {
+      task_id: runTaskId,
+      input_turn_id: {
+        ...nonblank,
+        description:
+          'Required for external sessions. Copy the full failed turn_id from run.list or run.history.',
+      },
+      modelSelection: internalModel,
+    },
+    'task_id',
+  ),
   cancel: object({ task_id }, 'task_id'),
   'read-deliveries': object({ item_id, cursor }),
   'read-item-deliveries': itemPage,
