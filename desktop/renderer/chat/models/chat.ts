@@ -205,7 +205,12 @@ export class ChatState extends ChatEnvironment {
   }
   // The selected scene and its stream refer to the same draft, including the
   // one-message UI choice. Switching scenes only changes this reference.
-  composer: { text: string; intelligentUI: boolean; themeDraftPrompt?: string } = {
+  composer: {
+    text: string;
+    intelligentUI: boolean;
+    themeDraftPrompt?: string;
+    saveRecovery?: (text: string) => void;
+  } = {
     text: '',
     intelligentUI: false,
   };
@@ -214,6 +219,8 @@ export class ChatState extends ChatEnvironment {
   }
   set draft(value: string) {
     this.composer.text = value;
+    this.composer.saveRecovery?.(value);
+    if (!value) this.composer.saveRecovery = undefined;
     if (this.composer.themeDraftPrompt && !value.includes(this.composer.themeDraftPrompt))
       this.composer.themeDraftPrompt = undefined;
   }

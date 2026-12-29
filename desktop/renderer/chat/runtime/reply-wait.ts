@@ -358,6 +358,9 @@ export function createReplyWait(
         // Without a POST acknowledgement, a recent reply alone is not proof of delivery.
         const request = state.items.find((item) => item.id === reply.requestMessageId);
         if (request?.kind !== 'message' || !request.historySeq) return;
+        // The saved question confirms delivery even if the reply is still pending.
+        turn.unresolvedReply.confirmDraft?.();
+        turn.unresolvedReply.confirmDraft = undefined;
       }
       const answer = findReplyResult(reply);
       if (!answer) return;

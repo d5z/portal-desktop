@@ -38,6 +38,45 @@ export function createComposerDraft(
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
 
+  // Unconfirmed text belongs to this tab and scene, never to history or the dispatch queue.
+  const scope = state.params.get('chat_cache_scope') || state.params.get('history_scope');
+  const key =
+    !state.desktop && scope
+      ? 'beings:timeout-draft:' + JSON.stringify([scope, state.currentScene.sceneId])
+      : undefined;
+  const composer = state.composer;
+  function saveRecovery(text: string) {
+    if (!key) return;
+    try {
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch {
+      // The live composer still works when browser storage is unavailable.
+    }
+  }
+  if (key && !composer.text) {
+    try {
+      composer.text = sessionStorage.getItem(key) || '';
+      if (composer.text) composer.saveRecovery = saveRecovery;
+    } catch {
+      // Storage may be blocked.
+    }
+  }
+
+  function recoverTimeout(text: string) {
+    if (!key || !text.trim()) return;
+    saveRecovery(text);
+    if (!composer.text) {
+      composer.text = text;
+      composer.saveRecovery = saveRecovery;
+    }
+    return () => {
+      if (composer.saveRecovery === saveRecovery) {
+        if (composer.text === text) state.draft = '';
+      } else saveRecovery('');
+    };
+  }
+
   function releasePreviews() {
     for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
   }
@@ -223,7 +262,7 @@ export function createComposerDraft(
     };
     state.items.push(message);
     const entry = {
-      text: msg,
+      text: state.desktop || files.length ? msg : text,
       files,
       message,
       sendOptions: {
@@ -284,6 +323,7 @@ export function createComposerDraft(
   }
 
   return {
+    recoverTimeout,
     stageQueuedSend,
     requestGuide,
     handleFiles,

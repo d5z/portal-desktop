@@ -265,7 +265,7 @@ export function createMessageSender(
   }
 
   async function spliceSend(
-    spliceMsg: string,
+    originalText: string,
     files: Attachment[],
     sendOptions: StreamSendOptions,
     guide: string,
@@ -273,6 +273,7 @@ export function createMessageSender(
     webImageRef?: string,
     computerRequest = false,
   ) {
+    const spliceMsg = originalText.trim();
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
     const request = ++submission;
@@ -303,13 +304,15 @@ export function createMessageSender(
     } catch (e) {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
       markInlineFiles(localMessage, false);
-      if (!sendOptions.attachmentDelivery && !lifetime.aborted)
+      if (!sendOptions.attachmentDelivery && !lifetime.aborted) {
+        const timedOut = e instanceof Error && e.name === 'TimeoutError';
+        if (timedOut && !sendOptions.preserveComposer && request >= admitted)
+          composer.recoverTimeout(originalText);
         addMessageNotice(
-          e instanceof Error && e.name === 'TimeoutError'
-            ? '⚠ ' + t('sendTimeout')
-            : t('deliveryUnconfirmedCheckHistory'),
+          timedOut ? '⚠ ' + t('sendTimeout') : t('deliveryUnconfirmedCheckHistory'),
           localMessage,
         );
+      }
       return;
     }
     const failure = transport.responseFailure(res);
@@ -382,6 +385,12 @@ export function createMessageSender(
     }
     res.body?.cancel().catch(() => {});
     if (!sendOptions.attachmentDelivery && !lifetime.aborted && failure !== 'cancelled') {
+      if (
+        (failure === 'timeout' || res.status === 507 || res.status === 503) &&
+        !sendOptions.preserveComposer &&
+        request >= admitted
+      )
+        composer.recoverTimeout(originalText);
       const failureHint = sendFailureHint(failure, res.status);
       addMessageNotice(
         computerRequest && res.status >= 500
@@ -458,7 +467,7 @@ export function createMessageSender(
     }
     // A queued message can be promoted while the previous reply awaits history.
     if (turn.streaming || turn.pendingReply) {
-      await spliceSend(msg, filesToSend, sendOptions, guide, body, webImageRef, computerRequest);
+      await spliceSend(text, filesToSend, sendOptions, guide, body, webImageRef, computerRequest);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -521,15 +530,16 @@ export function createMessageSender(
     const sendController = turn.reader;
     // A lost POST receipt is ambiguous. Release input immediately and check history
     // without sending the question again or taking ownership of another turn.
-    const reconcileTimeout = () => {
+    const reconcileTimeout = (hint = t('sendTimeout')) => {
       const reply = turn.pendingReply;
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      const notice = addMessageNotice('⚠ ' + t('sendTimeout'), localMessage);
+      const confirmDraft = sendOptions.preserveComposer ? undefined : composer.recoverTimeout(text);
+      const notice = addMessageNotice('⚠ ' + hint, localMessage);
       setStatus('error');
       releasePost();
       if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
-      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
+      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id, confirmDraft };
       turn.unresolvedReply = unresolved;
       void history.refreshHistory().then(() => {
         if (!lifetime.aborted && turn.unresolvedReply === unresolved) wait.settleHistoryReply();
@@ -592,6 +602,16 @@ export function createMessageSender(
         !lifetime.aborted
       )
         return reconcileUnconfirmed();
+      if (
+        (!homeChat || !state.desktop) &&
+        !sendOptions.attachmentDelivery &&
+        !lifetime.aborted &&
+        e instanceof Error &&
+        e.name === 'TimeoutError'
+      ) {
+        clearFetchRetryStatus();
+        return reconcileTimeout();
+      }
       if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
         if (turn.pendingReply) turn.pendingReply.phase = 'reply';
         releasePost();
@@ -601,10 +621,6 @@ export function createMessageSender(
       if (sendOptions.attachmentDelivery) {
         turn.pendingReply = null;
         return releasePost();
-      }
-      if (e instanceof Error && e.name === 'TimeoutError') {
-        clearFetchRetryStatus();
-        return reconcileTimeout();
       }
       handleStreamError(e, msg, filesToSend, guide, localMessage);
       finalizeSendCleanup();
@@ -652,6 +668,21 @@ export function createMessageSender(
       return reconcileUnconfirmed();
     setStatus('thinking');
 
+    if (
+      failure === 'timeout' &&
+      !sendOptions.attachmentDelivery &&
+      !workRequest &&
+      !(homeChat && state.desktop && res.status >= 500)
+    )
+      return reconcileTimeout();
+    if (
+      !state.desktop &&
+      !sendOptions.attachmentDelivery &&
+      (res.status === 507 || res.status === 503)
+    ) {
+      res.body?.cancel().catch(() => {});
+      return reconcileTimeout(res.status === 507 ? t('sendStorageFull') : t('sendUnavailable'));
+    }
     if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
@@ -668,8 +699,6 @@ export function createMessageSender(
     }
 
     if (!res.ok) {
-      if (failure === 'timeout' && !sendOptions.attachmentDelivery && !workRequest)
-        return reconcileTimeout();
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {

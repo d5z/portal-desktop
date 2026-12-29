@@ -303,6 +303,14 @@ export const messages = {
     en: 'Request timed out. Refresh chat history before resending to avoid duplicates.',
     zh: '发送请求超时。请先刷新聊天记录，确认消息未送达后再重发。',
   },
+  sendStorageFull: {
+    en: 'There is not enough storage to save the message. Free up space and check the chat before resending.',
+    zh: '存储空间不足，无法保存消息。请清理空间并核对聊天记录后再重发。',
+  },
+  sendUnavailable: {
+    en: 'The service is temporarily unavailable. Check the chat before resending to avoid duplicates.',
+    zh: '服务暂不可用。请先核对聊天记录，确认未送达后再重发。',
+  },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
     zh: '网络连接失败。请检查网络和代理设置，重发前先刷新聊天记录。',
