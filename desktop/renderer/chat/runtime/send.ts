@@ -1,4 +1,4 @@
-import type { chatResponseFailure } from '../../../shared/chat/network';
+import { chatNetworkCodeHeader, type chatResponseFailure } from '../../../shared/chat/network';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
@@ -8,6 +8,7 @@ import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
 import { feedbackFormat } from '../services/composer-command-context';
 import { parseComposerCommands } from '../models/composer-commands';
+import { replyFailureMessage } from '../models/being-reply';
 import type { Message, ChatState, ChatSendOptions, Attachment } from '../models/chat';
 import type { createStreamActivity } from './stream-activity';
 import type { createComposerDraft } from './composer-draft';
@@ -15,12 +16,28 @@ import type { createTranscript } from './transcript';
 import type { createReplyWait } from './reply-wait';
 import type { createHistorySync } from '../history/sync';
 
-function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, status: number) {
+function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, response: Response) {
+  const { status } = response;
   switch (failure) {
     case 'timeout':
       return t('sendTimeout');
     case 'network':
-      return t('sendNetworkError');
+      // Only the desktop proxy can classify a response as a local network failure.
+      switch (response.headers.get(chatNetworkCodeHeader)) {
+        case 'ERR_TUNNEL_CONNECTION_FAILED':
+        case 'ERR_PROXY_CONNECTION_FAILED':
+          return t('sendProxyFailed');
+        case 'ERR_NAME_NOT_RESOLVED':
+          return t('sendDnsFailed');
+        case 'ERR_INTERNET_DISCONNECTED':
+          return t('sendOffline');
+        case 'ERR_CONNECTION_REFUSED':
+          return t('sendConnectionRefused');
+        case 'ERR_CONNECTION_RESET':
+          return t('sendConnectionReset');
+        default:
+          return t('sendNetworkError');
+      }
     case 'credentials':
       return t('invalidCredentialsReconnectToBeing');
     case 'forbidden':
@@ -30,6 +47,8 @@ function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, status
     case 'client':
       return t('chatUnavailable');
     case 'http':
+      if (status === 413) return t('sendTooLarge');
+      if (status === 429) return t('sendRateLimited');
       if (status >= 500) return t('sendServiceError', { status });
   }
 }
@@ -69,7 +88,7 @@ export function createMessageSender(
     composer: ReturnType<typeof createComposerDraft>;
     history: ReturnType<typeof createHistorySync>;
     wait: ReturnType<typeof createReplyWait>;
-    setStatus(status: string): void;
+    setStatus(status: StreamContext['turn']['status']): void;
     publishStreamState(): void;
     setStreamScene(scene: ChatState['currentScene']): void;
     consumeChatStream(res: Response): Promise<'done' | 'server_error' | 'handed_off'>;
@@ -129,7 +148,7 @@ export function createMessageSender(
     rejection?: string,
   ) {
     const scene = { ...state.activeScene };
-    const message = addMessageNotice(rejection || t('connectionFailed'), target, scene);
+    const message = addMessageNotice(rejection || '⚠ ' + t('sendNetworkError'), target, scene);
     if (!message) return;
     message.retry = () => {
       if (state.currentScene.sceneId !== scene.sceneId) {
@@ -252,7 +271,7 @@ export function createMessageSender(
     // Keep arbitrary response bodies and credentials out of the durable outbox.
     const body = await response.json().catch(() => null);
     const code = body?.error?.code ?? body?.code;
-    const hint = sendFailureHint(failure, response.status);
+    const hint = sendFailureHint(failure, response);
     const reason = [
       t('attachmentDeclined', { status: response.status }),
       hint,
@@ -381,13 +400,9 @@ export function createMessageSender(
     }
     res.body?.cancel().catch(() => {});
     if (!sendOptions.attachmentDelivery && !lifetime.aborted && failure !== 'cancelled') {
-      const failureHint = sendFailureHint(failure, res.status);
+      const reason = sendFailureHint(failure, res) || t('sendRejected', { status: res.status });
       addMessageNotice(
-        computerRequest && res.status >= 500
-          ? t('deliveryUnconfirmedCheckHistory')
-          : failureHint
-            ? '⚠ ' + failureHint
-            : t('serviceUnavailableWarning'),
+        computerRequest && res.status >= 500 ? t('deliveryUnconfirmedCheckHistory') : '⚠ ' + reason,
         localMessage,
       );
     }
@@ -524,8 +539,9 @@ export function createMessageSender(
       const reply = turn.pendingReply;
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      const notice = addMessageNotice('⚠ ' + t('sendTimeout'), localMessage);
-      setStatus('error');
+      const error = t('sendTimeout');
+      const notice = addMessageNotice('⚠ ' + error, localMessage);
+      setStatus({ error });
       releasePost();
       if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
       const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
@@ -626,13 +642,20 @@ export function createMessageSender(
     if (sendOptions.attachmentDelivery)
       await recordAttachmentResponse(res, failure, sendOptions.attachmentDelivery);
     // Both recording delivery and reading an error body can outlive this POST.
-    const error =
+    let rejection: unknown;
+    if (
       !res.ok &&
       !sendOptions.attachmentDelivery &&
       request === admitted &&
       !(homeChat && res.status >= 500)
-        ? await res.text().catch(() => '')
-        : '';
+    ) {
+      if (res.headers.get('content-type')?.startsWith('text/plain')) {
+        rejection = await res.text().catch(() => '');
+      } else {
+        const body = await res.json().catch(() => null);
+        rejection = body?.error?.message ?? body?.message ?? body?.error;
+      }
+    }
     if (turn.reader !== sendController) {
       res.body?.cancel().catch(() => {});
       return;
@@ -671,14 +694,15 @@ export function createMessageSender(
         return reconcileTimeout();
       turn.pendingReply = null;
       stopCatchUpWatcher();
+      const reason =
+        sendFailureHint(failure, res) ||
+        replyFailureMessage(rejection, t('sendRejected', { status: res.status }));
       if (!sendOptions.attachmentDelivery) {
-        const reason =
-          sendFailureHint(failure, res.status) || error.trim() || t('serviceUnavailable');
         if (state.desktop && !workRequest && res.status < 500)
           addSendFailureMessage(msg, filesToSend, guide, localMessage, reason);
         else addMessageNotice('⚠ ' + reason, localMessage);
       }
-      setStatus('error');
+      setStatus({ error: reason });
       return releasePost();
     }
 
@@ -752,7 +776,7 @@ export function createMessageSender(
       finalizePartialBubble();
       if (e.name === 'TimeoutError') {
         addTimeoutRetryMessage();
-        setStatus('error');
+        setStatus({ error: t('replyStalled') });
       } else if (turn.stopped) {
         // Advance the history cursor without duplicating the interrupted reply.
         noteStreamEcho();
@@ -762,15 +786,13 @@ export function createMessageSender(
       hideActivity();
     } else if (e instanceof TypeError) {
       addSendFailureMessage(msg, filesToSend, guide, requestBubble);
-      setStatus('error');
+      setStatus({ error: t('sendNetworkError') });
       hideActivity();
     } else {
       finalizePartialBubble();
-      addMessageNotice(
-        '⚠ ' + (e instanceof Error ? e.message : t('replyFailed')),
-        currentReplyBubble() || requestBubble,
-      );
-      setStatus('error');
+      const error = replyFailureMessage(e instanceof Error ? e.message : undefined);
+      addMessageNotice('⚠ ' + error, currentReplyBubble() || requestBubble);
+      setStatus({ error });
       hideActivity();
     }
     turn.streaming = false;

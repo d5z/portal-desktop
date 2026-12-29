@@ -77,14 +77,9 @@ export function createStreamActivity(
     run.hint = hint;
     if (finished || (!turn.streaming && !waiting)) {
       run.end = Date.now();
-      run.outcome = turn.stopped ? 'stopped' : turn.status === 'error' ? 'error' : 'done';
-      run.label = turn.stopped
-        ? t('stopped')
-        : turn.status === 'error'
-          ? t('runInterrupted')
-          : finished
-            ? t('processed')
-            : t('ended');
+      const error = typeof turn.status === 'object' ? turn.status.error : undefined;
+      run.outcome = turn.stopped ? 'stopped' : error ? 'error' : 'done';
+      run.label = turn.stopped ? t('stopped') : error || (finished ? t('processed') : t('ended'));
       run.hint = '';
       run.status = run.outcome;
     } else {

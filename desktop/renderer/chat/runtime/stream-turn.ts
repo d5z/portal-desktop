@@ -26,7 +26,7 @@ export class StreamTurn {
   settled = false;
   stopped = false;
   context = '';
-  status = 'connected';
+  status: 'connected' | 'thinking' | 'reconnecting' | { error: string } = 'connected';
   phase: keyof typeof STALL_MS = 'awaiting_first';
   lastProgressAt = Date.now();
 

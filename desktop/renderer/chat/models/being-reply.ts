@@ -1,4 +1,25 @@
 import type { ChatItem, Message } from './chat';
+import { t as chatText } from '../../locales/chat';
+import { t } from '../../locales/chat-runtime';
+
+export function modelErrorTitle(message: string) {
+  if (/^LLM API error 429\b/.test(message)) return chatText('modelRateLimited');
+}
+
+// Provider errors may include a request dump after the status. Keep only a
+// short message suitable for the transcript and its activity summary.
+export function replyFailureMessage(value: unknown, fallback = t('replyFailed')) {
+  const message = typeof value === 'string' ? value.trim() : '';
+  if (!message) return fallback;
+  if (
+    message.length > 240 ||
+    /[\r\n{}<>]|:\/\/|\bBearer\s|(?:api[_-]?key|token|secret|authorization)\s*[:=]|\bsk-/i.test(
+      message,
+    )
+  )
+    return message.match(/^LLM API error \d{3}\b/)?.[0] || fallback;
+  return message;
+}
 
 // A server can publish history before the stream ends, even before the first
 // delta. Only the row directly after this confirmed question belongs to it.

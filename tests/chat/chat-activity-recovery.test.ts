@@ -290,7 +290,9 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
     expect(f.posts).toHaveLength(attempts);
     const notice = f.state.items.find(i=>i.kind==='message' && i.role==='system' && i.retry);
     expect(notice).toMatchObject({retry:expect.any(Function),retryLabel:'重试'});
-    expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({outcome:'error'});
+    expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({
+      outcome:'error', label:expect.stringContaining('网络连接失败'),
+    });
     expect(f.state.sendWillQueue).toBe(false);
     vi.stubGlobal('FileReader', class {
       result = 'data:text/plain;base64,cHJpdmF0ZQ==';
@@ -325,6 +327,9 @@ it.each(['Web', 'Home'])('ignores desktop proxy headers on a %s authentication f
     expect(f.state.items).toContainEqual(expect.objectContaining({
       kind: 'message', role: 'system', text: expect.stringContaining('连接凭据无效，请重新连接 Being。'),
     }));
+    expect(f.state.items).toContainEqual(expect.objectContaining({
+      kind: 'run', outcome: 'error', label: '连接凭据无效，请重新连接 Being。',
+    }));
   } finally { f.runtime.dispose(); }
 });
 
@@ -351,7 +356,7 @@ it('recovers a timed-out POST only after history confirms the question and its a
     const hasNotice = () => f.state.items.some(item =>
       item.kind === 'message' && item.text.includes('发送请求超时'));
     expect(f.state.streaming).toBe(false);
-    expect(run).toMatchObject({outcome:'error'});
+    expect(run).toMatchObject({outcome:'error',label:expect.stringContaining('发送请求超时')});
     expect(hasNotice()).toBe(true);
     f.history.push({seq:1,role:'being',scene_id:'room',content:'previous reply'});
     await vi.advanceTimersByTimeAsync(10020);
@@ -359,9 +364,28 @@ it('recovers a timed-out POST only after history confirms the question and its a
     f.history.push({seq:2,role:'user',scene_id:'room',content:'lost receipt'},
       {seq:3,role:'being',from:'final',scene_id:'room',content:'late answer'});
     await vi.advanceTimersByTimeAsync(10020);
-    expect(run).toMatchObject({outcome:'done',replyConfirmed:true});
+    expect(run).toMatchObject({outcome:'done',replyConfirmed:true,label:'已回复'});
     expect(hasNotice()).toBe(false);
     expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([
+  [() => new Response('该房间已归档', {status: 409}), '该房间已归档'],
+  [() => Response.json({error: {message: '问题不能为空'}, request: 'private'}, {status: 400}), '问题不能为空'],
+  [() => new Response('<html>private</html>', {status: 422}), 'HTTP 422'],
+  [() => new Response('private', {status: 413}), '消息过大（HTTP 413）'],
+  [() => new Response('private', {status: 429}), '请求过于频繁（HTTP 429）'],
+] as const)('shows the rejection reason and omits raw response data (%s)', async (response, expected) => {
+  const f = await fixture();
+  try {
+    f.setPost(response);
+    await f.runtime.send('question');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({
+      outcome: 'error', label: expect.stringContaining(expected),
+    });
+    expect(JSON.stringify(f.state.items)).not.toContain('private');
   } finally { f.runtime.dispose(); }
 });
 

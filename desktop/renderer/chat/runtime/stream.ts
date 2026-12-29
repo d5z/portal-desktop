@@ -15,6 +15,7 @@ import { createComposerDraft } from './composer-draft';
 import { createModelSettings } from './model-settings';
 import type { StreamOptions } from './types';
 import { createHistorySync } from '../history/sync';
+import { modelErrorTitle, replyFailureMessage } from '../models/being-reply';
 import { inCurrentScene, messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { ChatState } from '../models/chat';
@@ -128,13 +129,13 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     ) {
       return 'reconnecting';
     }
-    return turn.status || 'connected';
+    return typeof turn.status === 'string' ? turn.status : 'error';
   }
 
   const { applyDotClass, loadLlmConfig, applyConfigChange, toggleSbs, loadSbsState } =
     createModelSettings(state, options, lifetime, transport, scheduler, changed, effectiveDotClass);
 
-  function setStatus(status: string) {
+  function setStatus(status: StreamTurn['status']) {
     turn.status = status;
     applyDotClass();
     publishStreamState();
@@ -607,9 +608,11 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
-    addMessageNotice('⚠ ' + (data.message || t('replyFailed')), currentReplyBubble());
+    const error = replyFailureMessage(data.message);
+    const notice = addMessageNotice('⚠ ' + error, currentReplyBubble());
+    if (notice && turn.run && !turn.run.end) notice.statusRunId = turn.run.id;
     turn.streaming = false;
-    setStatus('error');
+    setStatus({ error: modelErrorTitle(error) || error });
     hideActivity();
     clearActivityLog();
   }
