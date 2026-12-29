@@ -3,7 +3,6 @@ import { useContext } from 'react';
 const noChatFrame = { current: null };
 import { t } from '../../locales/preview';
 import { t as commonText } from '../../shared/locales/common';
-import { ErrorIndicator } from '../../shared/components/error-indicator';
 import { DrawerPresence } from '../../shared/components/workspace-drawer';
 import {
   LocalFileAction,
@@ -37,6 +36,8 @@ import { localOfficeBlob } from '../lib/local-office';
 import { localArchiveText, readLocalArchive } from '../lib/local-archive';
 import { validFilePreview } from '../lib/file-preview-data';
 import { TextFile, FileImage } from './file-preview-content';
+import styles from './attachment-file-viewer.module.scss';
+
 type LocalTarget = {
   reference: string;
   snapshotUrl?: string;
@@ -527,10 +528,12 @@ export function AttachmentFileViewer({
               </div>
             )}
             {localReference && revealError && (
-              <ErrorIndicator
-                description={revealError}
-                retry={{ label: t('reopenContainingFolder'), run: () => void reveal() }}
-              />
+              <div className={`client-file-actions ${styles.error}`}>
+                <span role="alert">{revealError}</span>
+                <button type="button" onClick={() => void reveal()}>
+                  {t('reopenContainingFolder')}
+                </button>
+              </div>
             )}
             {busy && (
               <div className="client-file-body" role="status">
@@ -539,17 +542,14 @@ export function AttachmentFileViewer({
             )}
             {error && (
               <div className="client-file-body">
-                <ErrorIndicator
-                  description={error}
-                  retry={
-                    localReference
-                      ? {
-                          label: t('retry'),
-                          run: () => void loadLocal(local),
-                        }
-                      : undefined
-                  }
-                />
+                <div className={styles.error}>
+                  <span role="alert">{error}</span>
+                  {local && (
+                    <button type="button" onClick={() => void loadLocal(local)}>
+                      {t('retry')}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {file &&

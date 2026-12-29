@@ -148,6 +148,20 @@ try {
     await Promise.all([revealed, page.getByRole('button', {name: '打开所在文件夹', exact: true}).click()]);
   };
   const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const assertPreviewError = async (hasText) => {
+    const panel = page.locator('.client-file-viewer');
+    const alert = panel.getByRole('alert').filter({hasText});
+    await alert.waitFor();
+    // A visually hidden 1px description also passes Playwright's visibility check.
+    const readable = await alert.evaluate(node => {
+      const style = getComputedStyle(node);
+      const [r, g, b] = style.color.match(/\d+/g).map(Number);
+      return node.clientHeight >= parseFloat(style.fontSize) && node.clientWidth > 1 &&
+        node.scrollWidth <= node.clientWidth && style.clipPath === 'none' && r > g && r > b;
+    });
+    assert(readable, 'Preview errors must be readable in red without hovering');
+    assert.equal(await panel.locator('.chat-error-indicator').count(), 0);
+  };
   const chat = page.locator('#chat-frame');
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
@@ -267,7 +281,10 @@ try {
   await taskPreview.waitFor({state: 'detached'});
   if (process.env.LOCAL_PREVIEW_LEGACY !== '1') {
     await chat.getByRole('button', {name: '查看文件问题：.portal-connection.url', exact: true}).click();
-    await page.getByRole('alert').filter({hasText: '文件存在，但暂不支持此格式'}).waitFor();
+    await page.locator('.client-file-viewer').evaluate(panel => panel.style.setProperty('--file-preview-width', '280px'));
+    await assertPreviewError('文件存在，但暂不支持此格式');
+    await page.getByRole('button', {name: '重试读取', exact: true}).click();
+    await assertPreviewError('文件存在，但暂不支持此格式');
     await revealAndCheck(path.join(workspace, '.portal-connection.url'));
     await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
     await page.locator('.client-file-viewer').waitFor({state: 'detached'});
@@ -294,7 +311,7 @@ try {
   // focus/click triggering its own independent filesystem check.
   await rm(file);
   await page.getByRole('button', {name: '刷新', exact: true}).click();
-  await page.getByRole('alert').filter({hasText: missingReason}).waitFor();
+  await assertPreviewError(missingReason);
   await card.waitFor({state: 'detached'});
   const deleted = chat.getByRole('button', {name: '查看文件问题：八字排盘工具.html', exact: true});
   await assertUnavailableLinkStyle(deleted);
@@ -318,13 +335,13 @@ try {
   // A hot-reloaded shell can expose a new button before the old main has its IPC handler.
   await application.evaluate(({ipcMain})=>ipcMain.removeHandler('beings:local-file-reveal'));
   await page.getByRole('button',{name:'打开所在文件夹',exact:true}).click();
-  await page.getByRole('alert').filter({hasText:'完全退出并重新启动客户端'}).waitFor();
+  await assertPreviewError('完全退出并重新启动客户端');
   assert.equal(await preview.getByRole('heading',{name:'当前对话生成的页面'}).count(),1);
   await application.evaluate(({ipcMain})=>ipcMain.handle('beings:local-file-reveal',(event,p)=>{
     if(event.senderFrame!==event.sender.mainFrame)throw new Error('Untrusted');
     return globalThis.revealFile(p);
   }));
-  await page.getByRole('button',{name:'打开所在文件夹',exact:true}).click();
+  await page.getByRole('button',{name:'重新打开所在文件夹',exact:true}).click();
   await page.getByRole('alert').waitFor({state:'detached'});
   assert.equal(await preview.locator('h1').evaluate(node=>getComputedStyle(node).color), 'rgb(12, 90, 120)');
   await preview.getByRole('button', {name:'0',exact:true}).click();
