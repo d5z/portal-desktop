@@ -319,8 +319,8 @@ export const messages = {
     zh: '存储空间不足，无法保存消息。请清理空间并核对聊天记录后再重发。',
   },
   sendUnavailable: {
-    en: 'The service is temporarily unavailable. Check the chat before resending to avoid duplicates.',
-    zh: '服务暂不可用。请先核对聊天记录，确认未送达后再重发。',
+    en: 'The service is temporarily unavailable (HTTP 503). Check the chat before resending to avoid duplicates.',
+    zh: '服务暂不可用（HTTP 503）。请先核对聊天记录，确认未送达后再重发。',
   },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',

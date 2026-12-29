@@ -604,11 +604,13 @@ export function createMessageSender(
         sendOptions.queuedDelivery || sendOptions.preserveComposer
           ? undefined
           : composer.recoverTimeout(text);
-      const notice = sendOptions.queuedDelivery ? null : addMessageNotice('⚠ ' + error, localMessage);
+      const notice = sendOptions.queuedDelivery
+        ? null
+        : addMessageNotice('⚠ ' + error, localMessage);
       setStatus({ error });
       releasePost();
-      // Only the outbox can verify an exact receipt for a queued POST.
-      if (state.desktop || sendOptions.queuedDelivery) {
+      // Only reconcile a recovered Web draft. Identical text alone cannot confirm other sends.
+      if (!confirmDraft) {
         void history.refreshHistory();
         return;
       }
