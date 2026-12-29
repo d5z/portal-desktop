@@ -106,6 +106,7 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
 - 参考 Orca 的[文件内容检查](https://github.com/stablyai/orca/blob/e952afb840c00f47c0d1d41d6c1fb78661e0d15b/src/main/filesystem/local-file-io/filesystem-file-content-inspection.ts#L20-L74)，打开文件时优先使用专用预览。其余候选文件和已下载的聊天附件用[前 8 KiB 判断文本编码](../desktop/shared/files/text-preview.ts)，按 UTF-8 或带 BOM 的 UTF-16 LE/BE 显示。未知后缀的内容只显示原文。只读预览可打开无后缀文件，交付清单的文件识别和归档规则保持不变。
 - 大文本与 HTML 源码每页约 64 KiB，可按页码直接读取，优先在换行处断开，保留完整的 UTF-8 字符、UTF-16 代理对和 CRLF。PDF.js 按可见页面请求字节范围。
 - ZIP 只读目录，DOCX 另读正文。完整读取和分块读取共用[正文解析器](../desktop/renderer/preview/lib/local-archive.ts)。当正文含插入、删除或移动修订时，预览显示修改后的内容，并提示打开原件审阅。移动的文字只在目标位置显示，已标记删除的表格行整行跳过。预览不会接受或拒绝修订。XLSX 和 PPTX 根据目录筛选预览所需的部件，再交给现有解析器。保留解压、条目数和渲染预算。
+- [PPTX 预览](../desktop/renderer/preview/pptx-runtime.ts)按演示文稿顺序读取每张幻灯片根元素的 `show` 属性。封面和预览从第一张可见页开始，顺序翻页跳过隐藏页，页码和总数沿用原稿。如果下一页隐藏，状态栏会提前说明将跳到哪一页，或提示剩余页均已隐藏。全隐藏时先显示提示。要检查隐藏页，在缩略图栏选择标明“查看隐藏”的页码，正文只在大图显示。重新打开后恢复默认浏览。运行 `node tests/home/home-file-formats.mjs` 检查导航和封面。
 - 仅在需要核对验收摘要时分块扫描完整文件。大文件的每次读取都检查长度和修改时间。文件原地改写后停止本次读取并提示刷新，避免不同版本混在一起。
 
 预览 ID 只属于发起请求的窗口和当时的主页面。关闭预览、刷新、重载主页面、渲染进程退出或销毁窗口时释放句柄并停止后续读取。最多同时保留 32 个预览。满载时只淘汰本页最早的预览，若全部属于其他页面则拒绝新增。运行 `node tests/preview/local-file-preview-electron.mjs` 检查大文件预览和分页，运行 `node tests/work/work-electron.mjs --work-delivery-preview` 检查验收、导航、刷新及多窗口回收。

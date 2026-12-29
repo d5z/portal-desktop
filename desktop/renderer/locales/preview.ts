@@ -93,6 +93,14 @@ export const messages = {
   slideThumbnails: { en: 'Slide thumbnails', zh: '幻灯片缩略图' },
   loadingSlides: { en: 'Loading slides…', zh: '正在加载幻灯片…' },
   slideNumber: { en: 'Slide {number}', zh: '第 {number} 张幻灯片' },
+  hiddenSlide: { en: 'Hidden slide', zh: '隐藏页' },
+  viewHiddenSlide: { en: 'View hidden slide {number}', zh: '查看隐藏的第 {number} 张幻灯片' },
+  skipHiddenSlides: {
+    en: 'Next skips hidden slides and goes to slide {number}',
+    zh: '将跳过隐藏页，前往第 {number} 张',
+  },
+  remainingSlidesHidden: { en: 'All remaining slides are hidden', zh: '后续幻灯片均已隐藏' },
+  allSlidesHidden: { en: 'All slides are hidden', zh: '所有幻灯片均已隐藏' },
   slidePreviewFailed: {
     en: 'Unable to preview slides. Open the original file.',
     zh: '幻灯片无法预览，请打开原文件。',

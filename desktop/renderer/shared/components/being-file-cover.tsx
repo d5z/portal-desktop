@@ -245,9 +245,7 @@ export function BeingFileCover({
         )}
       </div>
       {!!count && (ext === 'pdf' || ext === 'pptx') && (
-        <span className={styles.pages}>
-          {ext === 'pdf' ? t('deliveryPages', { count }) : `1 / ${count}`}
-        </span>
+        <span className={styles.pages}>{t('deliveryPages', { count })}</span>
       )}
     </div>
   );
