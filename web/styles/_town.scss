@@ -105,6 +105,12 @@
   gap: 7px;
 }
 
+.web-search-results button small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ios-secondary);
+}
+
 .web-search-results button {
   text-align: left;
   padding: 14px;

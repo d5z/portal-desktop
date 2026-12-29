@@ -1,3 +1,4 @@
+import { SearchMatches } from './search-matches';
 import { searchView, type WebSearchResult } from './search';
 import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
@@ -1053,20 +1054,16 @@ function Workspace({
           />
           <p className="field-help">{t('searchResultHint')}</p>
           <div className="web-search-results">
-            {entries.map((entry) => (
-              <button
-                key={entry.id}
-                onClick={() => {
-                  navigate('chat');
-                  setSearchOpen(false);
-                  if (sceneGroup?.scenes.some((scene) => scene.scene_id === entry.sceneId))
-                    openHistory(entry.sceneId, Number(entry.id.slice('history-'.length)));
-                  else post({ type: 'beings:search-jump', id: entry.id });
-                }}
-              >
-                {entry.text}
-              </button>
-            ))}
+            <SearchMatches
+              entries={entries}
+              group={sceneGroup}
+              mainTitle={sharedText('mainChat')}
+              onSelect={(sceneId, seq) => {
+                navigate('chat');
+                setSearchOpen(false);
+                openHistory(sceneId, seq);
+              }}
+            />
             {view.status === 'loading' && (
               <p role="status">
                 {appText('searchingAllHistoryFoundLength', { length: entries.length })}
