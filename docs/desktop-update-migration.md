@@ -36,4 +36,6 @@ Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统
 
 ## 从 main 重打 RC 测试包
 
+推送版本标签时，Apple Silicon 使用 `macos-26` 构建。手动重打时默认使用相同环境，取消勾选 `use_macos_26` 可切回 `macos-15`。Intel Mac 和 Windows 的构建环境不变。
+
 手动运行[发布工作流](../.github/workflows/release.yml)时，`source_run` 填写原标签推送且预检通过的运行编号。默认重建标签指向的提交。要测试最新改动，选择 `main` 并勾选 `build_main_rc`。工作流核对原 RC 标签后，用触发时的 `main` 提交检查、打包和验证，产物名带有 `-main-<提交 SHA>`。此操作不移动标签，不发布 GitHub Release，也不更新线上服务。

@@ -13,9 +13,9 @@ on:
         type: boolean
         default: false
       use_macos_26:
-        description: 'Use macos-26 for Apple Silicon when macos-15 runners are unavailable'
+        description: 'Use macos-26 for Apple Silicon as on tag pushes. Uncheck to retry on macos-15.'
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
@@ -113,7 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    runs-on: ${{ inputs.use_macos_26 && matrix.target == 'macos-arm64' && 'macos-26' || matrix.runner }}
+    runs-on: ${{ matrix.target == 'macos-arm64' && (github.event_name == 'push' || inputs.use_macos_26) && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}

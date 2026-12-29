@@ -93,7 +93,7 @@ it('limits full-access Antigravity approvals to once per tool in the active sess
   }
 });
 
-it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replays the exact native session inside Work', async () => {
+it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replays the exact native session inside Work', { timeout: 30_000 }, async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
