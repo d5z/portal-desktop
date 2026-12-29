@@ -163,7 +163,7 @@ Home 登录后，网页通过当前 Portal 会话向 `/v1/me/heart/chat` 下的�
 
 Web 和 Desktop 的「全部开启」会重新读取工具列表，仅开启当前机器人通道下已授权且尚未开启的 `feishu_app_bot.*` 工具。搜索只影响列表展示。若包含写操作，客户端会显示工具总数和写操作数量，等用户确认后再向 `/v1/me/kit-installations/{id}/connector-tools/enable-all` 发送一次 POST。已授权工具全部开启后，按钮自动隐藏。
 
-点击「创建飞书应用」时，Web 预开新标签页，收到 `begin` 返回的可信 `verification_url` 后跳转。若新窗口被拦截，可用「重新打开飞书」继续同一次申请。服务端负责自动接入。带申请标识的审批通过 GET 查询进度，间隔从 6 秒逐步增加到 30 秒，过期时间由服务端决定。只有旧版无申请标识的 `pending` 仍每 6 秒调用 `poll`，最多等待 5 分钟。服务端返回 `expired`、`check_app` 或旧版审批超时后，可手动填写应用 ID 和密钥。机器人连接中时，页面显示加载动画，每 10 秒查询一次状态，最多自动查询 4 次。切到个人账号或隐藏页面时暂停，返回后立即刷新。停用可恢复，断开机器人连接使用 `unlink`。复用该机器人凭据的个人 CLI 连接会失效，单独授权的其他应用不受影响。
+点击「创建飞书应用」时，Web 预开新标签页，收到 `begin` 返回的可信 `verification_url` 后跳转。若新窗口被拦截，可用「重新打开飞书」继续同一次申请。服务端负责自动接入。带申请标识的审批通过 GET 查询进度，间隔从 6 秒逐步增加到 30 秒，过期时间由服务端决定。只有旧版无申请标识的 `pending` 仍每 6 秒调用 `poll`，最多等待 5 分钟。服务端返回 `expired`、`check_app` 或旧版审批超时后，可手动填写应用 ID 和密钥。机器人连接中时，页面显示加载动画，每 6 秒查询一次状态，最多自动查询 4 次。切到个人账号或隐藏页面时暂停，返回后立即刷新。停用可恢复，断开机器人连接使用 `unlink`。复用该机器人凭据的个人 CLI 连接会失效，单独授权的其他应用不受影响。
 
 独立登录使用 Home Web 会话和当前账号，先核对 /v1/me 的 user.id 和 being.being_id。工具授权使用 being.id 作为 being_profile_id。Home 需要开放 /v1/me 下的 app-catalog、kit-installations、详情、being-access 和 connector-tools。读操作用 GET，工具开关用 PUT。断开时先 POST `kit-installations/{id}/actions` 提交卸载，回读确认已移除后再 POST `kit-releases/{release_id}/connector-accounts/{connection_id}/remove` 移除账号。具体方法见 web/app-routes.ts。静态网关需同步允许这些路径并保留来源和账号校验。
 
