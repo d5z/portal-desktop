@@ -1,3 +1,4 @@
+import { searchView, type WebSearchResult } from './search';
 import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import {
@@ -205,7 +206,7 @@ function Workspace({
   const refreshRef = useRef('');
   refreshRef.current = refreshId;
   const [search, setSearch] = useState('');
-  const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
+  const [searchResult, setSearchResult] = useState<WebSearchResult>();
   const [status, setStatus] = useState('connecting');
   const [chatName, setChatName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
@@ -279,7 +280,7 @@ function Workspace({
     return () => clearTimeout(timer);
   }, [refreshId, setToast]);
   useEffect(() => {
-    setEntries([]);
+    setSearchResult(undefined);
     if (searchOpen) post({ type: 'beings:search-request', query: search });
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
@@ -303,6 +304,8 @@ function Workspace({
     const group = sceneRef.current;
     if (group?.scenes.some((scene) => scene.scene_id === id))
       showScene({ ...group, active: id, scope: 'current' }, historySeq);
+    else if (historySeq !== undefined && searchableScene(group, id))
+      post({ type: 'beings:search-jump', id: `history-${historySeq}` });
   };
   const updateScenes = async (change: { create: string } | { remove: string }) => {
     if (
@@ -637,7 +640,10 @@ function Workspace({
     if (data.type === 'beings:home-chat') navigateTab('chat');
     if (
       data.type === 'beings:search-index' &&
+      searchOpen &&
       data.query === search &&
+      typeof data.loading === 'boolean' &&
+      typeof data.error === 'string' &&
       Array.isArray(data.entries) &&
       data.entries.length <= 2000 &&
       data.entries.every(
@@ -650,11 +656,14 @@ function Workspace({
           entry.text.length <= 1100,
       )
     )
-      setEntries(
-        data.entries.filter((entry: { sceneId: string }) =>
+      setSearchResult({
+        query: data.query,
+        loading: data.loading,
+        error: data.error,
+        entries: data.entries.filter((entry: { sceneId: string }) =>
           searchableScene(sceneRef.current, entry.sceneId),
         ),
-      );
+      });
     if (data.type === 'beings:scene-draft-result' && !town?.receiveContactDraft(data))
       notify(data.ok ? t('quoteAddedToYourDraft') : t('finishYourCurrentDraftBeforeAdding'));
     if (
@@ -726,7 +735,8 @@ function Workspace({
     navigate('chat');
     post({ type: 'beings:chat-action', action });
   };
-  const searchTerm = search.trim().toLocaleLowerCase();
+  const view = searchView(search, searchResult);
+  const { entries } = view;
   return (
     <div
       className="web-app"
@@ -914,6 +924,7 @@ function Workspace({
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
               onLoad={() => {
                 sendPreferences();
+                if (searchOpen) post({ type: 'beings:search-request', query: search });
                 post({ type: 'beings:sbs-request' });
                 post({ type: 'beings:scene-sbs-request' });
                 post({ type: 'beings:history-scope-request' });
@@ -1056,17 +1067,40 @@ function Workspace({
                 {entry.text}
               </button>
             ))}
-            {!entries.length &&
-              (searchTerm ? (
-                <EmptyResults
-                  compact
-                  title={t('noMatchingMessages')}
-                  description={t('tryOtherWordsFromTheMessage')}
-                  action={{ label: commonText('clearSearch'), onClick: () => setSearch('') }}
-                />
-              ) : (
-                <EmptyResults compact title={t('searchMessages')} description={t('searchPrompt')} />
-              ))}
+            {view.status === 'loading' && (
+              <p role="status">
+                {appText('searchingAllHistoryFoundLength', { length: entries.length })}
+              </p>
+            )}
+            {view.status === 'partial' && (
+              <p role="status">
+                {view.error}
+                <button
+                  onClick={() => {
+                    setSearchResult({
+                      query: search,
+                      entries: view.entries,
+                      loading: true,
+                      error: '',
+                    });
+                    post({ type: 'beings:search-request', query: search });
+                  }}
+                >
+                  {commonText('retry')}
+                </button>
+              </p>
+            )}
+            {view.status === 'empty' && (
+              <EmptyResults
+                compact
+                title={t('noMatchingMessages')}
+                description={t('tryOtherWordsFromTheMessage')}
+                action={{ label: commonText('clearSearch'), onClick: () => setSearch('') }}
+              />
+            )}
+            {view.status === 'prompt' && (
+              <EmptyResults compact title={t('searchMessages')} description={t('searchPrompt')} />
+            )}
           </div>
         </div>
       </Dialog>
