@@ -33,6 +33,7 @@ import { definitions } from '../desktop/renderer/town/models/views';
 import { TownAuth } from '../desktop/renderer/town/components/auth';
 import { TownComposer } from '../desktop/renderer/town/components/composer';
 import { SceneStore } from '../desktop/renderer/shared/models/scene';
+import { validPlaceTarget } from '../desktop/renderer/shared/lib/navigation';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
@@ -502,6 +503,7 @@ function Workspace({
     const timer = setTimeout(() => setToast(''), 4500);
     return () => clearTimeout(timer);
   }, [toast, setToast]);
+  const [workNoticeOpen, setWorkNoticeOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const canOpenMenu =
     size === 'phone' && !settingsOpen && !panelOpen && !searchOpen && !creatingScene;
@@ -598,8 +600,13 @@ function Workspace({
     ) {
       setChatName(data.name.trim());
     }
-    if (data.type === 'beings:open-place' && typeof data.view === 'string')
+    if (data.type === 'beings:open-place' && typeof data.view === 'string') {
+      if (data.view === 'work') {
+        if (validPlaceTarget(data)) setWorkNoticeOpen(true);
+        return;
+      }
       navigate(data.view, typeof data.id === 'string' ? data.id : undefined);
+    }
     if (
       data.type === 'beings:connection' &&
       ['online', 'connecting', 'reconnecting', 'degraded', 'offline'].includes(data.state)
@@ -1027,6 +1034,24 @@ function Workspace({
         <TownAuth model={town} pairPrompt={pairPrompt} />
       )}
       {town && <TownComposer model={town} />}
+      <Dialog
+        open={workNoticeOpen}
+        onClose={() => setWorkNoticeOpen(false)}
+        aria-labelledby="web-work-title"
+        aria-describedby="web-work-guidance"
+      >
+        <div className="dialog-heading">
+          <h2 id="web-work-title">{t('workDesktopOnly')}</h2>
+          <button
+            className="close"
+            aria-label={commonText('close')}
+            onClick={() => setWorkNoticeOpen(false)}
+          />
+        </div>
+        <div className="dialog-body" id="web-work-guidance">
+          {t('workDesktopGuidance')}
+        </div>
+      </Dialog>
       <Dialog
         open={searchOpen}
         onClose={historySearch.close}

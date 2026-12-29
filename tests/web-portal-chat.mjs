@@ -134,6 +134,20 @@ try {
   assert.ok(![...paths].some((x) => x.endsWith('/api/chat/stream')));
   assert.ok(![...paths].some((x) => x.includes('attachment')));
   console.log('PASS PB-128 paste and drop, no file uploads');
+  await input.evaluate(() =>
+    parent.postMessage(
+      {
+        type: 'beings:open-place',
+        view: 'work',
+        id: 'work_12345678-1234-1234-1234-123456789abc',
+        revision: new URL(location.href).searchParams.get('revision'),
+      },
+      location.origin,
+    ),
+  );
+  await page.locator('#web-work-guidance').waitFor();
+  await page.keyboard.press('Escape');
+  console.log('PASS PB-132 work link opens guidance from current frame');
   // A second client has sent an attachment to the same conversation.
   const scene = await input.evaluate(() => new URL(location.href).searchParams.get('scene_id'));
   rows = [
