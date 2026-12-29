@@ -3,8 +3,9 @@ import { marked, type Tokens, type Token } from 'marked';
 import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
 import {
-  deliveryFileReference,
   isChecksumManifest,
+  looksLikeLocalFile,
+  previewFileReference,
   resolveLocalFilePath,
 } from '../../../../shared/files/local';
 import type { WorkFileReference } from '../../../../shared/work/domain';
@@ -218,9 +219,10 @@ export function createMarkdownLinks(
   }
   function code(value: string, language?: string): ReactNode {
     const local =
-      previewLocalFile && language === undefined ? deliveryFileReference(value) : undefined;
-    if (local && fileLinks) return snapshotLink(fileLinks.get(deliveryLinkKey(local)), value);
-    if (local)
+      previewLocalFile && language === undefined ? previewFileReference(value) : undefined;
+    const snapshot = local && fileLinks?.get(deliveryLinkKey(local));
+    if (snapshot) return snapshotLink(snapshot, value);
+    if (local && !fileLinks && (looksLikeLocalFile(local) || isChecksumManifest(local)))
       return (
         <MarkdownFileLink path={local} inlineCode>
           {value}
@@ -248,14 +250,16 @@ export function createMarkdownLinks(
 
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
-    const local = previewLocalFile ? deliveryFileReference(destination, true) : undefined;
+    // Town routes such as /api/scrolls/note also look like extensionless files.
+    const place = placeFromURL(destination);
+    const local = previewLocalFile && !place ? previewFileReference(destination, true) : undefined;
     // A snapshot has no live filesystem fallback, even for an empty manifest.
     if (local && fileLinks)
       return snapshotLink(fileLinks.get(deliveryLinkKey(local)), render(link.tokens, false));
     if (workResultFileResource(destination))
       return snapshotLink(destination, render(link.tokens, false));
     const href = safeLink(destination),
-      target = onPlace ? placeFromURL(link.href) : null;
+      target = onPlace ? place : null;
     const homeFile = homeFileReference(destination);
     return target?.view === 'work' ? (
       <button

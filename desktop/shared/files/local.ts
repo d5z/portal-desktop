@@ -1,3 +1,5 @@
+import type { TextPreviewEncoding } from './text-preview';
+
 /** A local reference, never a network URL. Relative paths resolve against the Portal workspace. */
 function localPath(value: unknown, decodeURLPath: boolean): string | undefined {
   if (
@@ -17,38 +19,58 @@ function localPath(value: unknown, decodeURLPath: boolean): string | undefined {
     } catch {
       return;
     }
-  } else {
-    if (/^[a-z][a-z\d+.-]*:/i.test(file) && !/^[a-z]:[\\/]/i.test(file)) return;
+  } else if (decodeURLPath) {
     // Markdown URLs can encode spaces and Unicode. Do not decode literal paths twice.
-    if (decodeURLPath) {
-      try {
-        file = decodeURIComponent(file);
-      } catch {
-        /* A literal percent is a valid filename. */
-      }
+    try {
+      file = decodeURIComponent(file);
+    } catch {
+      /* A literal percent is a valid filename. */
     }
   }
+  // An encoded scheme or network share must not become a local path after decoding.
+  if (/^\s*[a-z][a-z\d+.-]*:/i.test(file) && !/^[a-z]:[\\/](?![\\/])/i.test(file)) return;
   file = file.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$/, '');
-  if (!file || /[\x00-\x1f\x7f]/.test(file) || /^(?:\/\/|\\\\)/.test(file)) return;
+  if (!file || /[\x00-\x1f\x7f]/.test(file) || /^\s*[\\/]{2}/.test(file)) return;
   if (!/[<>"|?*]/.test(file)) return file;
 }
 
-const filename = /(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i;
+// A path supplied directly to the previewer need not have an extension. The host
+// checks that it resolves to a readable file before deciding how to display it.
+export function previewFileReference(value: unknown, decodeURLPath = false) {
+  const file = localPath(value, decodeURLPath);
+  if (file && !file.startsWith('#') && !/(?:^|[\\/])(?:\.{0,2}|~)$/.test(file)) return file;
+}
+
+// Avoid turning ordinary inline code, shell commands or branch names into links.
+// Explicit Markdown links and Work files already have a target and skip this guess.
+export function looksLikeLocalFile(file: string) {
+  if (/^(?:[\\/]|[a-z]:[\\/]|~\/|\.\.?[\\/])/i.test(file)) return true;
+  const name = file.split(/[\\/]/).at(-1)!;
+  return (
+    /\.[\p{L}\p{N}][\p{L}\p{N}_+-]*$/u.test(name) ||
+    /^(?:readme|licen[sc]e(?:-[\w.-]+)?|changelog|(?:gnu|bsd)?makefile|dockerfile|containerfile|justfile|gemfile|rakefile|pipfile|procfile|vagrantfile|brewfile|podfile|jenkinsfile)$/i.test(
+      name,
+    ) ||
+    /^(?:AUTHORS|BUILD|CHANGES|CODEOWNERS|CONTRIBUTING|COPYING|INSTALL|NEWS|NOTICE|PATENTS|TODO|VERSION|WORKSPACE)$/.test(
+      name,
+    )
+  );
+}
 
 export function localFileReference(value: unknown, decodeURLPath = false) {
-  const file = localPath(value, decodeURLPath);
-  // Require an extension so ordinary inline code is not turned into a link.
-  if (file && filename.test(file)) return file;
+  const file = previewFileReference(value, decodeURLPath);
+  if (file && !isChecksumManifest(file) && looksLikeLocalFile(file)) return file;
 }
 
 export function isChecksumManifest(file: string) {
   return /(?:^|[\\/])(?:SHA(?:1|224|256|384|512)?|MD5|CHECK)SUMS$/i.test(file);
 }
 
-/** Only explicit Work deliveries may also name a checksum manifest without an extension. */
+/** Keep delivery detection and archiving stricter than read-only previews. */
 export function deliveryFileReference(value: unknown, decodeURLPath = false) {
   const file = localPath(value, decodeURLPath);
-  if (file && (filename.test(file) || isChecksumManifest(file))) return file;
+  if (file && (/(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i.test(file) || isChecksumManifest(file)))
+    return file;
 }
 
 export function resolveLocalFilePath(reference: string, directory?: string): string {
@@ -81,6 +103,7 @@ export interface LocalFilePreview {
   path: string;
   name: string;
   extension: string;
+  encoding?: TextPreviewEncoding;
   text?: string;
   bytes?: Uint8Array;
   mime?: string;
@@ -97,8 +120,11 @@ export type LocalFileRevealResult =
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
-  /** 'inline' hashes only a small in-memory reply. Verify a large file by ID after delivery lookup. */
-  previewLocalFile?(path: string, withHash?: boolean | 'inline'): Promise<LocalFilePreview>;
+  /** 'inline' hashes only a small reply. A content probe can reject an otherwise readable file. */
+  previewLocalFile?(
+    path: string,
+    withHash?: boolean | 'inline',
+  ): Promise<LocalFilePreview | 'unsupported'>;
   hashLocalFilePreview?(id: string): Promise<string>;
   readLocalFileChunk?(id: string, offset: number, length: number): Promise<Uint8Array>;
   releaseLocalFilePreview?(id: string): Promise<void>;

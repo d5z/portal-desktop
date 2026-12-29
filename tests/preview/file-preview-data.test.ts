@@ -11,7 +11,11 @@ describe('file previews',()=>{
     expect(validFilePreview({...base,segments:{}})).toBe(false);
     expect(validFilePreview({...base,extension:'docx',segments:[null]})).toBe(false);
     expect(validFilePreview({...base,extension:'docx',segments:[],blob:new Blob()})).toBe(false);
-    expect(validFilePreview({...base,text:undefined,blob:new Blob(['x'.repeat(3*1024*1024)],{type:'text/plain'})})).toBe(true);
+    const large={...base,text:undefined,blob:new Blob(['x'.repeat(3*1024*1024)],{type:'text/plain'})};
+    expect(validFilePreview(large)).toBe(true);
+    expect(validFilePreview({...large,encoding:'utf-16be'})).toBe(true);
+    expect(validFilePreview({...large,encoding:'invalid'})).toBe(false);
+    expect(validFilePreview({...base,encoding:'utf-16le'})).toBe(false);
     expect(validFilePreview({...base,blob:new Blob(['x'],{type:'text/html'})})).toBe(false);
     expect(validFilePreview({...base,extension:'html'})).toBe(false);
     expect(validFilePreview({...base,id:'../../file'})).toBe(false);

@@ -9,36 +9,18 @@ import { LocalPreviewSource } from './local-preview-source';
 import { sendDesktopEvent } from './events';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
 import {
-  deliveryFileReference,
+  previewFileReference,
   localFileChunkSize,
-  isChecksumManifest,
   type LocalFilePreview,
   type LocalFileRevealResult,
   type LocalFileCheckResult,
 } from '../../shared/files/local';
+import {
+  detectTextEncoding,
+  mayPreviewAsText,
+  textPreviewProbeSize,
+} from '../../shared/files/text-preview';
 
-const textTypes = new Set([
-  'html',
-  'htm',
-  'txt',
-  'md',
-  'markdown',
-  'csv',
-  'json',
-  'js',
-  'jsx',
-  'ts',
-  'tsx',
-  'css',
-  'py',
-  'rs',
-  'yaml',
-  'yml',
-  'xml',
-  'log',
-  'sh',
-  'sql',
-]);
 const binaryTypes: Record<string, string> = {
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -158,7 +140,7 @@ export class LocalFilePreviews {
   }
 
   private async resolveFile(reference: unknown) {
-    const input = deliveryFileReference(reference);
+    const input = previewFileReference(reference);
     if (!input) throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
     const expanded = input.startsWith('~/') ? path.join(os.homedir(), input.slice(2)) : input;
     if (!path.isAbsolute(expanded) && !this.workspace())
@@ -198,13 +180,14 @@ export class LocalFilePreviews {
     return { ok: true };
   }
 
-  async resolvePreviewFile(reference: unknown): Promise<{ file: string; extension: string }> {
+  private async resolvePreviewFile(reference: unknown) {
     const file = await this.resolveFile(reference);
-    const extension = isChecksumManifest(file) ? 'txt' : path.extname(file).slice(1).toLowerCase();
-    if (!textTypes.has(extension) && !Object.hasOwn(binaryTypes, extension))
+    const extension = path.extname(file).slice(1).toLowerCase() || 'txt';
+    const mime = Object.hasOwn(binaryTypes, extension) ? binaryTypes[extension] : undefined;
+    if (!mime && !mayPreviewAsText(file))
       throw Object.assign(new Error(t('theClientCantPreviewThisFile')), { code: 'UNSUPPORTED' });
     await access(file, constants.R_OK);
-    return { file, extension };
+    return { file, extension, mime };
   }
 
   async available(references: unknown): Promise<LocalFileCheckResult[]> {
@@ -236,13 +219,28 @@ export class LocalFilePreviews {
     );
   }
 
+  // IPC drops custom Error fields. Preserve the unsupported result of the content
+  // probe so the viewer can show the same message as a failed metadata check.
+  async previewForWindow(reference: unknown, withHash: unknown, contents: WebContents) {
+    try {
+      return await this.preview(
+        reference,
+        withHash === 'inline' ? 'inline' : withHash === true,
+        contents,
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'UNSUPPORTED') return 'unsupported' as const;
+      throw error;
+    }
+  }
+
   async preview(
     reference: unknown,
     withHash: boolean | 'inline' = false,
     contents?: WebContents,
   ): Promise<LocalFilePreview> {
     const owner = this.page(contents);
-    const { file, extension } = await this.resolvePreviewFile(reference);
+    const { file, extension, mime } = await this.resolvePreviewFile(reference);
     const source = await LocalPreviewSource.open(file);
     const html = extension === 'html' || extension === 'htm';
     const result: LocalFilePreview = {
@@ -251,13 +249,24 @@ export class LocalFilePreviews {
       name: path.basename(file),
       extension,
     };
-    const type = html ? 'text/html' : binaryTypes[extension];
     let retained = false;
     try {
-      if (textTypes.has(extension)) result.text = source.bytes?.toString('utf8');
-      else {
-        result.mime = type;
+      if (html) {
+        // Keep the original bytes for the sandbox, including non-UTF-8 documents.
+        result.text = source.bytes?.toString('utf8');
+      } else if (mime) {
+        result.mime = mime;
         if (source.bytes) result.bytes = new Uint8Array(source.bytes);
+      } else {
+        // Probe the same file handle used for page reads, only after an explicit open.
+        const prefix = source.bytes ?? (await source.read(0, textPreviewProbeSize));
+        const encoding = detectTextEncoding(prefix, source.size);
+        if (!encoding)
+          throw Object.assign(new Error(t('theClientCantPreviewThisFile')), {
+            code: 'UNSUPPORTED',
+          });
+        if (source.bytes) result.text = new TextDecoder(encoding).decode(source.bytes);
+        else result.encoding = encoding;
       }
       if (!source.bytes) result.chunkedSize = source.size;
       if (html || !source.bytes) {
@@ -268,7 +277,7 @@ export class LocalFilePreviews {
           if (!oldest) throw new Error(t('previewCapacityExceeded'));
           this.close(...oldest);
         }
-        const resource = html || type?.startsWith('image/') ? type : undefined;
+        const resource = html ? 'text/html' : mime?.startsWith('image/') ? mime : undefined;
         this.documents.set(result.id, {
           source,
           type: resource,

@@ -56,6 +56,7 @@ export async function checkLocalFiles(
         paths.slice(start, start + 4).map(async (path) => {
           try {
             const file = await api.previewLocalFile!(path);
+            if (file === 'unsupported') return file;
             await api.releaseLocalFilePreview!(file.id);
             return true;
           } catch (error) {

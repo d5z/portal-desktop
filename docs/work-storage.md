@@ -103,7 +103,8 @@ items[].id ← parentId / dependsOn[] / results[].workItemId
 本地预览参考 Orca 的[分块文档读取](https://github.com/stablyai/orca/blob/c8fecc7869c364120d9b0c0b45bdf128e4a5a538/src/main/browser/document-preview/doc-preview-ranged-read.ts#L150-L235)。聊天中的本地文件、事项原件和快照共用[读取接口](../desktop/shared/files/local.ts)。检查链接时只核对路径、文件类型和可读性。单次读取最多 384 KiB。超过一块的文件只返回预览 ID、大小和格式等信息，不按文件总大小拒绝打开。
 
 - HTML 主件、相邻资源和图片通过受限的 `beings://preview` 响应流按需读取。只有 HTML 入口允许加载限定目录和类型的相邻资源。
-- 大文本与 HTML 源码每页约 64 KiB，可按页码直接读取，优先在换行处断开，并保留完整的 UTF-8 字符。PDF.js 按可见页面请求字节范围。
+- 参考 Orca 的[文件内容检查](https://github.com/stablyai/orca/blob/e952afb840c00f47c0d1d41d6c1fb78661e0d15b/src/main/filesystem/local-file-io/filesystem-file-content-inspection.ts#L20-L74)，打开文件时优先使用专用预览。其余候选文件和已下载的聊天附件用[前 8 KiB 判断文本编码](../desktop/shared/files/text-preview.ts)，按 UTF-8 或带 BOM 的 UTF-16 LE/BE 显示。未知后缀的内容只显示原文。只读预览可打开无后缀文件，交付清单的文件识别和归档规则保持不变。
+- 大文本与 HTML 源码每页约 64 KiB，可按页码直接读取，优先在换行处断开，保留完整的 UTF-8 字符、UTF-16 代理对和 CRLF。PDF.js 按可见页面请求字节范围。
 - ZIP 只读目录，DOCX 另读正文。XLSX 和 PPTX 根据目录筛选预览所需的部件，再交给现有解析器。保留解压、条目数和渲染预算。
 - 仅在需要核对验收摘要时分块扫描完整文件。大文件的每次读取都检查长度和修改时间。文件原地改写后停止本次读取并提示刷新，避免不同版本混在一起。
 

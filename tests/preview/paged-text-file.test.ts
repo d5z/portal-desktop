@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { TextPreviewEncoding } from '../../desktop/shared/files/text-preview';
 import { readTextPage, textPageBytes } from '../../desktop/renderer/preview/lib/text-page';
 
-function pages(text: string) {
-  const bytes = new TextEncoder().encode(text);
+function pages(text: string, encoding: TextPreviewEncoding = 'utf-8') {
+  const bytes = Buffer.from(text, encoding === 'utf-8' ? 'utf8' : 'utf16le');
+  if (encoding === 'utf-16be') bytes.swap16();
   const read = vi.fn(async (offset: number, length: number) =>
     bytes.slice(offset, offset + length),
   );
-  return { read, page: (index: number) => readTextPage(bytes.length, index, read) };
+  return { read, page: (index: number) => readTextPage(bytes.length, index, read, encoding) };
 }
 
 describe('paged text previews', () => {
@@ -49,6 +51,27 @@ describe('paged text previews', () => {
     const { page } = pages(line + '\r\n' + line);
     expect(await page(0)).toBe(line);
     expect(await page(1)).toBe('\r\n' + line);
+  });
+
+  describe.each(['utf-16le', 'utf-16be'] as const)('%s with BOM', (encoding) => {
+    it.each(['🌱', '\r\n'])('keeps %j together across a page cut', async (pair) => {
+      // U+4E0A contains a 0x0a byte, but it is not a newline.
+      const prefix = '上'.repeat(textPageBytes / 2 - 2);
+      const { page } = pages('\ufeff' + prefix + pair + '下', encoding);
+      expect(await page(1)).toBe(pair + '下');
+      expect(await page(0)).toBe(prefix);
+    });
+
+    it('jumps directly to a whole line and preserves an interior BOM', async () => {
+      const prefix = 'x'.repeat((textPageBytes * 3) / 2 - 8) + '\r\n';
+      const suffix = '\ufeff' + '下一行'.repeat(30);
+      const { page, read } = pages('\ufeff' + prefix + suffix, encoding);
+      expect(await page(3)).toBe(suffix);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0][0]).toBeGreaterThan(textPageBytes * 2);
+      expect(read.mock.calls[0][1]).toBeLessThan(textPageBytes);
+      expect(await page(2)).toBe(prefix.slice(textPageBytes - 1));
+    });
   });
 
   it('passes read failures through without attempting to load the whole file', async () => {

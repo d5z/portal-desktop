@@ -108,8 +108,8 @@ try {
   // Select actual files, as the OS picker does. Transferring an 11 MiB base64
   // buffer through the automation protocol can time out on Intel CI runners.
   const sampleFile=path.join(directory,'sample.txt'), imageFile=path.join(directory,'pixel.png');
-  const otherFile=path.join(directory,'failed.txt');
-  await writeFile(otherFile,'unavailable');
+  const otherFile=path.join(directory,'failed.notes');
+  await writeFile(otherFile,'\uFEFF本地原文 <header>','utf16le');
   await writeFile(sampleFile,Buffer.alloc(11 * 1024 * 1024, 'x'));
   await writeFile(imageFile,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6b0sAAAAASUVORK5CYII=','base64'));
   await page.getByRole('button',{name:'添加附件和工具'}).click();
@@ -121,7 +121,7 @@ try {
   const pendingRow = pending.getByRole('listitem',{name:/请分析附件/});
   const progress = pendingRow.getByRole('status');
   await progress.filter({hasText:/上传中|上传 \d+%|确认中/}).waitFor();
-  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.txt']);
+  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.notes']);
   await pendingRow.locator('.composer-queue-thumbnail').waitFor();
   assert.equal(await pendingRow.locator('.composer-queue-drag-handle').count(),0);
   assert.deepEqual(await pendingRow.locator('.composer-queue-row-actions button').evaluateAll(buttons =>
@@ -140,7 +140,7 @@ try {
     }
   });
   await progress.filter({hasText:/^解析 1\/1$/}).waitFor();
-  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.txt']);
+  assert.deepEqual(await pendingRow.locator('.attachment-filename').allTextContents(), ['sample.txt', 'failed.notes']);
   await page.reload();
   await pending.getByRole('button',{name:/预览第 1 条待发消息/}).waitFor();
   assert.equal(await page.locator('.message.user').count(),0);
@@ -165,7 +165,7 @@ try {
   const imagePart={type:'image',media_type:'image/png',data:(await readFile(imageFile)).toString('base64')};
   assert.equal(sent.message,undefined);
   assert.deepEqual(sent.content,[{type:'text',text:'请分析附件'},imagePart]);
-  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.uploadOrder),['sample.txt','failed.txt']);
+  assert.deepEqual(await application.evaluate(()=>globalThis.fixture.uploadOrder),['sample.txt','failed.notes']);
   assert.match(sent.scene_meta.guide,/sample\.txt"（第 1 个附件）/);
   assert.match(sent.scene_meta.guide,/合成测试解析内容/);
   assert.match(sent.scene_meta.guide,/"2":null/);
@@ -177,7 +177,7 @@ try {
   await page.locator('.attachment-card-host').nth(1).scrollIntoViewIfNeeded();
   await page.getByRole('button',{name:'预览 pixel.png',exact:true}).waitFor();
   const names=await page.locator('.attachment-card-host > section').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
-  assert.deepEqual(names,['sample.txt','failed.txt'],'Only documents use gateway cards');
+  assert.deepEqual(names,['sample.txt','failed.notes'],'Only documents use gateway cards');
   await page.waitForFunction(()=>document.querySelector('.attachment-image-upload img')?.naturalWidth > 0);
   const fileCard = page.getByRole('region', { name: 'sample.txt' });
   const fileMenuTrigger = fileCard.getByRole('button', { name: 'sample.txt 文件操作' });
@@ -214,6 +214,24 @@ try {
   await page.keyboard.press('Escape');
   await fileMenu.waitFor({state:'hidden'});
   await fileMenuTrigger.and(page.locator(':focus')).waitFor();
+  await page.evaluate(() => {
+    window.filePreviews = [];
+    window.addEventListener('message', ({data, ports}) => {
+      if (data?.type !== 'beings:file-preview') return;
+      const {name, extension, encoding, text, blob} = data;
+      window.filePreviews.push({name, extension, encoding, text, size: blob?.size, mime: blob?.type});
+      ports[0].postMessage('close');
+    });
+  });
+  await page.getByRole('button',{name:'预览 sample.txt',exact:true}).click();
+  await page.waitForFunction(() => window.filePreviews.length === 1);
+  await page.getByRole('button',{name:'下载 failed.notes',exact:true}).click();
+  await page.getByRole('button',{name:'预览 failed.notes',exact:true}).click();
+  await page.waitForFunction(() => window.filePreviews.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.filePreviews), [
+    {name:'sample.txt',extension:'txt',encoding:'utf-8',size:downloadedBytes.length,mime:'text/plain',text:undefined},
+    {name:'failed.notes',extension:'txt',text:'本地原文 <header>',encoding:undefined,size:undefined,mime:undefined},
+  ]);
   await page.getByRole('button',{name:'预览 pixel.png',exact:true}).click();
   const imageDialog=page.getByRole('dialog',{name:'图片预览：pixel.png'});
   await imageDialog.getByRole('button',{name:'下载原图',exact:true}).click();

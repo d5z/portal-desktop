@@ -37,6 +37,9 @@ export function validFilePreview(data: any) {
     !/^[a-zA-Z0-9_-]{1,160}$/.test(data.id) ||
     typeof data.name !== 'string' ||
     data.name.length > 512 ||
+    (data.encoding !== undefined &&
+      (!['utf-8', 'utf-16le', 'utf-16be'].includes(data.encoding) ||
+        data.blob?.type !== 'text/plain')) ||
     (data.endpoint !== undefined && typeof data.endpoint !== 'string') ||
     (data.segments !== undefined && data.extension !== 'docx')
   )

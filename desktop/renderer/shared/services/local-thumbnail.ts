@@ -16,6 +16,7 @@ export async function withLocalThumbnail<T>(
   try {
     signal.throwIfAborted();
     const file = await window.beings.previewLocalFile(path);
+    if (file === 'unsupported') return null;
     try {
       signal.throwIfAborted();
       return await consume(file);

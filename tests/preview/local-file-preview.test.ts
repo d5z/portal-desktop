@@ -148,7 +148,7 @@ describe('local preview capabilities', () => {
     const text = 'a'.repeat(64) + '  report.md\n';
     await writeFile(file, text);
     expect(localFileReference(file)).toBeUndefined();
-    expect(await previews.available([file, path.join(workspace, 'README')])).toEqual([true, 'invalid-path']);
+    expect(await previews.available([file, path.join(workspace, 'README')])).toEqual([true, 'missing']);
     expect(await previews.preview(file)).toMatchObject({ text, name: 'SHA256SUMS' });
     const showItem = vi.fn();
     expect(await previews.reveal(file, showItem)).toEqual({ ok: true });
@@ -161,6 +161,71 @@ describe('local preview capabilities', () => {
     const result = await previews.preview('subagent.rs');
     expect(result.text).toBe(text);
     expect(result.url).toBeUndefined();
+  });
+  it('reads code, config, dotfiles, extensionless files and unknown text as inert source', async () => {
+    const { workspace, previews } = await fixture();
+    const text = '<script>shouldNotRun()</script>\n一行文本🙂';
+    const names = [
+      'main.go', 'App.vue', 'Main.java', 'lib.cpp', 'run.ps1', 'script.mjs', 'theme.scss',
+      'Cargo.toml', 'project.ini', 'data.jsonl', 'events.ndjson', 'cells.tsv', 'review.diff',
+      'README', 'LICENSE', 'Makefile', 'Dockerfile', '.gitignore', '.editorconfig',
+      '.env.example', '自定义', 'demo.custom-文本', 'metadata.UNKNOWN_format',
+    ];
+    for (const name of names) {
+      await writeFile(path.join(workspace, name), text);
+      const file = await previews.preview(name);
+      expect(file.text, name).toBe(text);
+      expect(file.url).toBeUndefined();
+      expect(file.mime).toBeUndefined();
+    }
+    expect(await previews.available(names)).toEqual(names.map(() => true));
+    await writeFile(path.join(workspace, 'empty.lock'), '');
+    expect((await previews.preview('empty.lock')).text).toBe('');
+  });
+  it('rejects binary content on open and keeps credential names out of the text fallback', async () => {
+    const { workspace, previews } = await fixture();
+    const protectedNames = ['.portal-connection.url', 'connection.dpapi', '.portal-launch-nonce', '.env.local', 'portal.toml', 'desktop-portal.toml', 'home-portal-test.toml'];
+    for (const name of protectedNames) await writeFile(path.join(workspace, name), 'fixture');
+    await symlink(path.join(workspace, protectedNames[0]), path.join(workspace, 'alias.toml'), 'file');
+    for (const name of [...protectedNames, 'alias.toml', './alias.toml:1']) {
+      expect(await previews.available([name])).toEqual(['unsupported']);
+      await expect(previews.preview(name)).rejects.toMatchObject({code: 'UNSUPPORTED'});
+    }
+    for (const [name, bytes] of [
+      ['raw.unknown', Buffer.from([0xff, 0xa0, 0x88])],
+      ['fake.txt', Buffer.from('header\0payload')],
+      ['blob.dat', Buffer.alloc(localFileChunkSize + 1)],
+      ['sample.pem', Buffer.from('-----BEGIN PRIVATE KEY-----')],
+    ] as const) {
+      await writeFile(path.join(workspace, name), bytes);
+      expect(await previews.available([name])).toEqual([true]);
+      await expect(previews.preview(name)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    }
+  });
+  it('decodes BOM text and never misclassifies a character split by the probe', async () => {
+    const { workspace, previews } = await fixture();
+    const content = '标题\n中文🙂';
+    for (const [name, bytes] of [
+      ['notes.ps1', Buffer.from('\ufeff' + content, 'utf16le')],
+      ['notes.be', Buffer.from('\ufeff' + content, 'utf16le').swap16()],
+      ['notes.custom', Buffer.from('\ufeff' + content)],
+    ] as const) {
+      await writeFile(path.join(workspace, name), bytes);
+      expect((await previews.preview(name)).text).toBe(content);
+    }
+    const split = 'a'.repeat(8191) + '界';
+    await writeFile(path.join(workspace, 'probe.data'), split);
+    expect((await previews.preview('probe.data')).text).toBe(split);
+    const bytes = Buffer.from('\ufeff' + 'a'.repeat(localFileChunkSize) + content, 'utf16le');
+    await writeFile(path.join(workspace, 'large.ps1'), bytes);
+    const preview = await previews.preview('large.ps1', true);
+    expect(preview).toMatchObject({
+      chunkedSize: bytes.length, encoding: 'utf-16le',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
+    expect(preview.text).toBeUndefined();
+    expect(Buffer.from(await previews.chunk(preview.id, bytes.length - content.length * 2, content.length * 2)).toString('utf16le')).toBe(content);
+    previews.release(preview.id);
   });
   it('reveals real paths with spaces/Unicode independently of preview size and format', async () => {
     const { workspace, previews } = await fixture();

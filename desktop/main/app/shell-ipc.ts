@@ -62,11 +62,7 @@ export function registerShellIpc(options: {
     browser: getBrowser,
   } = options;
   handle('beings:local-file-preview', (reference, withHash) =>
-    localFiles.preview(
-      reference,
-      withHash === 'inline' ? 'inline' : withHash === true,
-      getWindow()!.webContents,
-    ),
+    localFiles.previewForWindow(reference, withHash, getWindow()!.webContents),
   );
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>

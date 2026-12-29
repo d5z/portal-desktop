@@ -27,6 +27,15 @@ try {
   await writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="27" height="18">' + ' '.repeat(512*1024) + '<rect width="27" height="18" fill="red"/></svg>');
   const docx = path.join(workspace, '工作报告.docx');
   const archive = path.join(workspace, '工作资料.zip');
+  const recipe = path.join(workspace, 'Dockerfile');
+  const literal = 'FROM scratch\n# <img src="ignore"> [link](https://example.org)';
+  await writeFile(recipe, literal);
+  const script = path.join(workspace, '脚本.custom-format');
+  await writeFile(script, '\ufeff' + '中'.repeat(512 * 1024) + '最后一页🙂', 'utf16le');
+  const config = path.join(workspace, 'settings.toml');
+  await writeFile(config, 'name = "配置文件"');
+  const binary = path.join(workspace, 'binary.unknown');
+  await writeFile(binary, Buffer.alloc(512 * 1024));
   await writeFile(docx, zipSync({
     'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>交付</w:t></w:r><w:r><w:t>报告</w:t></w:r></w:p><w:p><w:r><w:t>&lt;img src="example"&gt;</w:t></w:r></w:p></w:body></w:document>'),
     'word/comments.xml': strToU8('private comment'),
@@ -103,7 +112,7 @@ try {
     }
 
     createRoot(document.getElementById('root')).render(<AttachmentFileViewer><div id="compact-file" className={workStyles.work} style={{width:180,maxWidth:180}}><WorkArtifactFile file={{path:${JSON.stringify(compactFile)},name:${JSON.stringify(compactName)}}}/></div><div className="workspace-body" style={{height:"100vh"}}><div className="workspace-stage"><div id="chat-frame" data-chat-host="desktop"><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun} showDetails={false}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不支持预览](<${pathToFileURL(path.join(workspace, '.portal-connection.url')).href}>)\n\n[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><div id="inline-paths"><Markdown chat content={${JSON.stringify('请检查 `src/app.ts` 和 `README.md`，再讨论 `Cargo.toml`、`main.rs`、`main.go`、`report.docx`、`archive.zip`。')}}/></div><TaskPreviewFixture/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></div></div></div><div id="archives" hidden>
-      {${JSON.stringify([docx,archive,image].map(file=>({path:file,name:path.basename(file)})))}.map(file => <WorkArtifactFile key={file.path} file={file}/>)}
+      {${JSON.stringify([docx,archive,image,recipe,script,config,binary].map(file=>({path:file,name:path.basename(file)})))}.map(file => <WorkArtifactFile key={file.path} file={file}/>)}
     </div></AttachmentFileViewer>);
   `);
   await bundle('main.cjs', `
@@ -120,7 +129,7 @@ try {
       globalThis.chunkBytes=0;
       globalThis.revealFile=p=>files.reveal(p,file=>console.log('Revealed file: '+file));
       for(const [channel,run] of [
-        ['beings:local-file-preview',(p,hash)=>files.preview(p,hash,window.webContents)],
+        ['beings:local-file-preview',(p,hash)=>files.previewForWindow(p,hash,window.webContents)],
         ['beings:local-file-hash',id=>files.digest(id,window.webContents)],
         ['beings:local-file-chunk',async(id,offset,length)=>{
           const bytes=await files.chunk(id,offset,length,window.webContents);
@@ -432,7 +441,16 @@ try {
   await mkdir('output/playwright', { recursive: true });
   await pdfCard.locator('..').screenshot({ path: 'output/playwright/local-pdf-card.png' });
   await page.locator('#archives').evaluate(node => { node.hidden = false; });
-  for (const [file, text] of [[docx, '交付报告\n<img src="example">'], [archive, '项目/报告.md\n说明.txt']]) {
+  if (process.env.LOCAL_PREVIEW_LEGACY !== '1') {
+    await page.locator('#archives [data-local-file]').filter({hasText:path.basename(binary)}).click();
+    await assertPreviewError('文件存在，但暂不支持此格式');
+    await writeFile(binary, '恢复为纯文本');
+    await page.getByRole('button', {name: '重试读取', exact: true}).click();
+    await page.locator('.client-file-body pre').filter({hasText:'恢复为纯文本'}).waitFor();
+    await page.getByRole('button', {name:'关闭文件预览',exact:true}).click();
+    await page.locator('.client-file-viewer').waitFor({state:'detached'});
+  }
+  for (const [file, text] of [[docx, '交付报告\n<img src="example">'], [archive, '项目/报告.md\n说明.txt'], [recipe, literal], [config, 'name = "配置文件"']]) {
     await page.locator('#archives [data-local-file]').filter({hasText:path.basename(file)}).click();
     const body = page.locator('.client-file-viewer .client-file-body');
     await body.locator('pre').waitFor();
@@ -441,6 +459,18 @@ try {
     await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
     await page.locator('.client-file-viewer').waitFor({state:'detached'});
   }
+  await application.evaluate(() => { globalThis.chunkBytes = 0; });
+  await page.locator('#archives [data-local-file]').filter({hasText:path.basename(script)}).click();
+  const sourceText = page.locator('.client-file-viewer .client-file-body pre');
+  await sourceText.waitFor();
+  assert.match(await sourceText.textContent(), /^中+$/);
+  const scriptPager = page.getByLabel('页码（1–17）');
+  await scriptPager.fill('17');
+  await scriptPager.press('Enter');
+  await sourceText.filter({hasText:'最后一页🙂'}).waitFor();
+  assert.ok(await application.evaluate(() => globalThis.chunkBytes < 128 * 1024));
+  await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+  await page.locator('.client-file-viewer').waitFor({state:'detached'});
   await page.locator('#archives [data-local-file]').filter({hasText:path.basename(image)}).click();
   await page.waitForFunction(()=>document.querySelector('.file-preview-image img')?.naturalWidth === 27);
   await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();

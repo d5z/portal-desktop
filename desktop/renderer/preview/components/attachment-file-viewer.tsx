@@ -14,11 +14,13 @@ import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workResultFileResource } from '../../../shared/work/location';
-import { deliveryFileReference } from '../../../shared/files/local';
+import { previewFileReference } from '../../../shared/files/local';
+import type { TextPreviewEncoding } from '../../../shared/files/text-preview';
 import { localPreviewReference } from '../../shared/services/file-preview-bridge';
 import {
   checkLocalFiles,
   localFileUnavailableMessage,
+  type LocalFileAvailability,
 } from '../../shared/services/local-file-check';
 import { localFileChanges } from '../../shared/services/local-file-availability';
 import { revealLocalFile } from '../../shared/services/local-file-reveal';
@@ -50,6 +52,7 @@ type FileView = {
   extension: string;
   blob?: Blob;
   chunkedSize?: number;
+  encoding?: TextPreviewEncoding;
   mime?: string;
   text?: string;
   links?: ReadonlyMap<string, string>;
@@ -159,7 +162,7 @@ export function AttachmentFileViewer({
           acceptedSha256 = result.acceptedSha256;
           // Keep project-relative links and HTML assets rooted at the original.
           if (!snapshotUrl) {
-            const archived = deliveryFileReference(result.path);
+            const archived = previewFileReference(result.path);
             if (!archived) throw new Error(t('fileMissingUnreadableOrUnsupported'));
             path = archived;
             links = new Map(result.links);
@@ -173,28 +176,29 @@ export function AttachmentFileViewer({
           return;
         }
       }
-      const available = await checkLocalFiles(window.beings, [path]);
-      if (ticket !== sequence.current) return;
-      if (available[0] === true || available[0] === 'unsupported' || available[0] === 'too-large')
-        setRevealPath(path);
-      if (available?.[0] !== true) {
+      const unavailable = (reason: LocalFileAvailability) => {
+        if (ticket !== sequence.current) return;
         setBusy(false);
-        setError(localFileUnavailableMessage(available[0]));
+        setError(localFileUnavailableMessage(reason));
+        if (reason == null) return;
         const target = frame.current;
-        if (available[0] != null && !target)
-          localFileChanges.dispatchEvent(new CustomEvent(path, { detail: available[0] }));
-        if (available[0] != null && target?.src)
+        if (!target) localFileChanges.dispatchEvent(new CustomEvent(path, { detail: reason }));
+        if (target?.src)
           target.contentWindow?.postMessage(
             {
               type: 'beings:local-file-unavailable',
               path,
-              availability: available[0],
+              availability: reason,
               revision: new URL(target.src).searchParams.get('revision'),
             },
             'beings://chat',
           );
-        return;
-      }
+      };
+      const [available] = await checkLocalFiles(window.beings, [path]);
+      if (ticket !== sequence.current) return;
+      if (available === true || available === 'unsupported' || available === 'too-large')
+        setRevealPath(path);
+      if (available !== true) return unavailable(available);
       try {
         if (!window.beings.previewLocalFile) throw new Error(t('localPreviewUnavailable'));
         const verify = !!(snapshotForSource || acceptedSha256);
@@ -202,6 +206,7 @@ export function AttachmentFileViewer({
           path,
           verify && window.beings.hashLocalFilePreview ? 'inline' : verify,
         );
+        if (result === 'unsupported') return unavailable(result);
         if (ticket !== sequence.current) {
           void window.beings.releaseLocalFilePreview?.(result.id);
           return;
@@ -341,6 +346,7 @@ export function AttachmentFileViewer({
         id: data.id,
         name: data.name,
         extension: data.extension,
+        encoding: data.encoding,
         blob: data.blob,
         text: data.text,
         segments: data.segments,
@@ -603,6 +609,7 @@ export function AttachmentFileViewer({
                         key={file.id}
                         id={file.id}
                         size={textSize}
+                        encoding={file.encoding}
                         blob={file.blob}
                         extension={file.extension}
                         fileLinks={file.links}

@@ -213,7 +213,8 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 - **展开和收起分组。** 在「全部任务」或项目任务列表中，点分组名前的箭头，或将焦点移到箭头上按回车。开启系统的「减少动态效果」后，分组会立即展开或收起。
 - **查看成果。** 全部成果和项目成果都可以切换列表或缩略图。列表会随窗口宽度调整列宽，缩略图会自动增减每行数量。同名文件可按来源、版本号和结果时间区分。有交付清单时，列表只展示清单中的文件。正文里的参考资料仍可单独打开。缩略图视图中，点图标、标题或下方的来源都可打开预览。点标题下的「待验收」可直接查看该轮交付。打开交付记录不会启动执行。加载较早的记录后，新结果到达时，已加载的记录仍可查看。切换 Being 后只展示该 Being 的记录。
 - **打开交付文件。** 当前交付的预览和「打开所在文件夹」优先指向本轮交付目录或工作目录中的原件，所以 HTML 可以加载同级 `assets/` 里的图片。验收后，从文件卡或成果正文打开同一份原件，都会核对它与验收快照是否一致。旧记录没有摘要时会提示无法核对。从文件卡打开时，即使原件改了文件名大小写或换成符号链接，也会用实际打开的内容对照所选验收稿。通过正文中的别名打开时，按实际指向的文件核对。从 Markdown 原件打开同一版交付的其他文件，也能查看差异提示并切换到验收快照。HTML 预览中，指向主文件的别名仍显示本次核对的内容。跳到其他页面时，原来的验收提示会消失。点「刷新」重新读取主文件并核对。图片和样式等相邻资源不参与核对。点「查看验收快照」可核对验收稿，不会覆盖原件。原件缺失时，确认「使用快照」才会打开归档，取消后保持原状。要核对交付当时的内容，在成果的文件菜单选「预览归档快照」。历史版本、版本对比和「另存此版到原件目录」都使用归档，快照可能缺少同目录资源。
-- **预览本地文件。** 读取失败时，预览区会用红字显示原因。解决问题后，点「重试读取」即可重新打开。聊天和事项中的本地文件不受原先的预览大小上限限制。HTML 和图片逐块加载，PDF 随页面读取。大文本可在底部翻页或输入页码跳转。Markdown 按页排版，较大的 JSON 和 CSV 按原文分页。预览期间文件如有改写，请点「刷新」读取新版。交付归档仍有单独的容量限制。
+- **预览本地文件。** 聊天和事项中的本地文件不受原先的预览大小上限限制。HTML 和图片逐块加载，PDF 随页面读取。读取失败时，预览区会用红字显示原因。解决问题后，点「重试读取」即可重新打开。预览期间文件如有改写，请点「刷新」读取新版。交付归档仍有单独的容量限制。
+- **查看文本原文。** 源码、配置、日志、补丁、`Dockerfile`、`.gitignore` 等文件可以直接查看。自定义后缀和无后缀文件也可通过明确的文件链接打开，例如 `[说明](./README)`。支持 UTF-8 和带字节顺序标记（BOM）的 UTF-16。大文本可翻页或输入页码跳转。Markdown 按页排版，较大的 JSON 和 CSV 按原文分页。二进制文件和已识别的凭据文件不会作为纯文本打开。
 - **核对缺件。** 执行完成后，文件缺失、无法读取或超限时，任务显示「交付归档失败」。在「成果」查看具体原因。原路径的文件恢复后点「重试归档」，成功后同一轮进入待验收。重试不重跑任务，已发送的完成通知不会重发。若原链接越界、清单有误或漏报必交文件，请通过返工提供正确的清单。每次最多 20 个文件，每个文件最多 32 MiB。任务明确写了「必须交 A/report.txt」时，只返回完成说明无法进入验收。纯文字任务仍可直接交付正文。
 - **补交文件。** 待验收时补交新文件或更新同一路径的内容会生成新版，请按新版重新核对。验收后添加的任务资料不会进入原版。要让下游使用补件，请重新交付并验收新版。自动审核和下游使用同一版的归档快照。
 - **执行受阻。** 在弹窗里点「让 Being 排查阻塞」，任务、受阻原因和已填备注会加入对话草稿。检查内容后再发送。打开草稿不会重试或放弃任务。
@@ -314,7 +315,7 @@ If you assign a standalone task to a project before its first run, it uses the p
 
 Work assigns a separate delivery folder for new task runs and follow-ups. Use absolute Markdown links for files in this folder. You can still deliver project files from the working folder. The executor keeps its existing permissions.
 
-If a local file cannot be read, the preview shows the reason in red. After resolving the issue, choose **Retry** to reopen it.
+Use explicit file links such as `[Notes](./README)` to open text files with custom extensions or no extension. The desktop client reads UTF-8 and UTF-16 with a byte order mark (BOM). Large text files support direct page jumps. Recognized credentials and binaries are excluded from plain text preview. If a local file cannot be read, the preview shows the reason in red. After resolving the issue, choose **Retry** to reopen it.
 
 If the run finishes but archiving fails, open **Results**, restore the files at their original paths, and choose **Retry archiving**. Work keeps the same result ID and sends the delivery to review only after archiving succeeds. Ask for a revision when the file list or paths need to change.
 

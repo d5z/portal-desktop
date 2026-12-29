@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { TextPreviewEncoding } from '../../../shared/files/text-preview';
 import { t as previewText } from '../../locales/preview';
 import { t } from '../../locales/text-page';
 import { IconButton } from '../../shared/components/icon-button';
@@ -11,6 +12,7 @@ type TextPreview = {
   id: string;
   size: number;
   blob?: Blob;
+  encoding?: TextPreviewEncoding;
   extension: string;
   source: boolean;
   fileLinks?: ReadonlyMap<string, string>;
@@ -20,6 +22,7 @@ function TextPage({
   id,
   size,
   blob,
+  encoding,
   page,
   extension,
   source,
@@ -28,10 +31,14 @@ function TextPage({
   const [text, setText] = useState<string | null>();
   useEffect(() => {
     let active = true;
-    void readTextPage(size, page, async (offset, length) =>
-      blob
-        ? new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer())
-        : window.beings.readLocalFileChunk!(id, offset, length),
+    void readTextPage(
+      size,
+      page,
+      async (offset, length) =>
+        blob
+          ? new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer())
+          : window.beings.readLocalFileChunk!(id, offset, length),
+      encoding,
     ).then(
       (value) => active && setText(value),
       () => active && setText(null),
@@ -39,7 +46,7 @@ function TextPage({
     return () => {
       active = false;
     };
-  }, [id, size, blob, page]);
+  }, [id, size, blob, page, encoding]);
   if (text === undefined) return <div role="status">{previewText('readingLocalFile')}</div>;
   if (text === null) return <div role="alert">{t('readFailed')}</div>;
   // A page of JSON or CSV can start in the middle of a string or quoted field.
