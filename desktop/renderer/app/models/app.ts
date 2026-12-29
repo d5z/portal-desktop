@@ -460,6 +460,9 @@ export class AppModel extends Store {
   chatTopInset = 0;
   showReasoning = false;
   sceneCreationEnabled = false;
+  hasChatSession(sceneId: string) {
+    return !!this.snapshot?.chatSessions?.some((session) => session.scene_id === sceneId);
+  }
   // IPC snapshots contain strings in the language that was active when they were sent.
   chatSceneTitle(id: string | undefined) {
     if (!id || !this.snapshot) return;

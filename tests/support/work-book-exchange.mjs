@@ -22,6 +22,7 @@ export async function runBookExchange({
   output,
   tasks,
   details,
+  chatResume = false,
   verifyDeliveryLink = false,
 }) {
   const folder = path.join(output, 'book-exchange');
@@ -82,6 +83,49 @@ export async function runBookExchange({
   const current = (item) => callWork('item', { item_id: item.id });
   const update = (item, changes) => callWork('update', { item_id: item.id, ...changes });
   const run = (item) => callWork('run', { item_id: item.id });
+  if (chatResume) {
+    await say('开始制作换书指南', async () => '正在制作[指南](beings://work/' + book.id + ')。');
+    const { task_id } = await run(book);
+    const task = tasks.find(row => row.id === task_id);
+    Object.assign(task, { status: 'done', endedAt: Date.now(), callback: 'suppressed' });
+    details[task_id].steps.push({
+      kind: 'tool', name: 'AskUserQuestion', at: task.endedAt, callId: 'date',
+      input: JSON.stringify({ questions: [{ question: '选择日期？', options: [{ label: '周四' }, { label: '周五' }] }] }),
+    });
+    await page.waitForFunction(id => window.workApp.work.snapshot?.items.find(row => row.id === id)?.inputRequest, book.id);
+    await page.evaluate(() => window.workApp.closePlace());
+    await page.locator('#place-panel').waitFor({ state: 'detached' });
+    await chat.locator('[data-work-task="' + book.id + '"]').last().click();
+    const dialog = chat.getByRole('dialog', { name: '任务小窗' });
+    const original = dialog.getByRole('button', { name: '查看原消息' });
+    await original.waitFor();
+    await dialog.getByRole('button', { name: '周五', exact: true }).click();
+
+    await app.evaluate((_, id) => globalThis.setRemoteSource(id), book.id);
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    // Focus also brings up the global prompt. Return to the answer already entered in Chat.
+    await page.getByRole('dialog', { name: book.title, exact: true })
+      .getByRole('button', { name: '稍后处理' }).click();
+    await dialog.getByText('来源对话在本机暂不可用。').waitFor();
+    assert.equal(await original.count(), 0);
+    assert.deepEqual(await page.evaluate(id => {
+      const app = window.workApp;
+      const calls = [];
+      const change = app.changeChatSession;
+      const snapshot = app.snapshot;
+      app.changeChatSession = async (...args) => { calls.push(args); };
+      const open = { type: 'beings:work-source', itemId: id, sceneId: 'scene-main' };
+      app.chatHost.notify(open);
+      const sameName = { ...snapshot.chatScene, scene_id: 'other-device' };
+      app.snapshot = { ...snapshot, chatSessions: [...snapshot.chatSessions, sameName] };
+      app.chatHost.notify({ ...open, sceneId: 'stale' });
+      app.chatHost.notify(open);
+      app.snapshot = snapshot;
+      app.changeChatSession = change;
+      return calls;
+    }, book.id), [['select', 'other-device', 42]]);
+    return;
+  }
   const board = page.getByRole('region', { name: '事项目标', exact: true });
   const showGoal = async () => {
     const sidebar = page.getByRole('navigation', { name: '事项视图', exact: true });

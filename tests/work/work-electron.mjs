@@ -44,7 +44,8 @@ const chatCollaboration = workProgressDock || process.argv.includes('--work-chat
 const attentionDelivery = process.argv.includes('--attention-delivery');
 const workFileLinks = process.argv.includes('--work-file-links');
 const workResults = process.argv.includes('--work-results');
-const bookExchange = attentionDelivery || chatCollaboration || process.argv.includes('--book-exchange');
+const chatResume = process.argv.includes('--work-chat-resume');
+const bookExchange = attentionDelivery || chatCollaboration || chatResume || process.argv.includes('--book-exchange');
 const workI18n = process.argv.includes('--work-i18n');
 const workPluginJourney = process.argv.includes('--work-plugin-journey');
 const workTakeover = process.argv.includes('--work-takeover');
@@ -418,6 +419,12 @@ workTest: try {
           taskId,turnId,0,[question],new AbortController().signal,()=>{}
         ).then(answers=>answers?.get(question.id));
       };
+      if (${chatResume}) globalThis.setRemoteSource = id => network.state.items.update(workEndpoint, state => {
+        const item = state.items.find(row => row.id === id);
+        item.chatUpdates = [item.chatSource];
+        item.sourceSceneId = 'other-device';
+        item.chatSource = {sceneId:item.sourceSceneId, seq:42};
+      });
       globalThis.setPendingReviewReceipt = (id, pending) => network.state.items.update(workEndpoint, state => {
         const item = state.items.find(row => row.id === id);
         if (pending) item.launches.push({ id: 'review-receipt', sceneId: 'scene-main', status: 'unconfirmed' });
@@ -3377,7 +3384,7 @@ workTest: try {
   }
   if (bookExchange) {
     const {runBookExchange} = await import('../support/work-book-exchange.mjs');
-    const exchange = await runBookExchange({app, page, bookModel, callWork, projectDirectory, output, tasks, details, verifyDeliveryLink: attentionDelivery});
+    const exchange = await runBookExchange({app, page, bookModel, callWork, projectDirectory, output, tasks, details, chatResume, verifyDeliveryLink: attentionDelivery});
     if (attentionDelivery) {
       const { runAttentionDelivery } = await import('../support/work-attention-delivery.mjs');
       await runAttentionDelivery({ app, page, callWork, exchange, tasks, details });

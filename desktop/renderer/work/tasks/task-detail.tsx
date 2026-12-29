@@ -1,5 +1,6 @@
 import { BeingReceipt } from '../components/being-notification';
 import { t } from '../../locales/work';
+import { t as commonText } from '../../shared/locales/common';
 import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkSplit } from '../../shared/components/work-split';
 import { useState, type ReactNode } from 'react';
@@ -77,6 +78,7 @@ export function WorkTaskDetail({
   attentionById,
   openItem,
   openSubtask,
+  canOpenSource,
   openSource,
   openArtifact,
   copyDirectory,
@@ -187,7 +189,9 @@ export function WorkTaskDetail({
     });
   }
 
+  const sourceSceneId = item.chatSource?.sceneId || item.sourceSceneId;
   const latestUpdate = item.chatUpdates?.at(-1);
+  const dispatchSceneId = item.dispatch?.sceneId;
   const input = item.inputRequest;
   const awaitingReply =
     input ||
@@ -222,7 +226,7 @@ export function WorkTaskDetail({
       trailing={
         <>
           {item.latestCallback && <BeingReceipt latest state={item.latestCallback} />}
-          {latestUpdate && (
+          {latestUpdate && canOpenSource(latestUpdate.sceneId) && (
             <button
               type="button"
               className={detailStyles.textAction}
@@ -231,18 +235,19 @@ export function WorkTaskDetail({
               {t('viewLatestUpdate')}
             </button>
           )}
-          {(item.chatSource || item.sourceSceneId) && (
-            <button
-              type="button"
-              className={detailStyles.textAction}
-              onClick={() =>
-                openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)
-              }
-            >
-              <WorkIcon name="open" width="14" height="14" />
-              {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
-            </button>
-          )}
+          {sourceSceneId &&
+            (canOpenSource(sourceSceneId) ? (
+              <button
+                type="button"
+                className={detailStyles.textAction}
+                onClick={() => openSource(sourceSceneId, item.chatSource?.seq)}
+              >
+                <WorkIcon name="open" width="14" height="14" />
+                {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
+              </button>
+            ) : (
+              <span>{commonText('sourceUnavailableOnDevice')}</span>
+            ))}
         </>
       }
     />
@@ -452,7 +457,11 @@ export function WorkTaskDetail({
             launchNotice ||
             undefined
           }
-          openDispatch={item.dispatch && (() => openSource(item.dispatch!.sceneId))}
+          openDispatch={
+            dispatchSceneId && canOpenSource(dispatchSceneId)
+              ? () => openSource(dispatchSceneId)
+              : undefined
+          }
           reviewNotice={
             reviewReceipt
               ? reviewReceipt.delivered

@@ -25,6 +25,7 @@ export function createChatHost(app: AppModel, source: string) {
   const { openSkydive } = app.api;
   const scope = new URL(source).searchParams.get('delivery_scope');
   return new ChatHost(source, {
+    hasChatSession: (sceneId) => app.chatSource === source && app.hasChatSession(sceneId),
     workChoiceSent: (id) => app.work.workChoiceSent(id),
     ready() {
       if (app.chatSource === source) app.frameLoaded();
@@ -468,9 +469,15 @@ export function useChatBridge(
         refreshWorkProgress.current?.();
         return;
       }
-      if (message.type === 'beings:work-source' && typeof message.itemId === 'string') {
+      if (
+        message.type === 'beings:work-source' &&
+        typeof message.itemId === 'string' &&
+        typeof message.sceneId === 'string' &&
+        message.sceneId === app.snapshot?.chatScene?.scene_id
+      ) {
         const source = visibleTasks.current.get(message.itemId)?.chatSource;
-        if (source) void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
+        if (source && app.hasChatSession(source.sceneId))
+          void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
         return;
       }
       if (

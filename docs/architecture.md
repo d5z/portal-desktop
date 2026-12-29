@@ -370,6 +370,8 @@ Codex 续跑时，[适配器](../desktop/main/agent-bridge/codex.ts)先读取并
 
 [事项查询](../desktop/main/work/queries/tasks.ts)为对话进度和 `task.list` 的 `scope="scene"` 共用关联范围。主进程优先在同一对话的用户消息中核实 `sourceRef` 或确认方案的 `splitRef`。自然语言委托没有回传标识时，只有同一账号、Being 和对话恰有一轮发送仍在进行，且最近 100 条历史中该轮原文摘要唯一匹配最新一条用户消息，才记录其序号。请求释放时清除临时摘要。创建时核实的消息保存在 `chatSource`，后续按对话和消息序号去重写入 `chatUpdates`。原来只记录了来源对话时，后续补充不会覆盖原始来源。显式引用优先。标题和时间只能帮助显示旧消息。
 
+[事项页](../desktop/renderer/work/page.tsx)和[聊天小窗](../desktop/renderer/chat/page.tsx)按对话 ID 核对当前 Being 的本机对话列表。目录未就绪或没有匹配项时，任务和目标详情提示来源对话在本机暂不可用。桌面端在切换对话前再次校验。可达时沿用原消息序号定位。执行器会话有独立入口。
+
 [任务摘要](../desktop/main/work/reads.ts)区分执行状态、派发状态和交付。未确认的派发用原请求核对。阻塞问题重复提交同一答案可读回原记录。`pending_resume` 表示仍在等待续跑，写入同一会话的续跑回执后才设置 `resumedTaskId`。Being 审核先记录发送回执，再用 `delivery.review-start` 核对场景、交付和计划版本，记录接手时间。验收单独校验。
 
 [追加指令](../desktop/renderer/work/runtime/session-runs.ts)绑定编辑时所见的轮次。列表和详情不一致、读取失败或重新核对期间，发送、快捷键和提交被拒后的重试都暂停。确认新轮只更新草稿目标。成功回执只清理该次提交的内容。
@@ -681,6 +683,8 @@ Use `run.request-status` with the original `operation` and `request_id` in the s
 The [Codex adapter](../desktop/main/agent-bridge/codex.ts) reads and resumes the thread before calling `turn/start`. If another writer blocks `thread/resume`, Work releases the request reservation. Verify `unknown`, wait for the writer to release the thread and retry with the same ID and inputs. A lost reply to `turn/start` leaves the request `unconfirmed`. Check the existing turns with `run.history`. Reopening Work preserves unconfirmed requests without replaying them.
 
 Scene progress and `task.list` with `scope="scene"` share the same task selection. Verified message references preserve the first source and deduplicate subsequent links by scene and sequence. An unconfirmed dispatch requires checking the original request. Identical answers are idempotent. The continuation receipt records the resumed session. A Being reviewer acknowledges the assigned scene, result and plan with `delivery.review-start`. Acceptance remains a separate operation.
+
+[Work](../desktop/renderer/work/page.tsx) and [Chat previews](../desktop/renderer/chat/page.tsx) check the source scene ID against the current Being’s local conversation list. If the list is unavailable or the ID is missing, the preview explains the device limitation. Desktop checks again before switching conversations. A verified message keeps its sequence number. The executor session has a separate entry.
 
 Work sends each executor the task, explicit rules, required inputs and user messages. For task runs and follow-ups the host supplies a separate output directory and requests absolute Markdown links. Working directories and executor permissions stay unchanged. Work tracks each native turn by ID. A complete delivery moves work to review even when the reply is empty or the files are unchanged. Cancellation cancels the task. Failures, interruptions, timeouts and exhausted budgets block it. Outstanding requests, unresolved refusals and file archiving errors still prevent acceptance. When archiving fails, the execution remains `done` and the task enters `delivery_failed`. An explicit `delivery.retry-archive` request uses the original result ID, report, plan and folders. It preserves prior callback receipts and creates a version only on success. A review report alone cannot accept or reject work.
 

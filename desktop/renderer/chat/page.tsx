@@ -245,6 +245,8 @@ export function ChatView({
     peek && peek.sceneId === state.currentScene.sceneId
       ? progress?.targets.find((row) => row.id === peek.id)
       : undefined;
+  const source = peekTask?.chatSource;
+  const sourceAvailable = source && state.host?.actions.hasChatSession?.(source.sceneId);
   const openFromFlow = useMemoizedFn((target: PlaceTarget) => {
     if (
       !state.workPluginActive &&
@@ -444,13 +446,13 @@ export function ChatView({
                           }}
                           discuss={(note) => continueWork(peekTask.title, peekTask.id, note)}
                           openSource={
-                            peekTask.chatSource
+                            sourceAvailable
                               ? async () => {
-                                  const source = peekTask.chatSource!;
                                   if (source.sceneId !== state.currentScene.sceneId) {
                                     bridge.send({
                                       type: 'beings:work-source',
                                       itemId: peekTask.id,
+                                      sceneId: state.currentScene.sceneId,
                                     });
                                     setPeek(undefined);
                                     return;
