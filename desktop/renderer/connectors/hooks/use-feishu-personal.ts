@@ -31,6 +31,7 @@ export function useFeishuPersonal({
 }: FeishuPersonalOptions) {
   const [view, setView] = useState<PersonalView>();
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [error, setError] = useState('');
   const active = useRef<{
     signal: AbortSignal;
@@ -55,6 +56,7 @@ export function useFeishuPersonal({
             : undefined;
           if (local && !resources.localFeishu) throw new Error();
           if (body && !validPersonalChange(body, local)) throw new RangeError();
+          if (action && 'install' in action) setInstalling(true);
           const data = await resources.request<PersonalView>(
             context,
             local ? localPersonalPath : personalPath,
@@ -63,6 +65,7 @@ export function useFeishuPersonal({
             current.signal,
           );
           current.signal.throwIfAborted();
+          if (action && 'install' in action) setInstalling(false);
           if (!validPersonalView(data)) throw new Error();
           if (
             (expectedBeingId && data.being_id !== expectedBeingId) ||
@@ -105,6 +108,8 @@ export function useFeishuPersonal({
       } catch (reason) {
         if (current.signal.aborted) return;
         if (reason instanceof RangeError) setError(t('fcInvalid'));
+        else if ((reason as { code?: string })?.code === 'feishu_cli_install_failed')
+          setError(t('fcInstallFailed'));
         else if ((reason as { code?: string })?.code === 'feishu_cli_busy') setError(t('fcBusy'));
         else if ((reason as { code?: string })?.code === 'feishu_cli_invalid_scope')
           setError(t('fcScopeRejected'));
@@ -114,7 +119,10 @@ export function useFeishuPersonal({
         } else setError(t('fcFailed'));
       } finally {
         current.busy = false;
-        if (!current.signal.aborted) setBusy(false);
+        if (!current.signal.aborted) {
+          setBusy(false);
+          setInstalling(false);
+        }
       }
     },
     [resources, local, expectedBeingId, view?.binding, view?.being_id],
@@ -136,6 +144,7 @@ export function useFeishuPersonal({
       stop();
       setView(undefined);
       setBusy(false);
+      setInstalling(false);
       setError('');
       controller = new AbortController();
       start(controller.signal);
@@ -193,8 +202,13 @@ export function useFeishuPersonal({
         /^cli_[a-z0-9_]{2,76}$/i.test(permissionsApp)
           ? 'https://open.feishu.cn/app/' + permissionsApp + '/auth'
           : view?.verification_url;
-      if (action) target = (await call(action)).verification_url;
-      else if (!target && view?.connection_id)
+      if (action) {
+        if (local && view?.local_cli === 'missing' && ('create' in action || 'begin' in action)) {
+          const ready = await call({ install: {} });
+          if (ready.state !== 'not_connected' || ready.local_cli) return;
+        }
+        target = (await call(action)).verification_url;
+      } else if (!target && view?.connection_id)
         target = (await call({ poll: { connection_id: view.connection_id } })).verification_url;
       if (!target || current.signal.aborted || current !== active.current) return;
       const url = safePersonalURL(target);
@@ -208,5 +222,5 @@ export function useFeishuPersonal({
       if (!navigated) tab?.close();
     });
   };
-  return { view, busy, error, request, open };
+  return { view, busy, installing, error, request, open };
 }

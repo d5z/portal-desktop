@@ -38,7 +38,7 @@ function PersonalPermissions() {
 
 export function FeishuPersonal(props: FeishuPersonalOptions) {
   const { local } = props;
-  const { view, busy, error, request, open } = useFeishuPersonal(props);
+  const { view, busy, installing, error, request, open } = useFeishuPersonal(props);
   const { confirm, dialog } = useConfirmation();
   const [manualBinding, setManualBinding] = useState<string>();
   const state = view?.state;
@@ -97,8 +97,36 @@ export function FeishuPersonal(props: FeishuPersonalOptions) {
             {error}
           </div>
         )}
-        {state === 'unavailable' && (
-          <p role="status">{local ? t('fcNativeUnavailable') : t('fcUnavailable')}</p>
+        {local && view?.local_cli === 'missing' ? (
+          <div className={styles.install}>
+            <span role="status">
+              {t(installing ? 'fcInstalling' : id ? 'fcRepairHint' : 'fcInstallHint')}
+            </span>
+            {(id || error) && !installing && (
+              <button
+                type="button"
+                className={buttons.secondary}
+                disabled={busy}
+                onClick={() => void request({ install: {} })}
+              >
+                {t('fcInstall')}
+              </button>
+            )}
+          </div>
+        ) : (
+          state === 'unavailable' && (
+            <p role="status">
+              {t(
+                !local
+                  ? 'fcUnavailable'
+                  : view?.local_cli === 'path'
+                    ? 'fcInvalidPath'
+                    : view?.local_cli === 'unsupported'
+                      ? 'fcUnsupported'
+                      : 'fcNativeUnavailable',
+              )}
+            </p>
+          )
         )}
         {state === 'expired' && <p role="status">{t('fcTimeout')}</p>}
         {view?.state === 'not_connected' &&

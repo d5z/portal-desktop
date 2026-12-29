@@ -2,6 +2,22 @@ import { validCatalogOperation, type CatalogOperation } from './feishu-cli-catal
 export const personalPath = '/v1/me/feishu-cli';
 // Desktop-only resource. This path is never sent to Home.
 export const localPersonalPath = '/v1/me/feishu-cli-local';
+export const personalFileExtensions = [
+  'csv',
+  'txt',
+  'md',
+  'docx',
+  'xlsx',
+  'pptx',
+  'pdf',
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+];
+export const personalUploadLimit = 384 * 1024;
+export const personalDownloadLimit = 4 * 1024 * 1024;
 export const personalTools = [
   'list_chats',
   'list_messages',
@@ -25,7 +41,7 @@ export type Proposal = {
   request_id: string;
   arguments: PersonalOperation | null;
   mode?: 'auto' | 'cloud' | 'local';
-  stage?: 'being' | 'bot_run' | 'bot_offer' | 'turn_run';
+  stage?: 'being' | 'bot_run' | 'bot_offer' | 'turn_run' | 'turn_review' | 'turn_file';
   channel_id?: string | null;
   connection_id?: string | null;
 };
@@ -42,6 +58,7 @@ const personalStates = [
 export interface PersonalView {
   being_id: string;
   binding: string;
+  local_cli?: 'missing' | 'storage' | 'path' | 'unsupported';
   state: (typeof personalStates)[number];
   bot_app_id?: string | null;
   bot_channel_id?: string | null;
@@ -56,6 +73,7 @@ export interface PersonalView {
 }
 type Connection = { connection_id: string };
 export type PersonalAction =
+  | { install: Record<string, never> }
   | { create: Record<string, never> }
   | { authorize: Connection }
   | { reuse_bot: { app_id: string; channel_id: string } }
@@ -74,6 +92,14 @@ export type PersonalAction =
   | { present: { reference: string } }
   | { turn_online: Connection }
   | { local_offline: Connection }
+  | {
+      turn_review: Connection & {
+        request_id: string;
+        approve: boolean;
+        upload?: { extension: string; content: string };
+      };
+    }
+  | { take_file: { request_id: string } }
   | { turn_claim: { request_id: string; connection_id: string } }
   | {
       turn_finish: { request_id: string; connection_id: string } & (
@@ -117,6 +143,8 @@ export function validPersonalView(view: PersonalView) {
     typeof view.binding === 'string' &&
     /^[a-f0-9]{64}$/.test(view.binding) &&
     personalStates.includes(view.state) &&
+    (view.local_cli === undefined ||
+      ['missing', 'storage', 'path', 'unsupported'].includes(view.local_cli)) &&
     (view.state === 'not_connected' || view.state === 'unavailable' || uuid(view.connection_id)) &&
     (view.account == null || typeof view.account === 'string') &&
     (view.app_id == null || typeof view.app_id === 'string') &&
@@ -206,6 +234,8 @@ export function validPersonalChange(value: unknown, local = false): value is Per
   if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).length !== 1) return false;
   const [key, data] = Object.entries(a)[0];
   switch (key) {
+    case 'install':
+      return local && shape(data, '');
     case 'create':
       return shape(data, '');
     case 'reuse_bot':
@@ -258,6 +288,24 @@ export function validPersonalChange(value: unknown, local = false): value is Per
     case 'local_offline':
     case 'turn_online':
       return !local && shape(data, 'connection_id') && uuid(data.connection_id);
+    case 'turn_review':
+      return (
+        !local &&
+        ((shape(data, 'approve connection_id request_id') && data.approve === false) ||
+          (shape(data, 'approve connection_id request_id upload') &&
+            data.approve === true &&
+            shape(data.upload, 'content extension') &&
+            typeof data.upload.content === 'string' &&
+            /^[a-zA-Z0-9+/]+={0,2}$/.test(data.upload.content) &&
+            data.upload.content.length <= Math.ceil(personalUploadLimit / 3) * 4 &&
+            typeof data.upload.extension === 'string' &&
+            personalFileExtensions.includes(data.upload.extension))) &&
+        typeof data.approve === 'boolean' &&
+        uuid(data.connection_id) &&
+        uuid(data.request_id)
+      );
+    case 'take_file':
+      return !local && shape(data, 'request_id') && uuid(data.request_id);
     case 'turn_claim':
       return (
         !local &&

@@ -16,9 +16,11 @@ import {
   isWrite,
   currentBinding,
   processLocalCards,
+  type ReviewCard,
   decidePersonal,
   opNames,
 } from '../services/feishu-chat';
+import { FeishuReview } from './feishu-review';
 import buttons from './feishu.module.scss';
 import styles from './feishu-personal.module.scss';
 
@@ -49,6 +51,8 @@ export function FeishuChatHost({
   // An accepted operation belongs to the authenticated host, not the active turn.
   // Results stay in memory for the originating scene, never in chat history.
   const [jobs, setJobs] = useState<Execution[]>([]);
+  const [review, setReview] = useState<ReviewCard>();
+  const dismissed = useRef(new Set<string>());
   const pending = useRef(new Set<Execution>());
   const [seen] = useState(() => new Set<string>());
   const submit = (job: Execution) => {
@@ -71,27 +75,34 @@ export function FeishuChatHost({
   };
   useEffect(() => {
     const entries = pending.current;
+    const hidden = dismissed.current;
     const reset = () => {
       for (const job of entries) job.controller.abort();
       entries.clear();
+      hidden.clear();
+      setReview(undefined);
       setJobs([]);
     };
     window.addEventListener(connectorContextChanged, reset);
     return () => {
       window.removeEventListener(connectorContextChanged, reset);
-      if (entries.size) reset();
+      reset();
     };
   }, [client]);
   const poll = useEffectEvent(
     async (signal: AbortSignal, running: Set<string>, presence: { next: number }) => {
-      if (!client || 'resources' in client) return;
+      if (!client || ('resources' in client && document.hidden)) return;
       const home = await chatConnectorHome(client, () => !signal.aborted);
-      if (home && !signal.aborted) await processLocalCards(home, signal, running, presence);
+      if (signal.aborted) return;
+      if (!home) return setReview(undefined);
+      await processLocalCards(home, signal, running, presence, {
+        dismissed: dismissed.current,
+        show: (card) => setReview((previous) => (previous?.id === card?.id ? previous : card)),
+      });
     },
   );
-  const desktop = !!client && !('resources' in client);
   useEffect(() => {
-    if (!desktop) return;
+    if (!client) return;
     let timer: number;
     let controller = new AbortController();
     function start() {
@@ -118,12 +129,23 @@ export function FeishuChatHost({
       window.clearTimeout(timer);
       window.removeEventListener(connectorContextChanged, start);
     };
-  }, [desktop, client]);
+  }, [client]);
   return (
     <FeishuClient.Provider value={client}>
       <PersonalInbox.Provider value={{ jobs, submit, clear, seen }}>
         <FeishuPersonalSlot.Provider value={client ? SceneCard : null}>
           {children}
+          {review && !review.signal.aborted && (
+            <FeishuReview
+              key={review.id}
+              card={review}
+              close={() => {
+                if (review.signal.aborted) return;
+                dismissed.current.add(review.id);
+                setReview((item) => (item?.id === review.id ? undefined : item));
+              }}
+            />
+          )}
         </FeishuPersonalSlot.Provider>
       </PersonalInbox.Provider>
     </FeishuClient.Provider>

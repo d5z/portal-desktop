@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { entry } from '../../shared/home/feishu-cli-catalog';
 import { randomUUID } from 'node:crypto';
 import {
   personalPath,
@@ -14,6 +16,12 @@ import type { HomeService } from './service';
 import { HomeError } from './protocol';
 
 export class HomeConnectorResources {
+  // Cache the operation from a successful Home claim. Renderer input is
+  // compared in full, consumed once and scoped to the active sign-in.
+  private readonly approved = new Map<
+    string,
+    { nonce: string; binding: string; connection: string; op: unknown; deadline: number }
+  >();
   private activeQR = new Map<string, number>();
   private loggingOut = false;
   private feishuDesktop?: { version: number; nonce: string };
@@ -39,6 +47,7 @@ export class HomeConnectorResources {
     };
   }
   async cancelBeforeLogout() {
+    this.approved.clear();
     if (!this.activeQR.size) return;
     this.loggingOut = true;
     const session = this.client.sessionVersion;
@@ -147,6 +156,23 @@ export class HomeConnectorResources {
         const view = await status();
         checkBot(view);
         ensureActive();
+        let turnClaimed = false;
+        if (origin?.arguments.tool === 'cli' && entry(origin.arguments.command)?.write) {
+          const proof = this.approved.get(origin.operation_id);
+          this.approved.delete(origin.operation_id);
+          if (
+            !proof ||
+            proof.nonce !== this.desktopProof() ||
+            proof.binding !== view.binding ||
+            proof.connection !== origin.connection_id ||
+            !isDeepStrictEqual(proof.op, origin.arguments) ||
+            origin.deadline !== proof.deadline ||
+            origin.channel_id ||
+            Date.now() >= proof.deadline * 1000
+          )
+            return Response.json({ error: 'feishu_turn_required' }, { status: 403 });
+          turnClaimed = true;
+        }
         const { localPersonal } = await import('./feishu-cli-local');
         current();
         const response = await localPersonal(
@@ -163,6 +189,7 @@ export class HomeConnectorResources {
             if (view.binding !== latest.binding || view.being_id !== latest.being_id)
               throw new HomeError(409, 'home_session_changed');
           },
+          turnClaimed,
         );
         current();
         return response;
@@ -197,6 +224,29 @@ export class HomeConnectorResources {
       );
       current();
       check();
+      if (personal && response?.ok && change && 'turn_claim' in change.action) {
+        const view = await response.clone().json();
+        current();
+        const claim = change.action.turn_claim;
+        const result = view?.result;
+        if (
+          result?.accepted === true &&
+          result.approved_operation &&
+          view.binding === change.binding &&
+          view.being_id === change.expected_being_id &&
+          Number.isSafeInteger(result.deadline)
+        ) {
+          for (const [k, v] of this.approved)
+            if (Date.now() >= v.deadline * 1000) this.approved.delete(k);
+          this.approved.set(claim.request_id, {
+            nonce: this.desktopProof(),
+            binding: view.binding,
+            connection: claim.connection_id,
+            op: result.approved_operation,
+            deadline: result.deadline,
+          });
+        }
+      }
       if (qrPath && response) {
         if (request.method === 'DELETE') this.activeQR.delete(qrPath);
         else {

@@ -12,6 +12,7 @@ import {
   selectLocal,
   personalSummary,
   processLocalCards,
+  type ReviewCard,
   turnResult,
   decidePersonal,
   withPersonalConnection,
@@ -54,9 +55,44 @@ it('requires a usable identity and connection before showing an active personal 
   expect(validPersonalView({ ...active, connection_id: null, state: 'not_connected' })).toBe(true);
 });
 it('does not report an event creation when a different CLI write succeeds', () => {
-  expect(personalSummary({ tool: 'cli', command: 'task.tasks.create' }, {})).toBe(
+  expect(personalSummary({ tool: 'cli', command: 'task.tasks.create' }, {})).toContain(
     t('fcActionComplete'),
   );
+});
+it('reviews only current cloud transfers and skips dismissed files on the next poll', async () => {
+  const cloud = view();
+  const request = vi.fn().mockResolvedValue(cloud);
+  const home = makeHome(request);
+  home.resources.localFeishu = false;
+  const file = { stage: 'turn_file' as const, request_id: randomUUID(), arguments: null };
+  const upload = {
+    stage: 'turn_review' as const,
+    mode: 'cloud' as const,
+    request_id: randomUUID(),
+    connection_id: cloud.connection_id,
+    arguments: { tool: 'cli' as const, command: 'drive.+upload' },
+  };
+  cloud.pending = [
+    { ...file, connection_id: randomUUID(), request_id: randomUUID() },
+    file,
+    upload,
+  ];
+  const review = { dismissed: new Set<string>(), show: vi.fn<(card?: ReviewCard) => void>() };
+  const poll = () => processLocalCards(home, signal(), new Set(), undefined, review);
+  await poll();
+  const first = review.show.mock.calls[0][0]!;
+  expect(first.id).toContain(file.request_id);
+  review.dismissed.add(first.id);
+  await poll();
+  const next = review.show.mock.calls[1][0]!;
+  expect(next.args).toEqual(upload.arguments);
+  expect(request).toHaveBeenCalledTimes(2);
+  await next.respond(true, { extension: 'txt', content: 'YQ==' });
+  expect(request.mock.calls[2][3].action.turn_review).toMatchObject({
+    request_id: upload.request_id,
+    connection_id: cloud.connection_id,
+    approve: true,
+  });
 });
 it('shows only a successful personal receipt from the intended Home and step', () => {
   const reference = randomUUID();

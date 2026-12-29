@@ -1,8 +1,8 @@
 import { app, safeStorage } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { findFeishuCli, installFeishuCli, type CliLocation } from './feishu-cli-install';
 import { type PersonalChange, type PersonalView } from '../../shared/home/feishu-cli';
 import {
   AccessExpired,
@@ -21,32 +21,6 @@ import {
 const running = new Set<string>();
 const digest = (values: string[]) =>
   createHash('sha256').update(JSON.stringify(values)).digest('hex');
-
-async function binary() {
-  const paths = process.env.FEISHU_CLI_BIN
-    ? [process.env.FEISHU_CLI_BIN]
-    : process.platform === 'win32'
-      ? [
-          join(
-            app.getPath('appData'),
-            'npm',
-            'node_modules',
-            '@larksuite',
-            'cli',
-            'bin',
-            'lark-cli.exe',
-          ),
-        ]
-      : [
-          '/usr/local/bin/lark-cli',
-          '/opt/homebrew/bin/lark-cli',
-          '/usr/bin/lark-cli',
-          join(homedir(), '.local', 'bin', 'lark-cli'),
-        ];
-  for (const path of paths) {
-    if (isAbsolute(path) && (await stat(path).catch(() => null))?.isFile()) return path;
-  }
-}
 
 async function readGrant(path: string, owner: string) {
   try {
@@ -83,6 +57,7 @@ export async function localPersonal(
   signal: AbortSignal,
   current: () => void,
   verify: () => Promise<void>,
+  turnClaimed = false,
 ): Promise<Response> {
   const error = (code: string, status = 409) => Response.json({ error: code }, { status });
   const check = () => {
@@ -109,12 +84,23 @@ export async function localPersonal(
     const secure =
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
-    const bin = secure ? await binary() : undefined;
+    const cli: CliLocation = secure ? await findFeishuCli(directory) : { issue: 'storage' };
+    let bin = cli.bin;
     let g = secure ? await readGrant(path, owner) : undefined;
     const action = change?.action;
     let result: unknown = null;
     check();
-    if (action && 'disconnect' in action) {
+    if (action && 'install' in action) {
+      if (!bin) {
+        if (cli.issue !== 'missing') return error('feishu_cli_unavailable', 503);
+        try {
+          bin = await installFeishuCli(directory, signal, check);
+        } catch {
+          check();
+          return error('feishu_cli_install_failed', 503);
+        }
+      }
+    } else if (action && 'disconnect' in action) {
       if (!g || g.id !== action.disconnect.connection_id) return error('feishu_cli_changed');
       await unlink(path);
       g = undefined;
@@ -183,6 +169,7 @@ export async function localPersonal(
               await verify();
               check();
             },
+            turnClaimed,
           );
         } catch (error) {
           if (!(error instanceof AccessExpired)) throw error;
@@ -193,23 +180,25 @@ export async function localPersonal(
     }
     if (change) await verify();
     check();
-    const state = !bin
-      ? 'unavailable'
-      : !g
-        ? 'not_connected'
-        : g.expires <= now()
-          ? 'expired'
-          : g.registering
-            ? 'creating'
-            : needsLogin(g)
-              ? 'app_ready'
-              : g.device || !g.account
-                ? 'pending'
-                : 'connected';
+    const state =
+      !bin && (cli.issue !== 'missing' || g)
+        ? 'unavailable'
+        : !g
+          ? 'not_connected'
+          : g.expires <= now()
+            ? 'expired'
+            : g.registering
+              ? 'creating'
+              : needsLogin(g)
+                ? 'app_ready'
+                : g.device || !g.account
+                  ? 'pending'
+                  : 'connected';
     const view: PersonalView = {
       binding,
       being_id,
       state,
+      ...(!bin && { local_cli: cli.issue }),
       connection_id: g?.id ?? null,
       app_id: g?.app || null,
       account: state === 'connected' && g ? g.account : null,

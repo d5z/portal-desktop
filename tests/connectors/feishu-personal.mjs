@@ -214,7 +214,7 @@ try {
       );
     };
     await authorize(false);
-    await page.getByText(/Personal authorization enables tools only|个人授权仅用于调用工具/).waitFor();
+    await page.getByText(/automatically reply to direct messages|自动回复飞书私信/).waitFor();
     const run = button(/Run as me|以我的身份执行/);
     const checkConnected = async (local = false) => {
       await page

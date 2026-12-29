@@ -6,8 +6,8 @@ export const messages = {
   fcPersonal: { en: 'Personal account (CLI)', zh: '我的飞书账号（CLI）' },
   fcActive: { en: 'Personal account connected', zh: '个人账号已连接' },
   fcBotMissing: {
-    en: 'Bot not connected. Personal authorization enables tools only. Connect the app under Bot to receive replies in Feishu.',
-    zh: '机器人未接入。个人授权仅用于调用工具，如需私聊回复，请在「飞书机器人」中接入应用。',
+    en: 'To have Being automatically reply to direct messages in Feishu, connect the app under Bot.',
+    zh: '如需 Being 自动回复飞书私信，请在「飞书机器人」中接入应用。',
   },
   fcAuthorize: { en: 'Authorize your account', zh: '授权个人账号' },
   fcReady: { en: 'Connect your personal account', zh: '连接个人账号' },
@@ -74,8 +74,30 @@ export const messages = {
     zh: '当前服务器尚未配置云端飞书 CLI。',
   },
   fcNativeUnavailable: {
-    en: 'Install lark-cli and enable secure storage on this device.',
-    zh: '请在本机安装 lark-cli，并确保系统安全存储可用。',
+    en: 'Enable secure storage on this computer, then refresh.',
+    zh: '请先开启系统安全存储，再刷新连接状态。',
+  },
+  fcInvalidPath: {
+    en: 'Check the lark-cli path in FEISHU_CLI_BIN or remove the setting and restart Being.',
+    zh: '请检查 FEISHU_CLI_BIN 指定的路径，或移除该配置后重启 Being。',
+  },
+  fcUnsupported: {
+    en: 'Automatic installation is unavailable on this device. Install lark-cli manually or use cloud mode.',
+    zh: '此设备暂不支持自动安装。请手动安装 lark-cli，或使用云端托管。',
+  },
+  fcInstall: { en: 'Install Feishu CLI', zh: '安装飞书 CLI' },
+  fcInstalling: { en: 'Installing Feishu CLI…', zh: '正在安装飞书 CLI…' },
+  fcInstallHint: {
+    en: 'Being will install Feishu CLI for you when you connect on this computer.',
+    zh: '首次在这台电脑上连接时，Being 会自动安装飞书 CLI。',
+  },
+  fcRepairHint: {
+    en: 'Install Feishu CLI to continue using your saved connection.',
+    zh: '未找到飞书 CLI，安装后可继续使用已保存的连接。',
+  },
+  fcInstallFailed: {
+    en: 'Could not install Feishu CLI. Check your connection and try again, or install lark-cli manually.',
+    zh: '飞书 CLI 安装失败。请检查网络后重试，或手动安装 lark-cli。',
   },
   fcFailed: {
     en: 'Unable to complete the request. Check the app, user scopes and connection, then refresh.',
@@ -134,6 +156,23 @@ export const messages = {
     zh: '这个操作已关闭，请在飞书的权限管理里开启。',
   },
   fcEmpty: { en: 'No matching items.', zh: '没有找到相关内容。' },
+  fcReview: { en: 'Upload a file to Feishu', zh: '上传文件到飞书' },
+  fcReviewHint: {
+    en: 'Check the destination before uploading. The result will go to the original chat.',
+    zh: '请核对上传位置，上传结果将返回原会话。',
+  },
+  fcDetails: { en: 'Upload details', zh: '上传详情' },
+  fcChooseUpload: { en: 'Choose a file up to 384 KiB', zh: '选择不超过 384 KiB 的文件' },
+  fcInvalidUpload: {
+    en: 'Choose a supported, nonempty file up to 384 KiB.',
+    zh: '请选择支持的文件格式，文件不能为空或超过 384 KiB。',
+  },
+  fcApproveOnce: { en: 'Upload', zh: '上传' },
+  fcSave: { en: 'Save Feishu file', zh: '保存飞书文件' },
+  fcReviewFailed: {
+    en: 'Transfer failed. Check the file and your connection before retrying.',
+    zh: '传输未完成，请核对文件和网络后重试。',
+  },
   fcComplete: { en: 'Event created', zh: '日程已创建' },
   fcActionComplete: { en: 'Action completed', zh: '操作已完成' },
   fcPrimary: { en: 'My primary calendar', zh: '我的主日历' },

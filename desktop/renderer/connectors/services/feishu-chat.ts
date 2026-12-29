@@ -1,5 +1,6 @@
 import { entry, catalogResult } from '../../../shared/home/feishu-cli-catalog';
 import {
+  isPersonalId,
   localPersonalPath,
   personalPath,
   validOperation,
@@ -58,7 +59,8 @@ function plain(value: unknown) {
 export function personalSummary(op: PersonalOperation, data: unknown, limit = 16000) {
   let text = '';
   if (op.tool === 'cli') {
-    text = catalogResult(data) || (entry(op.command)?.write ? t('fcActionComplete') : '');
+    const tool = entry(op.command);
+    text = catalogResult(data) || (tool?.write ? tool.label + ' · ' + t('fcActionComplete') : '');
   } else if (op.tool === 'create_document') {
     const id = plain(field(field(data, 'document'), 'document_id'));
     text = /^[a-zA-Z0-9_-]{1,160}$/.test(id)
@@ -210,15 +212,77 @@ export function turnResult(op: PersonalOperation, data: unknown): Record<string,
   return { summary: personalSummary(op, data, 12000) };
 }
 
+export type ReviewCard = {
+  id: string;
+  account: string;
+  args?: Extract<PersonalOperation, { tool: 'cli' }>;
+  signal: AbortSignal;
+  respond(approve: boolean, upload?: { extension: string; content: string }): Promise<unknown>;
+};
+
 export async function processLocalCards(
   home: Home,
   signal: AbortSignal,
   active: Set<string>,
   presence?: { next: number },
+  review?: { dismissed: Set<string>; show(card?: ReviewCard): void },
 ) {
-  if (!home.resources.localFeishu) return;
+  if (!home.resources.localFeishu && !review) return;
   const call = transport(home, signal);
   const cloud = await call(false);
+  if (review) {
+    const key = (p: Proposal) => [cloud.binding, p.stage, p.request_id].join('/');
+    const pending = cloud.pending.filter(
+      (p) =>
+        (p.stage === 'turn_review' || p.stage === 'turn_file') &&
+        isPersonalId(p.request_id) &&
+        cloud.state === 'connected' &&
+        p.mode !== 'local' &&
+        (!p.connection_id || p.connection_id === cloud.connection_id),
+    );
+    for (const id of review.dismissed) {
+      if (!pending.some((p) => key(p) === id)) review.dismissed.delete(id);
+    }
+    let card: ReviewCard | undefined;
+    for (const req of pending) {
+      const id = key(req);
+      if (review.dismissed.has(id)) continue;
+      const args = req.stage === 'turn_review' ? req.arguments : undefined;
+      if (
+        req.stage === 'turn_review' &&
+        (req.mode !== 'cloud' ||
+          !req.connection_id ||
+          !validOperation(args) ||
+          args.tool !== 'cli' ||
+          entry(args.command)?.transfer !== 'upload')
+      )
+        continue;
+      const request_id = req.request_id;
+      card = {
+        id,
+        account: cloud.account || cloud.app_id || cloud.being_id,
+        signal,
+        args: args?.tool === 'cli' ? args : undefined,
+        async respond(approve, upload) {
+          if (!args && !approve) return;
+          const action: PersonalAction = args
+            ? {
+                turn_review: {
+                  request_id,
+                  connection_id: req.connection_id!,
+                  approve,
+                  ...(upload ? { upload } : {}),
+                },
+              }
+            : { take_file: { request_id } };
+          return (await call(false, cloud, action)).result;
+        },
+      };
+      break;
+    }
+    review.show(card);
+  }
+  if (!home.resources.localFeishu) return;
   const jobs = cloud.pending.filter(
     (p) => p.stage === 'turn_run' || p.stage === 'bot_offer' || p.stage === 'bot_run',
   );

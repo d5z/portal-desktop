@@ -1,11 +1,14 @@
-import { catalogCommand } from '../../shared/home/feishu-cli-catalog';
+import { catalogCommand, entry } from '../../shared/home/feishu-cli-catalog';
 import { execFile } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, readdir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  personalDownloadLimit,
+  personalFileExtensions,
+  personalUploadLimit,
   personalTools,
   safePersonalURL,
   validOperation,
@@ -300,14 +303,19 @@ export function readResult(output: string): unknown {
   return value.data;
 }
 
-export function command(op: PersonalOperation, id: string, openId?: string) {
+export function command(
+  op: PersonalOperation,
+  id: string,
+  openId?: string,
+  transferClaimed = false,
+) {
   if (!validOperation(op) || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error();
   let path: string;
   let params: object = { page_size: 20 };
   let body: string | undefined;
   switch (op.tool) {
     case 'cli':
-      return catalogCommand(op, id, openId);
+      return catalogCommand(op, id, openId, transferClaimed);
     case 'list_chats':
       path = 'im/v1/chats';
       break;
@@ -360,6 +368,56 @@ export function command(op: PersonalOperation, id: string, openId?: string) {
   if (body) args.push('--data', '-');
   return { args, body };
 }
+// File paths come exclusively from native owner dialogs. Neither the model
+// nor the renderer can choose input paths, output directories or overwrite.
+
+async function selectUpload(cwd: string, account: string, label: string) {
+  const { dialog } = await import('electron');
+  const picked = await dialog.showOpenDialog({
+    title: ['Feishu', account, label]
+      .join(' · ')
+      .replace(/[\r\n\u202a-\u202e\u2066-\u2069]/g, ' ')
+      .slice(0, 150),
+    properties: ['openFile'],
+    filters: [{ name: 'Feishu', extensions: personalFileExtensions }],
+  });
+  const path = picked.filePaths[0];
+  if (picked.canceled || !path) throw new Error();
+  const ext = extname(path).toLowerCase();
+  const stat = await lstat(path);
+  if (
+    !personalFileExtensions.includes(ext.slice(1)) ||
+    !stat.isFile() ||
+    !stat.size ||
+    stat.size > personalUploadLimit
+  )
+    throw new Error();
+  const name = 'upload' + ext;
+  const data = await readFile(path);
+  if (data.length > personalUploadLimit) throw new Error();
+  await writeFile(join(cwd, name), data, { flag: 'wx', mode: 0o600 });
+  return name;
+}
+async function saveDownload(cwd: string, signal: AbortSignal, verify?: () => Promise<void>) {
+  const { dialog } = await import('electron');
+  const files = (await readdir(cwd, { withFileTypes: true })).filter(
+    (f) => f.isFile() && /^download(?:\.|$)/.test(f.name),
+  );
+  if (files.length !== 1) throw new Error();
+  const source = join(cwd, files[0].name);
+  const stat = await lstat(source);
+  if (!stat.isFile() || !stat.size || stat.size > personalDownloadLimit) throw new Error();
+  const ext = extname(source).toLowerCase();
+  const picked = await dialog.showSaveDialog({
+    defaultPath: 'download' + (personalFileExtensions.includes(ext.slice(1)) ? ext : '.bin'),
+  });
+  if (picked.canceled || !picked.filePath) throw new Error();
+  const bytes = await readFile(source);
+  await verify?.();
+  signal.throwIfAborted();
+  await writeFile(picked.filePath, bytes, { flag: 'wx', mode: 0o600 });
+}
+
 export async function execute(
   bin: string,
   g: LocalGrant,
@@ -367,7 +425,10 @@ export async function execute(
   id: string,
   signal: AbortSignal,
   verify?: () => Promise<void>,
+  turnClaimed = false,
 ) {
+  const policy = op.tool === 'cli' ? entry(op.command) : undefined;
+  if (policy?.write && !turnClaimed) throw new Error();
   if (!g.enabled.includes(op.tool) || !g.access || g.device || !g.account || now() >= g.validUntil)
     throw new Error();
   if ((op.tool === 'list_events' || op.tool === 'create_event') && op.calendar_id === 'primary') {
@@ -384,9 +445,17 @@ export async function execute(
     op.tool === 'cli' && op.command === 'task.tasks.create' && !g.openId
       ? await identify(g, signal)
       : g;
-  const { args, body } = command(op, id, grant.openId);
+  const { args, body } = command(op, id, grant.openId, turnClaimed && !!policy?.transfer);
   const cwd = await mkdtemp(join(tmpdir(), 'being-feishu-'));
   try {
+    if (policy?.transfer) {
+      if (!turnClaimed || !policy.file_arg) throw new Error();
+      const name =
+        policy.transfer === 'upload'
+          ? await selectUpload(cwd, g.account, policy.label)
+          : 'download';
+      args.push('--' + policy.file_arg + '=' + name);
+    }
     await verify?.();
     signal.throwIfAborted();
     const output = await new Promise<string>((resolve, reject) => {
@@ -428,7 +497,14 @@ export async function execute(
       child.stdin?.on('error', () => reject(new Error()));
       child.stdin?.end(body);
     });
-    return readResult(output);
+    const data = readResult(output);
+    if (policy?.transfer === 'download') {
+      await verify?.();
+      signal.throwIfAborted();
+      await saveDownload(cwd, signal, verify);
+      return {};
+    }
+    return data;
   } finally {
     await rm(cwd, { recursive: true, force: true, maxRetries: 2 });
   }
