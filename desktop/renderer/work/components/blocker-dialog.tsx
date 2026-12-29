@@ -21,9 +21,24 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
   const work = useModel(app.work);
   const [requests, setRequests] = useState<WorkBlocker[]>([]);
   const dismissed = useRef(new Set<string>());
-  const request =
-    requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ??
-    requests.find((row) => shouldPromptWorkBlocker(row) && !dismissed.current.has(row.id));
+  const pending = requests.filter(
+    (row) => shouldPromptWorkBlocker(row) && !dismissed.current.has(row.id),
+  );
+  // An older result can outlive its blocker. Never offer another run's actions over it.
+  const pinned = app.view === 'work' && work.resultTurnId;
+  const dispatch = app.view === 'work' && !work.blockerItemId && work.dispatchFailure;
+  const matchesResult = (row: Pick<WorkBlocker, 'taskId' | 'inputTurnId'>) =>
+    row.taskId === work.selectedId && (row.inputTurnId ?? row.taskId) === work.resultTurnId;
+  const request = dispatch
+    ? pending.find(
+        (row) =>
+          row.itemId === dispatch.itemId &&
+          row.launchId === dispatch.launchId &&
+          row.id === dispatch.blockerId,
+      )
+    : pinned
+      ? pending.find(matchesResult)
+      : (requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ?? pending[0]);
   useEffect(() => {
     let revision = 0;
     const refresh = () => {
@@ -50,7 +65,7 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
     };
   }, [app]);
   const issue = work.submissionIssue;
-  if (!request && issue) {
+  if (!request && !dispatch && issue && (!pinned || matchesResult(issue))) {
     const close = () => {
       if (work.submissionIssue?.id === issue.id) {
         work.submissionIssue = undefined;
@@ -75,6 +90,7 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
       close={() => {
         dismissed.current.add(request.id);
         work.blockerItemId = '';
+        work.dispatchFailure = undefined;
         work.changed();
       }}
     />

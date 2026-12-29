@@ -79,6 +79,8 @@ export type HomeAction =
   | 'retry-being'
   | 'manage-binding';
 export const HOME_CHAT_PATH = '/v1/me/heart/chat';
+// Set by the desktop proxy on history responses for the profile it sends as.
+export const HOME_CHAT_SCENE_HEADER = 'X-Home-Scene-Id';
 export type HomeDesktopAccess = 'legacy' | 'locked' | 'linked' | 'home';
 export type HomeBeingConnectionState =
   'checking' | 'ready' | 'not_bound' | 'unavailable' | 'legacy';
@@ -108,6 +110,8 @@ export interface HomeState {
   lifecycle?: import('./privacy').ResourceLifecycle | null;
   resourceUnsaved?: boolean;
   resourceProgress?: import('./privacy').ResourceProgress;
+  fileProfileId?: string;
+  canReadFiles?: boolean;
   canWriteFiles?: boolean;
   browserReady?: boolean;
   computer?: HomeComputer;
@@ -127,6 +131,7 @@ export interface HomeBounds {
 }
 export interface HomeAPI {
   files?: HomeFilesAPI;
+  checkFileAccess?(): Promise<string>;
   connectorResources?: import('./connectors').ConnectorAccess;
   connectors?: HomeConnectorAPI;
   state(): Promise<HomeState>;
@@ -483,9 +488,10 @@ export interface HomeFilePreview {
   name: string;
   path: string;
   bytes: Uint8Array;
+  owner?: string;
 }
 export interface HomeFilesAPI {
   list(path: string): Promise<HomeFileList>;
-  preview(path: string): Promise<HomeFilePreview>;
+  preview(path: string, includeOwner?: boolean): Promise<HomeFilePreview>;
   download(path: string, reveal?: boolean): Promise<boolean>;
 }

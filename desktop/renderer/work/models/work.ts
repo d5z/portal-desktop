@@ -19,6 +19,7 @@ import type {
 } from '../../../shared/work/types';
 import { Store } from '../../shared/models/store';
 import type {
+  WorkDispatchFailure,
   WorkGoalFields,
   WorkGoal,
   WorkItem,
@@ -184,6 +185,7 @@ export class WorkModel extends Store {
   attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'check' | 'deferred' = 'all';
   attentionReturnItem = '';
   blockerItemId = '';
+  dispatchFailure?: WorkDispatchFailure;
   private viewHistory: WorkViewState[] = [];
   private readonly viewDisclosures = new Map<string, boolean>();
   readonly viewScroll = new Map<string, { top: number; left: number }>();
@@ -238,6 +240,7 @@ export class WorkModel extends Store {
     title: string;
     reason: string;
     taskId?: string;
+    inputTurnId?: string;
     retry?: () => Promise<void>;
     canRetry?: () => boolean;
   };
@@ -484,6 +487,7 @@ export class WorkModel extends Store {
     this.finishNavigation();
   }
   private finishNavigation() {
+    this.dispatchFailure = undefined;
     this.offlineSelection = undefined;
     this.details = this.selected ? this.history.cached(this.selected.tasks) : [];
     this.detailFailed = false;
@@ -518,6 +522,7 @@ export class WorkModel extends Store {
     this.attentionStage = 'all';
     this.attentionReturnItem = '';
     this.blockerItemId = '';
+    this.dispatchFailure = undefined;
     this.sync.configure();
     this.selectionRevision++;
     this.syncError = '';

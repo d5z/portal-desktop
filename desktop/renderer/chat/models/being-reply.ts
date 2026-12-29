@@ -23,7 +23,11 @@ export function replyFailureMessage(value: unknown, fallback = t('replyFailed'))
 
 // A server can publish history before the stream ends, even before the first
 // delta. Only the row directly after this confirmed question belongs to it.
-export function savedReplyFor(items: ChatItem[], message: Message) {
+export function savedReplyFor(
+  items: ChatItem[],
+  message: Message,
+  kind: 'complete' | 'partial' = 'complete',
+) {
   if (!message.requestMessageId || message.proactive || message.historySeq) return;
   const request = items.findLast((item) => item.id === message.requestMessageId);
   if (request?.kind !== 'message' || !request.historySeq || request.sceneId !== message.sceneId)
@@ -36,7 +40,7 @@ export function savedReplyFor(items: ChatItem[], message: Message) {
       item.historySeq === seq &&
       item.sceneId === message.sceneId &&
       !item.replyId &&
-      !item.interim &&
+      (kind === 'partial' ? item.persistedFrom === 'partial' : !item.interim) &&
       !item.proactive &&
       !item.persistedStreamId,
   );
@@ -45,7 +49,7 @@ export function savedReplyFor(items: ChatItem[], message: Message) {
 export function streamCompletion(items: ChatItem[], message: Message) {
   // A final row can include speech around tools. Never copy that whole row
   // into just the last fragment.
-  if (message.replyId !== message.id) return;
+  if (message.uncertainBoundary || message.replyId !== message.id) return;
   const saved = savedReplyFor(items, message);
   if (saved?.text.startsWith(message.text)) return saved;
 }

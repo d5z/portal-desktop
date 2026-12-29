@@ -3,6 +3,7 @@ import { translator } from '../../shared/i18n';
 export const messages = {
   openSkydive: { en: 'Open beingdive', zh: '打开 beingdive' },
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
+  resumeSending: { en: 'Resume sending', zh: '继续发送' },
   readNow: { en: 'Read now', zh: '现在就看' },
   workReplyInstructions: {
     en: 'Reply briefly in English with linked task titles and the English status names shown in the panel.',
@@ -722,7 +723,6 @@ export const messages = {
     zh: '网络连接失败，消息发送尚未确认',
   },
   noNewReplyYet: { en: 'No new reply yet', zh: '暂未收到新的回复内容' },
-  stopRequestUnconfirmed: { en: 'Stop request unconfirmed', zh: '停止请求尚未确认' },
   conversationError: { en: 'Conversation error', zh: '对话遇到问题' },
   stillReceivingAReplyYouCan: {
     en: 'Still receiving a reply. You can try stopping again.',

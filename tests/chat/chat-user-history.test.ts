@@ -32,6 +32,55 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+const queuedRef = 'send_12345678-1234-4234-9234-123456789abc';
+it.each([
+  ['exact', 3, null, 'a', queuedRef, true],
+  ['before cursor', 2, null, 'a', queuedRef, false],
+  ['replaced epoch', 3, 'replacement', 'a', queuedRef, false],
+  ['another room', 3, null, 'b', queuedRef, false],
+  ['another attempt', 3, null, 'a', queuedRef.slice(0,-1)+'d', false],
+  ['no receipt', 3, null, 'a', undefined, false],
+  ['empty', 0, null, 'a', undefined, false],
+  ['failed', 0, null, 'a', undefined, false],
+  ['legacy', 3, null, 'a', queuedRef, false],
+] as const)('checks history without replaying a POST (%s)', async (kind, seq, epoch, scene, ref, accepted) => {
+  const text = '再核对一遍库存';
+  const createdAt = Date.now();
+  vi.mocked(SceneQueueStore.prototype.read).mockResolvedValue([{
+    id: 'pending', endpoint: 'fixture', scene: { sceneId: 'a' }, text, files: [], createdAt,
+    phase: 'sending', ...(kind === 'legacy' ? {} : { queuedRef, historyFloor: { epoch: null, seq: 2 } }),
+  }]);
+  const post = vi.fn(() => new Promise<Response>(() => {}));
+  const history = { seq, role: 'user', scene_id: scene, scene_meta: {client_ref:ref}, content: text,
+    at: new Date(createdAt + (accepted ? 86400000 : 0)).toISOString() };
+  let visible = false;
+  vi.stubGlobal('fetch', async (input: string) => {
+    switch (new URL(input).pathname) {
+      case '/api/history':
+        if (visible && kind === 'failed') return new Response(null, {status:503});
+        return Response.json({ messages: visible && seq ? [history] : [], history_epoch: epoch });
+      case '/api/stream/active': return new Response(null, { status: 204 });
+      case '/api/chat/stream': return post();
+      default: return Response.json({});
+    }
+  });
+  const { state, runtime } = historySession();
+  try {
+    await runtime.start();
+    const item = state.items.find((i): i is Message => i.kind === 'message' && !!i.queued)!;
+    expect(item.retry).toBeUndefined();
+    visible = true;
+    const check = item.reviewQueued!;
+    await Promise.all([check(), check()]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(state.queued).toBe(accepted ? 0 : 1);
+    expect(post).not.toHaveBeenCalled();
+    if (accepted) expect(SceneQueueStore.prototype.write).toHaveBeenCalledExactlyOnceWith('pending');
+    else expect(SceneQueueStore.prototype.write).not.toHaveBeenCalled();
+    if (kind === 'failed') expect(item.queueNotice).toContain('未能读取历史');
+  } finally { runtime.dispose(); }
+});
+
 it.each([['direct', 'network'], ['cross-scene', 'network'], ['direct', 'cache'], ['cross-scene', 'cache']])('keeps %s user bubbles through %s rebuilds, acceptance, streaming and history confirmation', async (mode, source) => {
   const text = '这条消息必须一直可见';
   const history: any[] = [{ seq: 1, role: 'user', scene_id: mode === 'direct' ? 'a' : 'b', content: text }];

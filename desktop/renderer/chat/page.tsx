@@ -9,6 +9,7 @@ import {
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
 import { HomeFileAction } from '../shared/components/being-files';
+import { HomeFilePreview } from '../shared/components/being-file-cover';
 import { requestHomeFilePreview } from '../shared/services/home-file-preview';
 import { Toast } from '../shared/components/toast';
 import { ChatTooltipGroup } from '../shared/components/chat-action-tooltip';
@@ -31,6 +32,7 @@ import {
   Component,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -113,9 +115,12 @@ export function ChatView({
 }: ChatViewProps & { inlineExamples?: typeof IntelligentUIExamples }) {
   const inheritedConnectorResourceAction = useContext(ConnectorResourceAction);
   const inheritedHomeFileAction = useContext(HomeFileAction);
+  const closePreview = useContext(HomeFilePreview)?.closePreview;
   const inheritedLocalFileAction = useContext(LocalFileAction);
   const { state, runtime, bridge, mobileWeb } = view;
   useModel(state);
+  // The Web preview lives outside the conversation and survives a room switch.
+  useLayoutEffect(() => closePreview, [state.currentScene.sceneId, closePreview]);
   const homeChat = state.desktop
     ? state.params.has('home_session')
     : state.params.has('portal_session');

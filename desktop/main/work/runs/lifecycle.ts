@@ -9,6 +9,7 @@ import {
   workLatestDelivery,
   workRunQuestions,
   type WorkItem,
+  type WorkLaunch,
   type WorkResult,
   type WorkStage,
 } from '../../../shared/work/domain';
@@ -19,6 +20,17 @@ import { awaitingResult, rootTaskId, workStageLocked } from '../queries/tasks';
 
 export function resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
   return !isActiveTaskStatus(status) && status !== 'unknown';
+}
+
+// Portal records the launch key before the HTTP receipt binds the task ID.
+export function matchesPortalLaunch(launch: WorkLaunch, task: SceneTask) {
+  const recovery = launch.recovery;
+  return (
+    recovery?.executor === 'internal' &&
+    !task.parentTaskId &&
+    task.session === `work-${recovery.key}` &&
+    task.sceneId === (recovery.sourceSceneId || launch.sceneId)
+  );
 }
 
 // A fresh dispatch needs current inputs even if the task has run before.

@@ -35,6 +35,64 @@ const response = (value: unknown) =>
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 describe("React chat runtime lifecycle", () => {
+  it.each([
+    { epoch: undefined, older: false },
+    { epoch: 'E', older: false },
+    { epoch: undefined, older: true },
+    { epoch: 'first', older: true },
+    { epoch: 'first', older: true, repeat: 'user' },
+    { epoch: 'first', older: true, repeat: 'being' },
+  ])('keeps a completed Home reply on late startup (epoch=$epoch, older=$older, repeat=$repeat)', async ({epoch, older, repeat}) => {
+    vi.stubGlobal('location', new URL('beings://chat/?home_session=1'));
+    let release!: (page: Response) => void;
+    let replacement: string | undefined;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('/api/history?') && !release)
+        return new Promise<Response>(resolve => { release = resolve; });
+      if (url.includes('/api/history?') && replacement)
+        return response({ history_epoch: replacement, messages: [] });
+      if (url.endsWith('/api/chat/stream'))
+        return new Response('event: content_block_delta\ndata: {"delta":{"text":"会议改到周五下午"}}\n\nevent: message_stop\ndata: {}\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } });
+      if (url.endsWith('/api/stream/active')) return new Response(null, { status: 204 });
+      return response({ messages: [] });
+    });
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    const replies = () => state.items.filter(item => item.kind === 'message' && item.role === 'being');
+    try {
+      const startup = runtime.start();
+      await flush();
+      expect(release).toBeDefined();
+      await runtime.send('会议改到几点');
+      await flush();
+      const completed = [{ text: '会议改到周五下午', streaming: false }];
+      expect(replies()).toMatchObject(completed);
+      const timeline = () => state.items.map(item => item.kind === 'run' ? item.outcome : item.text);
+      const turn = ['会议改到几点', 'done', '会议改到周五下午'];
+      expect(timeline()).toEqual(turn);
+      const at = new Date(Date.now() - 60000).toISOString();
+      const previousQuestion = repeat === 'user' ? '会议改到几点' : '上次的问题';
+      const previousReply = repeat === 'being' ? '会议改到周五下午' : '上次的回复';
+      const messages = older ? [
+        { seq: 2, role: 'being', content: previousReply, at },
+        { seq: 1, role: 'user', content: previousQuestion, at },
+      ] : [];
+      release(response({ history_epoch: epoch, messages }));
+      await startup;
+      if (!older) expect(timeline()).toEqual(turn);
+      expect(replies()).toMatchObject(older ? [{ text: previousReply }, ...completed] : completed);
+      expect(state.items.filter(item => item.kind === 'message').map(item => item.text)).toEqual([
+        ...(older ? [previousQuestion, previousReply] : []), '会议改到几点', '会议改到周五下午',
+      ]);
+      expect(state.historyEpoch).toBe(epoch ?? null);
+      if (!older && epoch) {
+        replacement = 'E2';
+        await runtime.refreshHistory();
+        expect(state.historyEpoch).toBe('E2');
+        expect(replies()).toEqual([]);
+      }
+    } finally { runtime.dispose(); }
+  });
   it.each([false, true])('coalesces token bursts per frame and preserves the final text (early stop: %s)', async earlyStop => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/chat/stream')
@@ -187,7 +245,7 @@ describe("React chat runtime lifecycle", () => {
     expect(calls).toHaveLength(count);
   });
 
-  it("keeps a retry cancellation signal across POST attempts and stops during backoff", async () => {
+  it("aborts a pending POST without starting another attempt", async () => {
     let attempts = 0;
     const signals: AbortSignal[] = [];
     vi.stubGlobal(
@@ -196,7 +254,9 @@ describe("React chat runtime lifecycle", () => {
         if (!url.includes("/chat/stream")) return response({ messages: [] });
         attempts++;
         signals.push(init.signal!);
-        throw new TypeError("offline");
+        return new Promise<Response>((_, reject) => {
+          init.signal!.addEventListener('abort', () => reject(init.signal!.reason), {once: true});
+        });
       }),
     );
     const state = new ChatState(),
@@ -242,7 +302,7 @@ describe("React chat runtime lifecycle", () => {
     runtime.dispose();
   });
 
-  it.each(["current", "all"] as const)("keeps desktop send parameters through scope switches, ordinary sends, retries and splices starting in %s", async initialScope => {
+  it.each(["current", "all"] as const)("keeps desktop send parameters through scope switches, a lost receipt and splices starting in %s", async initialScope => {
     vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-fixture&scene_label=桌面·PC"));
     // Real desktop chat runs inside a parent frame. It must still send the
     // user's text without appending local-file preview instructions.
@@ -270,7 +330,7 @@ describe("React chat runtime lifecycle", () => {
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => proxy.handle(new Request(url, init)));
     const state = new ChatState(), runtime = createChatRuntime(state);
     try {
-      // An ordinary completed request, then a retrying request held open for a splice.
+      // A 503 can arrive after the service has saved the question. Only send fresh input.
       state.historyScope = initialScope;
       await runtime.send("第一条");
       // send() resolves after dispatch; SSE completion updates session_id later.
@@ -280,7 +340,11 @@ describe("React chat runtime lifecycle", () => {
       const sending = runtime.send("继续讨论");
       await flush();
       expect(sent).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(sent).toHaveLength(2);
+      expect(state.items.some(item => item.kind === "message" && item.retry)).toBe(false);
+      await runtime.send("另一个问题");
+      await flush();
       expect(sent).toHaveLength(3);
       state.historyScope = initialScope;
       await runtime.send("再补充一点", [], { mode: 'interrupt' });
@@ -288,7 +352,7 @@ describe("React chat runtime lifecycle", () => {
       expect(sent).toEqual([
         { message: "第一条", ...scene },
         { message: "继续讨论", session_id: "session-fixture", ...scene },
-        { message: "继续讨论", session_id: "session-fixture", ...scene },
+        { message: "另一个问题", session_id: "session-fixture", ...scene },
         { message: "再补充一点", session_id: "session-fixture", ...scene },
       ]);
       stream.enqueue(new TextEncoder().encode('event: message_stop\ndata: {}\n\n'));

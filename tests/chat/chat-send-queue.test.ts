@@ -1,7 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import { createSceneRuntime } from '../support/scene-runtime';
-import { SceneQueueStore } from '../../desktop/renderer/chat/runtime/queue';
+import { createChatRuntime, createSceneRuntime } from '../support/scene-runtime';
+import { ChatState, type Message } from '../../desktop/renderer/chat/models/chat';
+import { SceneQueueStore, type SavedSceneSend } from '../../desktop/renderer/chat/runtime/queue';
 import { AttachmentMessages } from '../../desktop/renderer/chat/attachments/services/messages';
+import type { StreamRuntime } from '../../desktop/renderer/chat/runtime/stream';
+
+const acceptSend: StreamRuntime['send'] = async (_text, _files, options) => {
+  options?.queuedDelivery?.('accepted');
+};
 
 it.each([
   ['', 'save', 'final'],
@@ -15,7 +21,7 @@ it.each([
     editText, files: [], createdAt: 1, phase: 'queued',
   }]);
   const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockResolvedValue();
-  const sent = vi.fn(async () => {});
+  const sent = vi.fn(acceptSend);
   const state:any = {items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
   const runtime = createSceneRuntime(state, {}, (local:any) => ({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
@@ -70,7 +76,7 @@ it.each([false, true])('removes a restored uncertain send locally and resumes th
   const write=vi.spyOn(SceneQueueStore.prototype,'write').mockResolvedValue();
   const get=vi.spyOn(AttachmentMessages.prototype,'get').mockRejectedValue(new Error('offline'));
   const update=vi.spyOn(AttachmentMessages.prototype,'update');
-  const sent=vi.fn(async()=>{});
+  const sent=vi.fn(acceptSend);
   const state:any={items:[],currentScene:{sceneId:'a'},draft:'',files:[],sceneTasks:[],changed:vi.fn()};
   const runtime=createSceneRuntime(state,{},(local:any)=>({
     isBusy:()=>false,sceneActivity:()=>null,syncConnection:()=>{},dispose:()=>{},start:async()=>{},
@@ -127,7 +133,7 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     if (typeof row === 'string') rows.delete(row); else rows.set(row.id, structuredClone(row));
   });
   const activity: Record<string, boolean> = {a: true, b: false};
-  const sent = vi.fn(async (..._args:any[]) => {});
+  const sent = vi.fn(acceptSend);
   const state: any = {items:[], currentScene:{sceneId:'a'}, draft:'', files:[], sceneTasks:[], changed:vi.fn()};
   const runtime = createSceneRuntime(state, {}, (local:any) => ({
     isBusy:()=>activity[local.currentScene.sceneId], sceneActivity:()=>null,
@@ -186,4 +192,152 @@ it('queues same-scene input, allows priority interruption and cancellation, then
     expect(rows.size).toBe(0);
     expect(state.items.filter((item:any)=>item.queued)).toHaveLength(0);
   } finally {runtime.dispose(); read.mockRestore(); write.mockRestore(); vi.useRealTimers();}
+});
+
+function restoredTextQueue(ids: string[], statuses: number[]) {
+  vi.useFakeTimers();
+  vi.stubGlobal('location', new URL('https://fixture.test/?scene_id=a'));
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 16));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  const text = '再核对一遍库存';
+  const disk = new Map<string, SavedSceneSend>();
+  for (const id of ids)
+    disk.set(id, { id, endpoint: 'fixture', scene: { sceneId: 'a' }, text, files: [],
+      createdAt: Date.now(), phase: 'queued', order: disk.size });
+  const read = vi.spyOn(SceneQueueStore.prototype, 'read').mockImplementation(async () =>
+    structuredClone([...disk.values()]));
+  const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockImplementation(async row => {
+    if (typeof row === 'string') disk.delete(row);
+    else disk.set(row.id, structuredClone(row));
+  });
+  const incoming: string[] = [];
+  const posts: { ref: string; checkpoint?: string }[] = [];
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const url = new URL(input);
+    switch (url.pathname) {
+      case '/api/history':
+        return Response.json({ messages: incoming.map((ref, i) => ({
+          seq: i + 1, role: 'user', content: text, scene_id: 'a', scene_meta: { client_ref: ref },
+        })).filter(row => row.seq > Number(url.searchParams.get('after'))) });
+      case '/api/stream/active': return new Response(null, { status: 204 });
+      case '/health': return new Response('OK fixture');
+      case '/api/chat/stream': {
+        const ref = JSON.parse(String(init.body)).scene_meta.client_ref;
+        const row = [...disk.values()].find(row => row.queuedRef === ref && row.phase === 'sending');
+        posts.push({ ref, checkpoint: row?.id });
+        return new Response(null, { status: statuses.shift() ?? 503 });
+      }
+      default: return Response.json({ sbs_enabled: false });
+    }
+  });
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  const queue = () => state.items.filter((item): item is Message => item.kind === 'message' && !!item.queued);
+  return { disk, write, incoming, posts, runtime, queue, dispose() {
+    runtime.dispose();
+    read.mockRestore();
+    write.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  } };
+}
+
+it('keeps three identical sends distinct when earlier receipts are replayed', async () => {
+  const f = restoredTextQueue(['first', 'second', 'third'], [503, 503, 202]);
+  try {
+    await f.runtime.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.posts.map(post => post.checkpoint)).toEqual(['first']);
+    expect(f.disk.get('first')?.phase).toBe('sending');
+    expect(f.queue().filter(item => item.queuePhase === 'sending')).toHaveLength(1);
+    f.incoming.push(f.posts[0].ref);
+    await f.runtime.refreshHistory();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.posts.map(post => post.checkpoint)).toEqual(['first', 'second']);
+    expect([...f.disk.keys()]).toEqual(['second', 'third']);
+    const held = f.queue().find(item => item.queuePhase === 'sending')!;
+    expect(held.retry).toBeUndefined();
+    const check = held.reviewQueued!;
+    f.incoming.push(f.posts[0].ref);
+    await Promise.all([check(), check()]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.posts).toHaveLength(2);
+    expect([...f.disk.keys()]).toEqual(['second', 'third']);
+    f.incoming.push(f.posts[1].ref);
+    await check();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.posts.map(post => post.checkpoint)).toEqual(['first', 'second', 'third']);
+    expect(new Set(f.posts.map(post => post.ref)).size).toBe(3);
+    expect(f.disk.size).toBe(0);
+    expect(f.queue()).toHaveLength(0);
+  } finally { f.dispose(); }
+});
+
+it('commits an explicit retry once and ignores a stale callback after another rejection', async () => {
+  const f = restoredTextQueue(['pending'], [429, 429, 202]);
+  try {
+    await f.runtime.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const retry = f.queue()[0].retry!;
+    expect(f.disk.get('pending')?.phase).toBe('failed');
+    f.write.mockRejectedValueOnce(new Error('storage full'));
+    await Promise.all([retry(), retry()]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(f.posts).toHaveLength(1);
+    expect(f.disk.get('pending')?.phase).toBe('failed');
+    expect(f.queue()[0].queuePhase).toBe('failed');
+    await Promise.all([retry(), retry()]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(f.posts).toHaveLength(2);
+    expect(f.disk.get('pending')?.phase).toBe('failed');
+    const nextRetry = f.queue()[0].retry!;
+    await retry();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(f.posts).toHaveLength(2);
+    await nextRetry();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(f.posts.map(post => post.checkpoint)).toEqual(['pending', 'pending', 'pending']);
+    expect(new Set(f.posts.map(post => post.ref)).size).toBe(3);
+    expect(f.disk.size).toBe(0);
+    expect(f.queue()).toHaveLength(0);
+  } finally { f.dispose(); }
+});
+
+it('keeps an unconfirmed checkpoint if the server rejection could not be saved', async () => {
+  const f = restoredTextQueue(['pending'], [429]);
+  try {
+    const commit = f.write.getMockImplementation()!;
+    f.write.mockImplementation(async row => {
+      if (typeof row !== 'string' && row.phase === 'failed') throw new Error('storage full');
+      await commit(row);
+    });
+    await f.runtime.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.disk.get('pending')).toMatchObject({ phase: 'sending', queuedRef: f.posts[0].ref });
+    const [held] = f.queue();
+    expect(held.queuePhase).toBe('sending');
+    expect(held.retry).toBeUndefined();
+    await held.reviewQueued!();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(f.posts).toHaveLength(1);
+    expect(f.queue()).toEqual([held]);
+  } finally { f.dispose(); }
+});
+
+it('checks for a late receipt before a double click can retry a rejected POST', async () => {
+  const f = restoredTextQueue(['pending'], [429, 202]);
+  try {
+    await f.runtime.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const retry = f.queue()[0].retry!;
+    expect(f.disk.get('pending')?.phase).toBe('failed');
+    f.incoming.push(f.posts[0].ref);
+    await Promise.all([retry(), retry()]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(f.posts).toHaveLength(1);
+    expect(f.disk.size).toBe(0);
+    expect(f.queue()).toHaveLength(0);
+  } finally { f.dispose(); }
 });

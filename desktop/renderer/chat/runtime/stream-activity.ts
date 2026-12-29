@@ -22,6 +22,13 @@ export function createStreamActivity(
   } = scheduler;
   function anchorRunToMessage(message: Message) {
     if (!turn.run || turn.run.end || turn.run.sceneId !== message.sceneId) return;
+    if (
+      message.role === 'being' &&
+      message.requestMessageId &&
+      turn.pendingReply?.splice &&
+      message.requestMessageId !== turn.pendingReply.requestMessageId
+    )
+      return;
     const { progressMessageId } = turn.run;
     const previous = state.items.find((item) => item.id === progressMessageId);
     if (message.role === 'user' || previous?.kind !== 'message' || previous.role !== 'being')

@@ -3,6 +3,7 @@ import { t } from '../../locales/chat-runtime';
 import type { ChatItem, ChatState, Message } from '../models/chat';
 import type { MessageScene } from '../../shared/models/chat-activity';
 import type { createStreamScheduler } from './scheduler';
+import type { Splice } from './stream-turn';
 import type { RoutedEvent } from './recovery';
 import { messageScene, sceneItems, MESSAGE_GROUP_GAP_MS } from '../models/scenes';
 import {
@@ -186,19 +187,104 @@ export function createTranscript(
     return message;
   }
 
-  function showContinuationMarker(data: RoutedEvent, replayStarted: (at: number) => void) {
-    if (data?.continuation !== true) return;
+  // Do not append unmarked bytes to a known question. Keep the exact stream
+  // prefix so a subsequent handoff can close the old segment in place.
+  function isolateText(splice: Splice) {
+    if (splice.unassigned) return;
+    splice.unassigned = {
+      owner: requestMessageId,
+      prefix: streamMessage,
+      text: streamText,
+      suffix: '',
+    };
+    finalizePartialBubble();
+    resetReply();
+  }
+
+  function closePrecedingText(splice: Splice, resume = false) {
+    const part = splice.unassigned;
+    if (!part) return;
+    splice.unassigned = undefined;
+    const fragment = part.fragment;
+    if (!fragment || fragment.interim || fragment.historySeq || part.prefix?.historySeq) return;
+    const text = part.text + part.suffix;
+    const target = part.prefix ?? fragment;
+    if (part.prefix) removeMessage(fragment);
+    target.requestMessageId = part.owner;
+    updateMessage(target, visibleMessageText('being', text, true));
+    if (resume && !splice.previousStopped && !splice.ended && fragment === streamMessage) {
+      streamMessage = target;
+      streamText = text;
+      requestMessageId = part.owner;
+      setMessageStreaming(target, true);
+      return;
+    }
+    setMessageStreaming(target, false);
+    reconciler().noteLocalEcho('being', text, state.activeScene, target);
+    if (fragment === streamMessage) resetReply();
+  }
+
+  // A handoff can beat a rejection. Keep the text for review, without
+  // attributing it to a rejected request or guessing another owner.
+  function rejectContinuation(id: string) {
+    if (requestMessageId === id) requestMessageId = undefined;
+    for (const item of state.items) {
+      if (item.kind === 'message' && item.requestMessageId === id) {
+        item.requestMessageId = undefined;
+        item.uncertainBoundary = true;
+      }
+    }
+    state.items = state.items.filter(
+      (item) => item.kind !== 'separator' || item.continuationTurn !== id || item.historySeq,
+    );
+    changed();
+  }
+
+  function acceptContinuation(
+    data: RoutedEvent,
+    acceptedId: string | undefined,
+    settled: boolean,
+    replayStarted: (at: number) => void,
+  ) {
     const scene = Object.prototype.hasOwnProperty.call(data, 'scene_id')
       ? messageScene(data)
       : state.activeScene;
-    const user = state.items.findLast(
-      (item): item is Message =>
-        item.kind === 'message' &&
-        item.role === 'user' &&
-        reconciler().echoScenesMatch(item, scene),
-    );
-    // A continuation can be replayed after refresh. Anchor it to the user turn,
-    // rather than requiring the ephemeral pendingReply to survive the reload.
+    // Prefer the admitted request over a later rejected send. Replay and
+    // continuations arriving before the 202 can still use the submitted row.
+    let user = settled
+      ? undefined
+      : state.items.findLast(
+          (item): item is Message =>
+            item.kind === 'message' &&
+            item.role === 'user' &&
+            !item.queued &&
+            (acceptedId ? item.id === acceptedId : reconciler().echoScenesMatch(item, scene)),
+        );
+    // A passive reader may only have a completed older exchange in its cache.
+    // Its last user row cannot own a new continuation from another window.
+    if (!acceptedId && user?.historySeq) {
+      const seq = user.historySeq;
+      if (
+        state.items.some(
+          (item) =>
+            item.kind === 'message' &&
+            item.role === 'being' &&
+            !item.interim &&
+            !item.proactive &&
+            item.historySeq &&
+            item.historySeq > seq &&
+            reconciler().echoScenesMatch(item, scene),
+        )
+      )
+        user = undefined;
+    }
+    // A shared reader can switch questions without a preceding message_stop.
+    // Finish the old writer without confirming the newly admitted question.
+    if (!user || requestMessageId !== user.id) {
+      finalizePartialBubble();
+      noteStreamEcho();
+      resetReply(user?.id, user?.feedbackDraftId);
+    }
     if (!user) return;
     if (user.createdAt !== undefined) replayStarted(Math.min(Date.now(), user.createdAt));
     const key = user.id;
@@ -267,7 +353,8 @@ export function createTranscript(
 
   /** Both SSE and replay share one visual writer. After the first bubble,
    * token bursts update the store only once per animation frame. */
-  function appendStreamText(text: string, proactive?: boolean) {
+  function appendStreamText(text: string, proactive?: boolean, beforeHandoff?: Splice) {
+    if (beforeHandoff) isolateText(beforeHandoff);
     streamText += text;
     if (!streamMessage) {
       const visible = visibleMessageText('being', streamText, true);
@@ -296,6 +383,11 @@ export function createTranscript(
           }
         }
       });
+    }
+    const part = beforeHandoff?.unassigned;
+    if (part) {
+      part.fragment ??= streamMessage;
+      if (part.fragment === streamMessage) part.suffix = streamText;
     }
   }
   function addMessageNotice(text: string, target?: Message | null, scene = state.activeScene) {
@@ -393,7 +485,9 @@ export function createTranscript(
     addMessageNotice,
     removeMessage,
     addBreathMarker,
-    showContinuationMarker,
+    acceptContinuation,
+    rejectContinuation,
+    closePrecedingText,
     ensureUserMessage,
     setMessageStreaming,
     appendStreamText,

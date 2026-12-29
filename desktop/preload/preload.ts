@@ -167,9 +167,10 @@ const api: DesktopAPI = {
           request_id: requestId,
         }),
     },
+    checkFileAccess: () => invoke('beings:home-files-access'),
     files: {
       list: (path) => invoke('beings:home-files-list', path),
-      preview: (path) => invoke('beings:home-files-preview', path),
+      preview: (...args) => invoke('beings:home-files-preview', ...args),
       download: (path, reveal) => invoke('beings:home-files-download', path, reveal),
     },
     state: () => invoke('beings:home-state'),
@@ -234,8 +235,8 @@ const api: DesktopAPI = {
   clientStartup: (enabled) => invoke('beings:client-startup', enabled),
   notifications: (patch) => invoke('beings:notifications', patch),
   testNotification: () => invoke('beings:notification-test'),
-  notifySceneActivity: (endpoint, activity) =>
-    invoke('beings:scene-notification', endpoint, activity),
+  notifySceneActivity: (endpoint, activity, sends) =>
+    invoke('beings:scene-notification', endpoint, activity, sends),
   takeNotificationTarget: () => invoke('beings:notification-target'),
   onNotificationOpen: subscribe('beings:notification-open'),
   quit: () => invoke('beings:quit'),

@@ -14,8 +14,9 @@ export function createReplyWait(
   { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
   {
     activity,
-    onReplyConfirmed,
+    refreshReplyStatus,
     restoredHistory,
+    pauseQueue,
     reconcileHistory,
     refreshHistory,
     checkActiveStream,
@@ -23,7 +24,8 @@ export function createReplyWait(
     publishStreamState,
   }: {
     activity: ReturnType<typeof createStreamActivity>;
-    onReplyConfirmed(): void;
+    refreshReplyStatus(): void;
+    pauseQueue(): void;
     restoredHistory: HistoryOptions['restoredHistory'];
     reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
     refreshHistory(): Promise<void>;
@@ -72,9 +74,27 @@ export function createReplyWait(
       catchUpTimer = null;
     }
   }
-  function settleReplyBoundary(boundary: NonNullable<ReplyWaitDiagnostics['boundary']>) {
+  function settleReplyBoundary(
+    boundary: NonNullable<ReplyWaitDiagnostics['boundary']>,
+    written?: Message | null,
+  ) {
     if (!turn.pendingReply) return;
+    // An unassigned segment can refresh the profile without confirming a question.
+    if (
+      written &&
+      written.requestMessageId !== turn.pendingReply.requestMessageId &&
+      !written.interim
+    )
+      refreshReplyStatus();
     if (turn.pendingReply.phase !== 'queued') turn.pendingReply.diagnostics.boundary = boundary;
+    const { splice } = turn.pendingReply;
+    if (
+      splice?.ended &&
+      (splice.missingHandoff || splice.unassigned || splice.provisionalStop?.uncertainBoundary)
+    ) {
+      finishPendingReply('unconfirmed');
+      return;
+    }
     if (settlePendingReply()) return;
     // Heart can end a breath during a scene switch without emitting a reply.
     // Keep the submitted request unresolved instead of showing a success check.
@@ -82,15 +102,20 @@ export function createReplyWait(
     startCatchUpWatcher();
     publishStreamState();
   }
-  function finishPendingReply(result: Message | 'no-reply' | 'server-idle' | 'deadline') {
+  function finishPendingReply(
+    result: Message | 'no-reply' | 'unconfirmed' | 'server-idle' | 'deadline',
+  ) {
     if (!turn.pendingReply) return;
     const answer = typeof result === 'object' ? result : undefined;
     const timeout = result === 'server-idle' || result === 'deadline' ? result : undefined;
     const cutoff = turn.pendingReply.workLoopStopped;
     const outcome = answer ? 'done' : timeout ? 'timeout' : 'error';
-    const event = cutoff ? 'work-loop-stopped' : 'no-reply';
+    const unconfirmed = result === 'unconfirmed';
+    if (unconfirmed || (timeout && turn.pendingReply.splice)) pauseQueue();
+    const event = unconfirmed ? 'unconfirmed' : cutoff ? 'work-loop-stopped' : 'no-reply';
     logReplyWait(answer ? 'replied' : timeout ? 'timeout' : event, turn.pendingReply, timeout);
-    turn.unresolvedReply = !answer && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
+    turn.unresolvedReply =
+      !answer && !unconfirmed && turn.run ? { reply: turn.pendingReply, run: turn.run } : null;
     turn.pendingReply = null;
     stopCatchUpWatcher();
     activityLog.finishReasoning();
@@ -106,6 +131,9 @@ export function createReplyWait(
       if (answer) {
         turn.run.label = t('replied');
         turn.run.hint = '';
+      } else if (unconfirmed) {
+        turn.run.label = t('uncertainReply');
+        turn.run.hint = t('checkReplyHistory');
       } else if (timeout) {
         turn.run.label = t('waitTimedOutResultUnconfirmed');
         turn.run.hint = timeout === 'server-idle' ? t('idleTimeout') : t('replyTimeout');
@@ -115,7 +143,7 @@ export function createReplyWait(
       }
     }
     turn.settled = true;
-    if (answer) onReplyConfirmed();
+    if (answer) refreshReplyStatus();
     if (!turn.streaming) activity.hideActivity();
     changed();
   }
@@ -123,9 +151,19 @@ export function createReplyWait(
   // only its own history segment can confirm a reply or an interruption.
   function findReplyResult(reply = turn.pendingReply) {
     if (!reply) return;
+    // A stop after a handoff may still be the previous segment's stop. Wait
+    // for the rest of this transport before committing that candidate.
+    const observed = reply === turn.pendingReply ? turn.splice : reply.splice;
+    if (
+      observed?.unassigned ||
+      (observed?.provisionalStop && (!observed.ended || observed.provisionalStop.uncertainBoundary))
+    )
+      return;
     const index = state.items.findLastIndex((item) => item.id === reply.requestMessageId);
     const request = state.items[index];
-    const persisted = request?.kind === 'message' && request.historySeq;
+    // Reconciliation can move a local question on the strength of an echo.
+    // That UI match cannot establish ownership on a shared reader.
+    const persisted = !observed && request?.kind === 'message' && request.historySeq;
     for (let i = persisted ? index + 1 : 0; i < state.items.length; i++) {
       const item = state.items[i];
       if (item.kind === 'run') continue;
@@ -142,13 +180,23 @@ export function createReplyWait(
         !item.streaming &&
         !item.interim &&
         !item.historyContentError &&
-        !reply.baseline.has(item) &&
-        !restoredHistory?.has(item) &&
-        ((persisted && item.historySeq) ||
-          !Number.isFinite(item.createdAt) ||
-          item.createdAt! >= Math.floor(reply.submittedAt / 1000) * 1000)
-      )
-        return item;
+        !restoredHistory?.has(item)
+      ) {
+        // Explicit local ownership also applies when the answer beats the
+        // splice receipt. EOF cannot turn someone else's answer into ours.
+        if (item.requestMessageId && item.requestMessageId !== reply.requestMessageId) continue;
+        if (observed || (reply.diagnostics.httpStatus === 202 && item.requestMessageId)) {
+          if (item.requestMessageId) return item;
+          continue;
+        }
+        if (
+          !(persisted && item.historySeq) &&
+          Number.isFinite(item.createdAt) &&
+          item.createdAt! < Math.floor(reply.submittedAt / 1000) * 1000
+        )
+          continue;
+        if (!reply.baseline.has(item)) return item;
+      }
     }
   }
 
@@ -170,7 +218,30 @@ export function createReplyWait(
 
   function settlePendingReply() {
     const result = findReplyResult();
-    if (!result) return false;
+    if (!result) {
+      // A newly visible history row may be from a peer. Offer review now
+      // without using that row to acknowledge a local follow-up.
+      const pending = turn.pendingReply;
+      if (
+        !pending?.splice?.ended ||
+        turn.streaming ||
+        turn.recovery ||
+        !state.items.some(
+          (item) =>
+            item.kind === 'message' &&
+            item.role === 'being' &&
+            item.historySeq &&
+            !item.interim &&
+            !item.proactive &&
+            inCurrentScene(item, state.currentScene) &&
+            !pending.baseline.has(item) &&
+            !item.requestMessageId,
+        )
+      )
+        return false;
+      finishPendingReply('unconfirmed');
+      return true;
+    }
     if (result.kind === 'separator') interruptPendingReply(result);
     else finishPendingReply(result);
     return true;
@@ -353,19 +424,9 @@ export function createReplyWait(
       turn.run === turn.unresolvedReply.run &&
       (turn.run.outcome === 'timeout' || turn.run.outcome === 'error')
     ) {
-      const { reply, sendTimeoutNoticeId } = turn.unresolvedReply;
-      if (sendTimeoutNoticeId) {
-        // Without a POST acknowledgement, a recent reply alone is not proof of delivery.
-        const request = state.items.find((item) => item.id === reply.requestMessageId);
-        if (request?.kind !== 'message' || !request.historySeq) return;
-      }
-      const answer = findReplyResult(reply);
+      const answer = findReplyResult(turn.unresolvedReply.reply);
       if (!answer) return;
       if (answer.kind === 'separator') return interruptPendingReply(answer);
-      if (sendTimeoutNoticeId) {
-        if (!answer.historySeq) return;
-        state.items = state.items.filter((item) => item.id !== sendTimeoutNoticeId);
-      }
       // Only reconcile the latest unresolved request. A newer send clears
       // this reference, so its answer cannot retroactively finish this run.
       const { progressMessageId } = turn.run;
@@ -380,7 +441,7 @@ export function createReplyWait(
       turn.run.replyWait = undefined;
       logReplyWait('late-reply', turn.unresolvedReply.reply);
       turn.unresolvedReply = null;
-      onReplyConfirmed();
+      refreshReplyStatus();
       changed();
     }
   }

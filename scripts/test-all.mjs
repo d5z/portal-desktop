@@ -144,6 +144,13 @@ try {
   await step('intelligent-ui-surfaces', process.execPath, ['tests/intelligent-ui/intelligent-ui-surfaces.mjs']);
   await step('chat-send-queue', process.execPath, ['tests/chat/chat-send-queue.mjs']);
   await step('chat-queue-recovery', process.execPath, ['tests/chat/chat-queue-recovery.mjs']);
+  await step('chat-post', process.execPath, ['tests/chat/chat-post-electron.mjs']);
+  await step('history-stop', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-stop']);
+  await step('send-errors', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--send-errors']);
+  await step('history-refresh', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-refresh']);
+  await step('delivery-versions', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--delivery-versions']);
+  await step('home-history-cold', process.execPath, ['tests/chat/home-history-cold.mjs']);
+  await step('web-chat-recovery', process.execPath, ['tests/web-chat-recovery.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);

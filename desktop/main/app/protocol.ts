@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { privacyRoute } from '../../shared/home/privacy';
 import { connectorResourceMethods } from '../../shared/home/connectors';
-import { HOME_CHAT_PATH } from '../../shared/home/api';
+import { HOME_CHAT_PATH, HOME_CHAT_SCENE_HEADER } from '../../shared/home/api';
 import { chatFailureHeader, chatNetworkCodeHeader } from '../../shared/chat/network';
 import { chatRoutes } from '../../shared/chat/routes';
 import { homeChatMethods } from '../home/chat';
@@ -155,7 +155,7 @@ export function createLocalRequestHandler(
             ...headers,
             'Access-Control-Allow-Methods': methods.join(', '),
             'Access-Control-Allow-Headers':
-              'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range',
+              'Content-Type, X-Portal-Being-Endpoint, X-Portal-Scene-Id, X-Portal-Chat-Send, X-Portal-Stop-Stream, X-Home-Session, X-Portal-Generation-Being, X-Portal-Attachment-Source, Idempotency-Key, Range',
           },
         });
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers });
@@ -171,7 +171,7 @@ export function createLocalRequestHandler(
       resultHeaders.append('Vary', 'Origin');
       resultHeaders.set(
         'Access-Control-Expose-Headers',
-        `Content-Range, Content-Disposition, X-History-Epoch, ${chatFailureHeader}, ${chatNetworkCodeHeader}`,
+        `Content-Range, Content-Disposition, X-History-Epoch, ${HOME_CHAT_SCENE_HEADER}, ${chatFailureHeader}, ${chatNetworkCodeHeader}`,
       );
       return new Response(response.body, {
         status: response.status,

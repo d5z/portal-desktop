@@ -203,8 +203,12 @@ export const messages = {
   },
   settingsUpdated: { en: 'Settings updated', zh: '设置已更新' },
   checkHistoryBeforeRemoval: {
-    en: 'Delivery unconfirmed. Check history before removing this queued message.',
-    zh: '发送状态待确认，请核对历史后移除待发记录',
+    en: 'Delivery unconfirmed. Check history before removing the local entry. Checking never resends the message.',
+    zh: '请核对历史后再移除本地待发记录。重新核对不会重发消息。',
+  },
+  queueCheckFailed: {
+    en: 'Could not check history. The message was not resent.',
+    zh: '未能读取历史，消息没有重发。',
   },
   unableToSaveEditsTryAgain: { en: 'Unable to save edits. Try again.', zh: '无法保存编辑，请重试' },
   canceledLocallyServerSyncPending: {
@@ -257,6 +261,15 @@ export const messages = {
   retrySavingQueuedMessage: { en: 'Retry saving queued message', zh: '重试保存待发消息' },
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
+  uncertainReply: {
+    en: 'Could not match this reply to a question',
+    zh: '无法确认回复对应哪条提问',
+  },
+  checkReplyHistory: {
+    en: 'Check history before sending the next message.',
+    zh: '请核对历史，再决定是否发送下一条消息。',
+  },
+  queuePausedForReply: { en: 'Paused. Check the previous reply.', zh: '已暂停，请核对上一条回复' },
   noReplyProduced: { en: 'This turn ended without a reply', zh: '这一轮没有产出回复' },
   checkBeforeResending: {
     en: 'You can send the message again. Check the results first. Actions already taken by tools are not undone.',
@@ -297,10 +310,9 @@ export const messages = {
     en: '· Paused to respond to you · {value} ·',
     zh: '· 放下手头的事，转向你 · {value} ·',
   },
-  connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
   sendTimeout: {
-    en: 'Request timed out. Refresh chat history before resending to avoid duplicates.',
-    zh: '发送请求超时。请先刷新聊天记录，确认消息未送达后再重发。',
+    en: 'Request timed out. Delivery is unconfirmed. Check chat history to avoid sending twice.',
+    zh: '发送请求超时，送达未确认。请先核对聊天记录，避免重复发送。',
   },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
@@ -409,9 +421,10 @@ export const messages = {
     en: 'Stopped waiting before receiving a run ID. Check whether the server received the message.',
     zh: '已取消本次等待；尚未取得执行标识，服务端是否已接收消息仍待核对。',
   },
-  stopUnconfirmedStillReceivingTheReply: {
-    en: 'Stop unconfirmed. Still receiving the reply.',
-    zh: '停止尚未确认，仍在接收回复',
+  stopRequestUnconfirmed: { en: 'Stop request unconfirmed', zh: '停止请求尚未确认' },
+  computerStopUnconfirmed: {
+    en: 'Computer actions may still be running',
+    zh: '电脑操作可能仍在进行',
   },
   stopAgain: { en: 'Stop again', zh: '再次停止' },
   turnAlreadyEnded: {

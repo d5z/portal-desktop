@@ -248,11 +248,18 @@ export class AppModel extends Store {
     this.sendWorkChoice(sceneId, text, guide),
   );
   workLocation: PluginWorkLocation = { page: 'goals' };
-  openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
+  openWork = (
+    taskId?: string,
+    alongsideChat = false,
+    resultId?: string,
+    dispatchFailure?: WorkModel['dispatchFailure'],
+  ) => {
     if (
       (taskId || resultId) &&
       this.view === 'work' &&
-      this.work.views.deferNavigation(() => this.openWork(taskId, alongsideChat, resultId))
+      this.work.views.deferNavigation(() =>
+        this.openWork(taskId, alongsideChat, resultId, dispatchFailure),
+      )
     )
       return;
     if (alongsideChat) this.chatSplitOpen = true;
@@ -260,6 +267,8 @@ export class AppModel extends Store {
     if (taskId || resultId || (alongsideChat && this.view !== 'work')) {
       this.workLocation = workLocation(taskId, resultId, alongsideChat);
       if (!this.plugins.workProvider) this.restoreWorkLocation();
+      this.work.dispatchFailure = dispatchFailure;
+      if (dispatchFailure) this.work.blockerItemId = '';
     }
     this.closeSubagentTasks();
     this.navigate('work');
@@ -360,10 +369,17 @@ export class AppModel extends Store {
   chatSceneStatuses = new ChatSceneStatuses();
   chatSceneActivity: Record<string, ChatSceneActivity> = {};
   private readSceneReplies = new Set<string>();
-  setChatSceneActivity(activity: Record<string, ChatSceneActivity>, outbox?: unknown) {
+  setChatSceneActivity(
+    activity: Record<string, ChatSceneActivity>,
+    outbox?: unknown,
+    sends?: Record<string, string>,
+  ) {
     this.chatSceneStatuses.observe(activity, outbox);
     const endpoint = this.snapshot?.settings.endpoint;
-    if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
+    if (endpoint)
+      void this.api
+        .notifySceneActivity?.(endpoint, activity, ...(sends ? [sends] : []))
+        .catch(() => {});
     for (const id of this.readSceneReplies)
       if (activity[id] !== 'done') this.readSceneReplies.delete(id);
     const current = this.snapshot?.chatScene?.scene_id;
@@ -708,27 +724,14 @@ export class AppModel extends Store {
     this.town.show(view, id);
     this.changed();
   };
+  chatRefresh?: { id: string; sceneId?: string };
   refreshChat = () => {
     if (!this.snapshot || !this.chatSource || this.chatLoading) return;
-    // Remounting loses live readers and local failure receipts for every room.
-    if (
-      Object.values(this.chatSceneActivity).some((status) =>
-        [
-          'thinking',
-          'working',
-          'replying',
-          'queued',
-          'waiting',
-          'reconnecting',
-          'error',
-          'timeout',
-        ].includes(status),
-      )
-    ) {
-      this.post({ type: 'beings:chat-refresh', id: crypto.randomUUID() });
-      return;
-    }
-    this.applySnapshot(this.snapshot, true);
+    // A completed reply can still be waiting for its history row. Keep its reader mounted.
+    this.chatRefresh = { id: crypto.randomUUID(), sceneId: this.snapshot.chatScene?.scene_id };
+    this.post({ type: 'beings:chat-refresh', id: this.chatRefresh.id });
+    this.setSbsEnabled();
+    this.post({ type: 'beings:sbs-request' });
   };
   applySnapshot(next: Snapshot, reload = false) {
     const hasToken = !this.homeOnly && next.settings.hasToken;
@@ -768,6 +771,7 @@ export class AppModel extends Store {
     const hasChat = Boolean(hasToken || homeScope);
     const replaceConversation = !hasChat || !this.chatSource || reload;
     if (replaceConversation) {
+      this.chatRefresh = undefined;
       this.sessions.reset();
       this.localHistory.clear();
       this.chatSceneStatuses = new ChatSceneStatuses();
@@ -1148,6 +1152,12 @@ export class AppModel extends Store {
       this.closeSearch();
       if (target.channel === 'scenes') {
         if (target.endpoint !== this.snapshot?.settings.endpoint) return;
+        const failure = target.failedRun;
+        if (failure) {
+          if ('itemId' in failure) this.openWork(failure.itemId, false, undefined, failure);
+          else this.openWork(failure.taskId, false, failure.resultId);
+          return;
+        }
         await this.changeChatSession('select', target.sceneId);
         this.navigate('chat');
         return;

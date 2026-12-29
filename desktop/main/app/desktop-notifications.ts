@@ -1,7 +1,8 @@
 import { sendDesktopEvent } from './events';
-import { isChatSceneActivityMap } from '../../shared/chat/activity';
+import { isChatSceneActivityMap, isSceneSendMap } from '../../shared/chat/activity';
 import { app, nativeImage, Notification, shell, type BrowserWindow } from 'electron';
 import type { NotificationTarget } from '../../shared/host/system';
+import type { WorkFailureTarget } from '../../shared/work/domain';
 import type { TownLive } from '../../shared/town/live';
 import { brandingPath, notificationIcon } from './branding';
 import { type ClientErrorLog } from './error-log';
@@ -69,6 +70,10 @@ export async function createDesktopNotifications(options: {
     },
   });
   await notifications.load();
+  const onRunFailed = (endpoint: string, sceneId: string, failedRun: WorkFailureTarget) => {
+    if (endpoint !== store.connection?.endpoint) return;
+    notifications.receive({ channel: 'scenes', endpoint, sceneId, failedRun });
+  };
   const reset = (state: TownLive['state']) => {
     notifications.reset(state.generation);
     if (state.phase === 'auth-error' || state.phase === 'unpaired') {
@@ -79,7 +84,7 @@ export async function createDesktopNotifications(options: {
   const registerIpc = (
     handle: RegisterHandler,
     exclusive: Exclusive,
-    onSceneFinished: (endpoint: string, sceneId: string) => void,
+    onSceneFinished: (endpoint: string, sceneId: string, sender: string | null) => void,
   ) => {
     handle('beings:notifications', (patch?: unknown) =>
       exclusive(async () => {
@@ -94,18 +99,23 @@ export async function createDesktopNotifications(options: {
     );
     if (!app.isPackaged && options.development)
       handle('beings:notification-test', () => notifications.test());
-    handle('beings:scene-notification', (endpoint: unknown, activity: unknown) => {
+    handle('beings:scene-notification', (endpoint: unknown, activity: unknown, sends?: unknown) => {
       if (
         typeof endpoint !== 'string' ||
         endpoint !== store.connection?.endpoint ||
-        !isChatSceneActivityMap(activity)
+        !isChatSceneActivityMap(activity) ||
+        (sends !== undefined && !isSceneSendMap(sends))
       )
         return;
       for (const [sceneId, status] of Object.entries(activity)) {
         if (
           !['queued', 'thinking', 'replying', 'working', 'waiting', 'reconnecting'].includes(status)
         )
-          onSceneFinished(endpoint, sceneId);
+          onSceneFinished(
+            endpoint,
+            sceneId,
+            sends && Object.hasOwn(sends, sceneId) ? sends[sceneId] : null,
+          );
       }
       notifications.receiveSceneActivity(endpoint, activity);
     });
@@ -120,5 +130,5 @@ export async function createDesktopNotifications(options: {
       return pending?.generation === options.townGeneration() ? pending.target : null;
     });
   };
-  return { service: notifications, reset, registerIpc };
+  return { service: notifications, onRunFailed, reset, registerIpc };
 }

@@ -268,6 +268,10 @@ export const messages = {
     zh: '当前系统暂不支持桌面通知。',
   },
   chatComplete: { en: 'Chat complete', zh: '对话完成' },
+  viewTaskFailure: {
+    en: 'Click to see what went wrong and what to do next.',
+    zh: '点击查看失败原因和后续操作。',
+  },
   chatReplyReady: {
     en: 'Your reply is ready. Click to read it.',
     zh: '对话已处理完成，点击查看回复。',
@@ -291,6 +295,10 @@ export const messages = {
   couldntShowTheNotificationCheckSystem: {
     en: "Couldn't show the notification. Check system permissions. On Windows, install the app. On macOS, use a signed build.",
     zh: '系统未能显示通知，请检查系统通知权限；Windows 请使用安装版，macOS 请使用已签名版本。',
+  },
+  notificationsNotAllowed: {
+    en: 'macOS denied a notification (UNErrorDomain 1). Check System Settings → Notifications → Being. Open Work → Needs you to review blocked tasks.',
+    zh: 'macOS 拒绝了通知（UNErrorDomain 1）。请在「系统设置 → 通知 → Being」核对通知权限。在「事项 → 待你处理」可查看受阻任务和原因。',
   },
   notificationFailure: {
     en: "Couldn't show the notification. Check system permissions and your installation.",

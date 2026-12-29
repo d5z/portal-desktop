@@ -103,7 +103,7 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
         if (signal.aborted) return;
         const state = new ChatState();
         const scheduler = createStreamScheduler(signal);
-        const transport = createChatTransport(state, { connection: resolved }, signal, scheduler);
+        const transport = createChatTransport(state, { connection: resolved }, signal);
         let initial: Response | undefined;
         if (resolved.portalAccount) {
           await appIdentity(resolved, signal);

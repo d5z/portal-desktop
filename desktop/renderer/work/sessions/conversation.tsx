@@ -177,6 +177,12 @@ export function WorkConversation({
     latest.status !== 'unknown';
   const retryUnavailable = !work.canRetryTurn(latest);
   const syncing = work.runs.statusUnconfirmed;
+  const earlierTurn = resultIndex >= 0 && resultIndex < conversation.length - 1;
+  const statusLabel = earlierTurn
+    ? t('earlierTurn')
+    : syncing
+      ? t('statusUnconfirmed')
+      : latest && workStatus[latest.status];
   const needsConfirmation = !work.creating && work.runs.needsTurnConfirmation;
   const archiving =
     !work.creating &&
@@ -207,7 +213,7 @@ export function WorkConversation({
                   executor={latest.runtimeExecutor || latest.executor || 'internal'}
                   showName
                 />
-                <span>{syncing ? t('statusUnconfirmed') : workStatus[latest.status]}</span>
+                <span>{statusLabel}</span>
               </span>
             )}
             {!conversationItem && !currentProject && <small>{t('standaloneSession')}</small>}
@@ -222,7 +228,7 @@ export function WorkConversation({
                   {t('openParentTask')}
                 </WorkButton>
               )}
-              {syncing && (
+              {syncing && !earlierTurn && (
                 <WorkButton
                   compact
                   variant="secondary"
@@ -423,7 +429,7 @@ export function WorkConversation({
               {!work.creating && latest && (
                 <span className={styles.sessionState} role="status" aria-label={t('runStatus')}>
                   <WorkRunStatusIcon status={syncing ? 'unknown' : latest.status} />
-                  {syncing ? t('statusUnconfirmed') : workStatus[latest.status]}
+                  {statusLabel}
                 </span>
               )}
               {work.creating && (
@@ -671,7 +677,7 @@ export function WorkConversation({
           )}
           {syncing && (
             <p role="status" className={styles.hint}>
-              {t('syncingRun')}
+              {earlierTurn ? t('earlierTurnHint') : t('syncingRun')}
             </p>
           )}
           {!syncing && waitingForTurn && retryUnavailable && (

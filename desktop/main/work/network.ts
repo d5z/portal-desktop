@@ -15,6 +15,7 @@ import {
   workTurnIdHeader,
   workReviewExecution,
   type WorkChatSource,
+  type WorkFailureTarget,
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
@@ -117,6 +118,7 @@ export class WorkNetwork {
     signal: AbortSignal,
   ) => Promise<WorkChatSource | undefined>;
   onChanged?: (endpoint: string) => void;
+  onRunFailed?: (endpoint: string, sceneId: string, target: WorkFailureTarget) => void;
   onBlockersChanged?: (endpoint: string, newRequest: boolean) => void;
   readTasks!: () => Promise<SceneTaskSnapshot>;
   approvalWaitSince?: (endpoint: string, taskId: string) => number | undefined;

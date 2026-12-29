@@ -4,7 +4,7 @@ import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/sho
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { AppModel } from '../models/app';
 import { validPlaceTarget } from '../../shared/lib/navigation';
-import { isChatSceneActivityMap } from '../../../shared/chat/activity';
+import { isChatSceneActivityMap, isSceneSendMap } from '../../../shared/chat/activity';
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { sceneProgressReader } from '../../work/runtime/scene-progress';
@@ -282,6 +282,16 @@ export function useChatBridge(
       const message = event.data;
       if (!message || typeof message !== 'object') return;
       if (message.revision !== host.revision) return;
+      if (message.type === 'beings:chat-refreshed') {
+        const pending = app.chatRefresh;
+        if (!pending || message.id !== pending.id || typeof message.ok !== 'boolean') return;
+        app.chatRefresh = undefined;
+        if (pending.sceneId !== app.snapshot?.chatScene?.scene_id) return;
+        const failure = t('refreshChatFailed');
+        if (!message.ok) app.toastError(failure);
+        else if (app.toastMessage === failure) app.toast('');
+        return;
+      }
       if (message.type === 'beings:apply-theme-proposal') {
         const proposal = readBeingThemeProposal(message.proposal);
         if (!proposal) return;
@@ -686,8 +696,11 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:scene-activity') {
-        if (isChatSceneActivityMap(message.activity))
-          app.setChatSceneActivity(message.activity, message.outbox);
+        if (
+          isChatSceneActivityMap(message.activity) &&
+          (message.sends === undefined || isSceneSendMap(message.sends))
+        )
+          app.setChatSceneActivity(message.activity, message.outbox, message.sends);
         return;
       }
       if (message.type === 'beings:scene-history-status') {

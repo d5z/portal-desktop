@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { marked } from 'marked';
 import type { BeingFile } from '../../../shared/files/being';
-import type { deliveryPreview } from '../services/delivery-preview';
+import type { deliveryPreview, DeliveryPreview } from '../services/delivery-preview';
 import { t } from '../locales/common';
 import { FileThumbnail } from './file-thumbnail';
 import { HighlightedCode } from './markdown/highlight';
@@ -19,6 +19,7 @@ export const HomeFilePreview = createContext<
   | (ReturnType<typeof deliveryPreview> & {
       showDirectory: (path: string) => void;
       browser?: boolean;
+      closePreview?: () => void;
       openAttachment?(
         name: string,
         blob: Blob,
@@ -36,34 +37,87 @@ export const HomeFilePreview = createContext<
   | undefined
 >(undefined);
 
-export function useDeliveryFile(file: BeingFile, enabled: boolean) {
+export function useDeliveryFile(
+  file: BeingFile,
+  enabled: boolean,
+  mode: 'cover' | 'viewer' = 'cover',
+) {
   const source = useContext(HomeFilePreview);
   const [result, setResult] = useState<{
     source: typeof source;
     path: string;
+    version?: string | number;
     blob?: Blob;
+    changedTo?: string;
     error?: boolean;
   }>();
   const [attempt, retry] = useState(0);
   const { path, size, sha256 } = file;
+  const version = sha256 ?? size;
   useEffect(() => {
     setResult(undefined);
     if (!enabled || !source) return;
     const controller = new AbortController();
-    void source.load({ path, size, sha256 }, controller.signal).then(
-      (blob) => {
-        if (!controller.signal.aborted) setResult({ source, path, blob });
+    const receipt = { path, size, sha256 };
+    const stop = source.watch(receipt, (blob) => {
+      if (blob && mode !== 'cover') return;
+      controller.abort();
+      setResult({ source, path, version, blob, error: !blob });
+    });
+    void source.load(receipt, controller.signal, mode).then(
+      ({ blob, changedTo }) => {
+        if (!controller.signal.aborted)
+          setResult({
+            source,
+            path,
+            version,
+            changedTo,
+            blob: changedTo && mode === 'cover' ? undefined : blob,
+          });
       },
       () => {
-        if (!controller.signal.aborted) setResult({ source, path, error: true });
+        if (!controller.signal.aborted) setResult({ source, path, version, error: true });
       },
     );
-    return () => controller.abort();
-  }, [source, path, size, sha256, enabled, attempt]);
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, [source, path, size, sha256, version, enabled, attempt, mode]);
+  const current =
+    enabled &&
+    result &&
+    result.source === source &&
+    result.path === path &&
+    result.version === version;
   return {
-    ...(enabled && result && result.source === source && result.path === path ? result : undefined),
+    ...(current ? result : undefined),
     retry: () => retry((n) => n + 1),
   };
+}
+
+export function DeliveryVersionNotice({
+  file,
+}: {
+  file: Pick<DeliveryPreview, 'deliveredSha256' | 'changedTo' | 'currentOnly'>;
+}) {
+  const { deliveredSha256, changedTo } = file;
+  if (!deliveredSha256 && !file.currentOnly) return null;
+  const hash = deliveredSha256?.slice(0, 8);
+  return (
+    <p
+      className={styles.version}
+      data-slot="delivery-version"
+      role={changedTo ? 'alert' : hash ? 'status' : 'note'}
+      title={changedTo ?? deliveredSha256}
+    >
+      {!hash
+        ? t('deliveryNoDigest')
+        : changedTo
+          ? t('deliveryShowingCurrent', { expected: hash, actual: changedTo.slice(0, 8) })
+          : t('deliveryVersion', { hash })}
+    </p>
+  );
 }
 
 export function useDeliveryURL(blob?: Blob) {

@@ -146,7 +146,15 @@ try {
   await card.click();
   await page.getByText('请先在电脑栏连接 Being Home。',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
-  await page.evaluate(()=>window.setHome({authenticated:true}));
+  await page.evaluate(()=>window.setHome({authenticated:true,canReadFiles:false}));
+  // The successful retry can publish restored access before its bytes arrive.
+  await page.evaluate(()=>{window.hold=true;});
+  await card.click();
+  await page.getByText('正在读取文件…',{exact:true}).waitFor();
+  await page.evaluate(()=>{window.setHome({canReadFiles:true});window.finish();window.hold=false;});
+  await page.frameLocator('iframe[title="云端 HTML 预览"]').getByRole('heading',{name:'文件交付链路测试'}).waitFor();
+  await page.evaluate(()=>window.setHome({canReadFiles:false}));
+  await dialog.waitFor({state:'hidden'});
   await page.evaluate(()=>{window.hold=true;});
   await card.click();
   await page.getByText('正在读取文件…',{exact:true}).waitFor();
@@ -157,6 +165,10 @@ try {
   const downloadCount=await page.evaluate(()=>window.downloads.length);
   await page.evaluate(()=>{
     const source=document.querySelector('#chat').contentWindow;
+    for(const sha256 of [123,'abc','z'.repeat(64)]) {
+      const data={type:'beings:home-file-preview',revision:'one',path:window.receipt.files[0].path,sha256};
+      window.dispatchEvent(new MessageEvent('message',{origin:'beings://chat',source,data}));
+    }
     for(const type of ['beings:home-file-preview','beings:home-file-download'])
       for(const [origin,revision,path] of [['https://evil.test','one','a.html'],['beings://chat','stale','a.html'],['beings://chat','one','../secret']])
         window.dispatchEvent(new MessageEvent('message',{origin,source,data:{type,revision,path}}));
@@ -169,6 +181,12 @@ try {
   assert.equal(await dialog.isVisible(),false,'Downloading a file does not reopen its preview');
   await page.evaluate(()=>window.dispatchEvent(new MessageEvent('message',{origin:'beings://chat',source:document.querySelector('#chat').contentWindow,data:{type:'beings:home-file-preview',revision:'one',path:'artifacts/20261104-delivery-v5/index.html'}})));
   await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{
+    const data={type:'beings:home-file-preview',revision:'one',path:window.receipt.files[0].path,sha256:'a'.repeat(64)};
+    window.dispatchEvent(new MessageEvent('message',{origin:'beings://chat',source:document.querySelector('#chat').contentWindow,data}));
+  });
+  await dialog.getByRole('alert').filter({hasText:'源文件已变更'}).filter({hasText:'aaaaaaaa'}).waitFor();
   await page.keyboard.press('Escape');
   await page.evaluate(()=>window.setReceipt('stream'));
   await page.getByText('正在接收文件信息…',{exact:true}).waitFor();

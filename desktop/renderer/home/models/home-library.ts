@@ -1,15 +1,12 @@
 import { localized, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/home';
-import {
-  MAX_HOME_PREVIEW,
-  type HomeFilesAPI,
-  type HomeFileEntry,
-  type HomeFilePreview,
-} from '../../../shared/home/api';
+import { MAX_HOME_PREVIEW, type HomeFilesAPI, type HomeFileEntry } from '../../../shared/home/api';
+import type { DeliveryPreview } from '../../shared/services/delivery-preview';
 import { Store, errorText } from '../../shared/models/store';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 
 const nameOrder = localized(() => new Intl.Collator(localeTag, { numeric: true }));
+type Selection = HomeFileEntry & { read?: (signal: AbortSignal) => Promise<DeliveryPreview> };
 
 export class HomeLibrary extends Store {
   path = '';
@@ -20,13 +17,13 @@ export class HomeLibrary extends Store {
   error = '';
   notice = '';
   busy = false;
-  selected: HomeFileEntry | null = null;
-  preview: HomeFilePreview | null = null;
+  selected: Selection | null = null;
+  preview: DeliveryPreview | null = null;
   previewLoading = false;
   previewError = '';
   private generation = 0;
   private listing = 0;
-  private previewRequest = 0;
+  private previewRequest?: AbortController;
   constructor(private api: HomeFilesAPI) {
     super();
   }
@@ -34,7 +31,7 @@ export class HomeLibrary extends Store {
     this.generation++;
     this.folderCounts.clear();
     this.listing++;
-    this.previewRequest++;
+    this.previewRequest?.abort();
     this.path = '';
     this.entries = [];
     this.loaded = false;
@@ -93,7 +90,7 @@ export class HomeLibrary extends Store {
     }
   }
   closePreview() {
-    this.previewRequest++;
+    this.previewRequest?.abort();
     this.selected = null;
     this.preview = null;
     this.previewError = '';
@@ -101,7 +98,7 @@ export class HomeLibrary extends Store {
     this.changed();
   }
   showDirectory(path: string) {
-    this.previewRequest++;
+    this.previewRequest?.abort();
     this.preview = null;
     this.previewLoading = false;
     this.previewError = '';
@@ -109,10 +106,13 @@ export class HomeLibrary extends Store {
     this.selected = { type: 'directory', path, name: path.split('/').pop()!, size: 0 };
     void this.load(path);
   }
-  async open(entry: HomeFileEntry) {
+  async open(entry: Selection) {
     if (this.selected?.type === 'directory') this.listing++;
     if (entry.type === 'directory') return this.load(entry.path);
-    const ticket = ++this.previewRequest;
+    this.previewRequest?.abort();
+    const { read, ...file } = entry;
+    const request = new AbortController();
+    this.previewRequest = request;
     this.notice = '';
     this.error = '';
     this.selected = entry;
@@ -121,19 +121,19 @@ export class HomeLibrary extends Store {
     this.previewLoading = entry.size <= MAX_HOME_PREVIEW;
     this.changed();
     if (!this.previewLoading) {
-      homeRecentFiles.record(entry);
+      homeRecentFiles.record(file);
       return;
     }
     try {
-      const result = await this.api.preview(entry.path);
-      if (ticket === this.previewRequest) {
+      const result = await (read?.(request.signal) ?? this.api.preview(entry.path));
+      if (!request.signal.aborted) {
         this.preview = result;
-        homeRecentFiles.record({ ...entry, name: result.name, size: result.bytes.byteLength });
+        homeRecentFiles.record({ ...file, name: result.name, size: result.bytes.byteLength });
       }
     } catch (error) {
-      if (ticket === this.previewRequest) this.previewError = errorText(error);
+      if (!request.signal.aborted) this.previewError = errorText(error);
     } finally {
-      if (ticket === this.previewRequest) {
+      if (!request.signal.aborted) {
         this.previewLoading = false;
         this.changed();
       }

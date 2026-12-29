@@ -1168,6 +1168,10 @@ export function shouldPromptWorkBlocker(row: WorkBlocker) {
   return !row.progressOnly && (!row.needsInput || !!row.inputRequest);
 }
 
+// Rejected dispatches have no task or turn. A retry can reuse the launch ID.
+export type WorkDispatchFailure = { itemId: string; launchId: string; blockerId: string };
+export type WorkFailureTarget = { taskId: string; resultId: string } | WorkDispatchFailure;
+
 export interface WorkResult {
   /** Original output folder for this turn, distinct from both cwd and immutable snapshots. */
   deliveryDirectory?: string;

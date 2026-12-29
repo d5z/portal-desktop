@@ -170,6 +170,18 @@
 
 任务由对话创建后，点「查看原消息」可定位首次委托。后续修改另有「查看最近补充」。如果无法唯一核对来源，仍可点「打开来源对话」，客户端不会根据任务名猜测消息。
 
+### 后台任务失败提醒
+
+在「设置 → 通知设置」中开启「桌面通知」和「对话完成与任务失败」。客户端在后台时，任务因执行失败、中断、超时或预算耗尽而需要你处理，每个失败轮次会请求一次系统提醒。点击提醒可打开对应的执行轮次，查看原因并决定是否重试。回执重试或重开客户端不会重复提醒。
+
+如果已配置备用执行器，主执行器因限流等原因自动切换时，客户端保留这次失败记录，不弹出处理请求。备用执行器也执行失败、需要你处理时，提醒会指向备用执行器的失败轮次。
+
+如果备用执行器明确拒绝派发，点击提醒可打开原事项，查看这次派发失败的原因。若已经重试，旧提醒不会弹出新派发的操作。派发结果仍待确认时，客户端会继续核对。
+
+后台任务失败时，客户端不会自动抢占焦点。系统是否展示提醒取决于通知权限和系统设置。如果「通知设置」提示 macOS 拒绝了通知（UNErrorDomain 1），可在「系统设置 → 通知 → Being」核对权限。即使系统拒绝或关闭了桌面通知，也可从「事项 → 待你处理」查看原因，选择重试、放弃或稍后处理。
+
+点击旧提醒仍会定位到原轮。若任务已经续跑，请先点「返回最近轮次」，再操作新一轮。桌面提醒与下方的「执行完成后通知 Being」分开设置。
+
 ### 执行完成后通知 Being
 
 在任务详情展开「执行设置」，可勾选或取消「执行完成后通知 Being」。新建任务时也可以设置。编排新增的任务采用默认值。默认开启，每个任务独立设置。排队中的任务在实际启动时读取设置。已启动的轮次保持原设置，下次启动、续跑或重试时使用新设置。
@@ -304,6 +316,10 @@ Use **Task hierarchy** to check parent links and **Run order** to set prerequisi
 **Save plan** applies all changes together. Automatic steps can start immediately if their conditions are met. When planning inside a goal form, **Done planning** returns to the draft and changes take effect when you save the goal. **Templates** creates fresh steps with manual launch and human acceptance.
 
 ### Replies and retries
+
+Enable **Desktop notifications** and **Chat completion and task failures** in notification settings. While the client is in the background, it requests one alert for each failed, interrupted, timed-out or over-budget run that needs your attention. Click the alert to open that turn and review the cause before retrying. Work keeps blocked tasks available when desktop notifications are off. Delivery to Being has its own setting.
+
+During an automatic switch to a backup executor, the primary failure stays in the history without triggering an alert. If the backup rejects the dispatch, the alert opens the original task. An old alert cannot trigger actions for a later retry. Work continues checking dispatches that have no definitive receipt.
 
 A reply sends the answers you entered. A retry repeats the selected failed turn with its original attachments. If Codex has moved on, review the conversation before taking another action. Save unsent answers separately before switching Being or quitting.
 

@@ -1,21 +1,25 @@
 import { downloadBlob } from '../desktop/renderer/shared/services/attachment-transport';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { type HomeFilePreview as FileData } from '../desktop/shared/home/api';
 import {
   HomeFileContent,
   OfficeCover,
 } from '../desktop/renderer/home/components/home-file-preview';
 import {
   HomeFilePreview,
+  DeliveryVersionNotice,
   staticDocument,
 } from '../desktop/renderer/shared/components/being-file-cover';
 import { HomeFileAction } from '../desktop/renderer/shared/components/being-files';
 import { ChatOverlayRoot } from '../desktop/renderer/shared/components/chat-host';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
-import { deliveryPreview } from '../desktop/renderer/shared/services/delivery-preview';
+import {
+  deliveryPreview,
+  type DeliveryPreview,
+  type DeliveryVersion,
+} from '../desktop/renderer/shared/services/delivery-preview';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import type { WebConnection } from './connection';
-import { appHome, readFile } from './home';
+import { appHome, appIdentity, fileOwner, readFile } from './home';
 import { t } from './locales';
 
 export function WebFilePreviews({
@@ -25,24 +29,51 @@ export function WebFilePreviews({
   connection: WebConnection;
   children: ReactNode;
 }) {
+  const identityKey = JSON.stringify([
+    connection.endpoint,
+    connection.portalAccount?.portal.api,
+    connection.portalAccount?.user,
+    connection.beingId,
+  ]);
+  return (
+    <PreviewSession key={identityKey} connection={connection}>
+      {children}
+    </PreviewSession>
+  );
+}
+
+function PreviewSession({
+  connection,
+  children,
+}: {
+  connection: WebConnection;
+  children: ReactNode;
+}) {
   const [opened, setOpened] = useState<{
     path: string;
-    file?: FileData;
+    file?: DeliveryPreview;
     previewOnly?: boolean;
     error?: string;
   }>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const previews = useMemo(() => {
-    const queue = deliveryPreview(
-      {
-        preview: (path) => readFile(connection, path, AbortSignal.timeout(30000)),
-      },
-      false,
-    );
+    const session = {};
+    const queue = deliveryPreview({
+      preview: (path) => readFile(connection, path, AbortSignal.timeout(30000), undefined, session),
+      checkFileAccess: async (signal) => fileOwner(await appIdentity(connection, signal)),
+      onInvalidate: () =>
+        setOpened((current) =>
+          current?.file && current.previewOnly === undefined ? undefined : current,
+        ),
+    });
     return {
       ...queue,
       browser: true,
+      closePreview() {
+        request.current?.abort();
+        setOpened(undefined);
+      },
       async openAttachment(name: string, blob: Blob, signal: AbortSignal, previewOnly = false) {
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (signal.aborted) return;
@@ -55,31 +86,26 @@ export function WebFilePreviews({
       showDirectory: () => window.open(appHome(connection), '_blank', 'noopener,noreferrer'),
     };
   }, [connection]);
-  async function open(path: string, action = 'preview') {
+  async function open(path: string, action = 'preview', version?: DeliveryVersion) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setOpened({ path });
     try {
-      const blob = await previews.load({ path }, controller.signal);
-      const name = path.split('/').pop()!;
-      if (controller.signal.aborted) return;
       if (action === 'download') {
-        downloadBlob(name, blob);
+        const { blob } = await previews.load({ path }, controller.signal);
+        if (controller.signal.aborted) return;
+        downloadBlob(path.split('/').pop()!, blob);
         setOpened(undefined);
       } else {
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if (!controller.signal.aborted) setOpened({ path, file: { path, name, bytes } });
+        const file = await previews.open(path, version, controller.signal);
+        if (!controller.signal.aborted) setOpened({ path, file });
       }
     } catch (error) {
       if (!controller.signal.aborted)
         setOpened({ path, error: error instanceof Error ? error.message : t('homeUnavailable') });
     }
   }
-  const close = () => {
-    request.current?.abort();
-    setOpened(undefined);
-  };
   return (
     <>
       <ChatOverlayRoot.Provider value={document.getElementById('root')}>
@@ -90,7 +116,7 @@ export function WebFilePreviews({
       {opened && (
         <Dialog
           open
-          onClose={close}
+          onClose={previews.closePreview}
           className="web-file-dialog"
           aria-labelledby="web-preview-title"
         >
@@ -102,13 +128,16 @@ export function WebFilePreviews({
                   downloadBlob(opened.file!.name, new Blob([new Uint8Array(opened.file!.bytes)]));
                 }}
               >
-                {common('downloadOriginal')}
+                {opened.file.changedTo || opened.file.currentOnly
+                  ? common('downloadCurrentVersion')
+                  : common('downloadOriginal')}
               </button>
             )}
-            <button onClick={close} aria-label={common('close')}>
+            <button onClick={previews.closePreview} aria-label={common('close')}>
               ×
             </button>
           </header>
+          {opened.file && <DeliveryVersionNotice file={opened.file} />}
           <div className="client-file-viewer">
             {opened.error ? (
               <div role="alert">

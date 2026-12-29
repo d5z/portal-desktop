@@ -229,7 +229,11 @@ export function App({ model }: { model: AppModel }) {
     <SidePanelContext.Provider value={app.occupySidePanel}>
       {gate}
       <ChatHostContext.Provider value={host}>
-        <HomeFileViewer api={app.api.home} scope={app.chatSource} onNotice={app.toast}>
+        <HomeFileViewer
+          api={app.api.home}
+          scope={JSON.stringify([source, sceneId])}
+          onNotice={app.toast}
+        >
           <CodeClipboard.Provider value={app.api.copyText}>
             <AttachmentFileViewer
               workRequest={app.work.workRequest}

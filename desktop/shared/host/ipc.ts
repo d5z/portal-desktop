@@ -18,6 +18,7 @@ export interface DesktopRequests {
   'beings:home-connector-network-key': Home['connectorResources']['access'];
   'beings:home-connector-context': Home['connectorResources']['context'];
   'beings:home-connector-open': Home['connectors']['openAuthorization'];
+  'beings:home-files-access': Home['checkFileAccess'];
   'beings:home-files-list': Home['files']['list'];
   'beings:home-files-preview': Home['files']['preview'];
   'beings:home-files-download': Home['files']['download'];

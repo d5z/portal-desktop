@@ -17,6 +17,8 @@ export function inlineBytes(
 }
 
 export const chatImageMime = /^image\/(png|jpeg|gif|webp)$/;
+export const queuedMessageRef =
+  /^send_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export const imageMessageId = /^img_[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 type ImagePart = { type: 'image'; media_type: string; data: string };

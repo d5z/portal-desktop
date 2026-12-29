@@ -48,6 +48,17 @@ export function isChatSceneActivityMap(
     )
   );
 }
+export function isSceneSendMap(value: unknown): value is Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return (
+    entries.length <= 500 &&
+    entries.every(
+      ([key, id]) =>
+        key.length > 0 && key.length <= 256 && typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id),
+    )
+  );
+}
 export const CHAT_SCENE_ACTIVITY_ACTIONS: Partial<Record<ChatSceneActivity, string>> =
   localizedLabels({
     'send-failed': () => t('sendFailedHelp'),

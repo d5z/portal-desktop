@@ -32,7 +32,12 @@ import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { applyWorkOutcome, queueBlocker, recordWorkExecution } from '../execution';
 import { dispatchSnapshot } from '../queries/snapshot';
-import { requireCollectedRun, requireWorkPrerequisites, eligibleRule } from './lifecycle';
+import {
+  requireCollectedRun,
+  requireWorkPrerequisites,
+  eligibleRule,
+  matchesPortalLaunch,
+} from './lifecycle';
 import { portalRequest } from '../portal';
 import { startSession } from './sessions';
 import { bindDeliveryDirectory, planDeliveryDirectory } from './output';
@@ -748,12 +753,7 @@ export async function recoverLaunch(
   if (recovery.executor === 'internal') {
     const snapshot = await ctx.host.readTasks();
     if (snapshot.endpoint === endpoint)
-      taskId = snapshot.tasks.find(
-        (task) =>
-          task.session === `work-${recovery.key}` &&
-          task.sceneId === sourceSceneId &&
-          !task.parentTaskId,
-      )?.id;
+      taskId = snapshot.tasks.find((task) => matchesPortalLaunch(launch, task))?.id;
     if (!taskId && recovery.portalAdmission) {
       const runtime = ctx.current();
       if (runtime.endpoint !== endpoint) return status;

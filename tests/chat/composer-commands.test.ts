@@ -426,6 +426,11 @@ it.each([
   try {
     await runtime.start();
     await vi.advanceTimersByTimeAsync(100);
+    expect(posted).toHaveLength(0);
+    const held = state.items.find((item): item is Message => item.kind === 'message' && item.queuePhase === 'sending')!;
+    expect(held.retry).toBeUndefined();
+    await held.cancelQueued!();
+    await vi.advanceTimersByTimeAsync(100);
     expect(SceneQueueStore.prototype.write).toHaveBeenCalledWith('uncertain');
     expect(posted.map(item => item.message)).toEqual([expected]);
     const guide = posted[0].scene_meta.guide;
@@ -545,7 +550,10 @@ it.each(['work', 'sub', 'goal', 'agent_codex'])('does not infer Work intent from
   } finally { runtime.dispose(); }
 });
 
-it.each([true, false])('expands direct, interrupted and queued sends and freezes context (has snapshot: %s)', async hasSnapshot => {
+it.each([
+  {hasSnapshot:true, continuation:true}, {hasSnapshot:false, continuation:true},
+  {hasSnapshot:true, continuation:false}, {hasSnapshot:false, continuation:false},
+])('expands direct, interrupted and queued sends and freezes context (has snapshot: $hasSnapshot, continuation: $continuation)', async ({hasSnapshot, continuation}) => {
   const sends: string[] = [], guides: string[] = [], history: any[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -576,9 +584,19 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     await runtime.send('/ui 预算');
     expect(state.items.some(item => item.kind === 'message' && item.queued && item.text === '/ui 预算')).toBe(true);
     state.intelligentUISnapshots.a = '{"title":"后来切换的界面"}';
+    if (continuation)
+      stream?.enqueue(new TextEncoder().encode('event: meta\ndata: {"continuation":true}\n\n'));
     stream?.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"delta":{"text":"完成"}}\n\nevent: message_stop\ndata: {}\n\n'));
     stream?.close(); stream = undefined;
     await vi.advanceTimersByTimeAsync(2500);
+    if (!continuation) {
+      expect(sends).toEqual(['/image 猫','/subagent 调研']);
+      const held = state.items.find((item): item is Message => item.kind === 'message' && !!item.queued)!;
+      expect(held.text).toBe('/ui 预算');
+      expect(held.canInterruptQueued).toBe(false);
+      await held.resumeQueued!();
+      await vi.advanceTimersByTimeAsync(2500);
+    }
     expect(sends).toEqual(['/image 猫','/subagent 调研','/ui 预算']);
     expect(guides[2]).toContain('智能 UI 协议');
     if (hasSnapshot) expect(guides[2]).toContain('发送时的界面');

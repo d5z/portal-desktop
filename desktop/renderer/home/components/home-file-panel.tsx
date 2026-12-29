@@ -1,4 +1,6 @@
 import { t } from '../../locales/home';
+import { t as common } from '../../shared/locales/common';
+import { DeliveryVersionNotice } from '../../shared/components/being-file-cover';
 import { DrawerPresence } from '../../shared/components/workspace-drawer';
 import { MAX_HOME_PREVIEW, homePreviewTooLarge } from '../../../shared/home/api';
 import { lazy, Suspense, useState } from 'react';
@@ -105,7 +107,7 @@ function SelectedFilePanel({
           )}
           <IconButton
             className="file-preview-icon"
-            label={t('downloadFile')}
+            label={selected.read ? common('downloadCurrent') : t('downloadFile')}
             disabled={model.busy}
             onClick={() => void model.download(selected.path)}
           >
@@ -121,6 +123,7 @@ function SelectedFilePanel({
         </>
       }
     >
+      {model.preview && <DeliveryVersionNotice file={model.preview} />}
       {model.error && (
         <p className={styles.previewFeedback} role="alert">
           {model.error}
@@ -157,7 +160,11 @@ function SelectedFilePanel({
               </div>
             }
           >
-            <FileContent key={model.preview.path} file={model.preview} source={source} />
+            <FileContent
+              key={model.preview.changedTo ?? model.preview.deliveredSha256 ?? model.preview.path}
+              file={model.preview}
+              source={source}
+            />
           </Suspense>
         )
       )}

@@ -3,7 +3,7 @@ import type { Run } from '../../shared/models/chat-activity';
 import { isFeedbackText } from '../../../shared/chat/feedback';
 import { isImageGenerationText } from '../../../shared/files/generation';
 import { MESSAGE_GROUP_GAP_MS } from './scenes';
-import { streamCompletion } from './being-reply';
+import { savedReplyFor, streamCompletion } from './being-reply';
 
 /** Older history can carry a scene and timestamp without identifying the sender's trigger. */
 export function inferredPushMessages(items: ChatItem[], sceneId: string): Set<string> {
@@ -132,6 +132,16 @@ export function replyBubbles(items: ChatItem[]): ChatItem[] {
     if (item.kind === 'message' && item.streaming) {
       const saved = streamCompletion(items, item);
       if (saved) (covered ??= new Set()).add(saved);
+    } else if (
+      item.kind === 'message' &&
+      item.replyId === item.id &&
+      !item.interim &&
+      !item.uncertainBoundary
+    ) {
+      // A late partial may cover just the prefix of an already completed
+      // live answer. Hide the duplicate without treating it as a receipt.
+      const partial = savedReplyFor(items, item, 'partial');
+      if (partial?.text && item.text.startsWith(partial.text)) (covered ??= new Set()).add(partial);
     }
     const previous = result.at(-1);
     if (

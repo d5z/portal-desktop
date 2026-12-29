@@ -26,6 +26,7 @@ import { ToolApproval, type ApprovalPrompt } from '../chat/tool-approval';
 
 export async function createDesktopCommands(options: {
   chatCacheScope(endpoint: string): string;
+  computerInput(endpoint: string, sceneId: string): AbortSignal | undefined;
   computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined;
   superviseTask(): boolean;
   approvalContext?(
@@ -155,6 +156,7 @@ export async function createDesktopCommands(options: {
       preview,
       {
         turn: options.computerTurn,
+        input: options.computerInput,
       },
     );
   const scene = createSceneCapability(

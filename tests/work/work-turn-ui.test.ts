@@ -53,8 +53,40 @@ it('never substitutes the current failure for a stale retry target', async () =>
   expect(writes).toEqual([]);
   work.details[0].turns![0].task.status = 'failed';
   await expect(work.retry(current, 'room')).rejects.toThrow('429');
+  expect(work.submissionIssue?.inputTurnId).toBe(id + ':2');
   expect(writes).toEqual([['/api/subagent/tasks/' + id + '/retry', { input_turn_id: id + ':2' }]]);
 });
+
+it.each(['failed', 'queued', 'running'] as const)(
+  'does not retry or stop a %s Portal continuation from a previous failure notification',
+  async (status) => {
+    const work = new WorkModel();
+    work.configure('fixture');
+    const first: SceneTask = { id: 'sub_first', sceneId: 'room', status: 'failed', createdAt: 1 };
+    const next = { ...first, id: 'sub_next', parentTaskId: first.id, status, createdAt: 2 };
+    work.snapshot = { endpoint: 'fixture', tasks: [first, next], subagentReady: true };
+    work.selectedId = first.id;
+    work.resultTurnId = first.id;
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      writes.push(new URL(url).pathname);
+      return new Response('limited', { status: 429 });
+    });
+    const act = () =>
+      status === 'failed'
+        ? work.retry(next, 'room', work.runs.shownTurnId)
+        : work.stopSessionRun(work.sessionRunTarget!);
+    await expect(act()).rejects.toThrow();
+    expect(writes).toEqual([]);
+    expect(work.runs.statusUnconfirmed).toBe(true);
+
+    work.resultTurnId = '';
+    await expect(act()).rejects.toThrow('429');
+    expect(writes).toEqual([
+      '/api/subagent/tasks/sub_next/' + (status === 'failed' ? 'retry' : 'cancel'),
+    ]);
+  },
+);
 
 it('keeps the draft and never replays rejected work after losing retry support', async () => {
   const capabilities = { steer: false, retry: true };
@@ -97,6 +129,7 @@ it('does not revive a rejected steer when the executor stops advertising support
   work.runs.editDraft(id, draft, work.runs.shownTurnId);
   await expect(work.send()).rejects.toThrow('429');
   const issue = work.submissionIssue!;
+  expect(issue.inputTurnId).toBe(id + ':1');
   expect(issue.canRetry!()).toBe(true);
   capabilities.steer = false;
   expect(issue.canRetry!()).toBe(false);

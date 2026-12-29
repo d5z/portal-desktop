@@ -18,7 +18,7 @@ import {
   workTurnOutput,
 } from '../execution';
 import { taskDetail } from '../queries/snapshot';
-import { resultStatus } from './lifecycle';
+import { matchesPortalLaunch, resultStatus } from './lifecycle';
 import { publishResults } from './callbacks';
 import { planRunChecks, workQuietMs } from './checks';
 import type { WorkEndpoint, WorkState } from '../runtime';
@@ -492,8 +492,32 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           if (result.executor === 'internal')
             result.goalRevision ??= owner.runGoals?.[result.taskId];
           recordWorkExecution(owner, result, nativeSubmissions.get(result.id));
+        } else {
+          // Persist a fast primary failure now. finishLaunch will apply its fallback
+          // when the receipt binds it, without a transient standalone decision.
+          const task = internalById.get(result.taskId);
+          const awaitingFallback =
+            result.executorFailure &&
+            current.items.some(({ launches }) => {
+              const launch = launches?.at(-1);
+              if (
+                !launch?.fallback ||
+                (launch.status !== 'starting' && launch.status !== 'unconfirmed')
+              )
+                return false;
+              if (task) return matchesPortalLaunch(launch, task);
+              // Native sessions persist their first pending turn before finishLaunch.
+              const recovery = launch.recovery;
+              return (
+                recovery?.nativeId &&
+                agentTaskId(recovery.executor, recovery.nativeId) === result.taskId &&
+                (recovery.sourceSceneId || launch.sceneId) === result.sceneId &&
+                recovery.deliveryDirectory === result.deliveryDirectory
+              );
+            });
+          if (awaitingFallback) result.deferCallback = true;
+          else applyWorkOutcome(current, result);
         }
-        if (!owner) applyWorkOutcome(current, result);
         current.results.push(result);
       }
       current.pending = current.pending.filter(

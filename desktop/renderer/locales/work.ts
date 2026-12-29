@@ -1478,6 +1478,11 @@ export const messages = {
     zh: '显示更早的对话（还有 {historyStart} 轮）',
   },
   backToLatestTurn: { en: 'Back to latest turn', zh: '返回最近轮次' },
+  earlierTurn: { en: 'Earlier turn', zh: '历史轮次' },
+  earlierTurnHint: {
+    en: 'You’re viewing an earlier turn. Go back to the latest turn to take action.',
+    zh: '正在查看历史轮次。请先点「返回最近轮次」，再操作当前任务。',
+  },
   sending: { en: 'Sending…', zh: '正在发送…' },
   startANewConversation: { en: 'Start a new conversation', zh: '开始新对话' },
   sessionProject: { en: 'Session project', zh: '会话项目' },

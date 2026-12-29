@@ -84,9 +84,8 @@ export class SessionRuns {
       : task;
   }
   get shownTurnId() {
-    const task = this.work.selected?.tasks.at(-1);
-    if (task?.status === 'running' && this.work.resultTurnId) return this.work.resultTurnId;
-    return this.shownTurn?.id;
+    // Keep actions bound to the opened result even when a continuation changes status.
+    return this.work.resultTurnId || this.shownTurn?.id;
   }
   rememberDraftTurn() {
     const key = this.draftKey;
@@ -289,7 +288,6 @@ export class SessionRuns {
       return (
         !shown ||
         shown.status !== task.status ||
-        (!!this.work.resultTurnId && this.work.resultTurnId !== shown.id) ||
         !shown.id.startsWith(task.id + ':') ||
         !shown.id.slice(task.id.length + 1).trim()
       );
@@ -432,6 +430,7 @@ export class SessionRuns {
         executor: task.runtimeExecutor || task.executor || 'internal',
         title: this.work.item?.title || task.brief || t('runSessions'),
         taskId: task.id,
+        inputTurnId: task.executor ? turnId : undefined,
         reason: (error as Error).message,
         ...(error instanceof WorkSubmissionRejected &&
           this.retryAction(submission, stillTargeted, () => this.send(false, sceneId, turnId))),
@@ -489,6 +488,7 @@ export class SessionRuns {
         executor: task.runtimeExecutor || task.executor || 'internal',
         title: this.work.item?.title || task.brief || t('runSessions'),
         taskId: task.id,
+        inputTurnId: task.executor ? turnId : undefined,
         reason: (error as Error).message,
       };
       throw error;
