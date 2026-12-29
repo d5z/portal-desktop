@@ -61,8 +61,8 @@ function SelectedFilePanel({
           ) : model.error ? (
             <div role="alert">
               {model.error}
-              <button type="button" onClick={() => void model.load()}>
-                {t('retryPreview')}
+              <button type="button" onClick={() => void model.retry()}>
+                {model.failedDownload ? t('retryDownload') : t('retryPreview')}
               </button>
             </div>
           ) : !model.entries.length ? (
@@ -124,6 +124,11 @@ function SelectedFilePanel({
       {model.error && (
         <p className={styles.previewFeedback} role="alert">
           {model.error}
+          {model.failedDownload && (
+            <button type="button" onClick={() => void model.retry()}>
+              {t('retryDownload')}
+            </button>
+          )}
         </p>
       )}
       {model.notice && (

@@ -38,6 +38,8 @@ const replies = {
   },
   '/v1/me/initial-letter': { being_id: 'chat-id', version: '1', zh_cn: '你好', en: 'Hello' },
 };
+let lists = 0;
+const contents = [];
 let offline = true,
   receipts = 0,
   downloads = 0,
@@ -83,6 +85,17 @@ await page.route('**/*', async (route) => {
   }
   if (path.endsWith('/api/attachments/att_1/content')) {
     downloads++;
+    return route.fulfill({ body: original });
+  }
+  if (path === '/v1/me/files') {
+    lists++;
+    return route.fulfill({
+      json: { entries: [{ path: '报告 #%.bin', name: '报告 #%.bin', type: 'file', size: 4 }] },
+    });
+  }
+  if (path === '/v1/me/files/content') {
+    contents.push(url.searchParams.get('path'));
+    if (contents.length === 1) return route.fulfill({ status: 503, json: { error: 'busy' } });
     return route.fulfill({ body: original });
   }
   if (path.endsWith('/api/status'))
@@ -151,6 +164,22 @@ try {
   assert.deepEqual(await readFile(await downloaded.path()), original);
   assert.equal(downloads, 1);
   console.log('PASS PB-130 receipt retried once, exact original downloaded once');
+  await page.getByText('资料库', { exact: true }).first().click();
+  await page.getByText('工作区', { exact: true }).first().click();
+  const entry = page.getByText('报告 #%.bin', { exact: true }).first();
+  await entry.click({ button: 'right' });
+  const before = lists;
+  await page.getByText('下载', { exact: true }).last().click();
+  const reDownload = page.getByRole('button', { name: '重试下载' });
+  await reDownload.waitFor();
+  assert.equal(contents.length, 1);
+  const fileEvent = page.waitForEvent('download');
+  await reDownload.click();
+  const workspace = await fileEvent;
+  assert.deepEqual(await readFile(await workspace.path()), original);
+  assert.deepEqual(contents, ['报告 #%.bin', '报告 #%.bin']);
+  assert.equal(lists, before);
+  console.log('PASS PB-131 retry original path, no directory reload');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

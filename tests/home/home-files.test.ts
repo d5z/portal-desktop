@@ -185,6 +185,33 @@ describe('library request ownership', () => {
     const list = model.load(); model.reset(); finish({ entries: [entry] }); await list;
     expect(model.entries).toEqual([]); expect(model.loaded).toBe(false);
   });
+  it('retries only the failed download until it succeeds', async () => {
+    const { api, model } = modelFixture();
+    vi.mocked(api.download)
+      .mockRejectedValueOnce(new Error('503'))
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce(true);
+    await model.download('docs/报告 #%.txt', true);
+    await model.retry();
+    expect(model.error).toBe('503');
+    await Promise.all([model.retry(), model.retry()]);
+    expect(vi.mocked(api.download).mock.calls).toEqual(Array(3).fill(['docs/报告 #%.txt', true]));
+    expect(api.list).not.toHaveBeenCalled();
+    expect(model.failedDownload).toBeUndefined();
+    expect(model.error).toBe('');
+  });
+  it('clears the download target on reset and retries listing failures separately', async () => {
+    const { api, model } = modelFixture();
+    vi.mocked(api.download).mockRejectedValueOnce(new Error('503'));
+    await model.download(entry.path);
+    model.reset();
+    await model.retry();
+    vi.mocked(api.list).mockRejectedValueOnce(new Error('503'));
+    await model.load('docs');
+    await model.retry();
+    expect(vi.mocked(api.list).mock.calls).toEqual([['docs'], ['docs']]);
+    expect(api.download).toHaveBeenCalledTimes(1);
+  });
   it('does not claim success for cancelled, failed or stale downloads', async () => {
     const { api, model } = modelFixture();
     vi.mocked(api.download).mockResolvedValue(false);

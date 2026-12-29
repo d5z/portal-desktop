@@ -554,9 +554,9 @@ function Library({
                 <button
                   type="button"
                   disabled={model.loading || model.busy}
-                  onClick={() => void model.load()}
+                  onClick={() => void model.retry()}
                 >
-                  {commonText('retry')}
+                  {model.failedDownload ? t('retryDownload') : commonText('retry')}
                 </button>
                 <button type="button" onClick={onConnect}>
                   {t('goToComputer')}

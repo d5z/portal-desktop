@@ -532,6 +532,7 @@ export const messages = {
   cloudBrowserView: { en: 'Cloud browser view', zh: '云端浏览器画面' },
   downloadFile: { en: 'Download file', zh: '下载文件' },
   loadingFile: { en: 'Loading file…', zh: '正在读取文件…' },
+  retryDownload: { en: 'Retry download', zh: '重试下载' },
   retryPreview: { en: 'Retry preview', zh: '重试预览' },
   loadingPreview: { en: 'Loading preview…', zh: '正在加载预览…' },
   cloudHtmlPreview: { en: 'Cloud HTML preview', zh: '云端 HTML 预览' },
