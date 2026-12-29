@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
+import { checkWordRevisions } from './word-revisions.mjs';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'being-local-preview-'));
 let application;
 async function bundle(name, contents, platform = 'browser', resolveDir = process.cwd()) {
@@ -89,6 +90,8 @@ try {
     import {createRoot} from 'react-dom/client';
     import {AttachmentFileViewer} from './desktop/renderer/preview/components/attachment-file-viewer';
     import {localFileChanges} from './desktop/renderer/shared/services/local-file-availability';
+    import {initializeLocale} from './desktop/shared/i18n';
+    window.fixtureLocale=initializeLocale;
     import {Markdown} from './desktop/renderer/shared/components/markdown';
     window.fixtureFiles=localFileChanges;
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
@@ -474,6 +477,20 @@ try {
   await page.locator('#archives [data-local-file]').filter({hasText:path.basename(image)}).click();
   await page.waitForFunction(()=>document.querySelector('.file-preview-image img')?.naturalWidth === 27);
   await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
+  await page.locator('.client-file-viewer').waitFor({state:'detached'});
+  await checkWordRevisions(async (bytes, locale) => {
+    await writeFile(docx, bytes);
+    await page.evaluate(language => window.fixtureLocale(language), locale);
+    await application.evaluate(() => { globalThis.chunkBytes = 0; });
+    await page.locator('#archives [data-local-file]').filter({hasText:path.basename(docx)}).click();
+    const panel = page.locator('.client-file-viewer');
+    const text = await panel.locator('.client-file-body pre').innerText();
+    const status = await panel.getByRole('status').allInnerTexts();
+    const chunkBytes = await application.evaluate(() => globalThis.chunkBytes);
+    await panel.getByRole('button', {name:locale === 'zh' ? '关闭文件预览' : 'Close file preview', exact:true}).click();
+    await panel.waitFor({state:'detached'});
+    return { text, status, chunkBytes };
+  });
   assert.deepEqual(errors,[]);
   console.log('PASS: local HTML availability, click, context menu, reveal folder, CSS/JS, isolation, refresh, same chat draft, task file list and Markdown, DOCX and ZIP previews, missing/deleted files, native PDF card and preview after reload.');
 } catch (error) {

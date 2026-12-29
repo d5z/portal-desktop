@@ -42,6 +42,10 @@ export const messages = {
     en: 'Content preview · Original formatting may differ',
     zh: '内容预览 · 不保留原版排版',
   },
+  wordTrackedChanges: {
+    en: 'This document has pending tracked changes. The preview shows the edited text. Open the original to review the changes.',
+    zh: '文档含有待审修订。预览显示修改后的内容，请打开原件审阅。',
+  },
   archiveEntries: { en: 'Archive contents', zh: '压缩包文件清单' },
   originalFilePreview: { en: 'Original file preview', zh: '原文件预览' },
   previewUnsaved: {

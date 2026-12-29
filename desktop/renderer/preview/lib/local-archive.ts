@@ -9,7 +9,7 @@ export async function readLocalArchive(id: string, size: number, extension: 'zip
   if (extension === 'zip') return entries.map((entry) => entry.name).join('\n');
   const documents = entries.filter((entry) => entry.name === documentPath);
   if (documents.length !== 1) throw new Error('Invalid Word document');
-  return wordDocumentText(await documents[0].read(maxDocumentBytes));
+  return wordDocumentPreview(await documents[0].read(maxDocumentBytes));
 }
 
 // ZIP previews only enumerate names. For Word, read the document body without
@@ -34,10 +34,10 @@ export function localArchiveText(bytes: Uint8Array, extension: 'zip' | 'docx') {
     },
   });
   if (extension === 'zip') return names.join('\n');
-  return wordDocumentText(entries[documentPath]);
+  return wordDocumentPreview(entries[documentPath]);
 }
 
-function wordDocumentText(bytes: Uint8Array | undefined) {
+function wordDocumentPreview(bytes: Uint8Array | undefined) {
   const xml = bytes && strFromU8(bytes);
   if (!xml || xml.includes('<!DOCTYPE')) throw new Error('Invalid Word document');
   const document = new DOMParser().parseFromString(xml, 'application/xml');
@@ -45,10 +45,22 @@ function wordDocumentText(bytes: Uint8Array | undefined) {
   if (root.localName !== 'document' || document.querySelector('parsererror'))
     throw new Error('Invalid Word document');
   const text: string[] = [];
+  let hasTrackedChanges = false;
+  let deletion: Element | undefined;
   for (const node of root.getElementsByTagNameNS(root.namespaceURI, '*')) {
-    if (node.localName === 't') text.push(node.textContent || '');
+    if (deletion?.contains(node)) continue;
+    deletion = undefined;
+    if (node.localName === 'del' || node.localName === 'moveFrom') {
+      // A deleted row is marked in its properties, before the cells it removes.
+      const properties = node.parentElement;
+      const row = properties?.parentElement;
+      deletion = properties?.localName === 'trPr' && row?.localName === 'tr' ? row : node;
+    }
+    if (deletion || node.localName === 'ins' || node.localName === 'moveTo')
+      hasTrackedChanges = true;
+    else if (node.localName === 't') text.push(node.textContent || '');
     else if (node.localName === 'tab') text.push('\t');
     else if (node.localName === 'br' || node.localName === 'p') text.push('\n');
   }
-  return text.join('').trim();
+  return { text: text.join('').trim(), hasTrackedChanges };
 }

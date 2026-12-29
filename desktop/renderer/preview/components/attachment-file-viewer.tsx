@@ -55,6 +55,7 @@ type FileView = {
   encoding?: TextPreviewEncoding;
   mime?: string;
   text?: string;
+  hasTrackedChanges?: boolean;
   links?: ReadonlyMap<string, string>;
   snapshotForSource?: SnapshotForSource;
   sha256?: string;
@@ -236,12 +237,13 @@ export function AttachmentFileViewer({
         }
         const { bytes, extension, ...metadata } = result;
         const { id, chunkedSize, mime } = result;
-        let text = result.text;
+        let archive: Pick<FileView, 'text' | 'hasTrackedChanges'> | undefined;
         let blob: Blob | undefined;
         if (extension === 'docx' || extension === 'zip') {
-          text = bytes
+          const preview = bytes
             ? localArchiveText(bytes, extension)
             : await readLocalArchive(id, chunkedSize!, extension);
+          archive = typeof preview === 'string' ? { text: preview } : preview;
         } else if (bytes) {
           blob = new Blob([new Uint8Array(bytes)], { type: mime });
         } else if (extension === 'xlsx' || extension === 'pptx') {
@@ -250,12 +252,12 @@ export function AttachmentFileViewer({
         if (ticket !== sequence.current) return;
         setFile({
           ...metadata,
+          ...archive,
           sha256,
           links,
           snapshotForSource: siblingSnapshot,
           extension,
           endpoint: '',
-          text,
           blob,
         });
         homeRecentFiles.recordLocal(result);
@@ -510,6 +512,11 @@ export function AttachmentFileViewer({
                 ) : (
                   t(acceptance.sha256 ? 'acceptedSnapshot' : 'snapshotUnverified')
                 )}
+              </div>
+            )}
+            {localReference && file?.extension === 'docx' && file.hasTrackedChanges && (
+              <div className="client-file-actions file-preview-notice" role="status">
+                {t('wordTrackedChanges')}
               </div>
             )}
             {localReference && file?.extension === 'docx' && (
