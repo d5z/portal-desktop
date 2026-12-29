@@ -32,7 +32,9 @@ import { PptxPreview } from './pptx-preview';
 import { AttachmentDownload } from '../../shared/components/attachment-download';
 import { Markdown } from '../../shared/components/markdown';
 import { deliveryLinkKey } from '../../shared/components/markdown/links';
-import { localArchiveText } from '../lib/local-archive';
+import { PagedTextFile } from './paged-text-file';
+import { localOfficeBlob } from '../lib/local-office';
+import { localArchiveText, readLocalArchive } from '../lib/local-archive';
 import { validFilePreview } from '../lib/file-preview-data';
 import { TextFile, FileImage } from './file-preview-content';
 type LocalTarget = {
@@ -46,6 +48,8 @@ type FileView = {
   name: string;
   extension: string;
   blob?: Blob;
+  chunkedSize?: number;
+  mime?: string;
   text?: string;
   links?: ReadonlyMap<string, string>;
   snapshotForSource?: SnapshotForSource;
@@ -101,6 +105,17 @@ export function AttachmentFileViewer({
     if (localId.current) void window.beings.releaseLocalFilePreview?.(localId.current);
     localId.current = undefined;
   }, []);
+  useEffect(
+    () =>
+      window.beings.onLocalPreviewFailed?.((id) => {
+        if (id !== localId.current) return;
+        cancelPreview();
+        setFile(null);
+        setBusy(false);
+        setError(t('localReadFailed'));
+      }),
+    [cancelPreview],
+  );
   const loadLocal = useCallback(
     async (target: LocalTarget) => {
       const { reference, snapshotUrl, snapshotForSource } = target;
@@ -181,9 +196,10 @@ export function AttachmentFileViewer({
       }
       try {
         if (!window.beings.previewLocalFile) throw new Error(t('localPreviewUnavailable'));
+        const verify = !!(snapshotForSource || acceptedSha256);
         const result = await window.beings.previewLocalFile(
           path,
-          !!(snapshotForSource || acceptedSha256),
+          verify && window.beings.hashLocalFilePreview ? 'inline' : verify,
         );
         if (ticket !== sequence.current) {
           void window.beings.releaseLocalFilePreview?.(result.id);
@@ -191,33 +207,50 @@ export function AttachmentFileViewer({
         }
         // Own the ID even while the alias's delivery metadata is in flight.
         localId.current = result.id;
-        if (!snapshotUrl && acceptedSha256 && result.sha256 !== acceptedSha256) {
-          cancelPreview();
-          setError(t(result.sha256 ? 'snapshotMismatch' : 'snapshotUnverified'));
-          setBusy(false);
-          return;
-        }
         // A card selects a delivery even after a rename or symlink replacement.
         // Only an unbound alias follows the resolved path on every read.
         const resolved = resource ? undefined : snapshotForSource?.(result.path);
         const delivery = workResultFileResource(resolved);
         if (delivery) {
-          await readDelivery(delivery, resolved);
+          acceptedSha256 = (await readDelivery(delivery, resolved)).acceptedSha256;
           if (ticket !== sequence.current) return;
         }
+        // A large file needs a full scan only when there is a recorded digest.
+        // Publish its ID first, so closing the drawer can cancel verification.
+        let { sha256 } = result;
+        if (acceptedSha256 && result.chunkedSize && !sha256) {
+          sha256 = await window.beings.hashLocalFilePreview!(result.id);
+          if (ticket !== sequence.current) return;
+        }
+        if (resource && !snapshotUrl && acceptedSha256 && sha256 !== acceptedSha256) {
+          cancelPreview();
+          setError(t(sha256 ? 'snapshotMismatch' : 'snapshotUnverified'));
+          setBusy(false);
+          return;
+        }
         const { bytes, extension, ...metadata } = result;
-        const archive = extension === 'docx' || extension === 'zip';
+        const { id, chunkedSize, mime } = result;
+        let text = result.text;
+        let blob: Blob | undefined;
+        if (extension === 'docx' || extension === 'zip') {
+          text = bytes
+            ? localArchiveText(bytes, extension)
+            : await readLocalArchive(id, chunkedSize!, extension);
+        } else if (bytes) {
+          blob = new Blob([new Uint8Array(bytes)], { type: mime });
+        } else if (extension === 'xlsx' || extension === 'pptx') {
+          blob = await localOfficeBlob(id, chunkedSize!, extension, mime!);
+        }
+        if (ticket !== sequence.current) return;
         setFile({
           ...metadata,
+          sha256,
           links,
           snapshotForSource: siblingSnapshot,
           extension,
           endpoint: '',
-          text: bytes && archive ? localArchiveText(bytes, extension) : result.text,
-          blob:
-            bytes && !archive
-              ? new Blob([new Uint8Array(bytes)], { type: result.mime })
-              : undefined,
+          text,
+          blob,
         });
         homeRecentFiles.recordLocal(result);
       } catch {
@@ -304,7 +337,12 @@ export function AttachmentFileViewer({
       setError('');
       setSource(false);
       setFile({
-        ...data,
+        id: data.id,
+        name: data.name,
+        extension: data.extension,
+        blob: data.blob,
+        text: data.text,
+        segments: data.segments,
         endpoint: data.endpoint ?? (source.searchParams.get('history_scope') || ''),
         openerPort: event.ports[0],
       });
@@ -338,6 +376,12 @@ export function AttachmentFileViewer({
   const name =
     file?.name || (resultFile ? t('workResultFile') : localPath?.split(/[\\/]/).pop()) || '';
   const html = !!file && ['html', 'htm'].includes(file.extension);
+  const textSize =
+    file?.blob?.type === 'text/plain'
+      ? file.blob.size
+      : file && !file.mime
+        ? file.chunkedSize
+        : undefined;
   const openChild = (reference: string) =>
     void loadLocal({
       reference,
@@ -368,7 +412,7 @@ export function AttachmentFileViewer({
             openerPort={localReference ? localOpenerPort : file?.openerPort}
             actions={
               <>
-                {file && (
+                {file && !(textSize && ['csv', 'json'].includes(file.extension)) && (
                   <FilePreviewModes
                     extension={file.extension}
                     source={source}
@@ -517,6 +561,19 @@ export function AttachmentFileViewer({
                   referrerPolicy="no-referrer"
                   src={file.url}
                 />
+              ) : file.url && file.mime?.startsWith('image/') ? (
+                <div className="client-file-body file-preview-image">
+                  <img
+                    src={file.url}
+                    alt={file.name}
+                    onError={() => {
+                      if (file.id !== localId.current) return;
+                      cancelPreview();
+                      setFile(null);
+                      setError(t('localReadFailed'));
+                    }}
+                  />
+                </div>
               ) : file.blob?.type.startsWith('image/') ? (
                 <FileImage blob={file.blob} name={file.name} />
               ) : file.extension === 'xlsx' ? (
@@ -524,29 +581,45 @@ export function AttachmentFileViewer({
               ) : file.extension === 'pptx' ? (
                 <PptxPreview key={file.id} blob={file.blob!} />
               ) : file.extension === 'pdf' ? (
-                <PdfPreview key={file.id} blob={file.blob!} />
-              ) : (
+                file.chunkedSize ? (
+                  <PdfPreview key={file.id} local={{ id: file.id, size: file.chunkedSize }} />
+                ) : (
+                  <PdfPreview key={file.id} blob={file.blob!} />
+                )
+              ) : file.segments ? (
                 <div className="client-file-body">
-                  {file.segments ? (
-                    file.segments.map((s, i) => (
-                      <section key={i}>
-                        {s.label && <h3>{s.label}</h3>}
-                        <Markdown content={s.text} intelligentUI={false} />
-                      </section>
-                    ))
-                  ) : (
-                    <LocalFileDirectory.Provider value={file.path?.replace(/[^\\/]+$/, '')}>
-                      <LocalFileAction.Provider value={file.path ? openChild : openLocal}>
+                  {file.segments.map((s, i) => (
+                    <section key={i}>
+                      {s.label && <h3>{s.label}</h3>}
+                      <Markdown content={s.text} intelligentUI={false} />
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <LocalFileDirectory.Provider value={file.path?.replace(/[^\\/]+$/, '')}>
+                  <LocalFileAction.Provider value={file.path ? openChild : openLocal}>
+                    {textSize ? (
+                      <PagedTextFile
+                        key={file.id}
+                        id={file.id}
+                        size={textSize}
+                        blob={file.blob}
+                        extension={file.extension}
+                        fileLinks={file.links}
+                        source={source}
+                      />
+                    ) : (
+                      <div className="client-file-body">
                         <TextFile
                           fileLinks={file.links}
                           source={source}
                           extension={file.extension}
                           text={file.text || ''}
                         />
-                      </LocalFileAction.Provider>
-                    </LocalFileDirectory.Provider>
-                  )}
-                </div>
+                      </div>
+                    )}
+                  </LocalFileAction.Provider>
+                </LocalFileDirectory.Provider>
               ))}
           </FilePreviewPanel>
         )}

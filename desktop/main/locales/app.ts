@@ -227,10 +227,6 @@ export const messages = {
     en: 'Select a file. Folders cannot be previewed.',
     zh: '请选择文件，不能预览文件夹。',
   },
-  fileTooLargeThePreviewLimit: {
-    en: 'File too large. The preview limit is {value} MB.',
-    zh: '文件过大，预览上限为 {value} MB。',
-  },
   thisFileIsBeingWrittenRefresh: {
     en: 'This file is being written. Refresh the preview in a moment.',
     zh: '文件正在写入，请稍后刷新预览。',
@@ -251,10 +247,6 @@ export const messages = {
   theClientCantPreviewThisFile: {
     en: "The client can't preview this file format yet.",
     zh: '暂不支持此文件格式的客户端预览。',
-  },
-  thisFileExceedsThePreviewSize: {
-    en: 'This file exceeds the preview size limit.',
-    zh: '文件过大，超过预览大小限制。',
   },
   invalidFileCheckRequest: { en: 'Invalid file check request.', zh: '无效的文件检查请求。' },
   couldntReadTheLogFileCheck: {

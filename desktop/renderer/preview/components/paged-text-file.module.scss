@@ -1,0 +1,24 @@
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+
+  input {
+    width: 9ch;
+    min-width: 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    text-align: center;
+  }
+}

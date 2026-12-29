@@ -7,6 +7,12 @@ describe('file previews',()=>{
   it('accepts only bounded known formats from the chat bridge',()=>{
     const base={id:'att_123',name:'sample.json',extension:'json',text:'{"a":false}'};
     expect(validFilePreview(base)).toBe(true);
+    expect(validFilePreview({...base,endpoint:42})).toBe(false);
+    expect(validFilePreview({...base,segments:{}})).toBe(false);
+    expect(validFilePreview({...base,extension:'docx',segments:[null]})).toBe(false);
+    expect(validFilePreview({...base,extension:'docx',segments:[],blob:new Blob()})).toBe(false);
+    expect(validFilePreview({...base,text:undefined,blob:new Blob(['x'.repeat(3*1024*1024)],{type:'text/plain'})})).toBe(true);
+    expect(validFilePreview({...base,blob:new Blob(['x'],{type:'text/html'})})).toBe(false);
     expect(validFilePreview({...base,extension:'html'})).toBe(false);
     expect(validFilePreview({...base,id:'../../file'})).toBe(false);
     expect(validFilePreview({...base,text:'a'.repeat(2*1024*1024+1)})).toBe(false);

@@ -1,4 +1,5 @@
 import { HomeFilePreview } from '../../../shared/components/being-file-cover';
+import { localFileChunkSize } from '../../../../shared/files/local';
 import { MAX_HOME_PREVIEW } from '../../../../shared/home/api';
 import { t } from '../../../shared/locales/attachments';
 import { t as commonText } from '../../../shared/locales/common';
@@ -89,7 +90,7 @@ export function AttachmentFilePreview({
           }
         } while (cursor);
       } else {
-        if (!['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
+        if (remote && !['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
           throw new Error(t('textLimitHint'));
         const response = remote
           ? await attachmentFetch(endpoint, attachmentContentPath(part.attachment_id), {
@@ -119,7 +120,13 @@ export function AttachmentFilePreview({
           if (!(await blob.slice(0, 5).text()).startsWith('%PDF-'))
             throw new Error(t('invalidPdf'));
           blob = new Blob([blob], { type: 'application/pdf' });
-        } else text = await response.text();
+        } else if (remote || previews?.openAttachment) text = await response.text();
+        else {
+          const content = await response.blob();
+          if (content.size > localFileChunkSize)
+            blob = content.slice(0, content.size, 'text/plain');
+          else text = await content.text();
+        }
       }
       if (previews?.openAttachment) {
         const data =

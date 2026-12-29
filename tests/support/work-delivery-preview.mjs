@@ -206,7 +206,7 @@ export async function runDeliveryPreview({ app, page, projectDirectory, tasks, d
   await checkNestedLinks({ page, projectDirectory, tasks, details, request, create, launch, versionButton });
 
   const html = await create('海报展示页');
-  const document = '<h1>展览</h1><img src="海报.png" alt="海报">';
+  const document = '<!--' + ' '.repeat(3 * 1024 * 1024) + '--><h1>展览</h1><img src="海报.png" alt="海报">';
   await writeFile(source, versions[2]);
   await deliver(await launch(html.id), html.id, 1, 'index.html', document);
   const pageId = (await request('items/' + html.id)).executions.at(-1).resultId;
@@ -236,7 +236,7 @@ export async function runDeliveryPreview({ app, page, projectDirectory, tasks, d
   const checkCache = async (label, live, closed) => {
     const actual = await app.evaluate(async (_, urls) => {
       const files = globalThis.deliveryPreviews;
-      const documents = [...files.documents].map(([id, doc]) => [id, doc.bytes.length]);
+      const documents = [...files.documents].map(([id, doc]) => [id, doc.source.size]);
       const status = await Promise.all(urls.map(async url => (await files.resource(new Request(url))).status));
       return { documents, status };
     }, [...live, ...closed]);

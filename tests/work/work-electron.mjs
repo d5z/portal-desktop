@@ -802,6 +802,8 @@ workTest: try {
       ipcMain.handle('beings:local-files-check',(_event,paths)=>files.available(paths));
       if (${workResults || attentionDelivery || deliveryPreview}) ipcMain.handle('beings:local-file-reveal',(_event,reference)=>files.reveal(reference,file=>{globalThis.fixtureRevealedLocalFile=file}));
       ipcMain.handle('beings:local-file-preview',(event,reference,withHash)=>files.preview(reference,withHash,event.sender));
+      ipcMain.handle('beings:local-file-hash',(event,id)=>files.digest(id,event.sender));
+      ipcMain.handle('beings:local-file-chunk',(event,id,offset,length)=>files.chunk(id,offset,length,event.sender));
       ipcMain.handle('beings:local-file-release',(event,id)=>files.release(id,event.sender));
       ipcMain.handle('beings:clipboard-copy',(_event,text)=>{ globalThis.workCopied=text; });
       await window.loadURL('beings://desktop/');

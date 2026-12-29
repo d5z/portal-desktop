@@ -70,7 +70,12 @@ export const localFileUnavailableReasons = [
 // false is retained for older main/preload versions that only report availability.
 export type LocalFileCheckResult = boolean | (typeof localFileUnavailableReasons)[number];
 
+/** Maximum payload of a single local preview read, independent of file size. */
+export const localFileChunkSize = 384 * 1024;
+
 export interface LocalFilePreview {
+  /** Present when the contents stay with the host instead of being copied over IPC. */
+  chunkedSize?: number;
   id: string;
   sha256?: string;
   path: string;
@@ -92,8 +97,12 @@ export type LocalFileRevealResult =
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
-  previewLocalFile?(path: string, withHash?: boolean): Promise<LocalFilePreview>;
+  /** 'inline' hashes only a small in-memory reply. Verify a large file by ID after delivery lookup. */
+  previewLocalFile?(path: string, withHash?: boolean | 'inline'): Promise<LocalFilePreview>;
+  hashLocalFilePreview?(id: string): Promise<string>;
+  readLocalFileChunk?(id: string, offset: number, length: number): Promise<Uint8Array>;
   releaseLocalFilePreview?(id: string): Promise<void>;
+  onLocalPreviewFailed?(callback: (id: string) => void): () => void;
   onLocalPreviewNavigated?(callback: (id: string) => void): () => void;
   downloadDirectory?(change?: boolean): Promise<string | undefined>;
   registerAttachmentSource?(file: File): Promise<string | null>;

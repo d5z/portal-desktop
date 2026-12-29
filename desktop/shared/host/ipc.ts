@@ -38,6 +38,8 @@ export interface DesktopRequests {
   'beings:local-files-check': Desktop['checkLocalFiles'];
   'beings:local-file-reveal': Desktop['revealLocalFile'];
   'beings:local-file-preview': Desktop['previewLocalFile'];
+  'beings:local-file-hash': Desktop['hashLocalFilePreview'];
+  'beings:local-file-chunk': Desktop['readLocalFileChunk'];
   'beings:local-file-release': Desktop['releaseLocalFilePreview'];
   'beings:download-directory': Desktop['downloadDirectory'];
   'beings:attachment-source': (path: string) => ReturnType<Desktop['registerAttachmentSource']>;
@@ -159,6 +161,7 @@ export type DesktopResult<K extends keyof DesktopRequests> = Awaited<
 
 /** Main-to-preload notifications. Each tuple contains only the public payload. */
 export interface DesktopEvents {
+  'beings:local-preview-failed': [id: string];
   'beings:local-preview-navigated': [id: string];
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];

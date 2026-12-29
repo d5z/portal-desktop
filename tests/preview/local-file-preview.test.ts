@@ -1,12 +1,15 @@
+import type { WebContents } from 'electron';
+import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile, truncate, rename } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { workResultFileResource } from '../../desktop/shared/work/location';
-import { localFileReference } from '../../desktop/shared/files/local';
+import { createHash } from 'node:crypto';
+import { localFileReference, localFileChunkSize } from '../../desktop/shared/files/local';
 import { deliveryManifest } from '../../desktop/main/work/delivery-manifest';
 import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
@@ -164,7 +167,7 @@ describe('local preview capabilities', () => {
     const showItem = vi.fn();
     const file = path.join(workspace, '奇门遁甲 demo.html');
     await writeFile(file, 'a'.repeat(2 * 1024 * 1024 + 1));
-    expect(await previews.available([file])).toEqual(['too-large']);
+    expect(await previews.available([file])).toEqual([true]);
     expect(await previews.reveal(pathToFileURL(file).href, showItem)).toEqual({ ok: true });
     expect(showItem).toHaveBeenLastCalledWith(await realpath(file));
     await writeFile(path.join(workspace, 'config.toml'), '');
@@ -176,14 +179,14 @@ describe('local preview capabilities', () => {
     expect(showItem).not.toHaveBeenCalled();
     await expect(previews.reveal('config.toml', () => { throw new Error('OS failure'); })).rejects.toThrow('OS failure');
   });
-  it('only enables existing readable supported regular files within size limits', async () => {
+  it('only enables existing readable supported regular files regardless of size', async () => {
     const {workspace,previews}=await fixture();
     await writeFile(path.join(workspace,'exists.html'),'<h1>Ready</h1>');
     await mkdir(path.join(workspace,'folder.html'));
     await writeFile(path.join(workspace,'.portal-connection.url'),'not-previewable');
     await writeFile(path.join(workspace,'large.txt'),'a'.repeat(2*1024*1024+1));
     await symlink(path.join(workspace,'missing.html'),path.join(workspace,'broken.html'),process.platform === 'win32' ? 'junction' : 'file');
-    expect(await previews.available(['exists.html','missing.html','folder.html','.portal-connection.url','large.txt','broken.html','https://example.com/file.html'])).toEqual([true,'missing','invalid-path','unsupported','too-large','missing','invalid-path']);
+    expect(await previews.available(['exists.html','missing.html','folder.html','.portal-connection.url','large.txt','broken.html','https://example.com/file.html'])).toEqual([true,'missing','invalid-path','unsupported',true,'missing','invalid-path']);
     await rm(path.join(workspace,'exists.html'));
     expect(await previews.available(['exists.html'])).toEqual(['missing']);
     await writeFile(path.join(workspace,'exists.html'),'New file');
@@ -218,13 +221,130 @@ describe('local preview capabilities', () => {
     expect((await previews.resource(new Request(base + 'index.html', { method: 'POST' }))).status).toBe(405);
     expect((await previews.resource(new Request('beings://preview/unknown/index.html'))).status).toBe(404);
   });
-  it('reports missing, unsupported and oversized files', async () => {
+  it('reports missing and unsupported files but offers large text by range', async () => {
     const { workspace, previews } = await fixture();
     await expect(previews.preview('missing.html')).rejects.toThrow('不存在');
     await writeFile(path.join(workspace, 'large.txt'), 'a'.repeat(2 * 1024 * 1024 + 1));
-    await expect(previews.preview('large.txt')).rejects.toThrow('过大');
+    const preview = await previews.preview('large.txt');
+    expect(preview.text).toBeUndefined();
+    expect(preview.chunkedSize).toBe(2 * 1024 * 1024 + 1);
+    previews.release(preview.id);
     await writeFile(path.join(workspace, 'app.exe'), 'fake');
     await expect(previews.preview('app.exe')).rejects.toThrow('暂不支持');
-    expect(await previews.available(['missing.html', 'large.txt', 'app.exe', 'https://example.com/a.html'])).toEqual(['missing', 'too-large', 'unsupported', 'invalid-path']);
+    await writeFile(path.join(workspace, 'app.constructor'), 'fake');
+    await expect(previews.preview('app.constructor')).rejects.toThrow('暂不支持');
+    expect(await previews.available(['missing.html', 'large.txt', 'app.exe', 'https://example.com/a.html'])).toEqual(['missing', true, 'unsupported', 'invalid-path']);
+  });
+});
+
+describe('on-demand local file reads', () => {
+  it('reads a sparse binary above 128 MiB by capability, enforcing page ownership and range bounds', async () => {
+    const { workspace, previews } = await fixture();
+    const pathName = path.join(workspace, 'data.pdf');
+    await writeFile(pathName, '%PDF-');
+    const size = 129 * 1024 * 1024;
+    await truncate(pathName, size);
+    const owner = new EventEmitter() as WebContents;
+    const other = new EventEmitter() as WebContents;
+    expect(await previews.available([pathName])).toEqual([true]);
+    const { id, bytes, chunkedSize } = await previews.preview(pathName, false, owner);
+    expect(bytes).toBeUndefined();
+    expect(chunkedSize).toBe(size);
+    await expect(previews.chunk(id, 0, 1, other)).rejects.toThrow();
+    previews.release(id, other);
+    for (const [offset, length] of [
+      [0, localFileChunkSize + 1],
+      [-1, 1],
+      [0, 0],
+      [1.5, 1],
+      [size + 1, 1],
+      [0, Infinity],
+    ])
+      await expect(previews.chunk(id, offset, length, owner)).rejects.toThrow();
+    expect(Buffer.from(await previews.chunk(id, 0, 5, owner)).toString()).toBe('%PDF-');
+    expect(await previews.chunk(id, size - 1, 64, owner)).toEqual(new Uint8Array(1));
+    expect(
+      (await previews.resource(new Request('beings://preview/' + id + '/data.pdf'))).status,
+    ).toBe(404);
+    previews.release(id, owner);
+    await expect(previews.chunk(id, 0, 1, owner)).rejects.toThrow();
+  });
+
+  it('defers full verification until a digest is requested and cancels it on release', async () => {
+    const { workspace, previews } = await fixture();
+    const bytes = Buffer.alloc(localFileChunkSize * 3 + 1, 9);
+    await writeFile(path.join(workspace, 'report.txt'), bytes);
+    const owner = new EventEmitter() as WebContents;
+    const file = await previews.preview('report.txt', 'inline', owner);
+    expect(file.sha256).toBeUndefined();
+    await expect(previews.digest(file.id, new EventEmitter() as WebContents)).rejects.toThrow();
+    expect(await previews.digest(file.id, owner)).toBe(
+      createHash('sha256').update(bytes).digest('hex'),
+    );
+    const pending = previews.digest(file.id, owner);
+    previews.release(file.id, owner);
+    await expect(pending).rejects.toThrow();
+    await expect(previews.digest(file.id, owner)).rejects.toThrow();
+  });
+
+  it('streams a complete HTML entry with its digest and oversized sibling without exposing arbitrary paths', async () => {
+    const { workspace, previews } = await fixture();
+    const html = '<!--' + '汉'.repeat(1024 * 1024) + '--><h1>END</h1>';
+    await writeFile(path.join(workspace, 'page.html'), html);
+    const css = path.join(workspace, 'style.css');
+    await writeFile(css, 'body {}');
+    await truncate(css, 21 * 1024 * 1024);
+    const file = await previews.preview('page.html', true);
+    expect(file.sha256).toBe(createHash('sha256').update(html).digest('hex'));
+    expect(file.text).toBeUndefined();
+    const response = await previews.resource(new Request(file.url!));
+    expect((await response.text()).endsWith(html)).toBe(true);
+    const style = await previews.resource(new Request(new URL('style.css', file.url)));
+    expect(style.status).toBe(200);
+    const reader = style.body!.getReader();
+    expect((await reader.read()).value?.length).toBe(localFileChunkSize);
+    await reader.cancel();
+    const stream = (await previews.resource(new Request(file.url!))).body!.getReader();
+    await stream.read();
+    previews.release(file.id);
+    await expect(async () => {
+      while (!(await stream.read()).done) {
+        /* drain outstanding bytes */
+      }
+    }).rejects.toThrow();
+  });
+
+  it('pins the file handle across path replacements and rejects edits between chunks', async () => {
+    const { workspace, previews } = await fixture();
+    const target = path.join(workspace, 'report.log');
+    const original = 'a'.repeat(localFileChunkSize) + 'tail';
+    await writeFile(target, original);
+    const file = await previews.preview(target);
+    const moved = path.join(workspace, 'moved.log');
+    await rename(target, moved);
+    await writeFile(target, 'replacement');
+    expect(Buffer.from(await previews.chunk(file.id, localFileChunkSize, 4)).toString()).toBe(
+      'tail',
+    );
+    await writeFile(moved, 'changed');
+    await expect(previews.chunk(file.id, 0, 5)).rejects.toThrow();
+    await expect(previews.chunk(file.id, 0, 5)).rejects.toThrow();
+    expect((await previews.preview(target)).text).toBe('replacement');
+  });
+
+  it('restricts a streamed image to its own bytes and revokes it on main-frame navigation', async () => {
+    const { workspace, previews } = await fixture();
+    const owner = new EventEmitter() as WebContents;
+    await writeFile(path.join(workspace, 'photo.png'), Buffer.alloc(localFileChunkSize + 8, 1));
+    await writeFile(path.join(workspace, 'sibling.css'), 'body {}');
+    const file = await previews.preview('photo.png', false, owner);
+    expect((await previews.resource(new Request(new URL('sibling.css', file.url)))).status).toBe(
+      403,
+    );
+    const body = await previews.resource(new Request(file.url!));
+    expect(body.headers.get('content-type')).toBe('image/png');
+    expect((await body.arrayBuffer()).byteLength).toBe(localFileChunkSize + 8);
+    owner.emit('did-navigate');
+    expect((await previews.resource(new Request(file.url!))).status).toBe(404);
   });
 });

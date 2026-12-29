@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
 import { build } from '../../scripts/renderer-build.mjs';
-import { mkdtemp, mkdir, writeFile, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, realpath, rm, truncate, appendFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,22 +23,31 @@ try {
   const compactName = '很长的交付文件名-'.repeat(4) + 'report.html';
   const compactFile = path.join(workspace, compactName);
   const pdfFile = path.join(workspace, '本机 PDF 预览.pdf');
+  const image = path.join(workspace, '分页图片.svg');
+  await writeFile(image, '<svg xmlns="http://www.w3.org/2000/svg" width="27" height="18">' + ' '.repeat(512*1024) + '<rect width="27" height="18" fill="red"/></svg>');
   const docx = path.join(workspace, '工作报告.docx');
   const archive = path.join(workspace, '工作资料.zip');
   await writeFile(docx, zipSync({
     'word/document.xml': strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>交付</w:t></w:r><w:r><w:t>报告</w:t></w:r></w:p><w:p><w:r><w:t>&lt;img src="example"&gt;</w:t></w:r></w:p></w:body></w:document>'),
     'word/comments.xml': strToU8('private comment'),
+    'word/media/unused.png': [new Uint8Array(512*1024), { level: 0 }],
   }));
-  await writeFile(archive, zipSync({ '项目/报告.md': strToU8('not extracted'), '说明.txt': strToU8('private text') }));
+  await writeFile(archive, zipSync({ '项目/报告.md': [new Uint8Array(512*1024), {level:0}], '说明.txt': strToU8('private text') }));
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>'];
   const stream = '0 0 1 rg 0 0 200 200 re f\n';
   objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
   let pdf = '%PDF-1.4\n'; const offsets = [0];
   objects.forEach((object, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${object}\nendobj\n`; });
-  const xref = pdf.length;
-  pdf += `xref\n0 5\n0000000000 65535 f \n${offsets.slice(1).map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  // An unused sparse stream puts the cross-reference table beyond the previous 128 MiB cut-off.
+  const streamSize = 129 * 1024 * 1024;
+  offsets.push(pdf.length);
+  pdf += `5 0 obj\n<< /Length ${streamSize} >>\nstream\n`;
+  const end = '\nendstream\nendobj\n';
+  const xref = pdf.length + streamSize + end.length;
   await writeFile(pdfFile, pdf);
+  await truncate(pdfFile, pdf.length + streamSize);
+  await appendFile(pdfFile, `${end}xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
   await writeFile(path.join(dir, 'pdf.worker.min.js'), await readFile('node_modules/pdfjs-dist/build/pdf.worker.min.mjs'));
   const document = heading => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><h1>${heading}</h1><button id="counter">0</button><p id="isolation"></p><script src="script.js"></script>`;
   await writeFile(file, document('当前对话生成的页面'));
@@ -94,7 +103,7 @@ try {
     }
 
     createRoot(document.getElementById('root')).render(<AttachmentFileViewer><div id="compact-file" className={workStyles.work} style={{width:180,maxWidth:180}}><WorkArtifactFile file={{path:${JSON.stringify(compactFile)},name:${JSON.stringify(compactName)}}}/></div><div className="workspace-body" style={{height:"100vh"}}><div className="workspace-stage"><div id="chat-frame" data-chat-host="desktop"><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun} showDetails={false}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不支持预览](<${pathToFileURL(path.join(workspace, '.portal-connection.url')).href}>)\n\n[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><div id="inline-paths"><Markdown chat content={${JSON.stringify('请检查 `src/app.ts` 和 `README.md`，再讨论 `Cargo.toml`、`main.rs`、`main.go`、`report.docx`、`archive.zip`。')}}/></div><TaskPreviewFixture/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></div></div></div><div id="archives" hidden>
-      {${JSON.stringify([docx,archive].map(file=>({path:file,name:path.basename(file)})))}.map(file => <WorkArtifactFile key={file.path} file={file}/>)}
+      {${JSON.stringify([docx,archive,image].map(file=>({path:file,name:path.basename(file)})))}.map(file => <WorkArtifactFile key={file.path} file={file}/>)}
     </div></AttachmentFileViewer>);
   `);
   await bundle('main.cjs', `
@@ -108,9 +117,16 @@ try {
       const files=new LocalFilePreviews(()=>${JSON.stringify(workspace)});
       registerLocalProtocol(${JSON.stringify(dir)},{handle:async()=>new Response('fixture')}, { localFiles: files });configureLocalSession();
       const {window}=createMainWindow({shellURL:()=> 'beings://desktop/',isQuitting:()=>true,isSessionEnding:()=>false,markSessionEnding:()=>{},openExternal:()=>{},onBrowser:()=>{},onClosed:()=>{}});
+      globalThis.chunkBytes=0;
       globalThis.revealFile=p=>files.reveal(p,file=>console.log('Revealed file: '+file));
       for(const [channel,run] of [
-        ['beings:local-file-preview',(p,hash)=>files.preview(p,hash===true,window.webContents)],
+        ['beings:local-file-preview',(p,hash)=>files.preview(p,hash,window.webContents)],
+        ['beings:local-file-hash',id=>files.digest(id,window.webContents)],
+        ['beings:local-file-chunk',async(id,offset,length)=>{
+          const bytes=await files.chunk(id,offset,length,window.webContents);
+          globalThis.chunkBytes+=bytes.length;
+          return bytes;
+        }],
         ['beings:local-file-release',id=>files.release(id,window.webContents)],
         ['beings:local-files-check',paths=>files.available(paths)],
         ['beings:local-file-reveal',globalThis.revealFile],
@@ -318,7 +334,18 @@ try {
   assert.equal(await chat.getByRole('textbox', {name:'继续修改'}).inputValue(),'把标题改成蓝色');
   await page.getByRole('radio', {name:'源码',exact:true}).click();
   assert.match(await page.locator('.client-file-body').innerText(), /<h1>当前对话生成的页面<\/h1>/);
+  // A response past the old text limit must reach the last byte and support random source reads.
+  await writeFile(file, '<!--' + ' '.repeat(3*1024*1024) + '-->' + document('分块加载完成'));
+  await page.getByRole('button', {name:'刷新',exact:true}).click();
+  await preview.getByRole('heading', {name:'分块加载完成'}).waitFor();
+  await page.getByRole('radio',{name:'源码',exact:true}).click();
+  const pager = page.getByLabel('页码（1–49）');
+  await pager.fill('49');
+  await pager.press('Enter');
+  await page.locator('.client-file-body pre').filter({hasText:'分块加载完成'}).waitFor();
   await writeFile(file, document('同一文件修改完成'));
+  await page.getByRole('button', {name:'上一页',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'文件已变化'}).waitFor();
   await page.getByRole('button', {name:'刷新',exact:true}).click();
   await preview.getByRole('heading', {name:'同一文件修改完成'}).waitFor();
   await page.getByRole('button', {name:'展开全部',exact:true}).click();
@@ -372,7 +399,11 @@ try {
     const pixel = canvas.getContext('2d').getImageData(10, 10, 1, 1).data;
     return pixel[2] === 255 && pixel[0] === 0 && pixel[3] === 255;
   });
+  await application.evaluate(() => { globalThis.chunkBytes = 0; });
   await pdfCard.click(); await renderedPdf();
+  const pdfBytes = await application.evaluate(() => globalThis.chunkBytes);
+  assert.ok(pdfBytes > 0 && pdfBytes < 1024*1024, 'First page should require less than one MiB');
+  console.log('PASS: first page of a 129 MiB local PDF rendered with',pdfBytes,'bytes over IPC.');
   await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
   await page.reload();
   await pdfCard.click(); await renderedPdf();
@@ -393,6 +424,9 @@ try {
     await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
     await page.locator('.client-file-viewer').waitFor({state:'detached'});
   }
+  await page.locator('#archives [data-local-file]').filter({hasText:path.basename(image)}).click();
+  await page.waitForFunction(()=>document.querySelector('.file-preview-image img')?.naturalWidth === 27);
+  await page.getByRole('button', { name: '关闭文件预览', exact: true }).click();
   assert.deepEqual(errors,[]);
   console.log('PASS: local HTML availability, click, context menu, reveal folder, CSS/JS, isolation, refresh, same chat draft, task file list and Markdown, DOCX and ZIP previews, missing/deleted files, native PDF card and preview after reload.');
 } catch (error) {

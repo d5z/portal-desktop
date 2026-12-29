@@ -53,13 +53,7 @@ document.addEventListener(
   true,
 );
 window.addEventListener('message', async (e) => {
-  if (
-    e.source !== parent ||
-    e.data?.type !== 'pptx:open' ||
-    !(e.data.blob instanceof Blob) ||
-    e.data.blob.size > 128 * 1024 * 1024
-  )
-    return;
+  if (e.source !== parent || e.data?.type !== 'pptx:open' || !(e.data.blob instanceof Blob)) return;
   const reply = e.ports[0];
   cover = !!reply;
   document.body.classList.toggle('cover', cover);

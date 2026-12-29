@@ -193,7 +193,10 @@ const api: DesktopAPI = {
   checkLocalFiles: (paths) => invoke('beings:local-files-check', paths),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
   previewLocalFile: (path, withHash) => invoke('beings:local-file-preview', path, withHash),
+  hashLocalFilePreview: (id) => invoke('beings:local-file-hash', id),
+  readLocalFileChunk: (id, offset, length) => invoke('beings:local-file-chunk', id, offset, length),
   releaseLocalFilePreview: (id) => invoke('beings:local-file-release', id),
+  onLocalPreviewFailed: subscribe('beings:local-preview-failed'),
   onLocalPreviewNavigated: subscribe('beings:local-preview-navigated'),
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
   registerAttachmentSource: (file) =>

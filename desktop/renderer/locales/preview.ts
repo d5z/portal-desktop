@@ -28,6 +28,10 @@ export const messages = {
     en: 'Local file preview is unavailable in this client.',
     zh: '当前客户端不支持本地文件预览。',
   },
+  localReadFailed: {
+    en: 'The file changed or could not be read. Refresh the preview.',
+    zh: '文件已变化或无法继续读取，请刷新预览。',
+  },
   fileMissingUnreadableOrUnsupported: {
     en: 'File missing, unreadable, or unsupported.',
     zh: '文件已不存在、无法读取或不支持预览。',

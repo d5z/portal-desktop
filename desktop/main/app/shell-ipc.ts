@@ -62,7 +62,11 @@ export function registerShellIpc(options: {
     browser: getBrowser,
   } = options;
   handle('beings:local-file-preview', (reference, withHash) =>
-    localFiles.preview(reference, withHash === true, getWindow()!.webContents),
+    localFiles.preview(
+      reference,
+      withHash === 'inline' ? 'inline' : withHash === true,
+      getWindow()!.webContents,
+    ),
   );
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
@@ -84,6 +88,10 @@ export function registerShellIpc(options: {
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),
+  );
+  handle('beings:local-file-hash', (id) => localFiles.digest(id, getWindow()!.webContents));
+  handle('beings:local-file-chunk', (id, offset, length) =>
+    localFiles.chunk(id, offset, length, getWindow()!.webContents),
   );
   handle('beings:local-file-release', (id: unknown) =>
     localFiles.release(id, getWindow()!.webContents),
