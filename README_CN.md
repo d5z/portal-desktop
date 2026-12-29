@@ -114,6 +114,7 @@ pnpm start
 | `pnpm run check` 和 `pnpm test` | 类型、架构、React 和样式检查，再运行测试套件 |
 | `pnpm run build:chat` 后执行 `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Electron 主对话与目标方案 |
 | `pnpm run test:subagent-runtime` | 本机 Portal 和内置执行器 |
+| `pnpm run test:subagent-runtime --windows-restart` | 在 Windows 独立测试环境验证强杀、正常退出和重启后的进程回收与任务恢复 |
 | `pnpm run test:all` | 包含构建、Rust 测试和桌面回归，结果写入 `test-results/` |
 | `pnpm run package` 或 `pnpm run make` | 生成可运行应用或分发包 |
 | `pnpm run dev:web` | 启动[独立网页版](web/README.md) |

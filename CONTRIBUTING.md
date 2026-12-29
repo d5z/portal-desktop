@@ -99,6 +99,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Tool approvals / 工具审批 | `node tests/work/work-electron.mjs --work-codex-approvals`, `pnpm run build:portal`, `node tests/portal/approval-wait-native.mjs`, `node tests/chat/approval-dialog-electron.mjs` (fresh desktop package / 最新桌面测试包) |
 | Portal tools / Portal 工具 | `pnpm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
 | Agent runtime / 任务环境 | `pnpm run build:portal`, `pnpm test tests/kits/kit-install.test.ts`, `node tests/portal/portal-permissions-native.mjs`, `pnpm run test:subagent-runtime`. After packaging / 桌面打包后运行 `node tests/updates/packaged-runtime.mjs` |
+| Windows worker cleanup and recovery / Windows 执行器回收与恢复 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --windows-restart` (included in Windows `test:all` / Windows 全量检查已覆盖) |
 | Work queue on macOS / macOS 执行队列 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --work-default-directory` |
 | Context compaction on macOS / macOS 上下文压缩 | `pnpm run build:portal`, `pnpm run test:subagent-runtime --compaction-only` |
 | Desktop package / 桌面打包 | `pnpm run package` (macOS local test / macOS 本机测试用 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run package`) |

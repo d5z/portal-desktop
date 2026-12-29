@@ -60,12 +60,16 @@ if (defaultWorkDirectoryOnly) {
 let workspace=path.join(root,'中文 workspace');await mkdir(workspace);
 const configFile=path.join(root,'portal.toml');
 const windows=process.platform==='win32';
+// Rust canonicalizes Windows paths with the extended-length prefix.
+const assertSamePath=(actual,expected)=>assert.equal(path.toNamespacedPath(actual),path.toNamespacedPath(expected));
 const compactionOnly=process.argv.includes('--compaction-only');
 const computerOnly=process.argv.includes('--computer-only');
 let compactionModel;
 const budgetOnly=process.argv.includes('--budget-only');
 const executionPolicyOnly=process.argv.includes('--execution-policy-only');
-const fullSuite=!defaultWorkDirectoryOnly&&!budgetOnly&&!compactionOnly&&!computerOnly&&!executionPolicyOnly;
+const windowsRestartOnly=process.argv.includes('--windows-restart');
+let activeSubmission;
+const fullSuite=!windowsRestartOnly&&!defaultWorkDirectoryOnly&&!budgetOnly&&!compactionOnly&&!computerOnly&&!executionPolicyOnly;
 const binary=path.resolve(process.env.PORTAL_SUBAGENT_BINARY|| (windows ? 'resources/heart-portal.exe' : 'resources/heart-portal'));
 const sourceRuntime=process.env.PORTAL_SUBAGENT_RUNTIME||path.join(path.dirname(binary),'portal-runtime');
 const runtimeManifest=JSON.parse(await readFile(path.join(sourceRuntime,'runtime.json'),'utf8'));
@@ -208,6 +212,11 @@ const server=createServer(async(req,res)=>{
  req.setEncoding('utf8');
  if(req.url==='/command'){
   assert.equal(req.headers.authorization,'Bearer test-approval');let t='';for await(const b of req)t+=b;const d=JSON.parse(t);res.setHeader('Content-Type','application/json');
+  if(windowsRestartOnly && d.verb==='chat-active'){
+   assert.equal(d.sceneId,'subagent-test-scene');
+   assert.equal(d.args,activeSubmission);
+   res.end(JSON.stringify({text:'active'}));return;
+  }
   if(d.verb==='home-web'){
    assert.ok([null,'subagent-test-scene','isolated-scene'].includes(d.sceneId));
    const args=JSON.parse(d.args);webRequests.push(args);
@@ -304,6 +313,9 @@ const server=createServer(async(req,res)=>{
   }
   if(name==='forbidden'){res.writeHead(403,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'403 model access denied',type:'permission_error'}}));return;}
   if(name==='auth'){res.writeHead(401,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'401 fixture authorization failure',type:'authentication_error'}}));return;}
+  if(windowsRestartOnly&&name.startsWith('heldRestart')){
+   held.push(res);return;
+  }
   if(['cancel','timeout','orchestrationInterrupted','discoveryCancel',...capacityCases].includes(name)){
    if(name==='cancel'||name==='orchestrationInterrupted'){
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -616,7 +628,8 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address()
 const desktopEndpoint='http://127.0.0.1:'+port+'/fixture';
 const registration=path.join(root,'client.json');
 const workApproval=new ToolApproval(()=>permissionMode,async ({tool,workspace})=>
- ['portal_file_write','portal_file_edit','portal_file_read'].includes(tool) && workspace.startsWith(root+path.sep));
+ ['portal_file_write','portal_file_edit','portal_file_read'].includes(tool) &&
+ path.toNamespacedPath(workspace).startsWith(path.toNamespacedPath(root)+path.sep));
 const clientServer=defaultWorkDirectoryOnly ? new ClientCommandServer(registration,()=>desktopEndpoint,{
  'workdir-check':({endpoint,args})=>workNetwork.checkWorkdir(endpoint,args),
  'security-approve':(request,signal)=>workApproval.request(request,signal),
@@ -628,24 +641,41 @@ const until=async(fn,ms=30000)=>{const end=Date.now()+ms;while(Date.now()<end){c
 const rpc=(method,params,meta)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('RPC timed out '+method));},20000);pending.set(id,{resolve,reject,timer});relay.send(JSON.stringify({jsonrpc:'2.0',id,method,params,meta}));});
 const call=async(name,args={},scene='subagent-test-scene')=>{const r=await rpc('tools/call',{name,arguments:args,_meta:{scene_id:scene}});assert.notEqual(r.isError,true,JSON.stringify(r));return JSON.parse(r.content[0].text);};
 async function stopPortal(signal='SIGTERM'){
- if(!child)return;
+ if(!child||child.exitCode!==null||child.signalCode!==null)return;
  const done=once(child,'exit');
- child.kill(signal);
+ assert(child.kill(signal),'Portal did not receive '+signal);
  await done;
  child=undefined;
 }
-async function start(mode=defaultWorkDirectoryOnly?'supervised':'full-access',signal='SIGTERM'){
+const restartSubject=windowsRestartOnly?createHash('sha256').update(root).digest('hex'):undefined;
+async function start(mode=defaultWorkDirectoryOnly?'supervised':'full-access',signal='SIGTERM',probeCommand){
  await stopPortal(signal);
  const previous=generation;
- const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode; await writeFile(configFile,stringify(cfg));
+ const cfg=parse(await readFile(configFile,'utf8')); cfg.security.permission_mode=mode;
+ if(probeCommand) Object.assign(cfg.subagent,{command:probeCommand,inherit_model:false,state_dir:path.join(root,'probe-state')});
+ await writeFile(configFile,stringify(cfg));
  permissionMode=mode;inheritModel=cfg.subagent.inherit_model;
- child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env:{...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')},stdio:['ignore','pipe','pipe']});
+ const env={...process.env,...(windows?{}:{PATH:'/usr/bin:/bin'}),RUST_LOG:'info',HEART_PORTAL_CLIENT_MANAGED:'1',HEART_PORTAL_RUNTIME_DIR:sharedRuntime,HEART_PORTAL_SUPERVISED:'1',HEART_PORTAL_READY_FILE:path.join(root,'.portal-ready.json'),HEART_PORTAL_READY_NONCE:'work-test',HEART_PORTAL_CLIENT_FILE:path.join(root,'client.json')};
+ if(probeCommand){
+  delete env.HEART_PORTAL_CLIENT_FILE;
+  delete env.HEART_PORTAL_PERMISSION_SUBJECT;
+ }else if(restartSubject)env.HEART_PORTAL_PERMISSION_SUBJECT=restartSubject;
+ const launched=Date.now();
+ child=spawn(binary,['--config',configFile,'--connect',`http://127.0.0.1:${port}/fixture/?token=local-subagent-test`],{env,stdio:['ignore','pipe','pipe']});
  for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{diagnostics=(diagnostics+b).slice(-15000);});
  await until(()=>generation>previous);
+ return launched;
 }
 const webPrompts={webSearch:'帮我找 Rust 官方的异步编程文档',webRead:'读一下 https://doc.rust-lang.org/book/ 并概述它的内容',webUnavailable:'帮我查找 Rust 官方文档',webDenied:'帮我查找 Rust 官方文档'};
 const spawnCase=async(name,budget={},overrides={},scene)=>call('portal_subagent_spawn',{brief:`CASE:${name} ${webPrompts[name]??'synthetic native test'}`,session:['webLongRead','webReadResume'].includes(name)?'web-research':name,...(inheritModel?{model:'must-be-ignored'}:{}),...(name==='files'?{thinking:'high'}:{}),budget:{max_turns:10,max_tokens:10000,timeout_secs:60,...budget},...overrides},scene);
 const finish=async(task,ms=40000)=>until(async()=>{const s=await call('portal_subagent_status',{task_id:task.task_id});return s.status==='running'?false:s;},ms);
+async function prepareCrashProbe(){
+ await writeFile(path.join(workspace,'crash-probe.cjs'),`
+  require('node:fs').writeFileSync(process.argv[2]+'.pid',String(process.pid));
+  setTimeout(()=>{},30000);
+ `);
+ return name=>until(async()=>Number(await readFile(path.join(workspace,name+'.pid'),'utf8').catch(()=>'')));
+}
 const waitTasks=(task_ids,timeout_ms,scene)=>call('portal_subagent_wait',{task_ids,timeout_ms},scene);
 async function run(name,status='done',budget){const task=await spawnCase(name,budget);const result=await finish(task);assert.equal(result.status,status,JSON.stringify(result));const log=await call('portal_subagent_log',{task_id:task.task_id});report.cases.push({name,mode:permissionMode,status:result.status,turns:result.turns,log:JSON.stringify(log).slice(-3000)});console.log('PASS',name,result.status,permissionMode);return result;}
 async function runExecutionPolicyCases(){
@@ -790,9 +820,9 @@ async function runDefaultWorkDirectoryCases() {
   [[itemA.id,first.id],[itemB.id,second.id],[grouped.id,third.id]].sort());
  for (const [task,content] of [[first,'Independent work A'],[second,'Independent work B'],[third,'Work in a project without a folder']]){
   const result=snapshot.results.entries.find(entry=>entry.taskId===task.id);
-  assert.equal(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
+  assertSamePath(path.dirname(path.dirname(task.workdir)),path.join(workspace,'Work'));
   assert.ok(result.files?.length,JSON.stringify({brief:task.brief,summary:result.summary,error:result.deliveryError}));
-  assert.equal(result.files[0].source,path.join(task.workdir,'report.txt'));
+  assertSamePath(result.files[0].source,path.join(task.workdir,'report.txt'));
   assert.equal(await readFile(result.files[0].source,'utf8'),content);
   assert.equal(path.dirname(path.dirname(result.files[0].path)),path.join(root,'work-projects','deliveries'));
   const download=await workNetwork.handle(new Request('beings://desktop/api/work/results/'+result.id+'/files/0',{
@@ -801,7 +831,7 @@ async function runDefaultWorkDirectoryCases() {
   assert.equal(download.status,200);
   assert.equal(await readFile((await download.json()).path,'utf8'),content);
   const copy=await post('work/items/'+result.workItemId+'/file-copy',{resultId:result.id,source:result.files[0].source});
-  assert.equal(path.dirname(copy.path),task.workdir);
+  assertSamePath(path.dirname(copy.path),task.workdir);
   assert.equal(await readFile(copy.path,'utf8'),content);
  }
  // A Being can repeat the scene from run.start when it calls run.send.
@@ -818,7 +848,7 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal((await finish(session)).status,'done');
  const standalone=(await workNetwork.snapshot()).tasks.find(task=>task.id===session.task_id);
  assert.notEqual(standalone.workdir,first.workdir);
- assert.equal(path.dirname(path.dirname(standalone.workdir)),path.join(workspace,'Work'));
+ assertSamePath(path.dirname(path.dirname(standalone.workdir)),path.join(workspace,'Work'));
  assert.equal(await readFile(path.join(standalone.workdir,'report.txt'),'utf8'),'Independent work B');
  workNetwork=openWorkNetwork();
  await workNetwork.collectResults();
@@ -907,7 +937,7 @@ async function runDefaultWorkDirectoryCases() {
  await workNetwork.collectResults();
  const done=(await workNetwork.snapshot()).items.find(item=>item.id===extra.id);
  assert.deepEqual(done.runIds,[resumed.task_id]);
- assert.equal(done.executionDirectory.directory,path.join(snapshot.workspace.managedRoot,extra.id));
+ assertSamePath(done.executionDirectory.directory,path.join(snapshot.workspace.managedRoot,extra.id));
  assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-b');
  assert.equal(done.stage,'review');
  assert.deepEqual(await blockers(),[]);
@@ -931,19 +961,19 @@ async function runDefaultWorkDirectoryCases() {
  await rename(old,old+'-offline');
  workNetwork=openWorkNetwork();
  const moved=await workNetwork.snapshot();
- const expected=path.join(workspace,path.relative(old,third.workdir));
+ const expected=path.join(workspace,path.relative(path.toNamespacedPath(old),path.toNamespacedPath(third.workdir)));
  assert.equal(moved.workspace.directory,workspace);
- assert.equal(moved.items.find(row=>row.id===grouped.id).executionDirectory.directory,expected);
- assert.equal(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,path.join(moved.workspace.managedRoot,extra.id));
+ assertSamePath(moved.items.find(row=>row.id===grouped.id).executionDirectory.directory,expected);
+ assertSamePath(moved.items.find(row=>row.id===extra.id).executionDirectory.directory,path.join(moved.workspace.managedRoot,extra.id));
  const movedReport=moved.results.entries.find(row=>row.taskId===third.id).files[0];
- assert.equal(movedReport.source,path.join(expected,'report.txt'));
+ assertSamePath(movedReport.source,path.join(expected,'report.txt'));
  assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
  steps.workDirectoryProject=[['portal_file_edit',{path:'report.txt',old_text:'Work in a project without a folder',new_text:'Revised after migration'}]];
  const retry=await post('work/items/'+grouped.id+'/runs',{scene_id,executor:'internal',request_id:'post-move'});
  assert.equal((await finish(retry)).status,'done');
  await workNetwork.collectResults();
  const afterMove=await workNetwork.snapshot();
- assert.equal(afterMove.tasks.find(task=>task.id===retry.task_id).workdir,expected);
+ assertSamePath(afterMove.tasks.find(task=>task.id===retry.task_id).workdir,expected);
  assert.equal(await readFile(movedReport.source,'utf8'),'Revised after migration');
  assert.equal(await readFile(movedReport.path,'utf8'),'Work in a project without a folder');
  assert.equal(afterMove.results.entries.find(row=>row.taskId===retry.task_id).deliveryVersion,2);
@@ -1046,7 +1076,7 @@ async function checkAssignedArtifactSources(post,scene_id) {
   await workNetwork.collectResults();
   const snapshot=await workNetwork.snapshot();
   const task=snapshot.tasks.find(row=>row.id===receipt.task_id);
-  assert.equal(snapshot.items.find(row=>row.id===item.id).executionDirectory.directory,task.workdir);
+  assertSamePath(snapshot.items.find(row=>row.id===item.id).executionDirectory.directory,task.workdir);
   if(request_id!=='initial'){
    const events=await readFile(path.join(root,'state','task-'+task.id+'.jsonl'),'utf8');
    const files=events.trim().split('\n').map(JSON.parse).filter(event=>event.kind==='tool-result');
@@ -1057,9 +1087,9 @@ async function checkAssignedArtifactSources(post,scene_id) {
   return task;
  }
  await assign(fresh);
- assert.equal((await execute(fresh,'project')).workdir,project);
+ assertSamePath((await execute(fresh,'project')).workdir,project);
  const first=await execute(started,'initial');
- assert.notEqual(first.workdir,project);
+ assert.notEqual(path.toNamespacedPath(first.workdir),path.toNamespacedPath(project));
  await assign(started);
  const follow=await execute(started,'continue',first);
  assert.equal(follow.session,first.session);
@@ -1078,8 +1108,8 @@ async function checkAssignedArtifactSources(post,scene_id) {
  ]){
   const source=path.join(folder,name);
   const saved=await add(item,item===started?source:name);
-  const file=saved.executions.at(-1).files.find(row=>row.source===source);
-  assert.notEqual(file.path,source);
+  const file=saved.executions.at(-1).files.find(row=>path.toNamespacedPath(row.source)===path.toNamespacedPath(source));
+  assert.notEqual(path.toNamespacedPath(file.path),path.toNamespacedPath(source));
   assert.equal(await readFile(file.source,'utf8'),bytes);
   assert.equal(await readFile(file.path,'utf8'),bytes);
  }
@@ -1181,7 +1211,15 @@ try{
   });
   if (!computerOnly) await start();
  }
- if (!computerOnly && !executionPolicyOnly) {
+ if (windowsRestartOnly) {
+  const {runWindowsRestarts}=await import('./subagent-windows-restart.mjs');
+  await runWindowsRestarts({
+   root,start,stopPortal,portal:()=>child,call,rpc,spawnCase,finish,readFinal,until,requests,callbacks,report,subject:restartSubject,prepareCrashProbe,
+   triggerProbe:()=>relay.send(JSON.stringify({jsonrpc:'2.0',id:++seq,method:'tools/call',params:{name:'portal_subagent_spawn',arguments:{brief:'CASE:probe',session:'probe'}}})),
+   setActive:id=>{activeSubmission=id;},
+   node:path.join(sharedRuntime,runtimeManifest.node.path),
+  });
+ } else if (!computerOnly && !executionPolicyOnly) {
  if (defaultWorkDirectoryOnly) {
  await runDefaultWorkDirectoryCases();
  } else if (budgetOnly) {
@@ -1252,8 +1290,12 @@ try{
   assert.ok(png.readUInt32BE(16)>0&&png.readUInt32BE(20)>0);
  }
  await run('readImage');
- const written=await call('portal_exec',script(`python3 -c ${quote(writeSheet)}`,{timeout_secs:120}));
- assert(written>0);
+ // Exec returns plain stdout and can append shell diagnostics on stderr.
+ const written=await rpc('tools/call',{name:'portal_exec',arguments:script(`python3 -c ${quote(writeSheet)}`,{timeout_secs:120}),_meta:{scene_id:'subagent-test-scene'}});
+ assert.equal(written.isError,false,JSON.stringify(written));
+ const sheetSize=(await readFile(path.join(workspace,'audit.xlsx'))).length;
+ assert(sheetSize>0);
+ assert.equal(written.content[0].text.split(/\r?\n/,1)[0],String(sheetSize));
  await run('python');await run('node');await run('files');await run('output');await run('commandFailure');
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
@@ -1524,13 +1566,10 @@ try{
  await until(async()=>(await call('portal_subagent_status',{task_id:launchA.task_id})).result_head===interruptedText);
  const activeTools=[];
  if(!windows){
-  await writeFile(path.join(workspace,'crash-probe.cjs'),`
-   require('node:fs').writeFileSync(process.argv[2]+'.pid',String(process.pid));
-   setTimeout(()=>{},30000);
-  `);
+  const waitForTool=await prepareCrashProbe();
   for(const name of ['crashForeground','crashBackground']){
    const task=await spawnCase(name);
-   const pid=await until(async()=>Number(await readFile(path.join(workspace,name+'.pid'),'utf8').catch(()=>'')));
+   const pid=await waitForTool(name);
    process.kill(pid,0);
    activeTools.push({task,pid});
   }
@@ -1590,7 +1629,7 @@ try{
   assert.equal(decision.taskId,task_id);
   assert.equal(decision.tool,'portal_file_write');
   const file=path.join(workspace,name+'.txt');
-  assert.equal(decision.target,file);
+  assertSamePath(decision.target,file);
   if(name==='denied')await assert.rejects(readFile(file),{code:'ENOENT'});
   else assert.equal(await readFile(file,'utf8'),'approved');
  };
@@ -1711,6 +1750,7 @@ finally{
  await clientServer?.close();
  homeWeb.close();
  if(child&&child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done;}
- for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();await rm(root,{recursive:true,force:true});
- await mkdir('test-results/subagent',{recursive:true});await writeFile('test-results/subagent/native-results.json',JSON.stringify(report,null,2));
+ for(const response of held)response.destroy();for(const s of wss.clients)s.terminate();wss.close();server.closeAllConnections();server.close();
+ await mkdir('test-results/subagent',{recursive:true});await writeFile(windowsRestartOnly?'test-results/subagent/windows-restart.json':'test-results/subagent/native-results.json',JSON.stringify(report,null,2));
+ await rm(root,{recursive:true,force:true,maxRetries:3});
 }
