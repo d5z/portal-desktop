@@ -135,7 +135,9 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [发送状态](../desktop/shared/chat/guide.ts)按房间记录服务已接收的说明。内容相同就省略，临时说明结束后恢复桌面基础说明，Web 和 Home 用空串清除。页面重新加载后，首条普通消息也会显式清除上次的临时说明。桌面[主进程](../desktop/main/chat/proxy.ts)核对房间和客户端身份。附件消息 ID 或事项来源标识走 `scene_meta.client_ref`，历史缓存从场景信息中提取附件或图片引用。两者同时存在时，附件占用 `client_ref`，事项来源标识保留在 `guide` 正文中，长资料分页后仍可从历史定位原消息。桌面单轮说明包含 Portal 提示和原件路径。合计超过 900 个 UTF-16 单元或 JSON 字符串编码后超过 3,400 字节时，[本机内存](../desktop/main/chat/scene-guide.ts)保留最近 32 份长资料。Being 可通过 Portal 的 `portal_client` 调用 `scene.context`，按返回的 `next_id` 续读，每页最多 8,000 个单元。引用仅限原账号、Being 和房间，断开后失效。Web 和 Home 没有本机分页通道，超限会保留草稿并提示缩短。
 
-桌面主对话和 Web 通过 [Heart 消息协议](../desktop/shared/chat/content.ts) 直传 PNG、JPEG、GIF 和 WebP。`POST /api/chat/stream` 的 `content` 数组在有文字时以 `text` 块开头，之后按选择顺序放入 `image` 块，每块包含 `media_type` 和纯 Base64 的 `data`。直传图片跳过附件网关、解析和路径登记。拒收后保留桌面发件箱重试，不自动改走解析。Home 沿用 `message` 和 `attachments`。
+正式 Web 的 Home 对话只读历史附件，菜单、拖放和粘贴均不添加文件，详见[发送附件](../web/README.md#发送附件)。以下发送协议适用于直连 Heart 的客户端。
+
+桌面主对话和直连 Web 通过 [Heart 消息协议](../desktop/shared/chat/content.ts) 直传 PNG、JPEG、GIF 和 WebP。`POST /api/chat/stream` 的 `content` 数组在有文字时以 `text` 块开头，之后按选择顺序放入 `image` 块，每块包含 `media_type` 和纯 Base64 的 `data`。直传图片跳过附件网关、解析和路径登记。拒收后保留桌面发件箱重试，不自动改走解析。Home 沿用 `message` 和 `attachments`。
 
 客户端将含内联附件的单次 JSON 请求限制在 128 MiB。选择文件时先估算 Base64 总大小，发送前再核对编码后的请求大小。桌面发件箱保存原始图片字节，发送时才编码。桌面与 Web 图文消息的 `scene_meta.client_ref` 使用 `img_` 加 UUID，回执按房间和引用匹配。桌面混发文档时，只有文档进入网关，图片和文档说明随同一条请求发出，有网关消息时沿用 `msg_` 引用，只有本地原件时使用发件箱生成的 `doc_` 引用。升级前已上传的附件继续原事务。
 
@@ -470,7 +472,9 @@ Chat keeps the user’s text in `message` for turns without inline images and ro
 
 The desktop budget includes the Portal instructions and original file paths. If the guide exceeds 900 UTF-16 units or 3,400 bytes as a JSON string, the client pages the context and keeps the latest 32 entries [in memory](../desktop/main/chat/scene-guide.ts). The same account, Being and room can read them through Portal using `portal_client` with `scene.context` and `next_id` for subsequent pages. Disconnecting clears these references. Web and Home preserve the draft and ask the user to shorten oversized context.
 
-Desktop and Web send PNG, JPEG, GIF and WebP images directly to Heart through [chat content blocks](../desktop/shared/chat/content.ts). The `content` array starts with an optional text block and contains one image block per selection, in order, with `media_type` and raw Base64 `data`. Images bypass file registration, upload and parsing. Home retains `message` and `attachments`. The client limits each JSON request containing inline files to 128 MiB. It estimates the total Base64 size at selection and checks the encoded request before sending.
+The Web Home session can read historical attachments only. See [attachment support](../web/README.md#发送附件). The following send protocol applies to direct Heart connections.
+
+Desktop and direct Web connections send PNG, JPEG, GIF and WebP images directly to Heart through [chat content blocks](../desktop/shared/chat/content.ts). The `content` array starts with an optional text block and contains one image block per selection, in order, with `media_type` and raw Base64 `data`. Images bypass file registration, upload and parsing. Home retains `message` and `attachments`. The client limits each JSON request containing inline files to 128 MiB. It estimates the total Base64 size at selection and checks the encoded request before sending.
 
 Desktop queues the original image bytes and encodes them at dispatch. Desktop and Web use `img_` plus a UUID for `scene_meta.client_ref` and match receipts by room and reference. When desktop users include documents, only the documents use the gateway. The single Heart request includes their guide and uses the gateway’s `msg_` reference when available. The outbox uses a `doc_` reference when no gateway message exists. Already uploaded files finish their original transaction.
 

@@ -878,6 +878,10 @@ export const messages = {
   reading: { en: 'Reading…', zh: '正在读取…' },
   removeName: { en: 'Remove {name}', zh: '移除 {name}' },
   removeAttachment: { en: 'Remove attachment', zh: '移除附件' },
+  webUploadsUnavailable: {
+    en: 'Home chat cannot upload files. Use a direct connection in Being Desktop.',
+    zh: 'Home 对话暂不支持上传附件，请在 Being 桌面端直连后发送。',
+  },
   uploadsUnavailable: {
     en: 'Attachment uploads unavailable for this connection',
     zh: '当前连接暂不支持上传附件',

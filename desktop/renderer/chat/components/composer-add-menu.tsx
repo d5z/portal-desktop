@@ -25,6 +25,7 @@ export function ComposerAddMenu({
   onReturnFocus?: () => void;
   computerUse?: boolean;
 }) {
+  const webHint = uploadUnavailable && !state.desktop ? t('webUploadsUnavailable') : undefined;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -159,7 +160,7 @@ export function ComposerAddMenu({
               type="button"
               role="menuitem"
               disabled={!onUpload}
-              title={uploadUnavailable || t('imagesDocumentsAndOtherFiles')}
+              title={webHint || uploadUnavailable || t('imagesDocumentsAndOtherFiles')}
               onClick={() => {
                 close();
                 onUpload?.();
@@ -167,7 +168,7 @@ export function ComposerAddMenu({
             >
               <ComposerMenuIcon chat kind="file" />
               <span className="composer-menu-copy">
-                <strong>{t('uploadAttachment')}</strong>
+                <strong>{webHint || t('uploadAttachment')}</strong>
               </span>
             </button>
             <div role="separator" />
