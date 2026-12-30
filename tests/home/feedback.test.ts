@@ -316,24 +316,29 @@ describe('DEV feedback', () => {
     expect(feedbackCardKey('owner', 'being', 'epoch', 'other', 7)).not.toBe(key);
     expect(feedbackCardKey('owner', 'being', 'epoch', 'main', 8)).not.toBe(key);
   });
-  it('deduplicates a lost response across form instances, edits and later attempts', async () => {
+  it('keeps edited cards open on conflict and accepts a confirmed replay', async () => {
     const keys: string[] = [];
     const key = feedbackCardKey('owner', 'being', 'epoch', 'main', 8)!;
     const request = async (_: string, init: RequestInit) => {
       keys.push(new Headers(init.headers).get('Idempotency-Key')!);
       if (keys.length === 1) throw new TypeError('lost response');
+      if (keys.length === 3) return Response.json(ticket);
       return Response.json({ error: 'idempotency_conflict' }, { status: 409 });
     };
     await expect(fixture(request).submit.submit(input, vi.fn(), key)).rejects.toThrow();
     expect(feedbackSubmitted(key)).toBe(false);
-    await fixture(request).submit.submit({ ...input, description: 'edited' }, vi.fn(), key);
-    expect(feedbackSubmitted(key)).toBe(true);
+    await expect(
+      fixture(request).submit.submit({ ...input, description: 'edited' }, vi.fn(), key),
+    ).rejects.toThrow();
+    expect(feedbackSubmitted(key)).toBe(false);
     await fixture(request).submit.submit(input, vi.fn(), key);
-    expect(keys).toHaveLength(2);
+    expect(feedbackSubmitted(key)).toBe(true);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[0]);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[0]).toMatch(/^feed\.v1\.[0-9a-f]{64}$/);
   });
-  it('only treats a ticket conflict as committed, never an upload or attachment error', async () => {
+  it('does not confirm upload or attachment errors', async () => {
     const key = feedbackCardKey('owner', 'being', 'epoch', 'main', 9)!;
     const { submit } = fixture(async (path) =>
       Response.json(

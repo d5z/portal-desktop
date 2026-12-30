@@ -7,6 +7,7 @@ import { Icon } from '../../shared/icons/icon';
 import { t as common } from '../../shared/locales/common';
 import { t } from '../../locales/feedback';
 import {
+  FeedbackConflict,
   FeedbackSubmission,
   feedbackInputError,
   isFeedbackImage,
@@ -219,6 +220,8 @@ export function FeedbackForm({
   const [category, setCategory] = useState<string>(inline ? (entry.category ?? '') : '');
   const [pending, setPending] = useState<FeedbackProgress>();
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const [separate, setSeparate] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const input: FeedbackInput = {
     email: email.trim(),
@@ -289,11 +292,17 @@ export function FeedbackForm({
             setError('');
             setPending('sending');
             try {
+              if (separate) {
+                submission.startSeparateTicket();
+                setSeparate(false);
+                setConflict(false);
+              }
               await submission.submit(input, setPending, cardKey);
               if (inline) onClose();
               else setSubmitted(true);
             } catch (e) {
-              setError(e instanceof Error ? e.message : t('failed'));
+              if (e instanceof FeedbackConflict) setConflict(true);
+              else setError(e instanceof Error ? e.message : t('failed'));
             } finally {
               setPending(undefined);
             }
@@ -409,6 +418,20 @@ export function FeedbackForm({
             </div>
           </div>
           <div className={`${footerClass} ${styles.footer}`}>
+            {conflict && (
+              <div className="form-error" role="alert">
+                {t('conflict')}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={separate}
+                    disabled={busy}
+                    onChange={(event) => setSeparate(event.target.checked)}
+                  />
+                  {t('separate')}
+                </label>
+              </div>
+            )}
             {hint && (
               <div className="form-error" role="alert">
                 {hint}

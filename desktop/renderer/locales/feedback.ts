@@ -89,6 +89,11 @@ export const messages = {
   sending: { zh: '正在提交…', en: 'Sending…' },
   uploading: { zh: '正在上传 {index}/{count}', en: 'Uploading {index}/{count}' },
   submit: { zh: '提交反馈', en: 'Send feedback' },
+  conflict: {
+    zh: '原稿已提交，当前修改尚未确认保存。请核对内容，或将修改稿作为新反馈另交。',
+    en: 'The original was sent. Your changes are unconfirmed. Review them or send a new report.',
+  },
+  separate: { zh: '作为新反馈另交', en: 'Send as a new report' },
   success: { zh: '反馈已提交', en: 'Feedback sent' },
   syncing: { zh: '正在同步消息…', en: 'Syncing message…' },
   permission: {
