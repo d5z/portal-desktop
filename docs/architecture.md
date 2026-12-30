@@ -47,7 +47,7 @@ flowchart TD
 
 ### 功能模块与状态归属
 
-桌面壳直接挂载 [React 对话视图](../desktop/renderer/chat/desktop-conversation.tsx)。每次切换会话来源时，壳创建独立的[宿主实例](../desktop/renderer/shared/services/chat-host.ts)，只向当前实例发送导航、设置和预览事件。[ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) 为消息列表和快速索引提供同一个历史窗口。恢复缓存和加载历史页时保留原有事件，页尾不额外添加分隔符。复制、编辑和打开示例由宿主回调处理。
+桌面壳直接挂载 [React 对话视图](../desktop/renderer/chat/desktop-conversation.tsx)。每次切换会话来源时，壳创建独立的[宿主实例](../desktop/renderer/shared/services/chat-host.ts)，只向当前实例发送导航、设置和预览事件。Portal 刷新快照时保留当前窗口仍有效的对话。聊天视图重新挂载时，先从宿主读取当前选择和历史范围，再加载缓存。[ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) 为消息列表和快速索引提供同一个历史窗口。恢复缓存和加载历史页时保留原有事件，页尾不额外添加分隔符。复制、编辑和打开示例由宿主回调处理。
 
 [交互示例](../desktop/renderer/chat/ui-examples-main.tsx)使用独立入口 `beings://chat/ui-examples.html`，按需加载。桌面主对话不加载聊天文档。Web 通过 `conversation.html` 承载独立会话，并传入示例组件。仅[测试工具](../tests/support/standalone-chat.mjs)临时生成旧聊天文档。
 
@@ -509,7 +509,7 @@ When an HTTP 200 stream closes without a final reply, the client checks `/api/st
 
 When merging history pages or writing to IndexedDB, a late `partial` cannot overwrite the text or status of a nonempty `final` reply with the same sequence number. Run `node tests/web-chat-recovery.mjs` to verify recovery and reload.
 
-[ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
+Portal refreshes retain the window’s selection while the scene still exists. Remounted views read the current scene and history scope from the host before loading cached messages. [ChatFlow](../desktop/renderer/chat/components/chat-flow.tsx) shares a history window between visible rows and the turn index. Restoring cached or fetched history preserves recorded events without adding a divider at the end of the page. The shell supplies callbacks for clipboard actions and opens the [standalone examples](../desktop/renderer/chat/ui-examples-main.tsx) at `beings://chat/ui-examples.html` on demand. Web loads `conversation.html` and supplies its own inline examples component. Only [isolated tests](../tests/support/standalone-chat.mjs) build the legacy chat document.
 
 When Chat is visible on desktop, clicking the Chat icon in the left rail expands the current conversation to fill the workspace. It preserves the history scope and draft, and prompts before leaving an edited Work view. When Chat is hidden, the first click opens the main conversation alongside the current page. If the built-in browser occupies the right pane, Chat replaces the left page and keeps the browser open. A second click closes the browser. The avatar still returns to the main conversation.
 

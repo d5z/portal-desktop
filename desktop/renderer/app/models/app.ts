@@ -744,7 +744,7 @@ export class AppModel extends Store {
     }
     this.applySnapshot(this.snapshot, true);
   };
-  applySnapshot(next: Snapshot, reload = false) {
+  applySnapshot(next: Snapshot, reload = false, origin: 'refresh' | 'selection' = 'refresh') {
     const hasToken = !this.homeOnly && next.settings.hasToken;
     if (this.homeOnly)
       next = {
@@ -763,6 +763,14 @@ export class AppModel extends Store {
       this.snapshot?.settings.endpoint === next.settings.endpoint &&
       this.snapshot?.settings.being === next.settings.being,
     );
+    // Portal refreshes carry the endpoint's active scene, which can lag a window selection.
+    // Explicit selections publish to the live runtime through ChatSessions instead.
+    const selectedId = this.snapshot?.chatScene?.scene_id;
+    if (sameBeing && hasToken && origin === 'refresh' && selectedId !== next.chatScene?.scene_id) {
+      const selected = next.chatSessions?.find((scene) => scene.scene_id === selectedId);
+      if (selected) next = { ...next, chatScene: selected };
+      else reload = true;
+    }
     const sameChat = sameBeing && this.snapshot?.chatScene?.scene_id === next.chatScene?.scene_id;
     if (!sameChat && this.feedback && this.feedback.kind !== 'client') this.feedback = undefined;
     if (!sameChat || reload) this.subagentTaskIds = [];
@@ -801,9 +809,7 @@ export class AppModel extends Store {
       const mainSceneId = next.chatSessions?.[0]?.scene_id;
       if (!sameChat)
         this.chatHistoryScope =
-          mainSceneId && next.chatScene && next.chatScene.scene_id !== mainSceneId
-            ? 'current'
-            : 'all';
+          next.chatScene && next.chatScene.scene_id !== mainSceneId ? 'current' : 'all';
       this.connection = 'connecting';
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       if (homeScope && !hasToken) {
@@ -827,8 +833,7 @@ export class AppModel extends Store {
     this.changed();
   }
   frameLoaded() {
-    // A remounted conversation starts from the original host URL. The user may
-    // have switched rooms since then without replacing the host.
+    // Replay changes made between session construction and bridge subscription.
     if (!this.chatLoading) {
       this.sessions.postCurrentSession();
       return;

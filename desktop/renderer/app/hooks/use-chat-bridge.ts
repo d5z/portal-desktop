@@ -26,6 +26,11 @@ export function createChatHost(app: AppModel, source: string) {
   const scope = new URL(source).searchParams.get('delivery_scope');
   return new ChatHost(source, {
     workChoiceSent: (id) => app.work.workChoiceSent(id),
+    currentSession() {
+      const scene = app.snapshot?.chatScene;
+      if (app.chatSource !== source || !scene) return;
+      return { id: scene.scene_id, label: scene.scene_meta.scene_label, scope: app.chatHistoryScope };
+    },
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
@@ -730,6 +735,8 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:history-scope-state') {
+        if (message.sceneId !== undefined && message.sceneId !== app.snapshot?.chatScene?.scene_id)
+          return;
         if (message.scope === 'current' || message.scope === 'all')
           app.setChatHistoryScope(message.scope);
         return;
