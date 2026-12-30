@@ -337,20 +337,10 @@ export const messages = {
     zh: '社区共同创造的工具与应用。',
   },
   closeSearch: { en: 'Close search', zh: '关闭搜索' },
-  searchMessages: { en: 'Search messages', zh: '搜索对话内容' },
-  searchChatHistory: { en: 'Search chat history…', zh: '搜索对话记录…' },
-  searchResultHint: {
-    en: 'Select a result to open the conversation.',
-    zh: '选择结果可查看原对话。',
-  },
   noMatchingMessages: { en: 'No matching messages', zh: '没有匹配的对话内容' },
   tryOtherWordsFromTheMessage: {
     en: 'Try other words from the message.',
     zh: '试试消息正文中的其他关键词。',
-  },
-  searchPrompt: {
-    en: 'Search messages between you and your Being.',
-    zh: '输入关键词，查找你与 Being 的消息。',
   },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",
