@@ -1,6 +1,6 @@
 import { feedbackLogArchive, feedbackMethod } from '../../shared/home/feedback';
 import { HomeFeedback, type FeedbackLogCollector } from './feedback';
-import { accountAccess, accountMethod, initialLetterEnabled, invitation } from '../../shared/home/onboarding';
+import { accountAccess, accountMethod, optionalLetterEnabled, invitation } from '../../shared/home/onboarding';
 import { recordSyncFailure } from '../../shared/home/sync';
 import { t as commonText } from '../../shared/locales/common';
 import { t } from '../locales/home';
@@ -673,7 +673,7 @@ export class HomeService {
       )
         return new Response(null, { status: 403 });
     } else if (path.startsWith('/v1/me/initial-letter')) {
-      if (!initialLetterEnabled || (access?.stage !== 'letter' && access?.stage !== 'ready'))
+      if (access?.stage !== 'letter' && !(optionalLetterEnabled && access?.stage === 'ready'))
         return new Response(null, { status: 403 });
       if (
         request.method === 'POST' &&

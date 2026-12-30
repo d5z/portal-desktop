@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useEffectEvent, useCallback } from 'react';
 import {
-  initialLetterEnabled,
+  optionalLetterEnabled,
   invitation,
   letterContent,
   checkRead,
@@ -81,7 +81,7 @@ export function useLetterPrompt(
   home: string,
 ) {
   const key =
-    initialLetterEnabled && account && access?.stage === 'ready'
+    optionalLetterEnabled && account && access?.stage === 'ready'
       ? 'beings:initial-letter:' + JSON.stringify([home, account, access.being, access.version])
       : '';
   const [record, setRecord] = useState<{ key: string; at: number }>();

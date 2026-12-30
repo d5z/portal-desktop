@@ -40,6 +40,10 @@ export const messages = {
     en: 'Being Home denied access to model settings for this account.',
     zh: 'Being Home 拒绝了当前账号访问模型设置的请求。',
   },
+  modelCatalogUnsupported: {
+    en: 'Being Home does not currently support model settings for this Being.',
+    zh: 'Being Home 暂不支持为当前 Being 配置模型。',
+  },
   modelUnavailable: {
     en: 'Could not read model settings from Being Home. Retry or connect directly in Desktop.',
     zh: '暂时无法从 Being Home 读取模型配置。请重试，或在桌面客户端直连 Being。',
