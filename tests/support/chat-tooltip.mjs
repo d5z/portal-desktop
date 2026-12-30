@@ -7,7 +7,10 @@ export async function checkChatTooltip(root, button) {
   const tooltip = root.getByRole('tooltip').filter({ hasText: label });
   await tooltip.waitFor();
   assert.equal(await button.getAttribute('aria-describedby'), await tooltip.getAttribute('id'));
-  const box = tooltip.locator('.warm-tooltip__box');
+  const box = await tooltip.locator('.warm-tooltip__box').elementHandle();
+  // Motion can reuse the previous viewport's position until the new tooltip fades in.
+  const frame = await box.ownerFrame();
+  await frame.waitForFunction((node) => getComputedStyle(node).opacity === '1', box);
   const paint = await box.evaluate((node) => {
     const style = getComputedStyle(node);
     return {
@@ -27,6 +30,6 @@ export async function checkChatTooltip(root, button) {
   const gap = Math.max(anchor.y - tip.y - tip.height, tip.y - anchor.y - anchor.height);
   assert.ok(
     tip.x <= center && center <= tip.x + tip.width && gap >= 0 && gap <= 10,
-    'The tooltip must stay directly above or below its button',
+    'The tooltip must stay directly above or below its button ' + JSON.stringify({ anchor, tip, gap }),
   );
 }

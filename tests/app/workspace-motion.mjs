@@ -215,6 +215,17 @@ try {
       height: edge.getBoundingClientRect().height,
       filter: getComputedStyle(edge.firstElementChild).backdropFilter,
     }));
+  // Chrome inherits Reduce Transparency from macOS independently of reduced motion.
+  const media = await context.newCDPSession(page);
+  const transparency = value => media.send('Emulation.setEmulatedMedia', {features: [
+    {name:'prefers-reduced-transparency',value},
+    {name:'prefers-contrast',value:'no-preference'},
+    {name:'forced-colors',value:'none'},
+  ]});
+  await transparency('reduce');
+  assert.deepEqual(await page.locator('#chat-frame .chat-edge-blur').evaluateAll(edges =>
+    edges.map(edge => getComputedStyle(edge).display)), ['none', 'none']);
+  await transparency('no-preference');
   const closedBlur = await topBlur();
   const firstMessageInset = await page.locator('#chat-frame #messages')
     .evaluate(node => parseFloat(getComputedStyle(node).paddingTop));
@@ -243,6 +254,7 @@ try {
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
   assert.deepEqual(await topBlur(), closedBlur, 'Closing Being Home keeps the top blur stable');
+  await media.detach();
   // Responsive panes keep the same layout axis when chat is collapsed or restored.
   await page.evaluate(()=>window.fixtureApp.navigate('firesides'));
   await page.waitForFunction(()=>!document.querySelector('#place-panel').dataset.animating);
