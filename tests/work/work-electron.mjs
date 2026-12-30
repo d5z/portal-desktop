@@ -5429,6 +5429,8 @@ workTest: try {
   await workerChecks.getByRole('button', {name:'起草返工意见（1 项）'}).click();
   assert.equal(await page.evaluate(()=>window.workApp.work.selected.id),'sub_checkpoint_worker');
   assert.match(await page.getByRole('textbox',{name:'继续与子智能体对话'}).innerText(),/缺少可打开的交付页面/);
+  // The draft appears while the selected worker's last turn is still being verified.
+  await runForm.locator('..').getByRole('status',{name:'运行状态'}).filter({hasText:'已完成'}).waitFor();
   assert(await sendRevision.isEnabled());
   await backToTask();
   if (await checksToggle.getAttribute('aria-expanded') === 'false') await checksToggle.click();
