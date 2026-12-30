@@ -636,8 +636,11 @@ export function createHistorySync(
           )
           .slice(0, 21);
         if (lifetime.aborted || cache !== historyCache) return false;
-        insertCachedHistory(rows);
+        // A cache commit trims the transcript against the old viewport. Insert
+        // the target afterwards so navigation can reveal it before it is evicted.
         await cache.write(rows, 0);
+        if (lifetime.aborted || cache !== historyCache) return false;
+        insertCachedHistory(rows);
         return refresh ? rows.some((row) => row.seq === seq && !!row.content.trim()) : found();
       } catch {
         return false;
