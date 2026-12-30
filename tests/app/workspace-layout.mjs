@@ -54,6 +54,8 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   app.api.connectionDefaults = async () => ({portalName:'fixture',workspace:'/fixture'});
   const fetchFixture = window.fetch.bind(window);
   window.fetch = (url, init) => {
+    if (String(url) === 'beings://desktop/llm/Willow/v1/models')
+      return Promise.resolve(Response.json({object:'list',data:[{id:'glm5.3flash'}]}));
     if (String(url) === 'beings://desktop/api/work/agents' && (!init?.method || init.method === 'GET'))
       return Promise.resolve(Response.json([
         {id:'internal',name:'内置 Subagent',available:true,updateMode:'off'},

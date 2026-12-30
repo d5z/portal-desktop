@@ -112,7 +112,8 @@ export class WorkNetwork {
       if (owner) return { endpoint, itemId: owner.id };
     };
   }
-  subagentModels?: () => Promise<WorkModelGroup[]>;
+  subagentModels?: (purpose: 'list' | 'validate') => Promise<WorkModelGroup[]>;
+  useGatewayDefault?: () => boolean;
   resolveChatSource?: (
     endpoint: string,
     sceneId: string,

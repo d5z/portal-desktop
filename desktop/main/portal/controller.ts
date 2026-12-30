@@ -167,7 +167,7 @@ export async function createPortalController(options: {
       else await background.unload(target.service!);
     },
   });
-  const startClientPortal = async (replacing = false, restart = false) => {
+  const startClientPortal = async (replacing = false, restart = false, preparedModel = false) => {
     const connection = store.connection;
     if (!connection) throw new Error(t('connectFirst'));
     if (connection.homeAccountId) {
@@ -206,7 +206,7 @@ export async function createPortalController(options: {
         (service.generatedConfig ||
           (path.dirname(path.dirname(configPath)) === background.runtimeDirectory &&
             path.basename(configPath) === 'portal.toml')));
-    if (ownsGeneratedConfig) {
+    if (ownsGeneratedConfig && !preparedModel) {
       try {
         subagentChanged = await syncSubagentModel(
           directory,
@@ -474,7 +474,14 @@ export async function createPortalController(options: {
           );
           await store.save({ ...store.settings, portalConfigPath: configPath });
         }
-        await startClientPortal(replacing, true);
+        // Do not replace the just-verified default if a second catalog lookup fails.
+        const preparedModel =
+          modelWritten &&
+          !input.subagentProfile &&
+          configBackup?.path === store.settings.portalConfigPath &&
+          connection.endpoint === store.connection?.endpoint &&
+          connection.token === store.connection.token;
+        await startClientPortal(replacing, true, preparedModel);
       });
       await publishCurrentPortal();
       if (!started) throw new Error(t('startupPaused'));

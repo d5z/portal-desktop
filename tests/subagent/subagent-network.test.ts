@@ -173,6 +173,11 @@ it('limits catalog reads to the active Loom connection and the gateway models pa
   expect(response.status).toBe(429);
   expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
   expect(await response.text()).toBe('raw rejection [redacted]');
+  expect(network.useGatewayDefault()).toBe(true);
+  upstream.mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'live' }] }));
+  const recovered = await network.handle(request());
+  expect(await recovered.json()).toEqual({ object: 'list', data: [{ id: 'live' }] });
+  expect(network.useGatewayDefault()).toBe(false);
 
   upstream.mockImplementationOnce(async () => {
     active.mockReturnValue({ ...connection, token: 'changed' });
@@ -181,16 +186,44 @@ it('limits catalog reads to the active Loom connection and the gateway models pa
   expect((await network.handle(request())).status).toBe(409);
 });
 
-it('retries a failed Work catalog read on reopen and shares successful reads for dispatch', async () => {
+it('times out a stalled settings catalog even with a renderer cancellation signal', async () => {
+  const { being, endpoint } = snapshot.settings;
+  const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  try {
+    const upstream: typeof fetch = (_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+    });
+    const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
+    const pending = network.handle(new Request('beings://desktop/llm/alice/v1/models', {
+      headers: { 'X-Portal-Being-Endpoint': endpoint },
+    }));
+    expect(timeout).toHaveBeenCalledWith(5000);
+    deadline.abort();
+    expect((await pending).status).toBe(502);
+    expect(network.useGatewayDefault()).toBe(true);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it.each(['failed', 'empty'])('retries the Work catalog when the last read was %s and shares usable IDs for dispatch', async (state) => {
   const { being, endpoint } = snapshot.settings;
   const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
   const upstream = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(state === 'empty' ? Response.json({ object: 'list', data: [] }) : new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'saved' }, { id: 'live' }] }));
-  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
-  expect(await network.workModelIds()).toEqual([]);
+  const active = vi.fn(() => connection);
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, active);
+  expect(network.useGatewayDefault()).toBe(false);
+  expect(await network.workModelIds()).toEqual(state === 'empty' ? [] : null);
+  expect(network.useGatewayDefault()).toBe(true);
+  active.mockReturnValueOnce({ ...connection, token: 'rotated' });
+  expect(network.useGatewayDefault()).toBe(false);
   const reads = await Promise.all([network.workModelIds(), network.workModelIds()]);
   expect(reads).toEqual([['saved', 'live'], ['saved', 'live']]);
+  expect(network.useGatewayDefault()).toBe(false);
   expect(await network.workModelIds()).toEqual(['saved', 'live']);
   expect(upstream).toHaveBeenCalledTimes(2);
 });

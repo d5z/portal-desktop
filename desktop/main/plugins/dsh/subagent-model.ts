@@ -52,7 +52,8 @@ export async function resolveSubagentModel(
     typeof model[key] === 'string' ? (model[key] as string).trim() : '';
   const provider = value('provider'),
     modelId = value('model');
-  if (!provider || !modelId) return unavailable({ key: 'subagentMissing' });
+  const gatewayDefault = sub?.model_source === 'loom' && model.model === '';
+  if (!provider || (!modelId && !gatewayDefault)) return unavailable({ key: 'subagentMissing' });
   const providers: Record<string, [string, string]> = {
     openai: ['https://api.openai.com/v1', 'OPENAI_API_KEY'],
     openrouter: ['https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'],

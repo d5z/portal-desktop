@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   defaultSelfHostedModelId,
   defaultThinkingLevels,
+  hasSubagentModel,
   requiresThinking,
   type DefaultThinking,
 } from '../../../shared/subagent/model';
@@ -64,11 +65,16 @@ export function ModelEditor({
       });
     return () => controller.abort();
   }, [active, current, endpoint, being]);
-  const loading = !!being && !!endpoint && catalog === undefined;
-  const models = catalog ?? (loading ? [] : [defaultSelfHostedModelId]);
-  const selfHostedModel =
-    draft.selfHostedModel ||
-    (models.includes(defaultSelfHostedModelId) ? defaultSelfHostedModelId : (models[0] ?? ''));
+  const loading = !!current && !!being && !!endpoint && catalog === undefined;
+  const models = catalog ?? [];
+  const savedGatewayDefault = current?.model === '' && hasSubagentModel(current);
+  const suggestedModel = models.includes(defaultSelfHostedModelId)
+    ? defaultSelfHostedModelId
+    : models[0];
+  const selfHostedModel = models.length
+    ? draft.selfHostedModel || (savedGatewayDefault ? '' : suggestedModel)
+    : '';
+  const description = models.length ? t('subagentModelHint') : undefined;
 
   const alwaysThinks = inherit && requiresThinking(selfHostedModel);
   const defaultThinking =
@@ -96,7 +102,7 @@ export function ModelEditor({
   }, [active]);
 
   const submit = () => {
-    if (inherit && !selfHostedModel) return;
+    if (inherit && loading) return;
     const patch = modelPatch({ ...draft, selfHostedModel, defaultThinking });
     if (target.action === 'current') patch.subagentConcurrency = Number(concurrency);
     else
@@ -122,12 +128,12 @@ export function ModelEditor({
           htmlFor="subagent-source"
           label={t('defaultSubagentModel')}
           descriptionId="subagent-source-help"
-          description={catalog === null ? t('selfHostedUnavailable') : t('subagentModelHint')}
+          description={description}
         >
           <select
             ref={source}
             id="subagent-source"
-            aria-describedby="subagent-source-help"
+            aria-describedby={description && 'subagent-source-help'}
             value={inherit ? 'hosted:' + selfHostedModel : (selectedProfile?.id ?? 'custom')}
             onChange={(event) => {
               const choice = event.target.value;
@@ -145,21 +151,23 @@ export function ModelEditor({
             }}
             disabled={busy}
           >
-            <optgroup label={t('selfHosted')}>
-              {!selfHostedModel && (
-                <option value="hosted:" disabled>
-                  {loading ? t('loadingModels') : t('selfHostedEmpty')}
-                </option>
-              )}
-              {selfHostedModel && !models.includes(selfHostedModel) && (
-                <option value={'hosted:' + selfHostedModel}>{selfHostedModel}</option>
-              )}
-              {models.map((model) => (
-                <option key={model} value={'hosted:' + model}>
-                  {model}
-                </option>
-              ))}
-            </optgroup>
+            {(!models.length || savedGatewayDefault) && (
+              <option value="hosted:" disabled={loading}>
+                {loading ? t('loadingModels') : t('gatewayDefaultModel')}
+              </option>
+            )}
+            {models.length > 0 && (
+              <optgroup label={t('selfHosted')}>
+                {selfHostedModel && !models.includes(selfHostedModel) && (
+                  <option value={'hosted:' + selfHostedModel}>{selfHostedModel}</option>
+                )}
+                {models.map((model) => (
+                  <option key={model} value={'hosted:' + model}>
+                    {model}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <optgroup label={t('customModels')}>
               {customProfiles.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -341,7 +349,7 @@ export function ModelEditor({
         <button type="button" disabled={busy} onClick={onCancel}>
           {commonText('cancel')}
         </button>
-        <button type="submit" disabled={busy || unchanged || (inherit && !selfHostedModel)}>
+        <button type="submit" disabled={busy || unchanged || (inherit && loading)}>
           {current
             ? busy
               ? t('verifyingAndApplying')

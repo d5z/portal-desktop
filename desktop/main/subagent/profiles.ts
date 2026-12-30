@@ -111,7 +111,7 @@ export function updateProfiles(
   const previous = selected ?? same;
   // A changed route is a new destination. Queued work must not silently follow it.
   const id = same?.id ?? randomUUID();
-  const next = {
+  const next: StoredProfile = {
     ...model,
     id,
     name: change?.name?.trim() || previous?.name || model.model,

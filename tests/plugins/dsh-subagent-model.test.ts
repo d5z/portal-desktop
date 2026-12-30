@@ -88,6 +88,39 @@ it.each([
     vi.resetModules();
   }
 });
+it('sends an explicit empty model only for the authorized Loom default', async () => {
+  const connection = parseConnection('https://example.org/alice/?token=fixture');
+  const settings = { endpoint: connection.endpoint, being: connection.being } as Settings;
+  const dir = await fixture();
+  const save = (source: string, model: string) => writeFile(path.join(dir, 'desktop-portal.toml'), stringify({ subagent: {
+    model_source: source, inherited_from: connection.endpoint,
+    model: { ...defaultSubagentModel(connection.being), model, api_key: connection.token },
+  } }));
+  const resolve = () => resolveSubagentModel(dir, settings, {}, connection);
+  await save('custom', '');
+  expect((await resolve()).services).toBeUndefined();
+  await save('loom', ' ');
+  expect((await resolve()).services).toBeUndefined();
+  await save('loom', '');
+  expect((await resolveSubagentModel(dir, settings, {})).services).toBeUndefined();
+  const { services, compatibility } = await resolve();
+  expect(compatibility.supported).toBe(true);
+  expect(compatibility.message).toContain('网关默认模型');
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: [DONE]\n\n'));
+  vi.stubGlobal('fetch', fetcher);
+  const ctx = new Context();
+  try {
+    await installModelServices(ctx, services!, dir, () => compatibility);
+    const llm = ctx.get('llm') as TownDshHostServices['llm'];
+    const selected = ctx.get('agentDefaultModel').currentSelection();
+    expect(selected.model).toBe('');
+    expect(llm.listModels(selected.provider)).toEqual([{ id: '', name: '网关默认模型' }]);
+    for await (const _ of llm.stream({ ...selected, messages: [] })) {}
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ model: '' });
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
 it.each(['anthropic-messages','openai-responses','google-generative-ai'])('explicitly rejects unsupported %s rather than calling the wrong API', async api => {
   const dir=await fixture({provider:'portal-custom',model:'test',api,base_url:'https://example.test/v1',api_key:'secret'});
   const result=await resolveSubagentModel(dir,{} as Settings,{});

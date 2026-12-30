@@ -80,7 +80,7 @@ export async function savePlan(
       throw new AgentError(t('chooseAnExecutor'), 400);
     step.modelSelection = workModelFields(step.modelSelection, step.executor);
     if (step.modelSelection) {
-      if (step.executor === 'internal') models ??= await subagentModels(ctx, endpoint);
+      if (step.executor === 'internal') models ??= await subagentModels(ctx, endpoint, 'validate');
       await requireWorkModel(ctx, endpoint, step.modelSelection, step.executor, agent, models);
     }
   }

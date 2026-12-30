@@ -12,10 +12,10 @@ import './desktop/renderer/app/styles.scss';
 const main={provider:'portal-custom',model:'local-model',base_url:'http://127.0.0.1:9900/v1',api:'openai-completions',thinking:'high'};
 const defaultModel={...main,model:'glm5.3flash',enabled:true,inherit_model:true,api_key_configured:true};
 let local=defaultModel;
-const snapshot={settings:{hasToken:true,workspace:'/tmp',portalName:'fixture'}};
+const snapshot={settings:{hasToken:true,workspace:'/tmp',portalName:'fixture',being:'one',endpoint:'https://being.test/one'}};
 window.saves=[];
 const app=Object.assign(new Store(), {
-  subagentSettingsOpen:true,snapshot,modelSettingsTarget:'subagent',
+  subagentSettingsOpen:true,hasToken:true,snapshot,modelSettingsTarget:'subagent',
   api:{
     beingModelConfig:async patch => patch ? {ok:true,config:{...main,...patch}} : {...main,presets:[]},
     subagentConfig:async()=>local,
@@ -31,6 +31,7 @@ window.app=app;
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (target, init = {}) => {
  const url = new URL(String(target), location.href);
+ if (url.href === 'beings://desktop/llm/one/v1/models') return Response.json({object:'list',data:[{id:defaultModel.model}]});
  if (url.protocol !== 'beings:' || url.hostname !== 'chat') return originalFetch(target, init);
  const kind = url.pathname.split('/').pop();
  if (kind === 'config') {

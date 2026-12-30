@@ -48,6 +48,7 @@ export const messages = {
     en: 'No subagent API key configured. Plugins cannot reuse OAuth sign-in.',
     zh: 'subagent 未配置 API 密钥；插件暂不支持复用 OAuth 登录。',
   },
+  gatewayDefault: { en: 'Gateway default model', zh: '网关默认模型' },
   subagentModel: {
     en: 'Using the subagent’s current model, {modelId}. Plugins will call its API for generation. Image support depends on the model. Tool calls and voice transcription are unavailable.',
     zh: '使用 subagent 当前模型 {modelId}。插件生成会调用该模型 API；图片能力取决于模型本身，工具调用和语音转写尚未适配。',
