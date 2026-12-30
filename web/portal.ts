@@ -76,6 +76,7 @@ export class PortalError extends Error {
     super('Portal ' + status);
   }
 }
+export class ProgressUnavailable extends Error {}
 export type PortalRequestOptions = { key?: string; promptOnReauth?: boolean };
 
 export async function portalResponse(
@@ -162,6 +163,7 @@ export async function login(portal: Portal, signal: AbortSignal) {
   signal.throwIfAborted();
   location.assign(url.href);
 }
+
 export async function inspectPortal(
   portal: Portal,
   signal: AbortSignal,
@@ -178,9 +180,17 @@ export async function inspectPortal(
   )
     throw Error('Invalid session');
   if (previous && previous.user !== user) throw new PortalError(409, 'session_user_changed');
+  // Keep the existing sync behavior once the Being is linked.
+  const linked = previous?.access.stage === 'ready' || previous?.access.stage === 'letter';
   const request = (path: string, body?: object) => {
     if (accountMethods[path] !== (body ? 'POST' : 'GET')) throw Error('Unsupported Home route');
-    return portalRequest(portal, path, signal, user, body);
+    const response = portalRequest(portal, path, signal, user, body);
+    if (linked || path !== '/v1/me/onboarding') return response;
+    return response.catch((cause) => {
+      if (signal.aborted || (cause instanceof PortalError && [401, 403, 409].includes(cause.status)))
+        throw cause;
+      throw new ProgressUnavailable('Onboarding progress unavailable', { cause });
+    });
   };
   const me = await request('/v1/me');
   if (previous?.access.stage === 'ready' && me?.being?.being_id !== previous.access.being)

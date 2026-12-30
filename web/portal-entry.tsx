@@ -12,6 +12,7 @@ import {
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import {
   PortalError,
+  ProgressUnavailable,
   inspectPortal,
   login,
   portalConnection,
@@ -54,6 +55,7 @@ export function PortalEntry({
   const syncNotice = useSyncNotice(syncFailure);
   const [session, setSession] = useState<Session>();
   const errors = {
+    progress: t('progressUnavailable'),
     unavailable: t('sessionUnavailable'),
     disabled: t('loginDisabled'),
     cancelled: t('loginCancelled'),
@@ -99,7 +101,7 @@ export function PortalEntry({
       setError(undefined);
     } catch (err) {
       if (!ctrl.signal.aborted) {
-        setError(connectionError(err));
+        setError(err instanceof ProgressUnavailable ? 'progress' : connectionError(err));
         const transient =
           err instanceof TypeError ||
           (err instanceof DOMException && err.name === 'TimeoutError') ||
@@ -154,11 +156,15 @@ export function PortalEntry({
     };
   }, [portal]);
   const waiting = session?.access.stage === 'waiting';
+  const progressUnavailable = errorKey === 'progress';
+  const retryProgress = () => {
+    if (!flight.current) return refresh();
+  };
   useHomeRefresh({
-    enabled: !busy,
-    waiting,
+    enabled: !busy && !(progressUnavailable && checking),
+    waiting: waiting || progressUnavailable,
     retry: !!session && errorKey === 'unavailable',
-    refresh,
+    refresh: progressUnavailable ? retryProgress : refresh,
   });
   const [notice, setNotice] = useState('');
   const sessionError = syncFailure ? '' : error;
@@ -225,6 +231,14 @@ export function PortalEntry({
         : null,
     [portal, user, access],
   );
+  if (progressUnavailable)
+    return (
+      <StartupScreen message={error} loading={checking}>
+        <button className="primary" disabled={checking} onClick={retryProgress}>
+          {t('retryProgress')}
+        </button>
+      </StartupScreen>
+    );
   if (session && access)
     return (
       <>

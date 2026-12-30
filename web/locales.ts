@@ -57,6 +57,11 @@ export const messages = {
     en: 'Cloud apps are temporarily unavailable.',
     zh: '云端应用暂时无法加载',
   },
+  progressUnavailable: {
+    zh: '暂时查不到开通进度，稍后会自动重试。',
+    en: 'We can’t check your setup progress right now. We’ll retry shortly.',
+  },
+  retryProgress: { zh: '重新查询进度', en: 'Check progress again' },
   sessionUnavailable: {
     en: 'Session unavailable. Please retry.',
     zh: '暂时无法确认登录状态，请稍后重试。',
