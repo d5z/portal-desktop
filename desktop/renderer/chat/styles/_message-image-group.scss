@@ -134,10 +134,13 @@
     .content:has(> .markdown-image-only):has(> :not(.markdown-image-only, .markdown-image-group)) {
     --chat-mixed-photo-inset: 12px;
 
-    max-inline-size: min(
-      100%,
-      calc(var(--chat-attachment-width) + 2 * var(--chat-mixed-photo-inset))
-    );
+    // Being replies share the transcript width, even inside a push card.
+    &:not(.message.being *) {
+      max-inline-size: min(
+        100%,
+        calc(var(--chat-attachment-width) + 2 * var(--chat-mixed-photo-inset))
+      );
+    }
 
     &:has(> .markdown-image-only:last-child) {
       padding-block-end: var(--chat-mixed-photo-inset);
