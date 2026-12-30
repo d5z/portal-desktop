@@ -143,6 +143,7 @@ export interface DesktopRequests {
   'beings:portal-force-start': Desktop['forceStartPortal'];
   'beings:connection-defaults': Desktop['connectionDefaults'];
   'beings:portal-stop': Desktop['stopPortal'];
+  'beings:computer-host-access': Desktop['computerHostAccess'];
   'beings:computer-permission-status': Desktop['computerPermissionStatus'];
   'beings:computer-permission-request': Desktop['requestComputerPermission'];
   'beings:computer-preview-control': Desktop['controlComputerPreview'];

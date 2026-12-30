@@ -351,6 +351,7 @@ const api: DesktopAPI = {
   forceStartPortal: () => invoke('beings:portal-force-start'),
   connectionDefaults: (input) => invoke('beings:connection-defaults', input),
   stopPortal: () => invoke('beings:portal-stop'),
+  computerHostAccess: () => invoke('beings:computer-host-access'),
   computerPermissionStatus: () => invoke('beings:computer-permission-status'),
   onComputerPreview: subscribe('beings:computer-preview'),
   controlComputerPreview: (id, action) => invoke('beings:computer-preview-control', id, action),

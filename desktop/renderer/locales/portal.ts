@@ -50,8 +50,8 @@ export const messages = {
   macComputerPermissions: { en: 'Computer Use Permissions', zh: '本机操作授权' },
   macComputerPermissionStatus: { en: 'macOS permissions for Being', zh: 'Being 的 macOS 权限' },
   macComputerPermissionsHelp: {
-    en: 'In System Settings → Privacy & Security, enable Being under Accessibility or Screen & System Audio Recording as needed. If Being is missing, click + and add the copy of Being.app you are running. Reopen Being if prompted, then check again.',
-    zh: '在「系统设置 → 隐私与安全性」的「辅助功能」或「屏幕与系统音频录制」中按需启用 Being。若列表里没有 Being，点「+」添加当前运行的 Being.app。如系统要求，请重新打开 Being。完成后回到这里重新检查。',
+    en: 'In System Settings → Privacy & Security, enable Being under Accessibility or Screen & System Audio Recording as needed. If Being is missing, click + and add the copy of Being.app you are running. This page updates automatically when permissions change. Reopen Being if prompted.',
+    zh: '在「系统设置 → 隐私与安全性」的「辅助功能」或「屏幕与系统音频录制」中按需启用 Being。若列表里没有 Being，点「+」添加当前运行的 Being.app。授权状态变化后，本页会自动更新。如系统要求，请重新打开 Being。',
   },
   checkComputerPermissions: { en: 'Check permissions', zh: '检查授权' },
   checkComputerPermissionsAgain: { en: 'Check again', zh: '重新检查' },
