@@ -86,6 +86,17 @@ try {
   await page.locator('.run-activity > summary').last().click();
   await page.waitForFunction(()=>document.querySelectorAll('.run-entry').length>=30);
   assert.ok(await page.locator('.run-entry').count()>=30);
+  // The tool list scrolls independently, then passes wheel input to the transcript at either edge.
+  const toolList=page.locator('.run-list').last();
+  for(const delta of [-120,120]){
+    await toolList.evaluate((list,dy)=>{list.scrollTop=dy>0?list.scrollHeight:0;},delta);
+    await toolList.hover();
+    const top=(await toolList.boundingBox()).y;
+    await page.mouse.wheel(0,delta);
+    // Virtualized history can change scrollTop without moving the visible transcript.
+    await page.waitForFunction(({list,top,delta})=>(top-list.getBoundingClientRect().top)*delta>0,
+      {list:await toolList.elementHandle(),top,delta},{timeout:3000});
+  }
   await page.locator('.run-activity > summary').last().click();
   await page.locator('.run-entry').first().waitFor({state:'detached'});
   assert.equal(await page.locator('.run-entry').count(),0);

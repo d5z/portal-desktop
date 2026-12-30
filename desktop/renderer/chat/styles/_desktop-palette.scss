@@ -606,6 +606,19 @@
     }
   }
 
+  // Keep the action rail beside the thumbnail or its visible status caption.
+  .message.being
+    .message-bubble-body:has(
+      > .image-generation-answer > .image-generation-message[data-count='1']:only-child
+    ):not(:has(.generated-image-group)) {
+    width: fit-content;
+    max-width: min(var(--chat-attachment-width), 100%);
+
+    .image-generation-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   // Reserve the single result's download or error button while it is pending.
   .message-bubble-row:has(.image-generation-message[data-count='1']:only-child):not(
       :has(.generated-image-group)

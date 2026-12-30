@@ -252,6 +252,30 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('.image-generation-answer').screenshot({path:`test-results/image-generations/square-thumbnails-${width}.png`});
   }
+  // A single job has no gallery rail. Actions follow the caption until the photo replaces it.
+  history[0].content=JSON.stringify({...receipt,jobs:receipt.jobs.slice(0,1)});
+  completed.delete('1');
+  await page.close();
+  page=await browser.newPage();
+  page.setDefaultTimeout(12000);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(streamURL);
+  for(const pending of [true,false]){
+    if(!pending) completed.add('1');
+    const tile=page.locator(pending?'.image-generation-placeholder':'.image-generation-photo img');
+    await tile.waitFor();
+    for(const width of [1100,375]){
+      await page.setViewportSize({width,height:800});
+      await tile.hover();
+      const gap=await tile.evaluate(node=>{
+        const row=node.closest('.message-bubble-row');
+        const end=Math.max(...[node,...row.querySelectorAll('.image-generation-caption-row > *')]
+          .map(el=>el.getBoundingClientRect().right));
+        return row.querySelector('.message-action-space').getBoundingClientRect().left-end;
+      });
+      assert.ok(gap>=0 && gap<=12,'single image actions follow visible content: '+gap);
+    }
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS: original bubble retained, 3 jobs complete independently, image retry, batch keyboard navigation, live gallery updates, history recovery, GET only, narrow layout.');
 }finally{streamResponse?.end();await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
