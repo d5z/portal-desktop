@@ -26,7 +26,11 @@ import {
   type HomeConnectorPreview,
   type HomeConnectorEnableState,
 } from '../desktop/shared/home/api';
-import type { ChatConnectorAction } from '../desktop/shared/chat/connectors';
+import type {
+  ChatConnectorAction,
+  ChatConnectorCardState,
+  ChatConnectorOperation,
+} from '../desktop/shared/chat/connectors';
 import {
   localPersonalPath,
   personalPath,
@@ -37,7 +41,17 @@ import { appIdentity, appRequest, currentConnection } from './home';
 import { t } from './locales';
 
 type Props = ComponentProps<typeof ConnectorCard>;
-type Session = { client: BrowserConnectorClient; bridge: Props['bridge']; active: () => boolean };
+type Session = {
+  client: BrowserConnectorClient;
+  bridge: Omit<Props['bridge'], 'connectorCard'> & {
+    connectorCard(
+      action: ChatConnectorAction,
+      operation: ChatConnectorOperation,
+      wasReady: boolean,
+    ): Promise<ChatConnectorCardState | null | undefined>;
+  };
+  active: () => boolean;
+};
 const SessionContext = createContext<Session | null>(null);
 
 function createSession(
@@ -221,8 +235,18 @@ function createSession(
       enableConnectorBatch(items) {
         return enableChatConnectorBatch(client, items, active).catch(() => undefined);
       },
-      async connectorCard(action, operation) {
-        if (operation === 'read') return runChatConnectorAction(client, action, operation, active);
+      async connectorCard(action, operation, wasReady) {
+        const read = async (): Promise<ChatConnectorCardState | null> => {
+          const card = await runChatConnectorAction(client, action, 'read', active);
+          // After uninstall there is no installation left for installedStatus to inspect.
+          if (wasReady && action.kind === 'connect' && card?.status === 'available')
+            return {
+              ...card,
+              reconnect: reconnectAttempts.has(action.releaseId) ? 'failed' : 'required',
+            };
+          return card;
+        };
+        if (operation === 'read') return read();
         if (
           !active() ||
           (action.kind !== 'connect' && action.kind !== 'reauthorize') ||
@@ -232,7 +256,7 @@ function createSession(
         // Create the window before awaiting Home so Safari keeps the user gesture.
         const tab = window.open('about:blank', '_blank');
         if (!tab) {
-          const card = await runChatConnectorAction(client, action, 'read', active);
+          const card = await read();
           return card?.reconnect && card.status === 'available'
             ? { ...card, reconnect: 'failed' }
             : undefined;
@@ -247,7 +271,7 @@ function createSession(
           message.textContent = t('openingAuthorization');
           message.style.cssText = 'margin: 20vh 1rem; text-align: center; font: 16px system-ui';
           popup.body.append(message);
-          const card = await runChatConnectorAction(client, action, 'read', active);
+          const card = await read();
           if (!active() || card?.status !== 'available') {
             tab.close();
             return card;
@@ -321,7 +345,7 @@ function createSession(
           if (!destination) {
             tab.close();
             if (next.status === 'ready' && action.kind === 'connect')
-              return await runChatConnectorAction(client, action, 'read', active);
+              return await read();
             return { ...card, status: next.status === 'ready' ? 'ready' : 'connecting' };
           }
           // A separate window may close without a visibilitychange in the original tab.
@@ -399,6 +423,8 @@ export function WebConnectorCard(props: Props) {
   const session = useContext(SessionContext);
   const connection = useContext(WebConnectionContext);
   const action = props.entries[0]?.action;
+  const wasReady = action?.kind === 'connect' && props.entries[0].savedRecord?.status === 'ready';
+  const host = props.bridge;
   const bridge = useMemo<Props['bridge'] | null>(
     () => {
       if (!session) return null;
@@ -408,18 +434,20 @@ export function WebConnectorCard(props: Props) {
         subscribeConnectorCards(listener) {
           const stop = session.bridge.subscribeConnectorCards(listener);
           if (action?.kind !== 'connect') return stop;
+          const stopHost = host.subscribeConnectorCards(listener);
           // A grant can be revoked while the chat stays in the foreground.
           const timer = window.setInterval(() => {
             if (connected && session.active() && document.visibilityState === 'visible') listener();
           }, 60_000);
           return () => {
             clearInterval(timer);
+            stopHost();
             stop();
           };
         },
         async connectorCard(item, operation) {
           try {
-            const card = await session.bridge.connectorCard(item, operation);
+            const card = await session.bridge.connectorCard(item, operation, wasReady);
             connected = item.kind === 'connect' && card?.status === 'ready';
             return card;
           } catch {
@@ -428,9 +456,19 @@ export function WebConnectorCard(props: Props) {
         },
       };
     },
-    [session, action?.kind],
+    [session, action?.kind, host, wasReady],
   );
-  if (session?.active() && bridge) return <ConnectorCard {...props} bridge={bridge} />;
+  if (session?.active() && bridge)
+    return (
+      <ConnectorCard
+        {...props}
+        bridge={bridge}
+        onRecord={(seq, record) => {
+          // Keep the historical success across reloads. Current availability is read from Home.
+          if (!wasReady || record.status === 'cancelled') props.onRecord(seq, record);
+        }}
+      />
+    );
   if (!action) return <ConnectorCard {...props} />;
   if (connection?.portalAccount) return null;
   return (

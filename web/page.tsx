@@ -264,6 +264,12 @@ function Workspace({
       location.origin,
     );
   };
+  // Closing settings in the same tab does not fire visibilitychange in the chat frame.
+  const settingsWereOpen = useRef(false);
+  useEffect(() => {
+    if (settingsWereOpen.current && !settingsOpen) post({ type: 'beings:chat-connector-refresh' });
+    settingsWereOpen.current = settingsOpen;
+  }, [settingsOpen]);
   const refreshChat = () => {
     if (!frame.current || refreshRef.current) return;
     const id = crypto.randomUUID();

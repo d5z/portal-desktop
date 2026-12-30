@@ -90,7 +90,7 @@ const bundle = await build({
       window.preview = async () => new TextDecoder().decode((await readFile(connection,'example.txt',new AbortController().signal)).bytes);
       createRoot(document.getElementById('root')).render(
         <WebConnectorSession connection={connection}>
-          <WebConnectorCard entries={entries} onCancel={()=>{}} onRecord={()=>{}} />
+          <WebConnectorCard bridge={{subscribeConnectorCards:()=>()=>{}}} entries={entries} onCancel={()=>{}} onRecord={()=>{}} />
         </WebConnectorSession>);
     `,
   },
