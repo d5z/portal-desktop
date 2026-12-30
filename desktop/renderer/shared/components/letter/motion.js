@@ -1,5 +1,4 @@
 import { localeRuntime, subscribeLocale } from '../../../../shared/i18n';
-import { t as commonText } from '../../locales/common';
 import { t as letterText } from '../../locales/home-access';
 import chineseLetter from './Being-Letter-15.zh.txt?raw';
 import { createSeal } from './seal';
@@ -31,13 +30,8 @@ export function mountEnvelope(root, actions) {
   let english = actions.english,
     disposed = false,
     saving = false;
-  const tools = ['refresh', 'manage', 'logout'];
-  for (const id of tools) $(id).onclick = actions[id];
   web.tabIndex = -1;
   function updateLabels() {
-    $('refresh').textContent = commonText('refresh');
-    $('manage').textContent = letterText('account');
-    $('logout').textContent = letterText('signOut');
     later.textContent = letterText(actions.reread ? 'backToChat' : 'readLater');
     skip.textContent = letterText('skipAnimation');
     web.setAttribute('aria-label', letterText('welcome'));
@@ -210,7 +204,6 @@ export function mountEnvelope(root, actions) {
     const sealed = next === 'sealed',
       reading = next === 'reading',
       moving = next === 'moving';
-    for (const id of tools) $(id).hidden = !sealed || !!actions.close;
     later.hidden = !sealed || !actions.close;
     pull.hidden = !sealed;
     close.hidden = sealed;

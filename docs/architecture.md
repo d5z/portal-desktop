@@ -899,7 +899,7 @@ Desktop, Web and the DSH compatibility layer use the same [locale runtime](../de
 
 ### 首次来信
 
-Web 与桌面端通过 `optionalLetterEnabled` 暂时隐藏可选来信和历史信封。开通后仍检查 `/v1/me/first-use`，强制阅读且尚未已读时需由用户确认，避免发送被 `403 initial_letter_required` 拒绝。
+Web 与桌面端暂时通过 `initialLetterEnabled` 关闭以下流程。开通完成后直接进入聊天，不请求首次来信状态、不显示历史信封，也不提交已读回执。
 
 Desktop 和 Web 共用 [首次使用判定](../desktop/shared/home/onboarding.ts) 和 [信封组件](../desktop/renderer/shared/components/letter/envelope.tsx)。Home 的 `GET /v1/me/first-use` 返回 `read_at` 为空时自动展示来信。`requires_read` 决定是否必须读完，存量账号可选择稍后再读。两端按账号、Being 和版本隔离实例，重读使用同一组件。选择「稍后再读」或首次确认已读后，按 Home 环境、账号、Being 和来信版本在本地保存首次入列时间。主对话在分页前合并一条独立信封记录，已读状态取自 Home，重读或再次推迟不改变位置。记录不占用服务端消息编号，不发送给模型。推迟时间不跨设备同步。
 

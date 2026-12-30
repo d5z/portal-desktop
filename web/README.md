@@ -56,7 +56,7 @@ CN 和显式关闭 Town 的站点不初始化 Town，隐藏侧栏「更多功能
 
 Web 和桌面端的登录页、设置菜单与 Being 资料页共用官网的[用户协议](https://www.meetbeing.cn/terms)和[隐私政策](https://www.meetbeing.cn/privacy)。Web 在新标签页打开，桌面端使用内置浏览器。
 
-Portal 登录、回调和会话恢复见[登录与部署](being-home-login.md)。开通完成后两端读取 `/v1/me/first-use`。仅在 Home 要求阅读且尚未已读时显示来信，用户确认后再进入聊天。可选来信和历史信封仍隐藏。
+Portal 登录、回调和会话恢复见[登录与部署](being-home-login.md)。页面验证资格和开通进度后直接进入聊天。Web 和桌面端暂时隐藏首次来信与历史信封，不改变已读状态。
 
 独立 Portal 登录后，在「设置 → Town」点击自动配对，Web 会通过当前会话向 Being 请求配对码，并向 Town 确认。配对凭据按站点、账号和 Being 分开保存，首次切换到此方式需要重新配对。
 

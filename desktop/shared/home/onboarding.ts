@@ -1,7 +1,7 @@
 import { HOME_DEV } from './api';
 import { feedbackMethod } from './feedback';
 
-export const optionalLetterEnabled = false;
+export const initialLetterEnabled = false;
 
 export const homeChatMethods: Record<string, string> = {
   '/api/status': 'GET',
@@ -81,7 +81,11 @@ export async function accountAccess(
   const id = required(being.being_id);
   if (!['linked', 'ready'].includes(status) || progress.being_id !== id)
     throw Error('Being changed');
-  // Home rejects chat sends until a required letter has been acknowledged.
+  const identity = {
+    being: id,
+    name: typeof being.display_name === 'string' ? being.display_name : id,
+  };
+  if (!initialLetterEnabled) return { stage: 'ready', ...identity, version: '', readAt: null };
   const first = record(await request('/v1/me/first-use'));
   if (
     first.being_id !== id ||
@@ -92,8 +96,7 @@ export async function accountAccess(
   return {
     stage: first.requires_read && !first.read_at ? 'letter' : 'ready',
     readAt: first.read_at == null ? null : Date.parse(first.read_at),
-    being: id,
-    name: typeof being.display_name === 'string' ? being.display_name : id,
+    ...identity,
     version: required(first.version),
   };
 }
