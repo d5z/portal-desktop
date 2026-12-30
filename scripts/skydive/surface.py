@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Slot
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QTextBlockFormat, QTextCursor
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
 from being_cu.diagnostics import KEEP_TASKS
@@ -579,6 +579,12 @@ class TownOverlay(Overlay):
     def _settings_closed(self):
         self._configuring = False
         self.input_focus_changed.emit(False)
+
+    @Slot()
+    def finish_session(self):
+        # End the AppKit modal session on the GUI thread before Qt tears down its event loop.
+        self.settings_window.hide()
+        QApplication.exit(0)
 
     @Slot(object)
     def apply_theme(self, theme):
