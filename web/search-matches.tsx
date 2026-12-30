@@ -31,6 +31,7 @@ export function SearchMatches({
     return (
       <button
         key={id}
+        data-search-hit={id + '/' + sceneId}
         aria-current={current?.sceneId === sceneId && current.seq === seq ? true : undefined}
         onClick={() => onSelect(sceneId, seq)}
       >
