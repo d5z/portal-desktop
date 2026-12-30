@@ -1,4 +1,5 @@
 @use '../../home/components/computer-screen';
+@use '../../home/components/computer-pane';
 
 #chat-search-input::-webkit-search-cancel-button {
   display: none;
@@ -63,48 +64,6 @@
   font-size: var(--font-sm);
   line-height: var(--lh-relaxed);
   text-align: center;
-}
-
-.being-privacy-content .privacy-body {
-  --text-muted: var(--muted);
-
-  padding: 14px;
-  font-size: var(--font-xs);
-  line-height: 1.75;
-  color: var(--secondary);
-  overflow-wrap: anywhere;
-}
-
-.being-privacy-content .privacy-body h3 {
-  font-size: var(--font-sm);
-  color: var(--text);
-  margin: 20px 0 8px;
-}
-
-.being-privacy-content .privacy-body p {
-  margin: 8px 0;
-}
-
-.being-privacy-content .privacy-body ul {
-  padding-left: 18px;
-  margin: 8px 0;
-}
-
-.being-privacy-content .phase {
-  padding: 12px;
-  background: var(--surface);
-  border-radius: var(--radius-md);
-  margin: 14px 0;
-}
-
-.being-privacy-content .phase-title {
-  font-weight: 550;
-  color: var(--text);
-}
-
-.being-privacy-content .principles {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
 }
 
 @media (max-height: 650px) {
@@ -294,11 +253,6 @@
   scrollbar-gutter: stable;
   padding: 0 12px 20px;
   scrollbar-width: thin;
-}
-
-.being-privacy-content .privacy-body {
-  padding: 12px;
-  font-size: var(--font-sm);
 }
 
 .being-computer-confirm > div {
@@ -494,21 +448,7 @@
   .being-computer-viewport {
     // Native WebContentsView sits above DOM hit targets. Reserve a real gutter
     // so the full resize handle remains reachable at every screen height.
-    width: calc(100% - 24px);
-    margin-inline: 12px;
-    flex: 1;
-    min-height: 0;
-    max-height: none;
-    aspect-ratio: auto;
-    overflow: hidden;
-    position: relative;
-
-    img {
-      position: absolute;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
+    @include computer-pane.computer-viewport;
   }
 
   .being-computer-confirm,
@@ -519,19 +459,7 @@
 }
 
 .cloud-browser-heading {
-  min-height: 64px;
-  justify-content: center;
-  padding: 12px 20px;
-
-  h2 {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    margin: 0;
-    font-size: var(--font-body);
-    font-weight: 550;
-  }
+  @include computer-pane.computer-heading;
 }
 
 /* Preserve the profile's width, tab and scroll position behind the separate viewer. */

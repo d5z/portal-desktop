@@ -8,7 +8,5 @@ export interface EnvelopeActions {
   complete: () => void;
   refresh: () => void;
   close?: () => void;
-  manage: () => void;
-  logout: () => void;
 }
 export function mountEnvelope(root: ShadowRoot, actions: EnvelopeActions): () => void;

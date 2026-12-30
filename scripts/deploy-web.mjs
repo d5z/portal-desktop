@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -149,17 +150,55 @@ function buildArchive(plan) {
   });
 }
 
-function publishSite({ environment, url, site, target, password, sshEnv }, archive) {
+async function publishSite({ environment, url, site, target, password, sshEnv }, archive) {
   const ssh = ['-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15'];
   if (!gitlab && process.env.WEB_SSH_SOCKET) ssh.push('-S', process.env.WEB_SSH_SOCKET);
   else if (password) {
     if (gitlab) sshEnv.WEB_DEPLOY_ENV_FILE = process.env.WEB_DEPLOY_ENV_FILE;
     ssh.push('-o', 'PreferredAuthentications=publickey,password', '-o', 'NumberOfPasswordPrompts=1');
-    sshEnv.SSH_ASKPASS = fileURLToPath(new URL('./web-ssh-askpass.mjs', import.meta.url));
+    sshEnv.SSH_ASKPASS = fileURLToPath(new URL('./web-ssh-askpass.mjs', import.meta.url)).replaceAll('\\', '/');
     sshEnv.SSH_ASKPASS_REQUIRE = 'force';
     sshEnv.WEB_SSH_PROFILE = environment;
     sshEnv.WEB_SSH_TARGET = target;
   } else if (gitlab) ssh.push('-o', 'BatchMode=yes');
+  const sshBin = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git/usr/bin/ssh.exe') : 'ssh';
+  if (environment === 'cn') {
+    // Shanghai serves a directory directly. Loopback gets the maintenance page.
+    ssh.push('-p', '22222', target);
+    const run = (command, input) => execFileSync(sshBin, [...ssh, command], {
+      env: sshEnv, input, stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const files = ['', 'conversation.html', 'web-config.json', 'manifest.webmanifest', 'favicon.ico'];
+    const download = async path => {
+      const response = await fetch(new URL(path, site), {
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw Error(`CN ${path} HTTP ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    };
+    const hash = data => createHash('sha256').update(data).digest('hex');
+    const previous = hash(await download(''));
+    const script = readFileSync('scripts/publish-web-cn.sh', 'utf8').replaceAll('\r', '');
+    const sudo = password ? 'sudo -k -S -p ""' : 'sudo -n';
+    const execute = (args, data) => run(`${sudo} sh -c '${script.replaceAll("'", "'\\''")}' sh ${args}`,
+      password ? Buffer.concat([Buffer.from(password + '\n'), data]) : data);
+    const backup = execute(previous, archive).toString().trim();
+    if (!/^web\.[a-zA-Z0-9]+$/.test(backup)) throw Error('Unexpected CN backup name');
+    console.log('CN previous release:', backup);
+    const index = readFileSync('out/web-static-cn/index.html');
+    try {
+      for (const path of files) {
+        if (!(await download(path)).equals(readFileSync('out/web-static-cn/' + (path || 'index.html'))))
+          throw Error('CN published file mismatch: ' + (path || 'index.html'));
+      }
+    } catch (error) {
+      execute(hash(index) + ' ' + backup, Buffer.alloc(0));
+      console.error('CN release reverted');
+      throw error;
+    }
+    console.log('Published', site);
+    return;
+  }
   const publish = `set -eu
 cd /srv/being-web
 umask 022
@@ -188,7 +227,7 @@ for file in $required; do
   exit 1
 done
 echo "Published $dest (previous: $old) at ${site}"`;
-  execFileSync('ssh', [...ssh, target, publish], {
+  execFileSync(sshBin, [...ssh, target, publish], {
     env: sshEnv,
     input: archive,
     stdio: ['pipe', 'inherit', 'inherit'],
@@ -220,7 +259,7 @@ if (checkOnly) {
   const archives = plans.map(buildArchive);
   for (const [index, plan] of plans.entries()) {
     console.log(`[${plan.expected}] 开始发布`);
-    publishSite(plan, archives[index]);
+    await publishSite(plan, archives[index]);
     if (all) await checkSite(plan);
   }
 }

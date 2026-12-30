@@ -224,7 +224,7 @@ try {
   assert.equal(stream.isClosed(), false);
   assert.equal(created, 1);
   assert.equal(revoked, 0);
-  await panel.locator('button[title]').last().click();
+  await panel.locator('header div button[title]').click();
   assert.equal(await direct.title(), 'opened');
   const revoke = direct.waitForResponse(
     (r) => r.url().endsWith('/revoke') && r.request().method() === 'POST',
@@ -252,10 +252,10 @@ try {
     const bounds = await full.boundingBox();
     assert.ok(Math.abs(bounds.width - viewport.width) < 3, JSON.stringify(bounds));
     assert.ok(Math.abs(bounds.height - viewport.height) < 3, JSON.stringify(bounds));
-    assert.equal(await full.locator('header button:visible').count(), 1);
+    assert.equal(await full.locator('header button:visible').count(), 2);
     assert.ok(await full.locator('canvas').isVisible());
   }
-  await full.locator('header button:visible').tap();
+  await full.locator('header button.close').tap();
   assert.equal(await phone.locator(':modal').count(), 1);
   assert.equal(await full.count(), 0);
   assert.equal(created, 2);

@@ -28,8 +28,6 @@ export default function Envelope(actions: EnvelopeActions) {
       confirm: () => latest.current.confirm(),
       complete: () => latest.current.complete(),
       refresh: () => latest.current.refresh(),
-      manage: () => latest.current.manage(),
-      logout: () => latest.current.logout(),
       close: latest.current.close ? () => latest.current.close?.() : undefined,
     });
     return () => {

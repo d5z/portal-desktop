@@ -659,13 +659,15 @@ function Workspace({
       Array.isArray(data.entries) &&
       data.entries.length <= 2000 &&
       data.entries.every(
-        (entry: { id?: unknown; text?: unknown; sceneId?: unknown }) =>
+        (entry: { id?: unknown; text?: unknown; sceneId?: unknown; role?: unknown; at?: unknown }) =>
           typeof entry?.id === 'string' &&
           /^history-\d+$/.test(entry.id) &&
           typeof entry.sceneId === 'string' &&
           entry.sceneId.length <= 256 &&
           typeof entry.text === 'string' &&
-          entry.text.length <= 1100,
+          entry.text.length <= 1100 &&
+          (entry.role === undefined || typeof entry.role === 'string') &&
+          (entry.at === undefined || typeof entry.at === 'string'),
       )
     )
       historySearch.receive({
@@ -743,9 +745,9 @@ function Workspace({
     setSettingsTab(tab);
     navigate('settings');
   };
-  const about = (action: 'being' | 'privacy') => {
+  const about = () => {
     navigate('chat');
-    post({ type: 'beings:chat-action', action });
+    post({ type: 'beings:chat-action', action: 'being' });
   };
   const view = searchView(search, searchResult);
   const { entries } = view;
@@ -1014,10 +1016,6 @@ function Workspace({
           }
           openApps={() => openSettings('apps')}
           openModels={() => openSettings('models')}
-          openPrivacy={() => {
-            if (!wide) closeHome();
-            post({ type: 'beings:chat-action', action: 'privacy' });
-          }}
         />
       )}
       {settingsOpen && (
@@ -1061,74 +1059,96 @@ function Workspace({
       <Dialog
         open={searchOpen}
         onClose={historySearch.close}
-        aria-labelledby="web-search-title"
+        aria-label={t('searchChats')}
         id="web-search"
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+          const input = event.currentTarget.querySelector('input');
+          const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.chat-search-result')];
+          const index = buttons.findIndex((button) => button === event.target);
+          if (event.target !== input && index < 0) return;
+          if (event.key === 'Enter' && index >= 0) return;
+          event.preventDefault();
+          if (event.key === 'Enter') buttons[0]?.click();
+          else if (event.key === 'ArrowDown') buttons[Math.min(index + 1, buttons.length - 1)]?.focus();
+          else if (index <= 0) input?.focus();
+          else buttons[index - 1]?.focus();
+        }}
       >
-        <div className="dialog-heading">
-          <h2 id="web-search-title">{t('searchChats')}</h2>
-          <button className="close" aria-label={t('closeSearch')} onClick={historySearch.close} />
-        </div>
-        <div className="dialog-body" ref={historySearch.body}>
+        <div className="chat-search-field">
+          <Glyph name="search-wide" className="search-symbol" />
           <input
-            aria-label={t('searchMessages')}
+            id="chat-search-input"
+            type="search"
+            autoComplete="off"
+            aria-label={appText('searchHistoryLabel')}
             maxLength={500}
             autoFocus
-            placeholder={t('searchChatHistory')}
+            placeholder={appText('searchChatHistory')}
             value={search}
             onChange={(event) => historySearch.changeQuery(event.target.value)}
           />
-          <p className="field-help">{t('searchResultHint')}</p>
-          <div className="web-search-results">
-            <SearchMatches
-              current={historySearch.position}
-              entries={entries}
-              group={sceneGroup}
-              mainTitle={sharedText('mainChat')}
-              onSelect={(sceneId, seq) => {
-                navigate('chat');
-                historySearch.select(sceneId, seq);
-                openHistory(sceneId, seq);
-              }}
-            />
-            {view.status === 'loading' && (
-              <p role="status">
-                {appText('searchingAllHistoryFoundLength', { length: entries.length })}
-              </p>
-            )}
-            {view.status === 'partial' && (
-              <p role="status">
-                {view.error}
-                <button
-                  onClick={() => {
-                    historySearch.receive({
-                      query: search,
-                      entries: view.entries,
-                      loading: true,
-                      error: '',
-                    });
-                    post({ type: 'beings:search-request', query: search });
-                  }}
-                >
-                  {commonText('retry')}
-                </button>
-              </p>
-            )}
-            {view.status === 'empty' && (
-              <EmptyResults
-                compact
-                title={t('noMatchingMessages')}
-                description={t('tryOtherWordsFromTheMessage')}
-                action={{
-                  label: commonText('clearSearch'),
-                  onClick: () => historySearch.changeQuery(''),
-                }}
-              />
-            )}
-            {view.status === 'prompt' && (
-              <EmptyResults compact title={t('searchMessages')} description={t('searchPrompt')} />
-            )}
-          </div>
+          <button className="icon-button close" aria-label={t('closeSearch')} onClick={historySearch.close} />
         </div>
+        <div id="chat-search-results" className="web-search-results" ref={historySearch.body}>
+          <SearchMatches
+            query={search}
+            current={historySearch.position}
+            entries={entries}
+            group={sceneGroup}
+            mainTitle={sharedText('mainChat')}
+            onSelect={(sceneId, seq) => {
+              navigate('chat');
+              historySearch.select(sceneId, seq);
+              openHistory(sceneId, seq);
+            }}
+          />
+        </div>
+        {view.status === 'loading' && (
+          <p id="chat-search-status" role="status">
+            {appText('searchingAllHistoryFoundLength', { length: entries.length })}
+          </p>
+        )}
+        {view.status === 'partial' && (
+          <p id="chat-search-status" role="status">
+            {view.error}
+            <button
+              className="text-button"
+              onClick={() => {
+                historySearch.receive({
+                  query: search,
+                  entries: view.entries,
+                  loading: true,
+                  error: '',
+                });
+                post({ type: 'beings:search-request', query: search });
+              }}
+            >
+              {commonText('retry')}
+            </button>
+          </p>
+        )}
+        {view.status === 'empty' && (
+          <EmptyResults
+            compact
+            title={t('noMatchingMessages')}
+            description={t('tryOtherWordsFromTheMessage')}
+            action={{
+              label: commonText('clearSearch'),
+              onClick: () => {
+                historySearch.changeQuery('');
+                document.getElementById('chat-search-input')?.focus();
+              },
+            }}
+          />
+        )}
+        {(view.status === 'prompt' || view.status === 'matches') && (
+          <p id="chat-search-status" role="status">
+            {view.status === 'prompt'
+              ? appText('searchMessagesBetweenYouAndBeing')
+              : appText('matchCount', { value: entries.length })}
+          </p>
+        )}
       </Dialog>
       {toast && (
         <div className="web-toast" role="status">

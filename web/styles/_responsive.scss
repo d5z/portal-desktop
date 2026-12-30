@@ -217,6 +217,10 @@
   .ios-header .ios-back {
     margin-left: 0;
   }
+  #web-search #chat-search-results {
+    min-height: 0;
+    max-height: none;
+  }
   dialog#web-search[open] {
     width: 100%;
     max-width: 100%;

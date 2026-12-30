@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useConfirmation } from '../../shared/components/confirmation-dialog';
+import { privacyPolicyUrl } from '../../shared/components/legal-links';
 import { SbsControl } from '../../shared/components/sbs-control';
 import type { ChatRuntime, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
@@ -52,14 +53,16 @@ export function ChatHeader({
             ⌂
           </a>
         )}
-        <button
+        <a
           className="btn-icon"
-          type="button"
-          onClick={() => setPanel('privacy')}
-          aria-label={t('privacy')}
+          href={privacyPolicyUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={commonText('privacyPolicy')}
+          title={commonText('privacyPolicy')}
         >
           🛡
-        </button>
+        </a>
         {HEART_MODELS_ENABLED && (
           <button
             id="settings-btn"

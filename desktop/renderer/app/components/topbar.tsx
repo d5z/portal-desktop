@@ -1,3 +1,4 @@
+import { legalDocuments } from '../../shared/components/legal-links';
 import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { HOME_DEV } from '../../../shared/home/api';
 import { FeedbackForm } from '../../home/components/feedback-dialog';
@@ -426,13 +427,11 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
                             {t('aboutTown')}
                           </button>
                         )}
-                        <button
-                          data-chat-action="privacy"
-                          disabled={!hasToken}
-                          onClick={() => app.chatAction('privacy')}
-                        >
-                          {t('privacy')}
-                        </button>
+                        {legalDocuments.map(({ key, url }) => (
+                          <button key={key} onClick={() => void app.run(() => app.api.openBrowser(url))}>
+                            {commonText(key)}
+                          </button>
+                        ))}
                       </div>
                     )}
                   </NavigationMenuMotion>

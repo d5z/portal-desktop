@@ -224,7 +224,7 @@ export async function processLocalCards(
   home: Home,
   signal: AbortSignal,
   active: Set<string>,
-  presence?: { next: number },
+  presence?: { next: number; local: boolean; polling: boolean },
   review?: { dismissed: Set<string>; show(card?: ReviewCard): void },
 ) {
   if (!home.resources.localFeishu && !review) return;
@@ -282,6 +282,9 @@ export async function processLocalCards(
     }
     review.show(card);
   }
+  if (presence) {
+    presence.polling = cloud.state === 'connected' || presence.local || active.size > 0;
+  }
   if (!home.resources.localFeishu) return;
   const jobs = cloud.pending.filter(
     (p) => p.stage === 'turn_run' || p.stage === 'bot_offer' || p.stage === 'bot_run',
@@ -289,6 +292,10 @@ export async function processLocalCards(
   const report = presence && Date.now() >= presence.next;
   if (!jobs.length && !report) return;
   const desktop = await call(true, cloud);
+  if (presence) {
+    presence.local = desktop.state === 'connected';
+    presence.polling = cloud.state === 'connected' || presence.local || jobs.length > 0;
+  }
   if (report) {
     presence.next = Date.now() + 25000;
     if (desktop.state === 'connected' && desktop.connection_id)

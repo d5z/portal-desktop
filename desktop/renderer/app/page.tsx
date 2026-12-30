@@ -1,3 +1,4 @@
+import { LegalLinks } from '../shared/components/legal-links';
 import { TOWN_ENABLED } from '../../shared/environment';
 import { StartupScreen } from '../shared/components/startup-screen';
 import { HOME_BASE_URL } from '../../shared/home/api';
@@ -369,6 +370,7 @@ export function App({ model }: { model: AppModel }) {
                               </button>
                             )
                           )}
+                          {!app.homeState?.authenticated && <LegalLinks />}
                           {connectionState === 'not_bound' && (
                             <button
                               className="welcome-connect"
