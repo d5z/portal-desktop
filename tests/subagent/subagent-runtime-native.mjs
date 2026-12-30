@@ -1367,7 +1367,7 @@ try{
  await writeFile(path.join(gatewayAgent,'models.json'),JSON.stringify({providers:{
   'portal-custom':{
    api:'openai-completions',baseUrl:gateway.subagent.model.base_url,apiKey:'fixture-only',
-   models:[{id:'glm5.3flash',name:'fixture',reasoning:true}],
+   models:[{id:'glm5.3flash',name:'GLM 5.3 Flash',reasoning:true}],
   },
   // The same ID in a local Pi override must not redirect a saved Desktop profile.
   openrouter:{
@@ -1375,6 +1375,7 @@ try{
    models:[{id:savedProfile.modelId,name:'local override'}],
   },
  }}));
+ const reasoningDeltas=['先 [r','s1:abc-1_+/=','] 再 [rs1:de','f.2]'];
  const fixtureTransport = `
    import assert from 'node:assert/strict';
    let sent = false;
@@ -1384,16 +1385,31 @@ try{
      assert.equal(sent,false);
      sent=true;
      assert.equal(payload.model, process.env.EXPECTED_MODEL);
+     let stream='';
      if (payload.model === 'fixture/new-model') {
        assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-profile-key');
      } else {
        assert.equal(payload.model,'glm5.3flash');
        assert.equal(payload.reasoning_effort,'high');
+       for (const message of payload.messages)
+         if (message.role==='system') assert.doesNotMatch(message.content,/GLM 5\\.3 Flash/i);
+       if (process.env.EXPECT_REPLAY === 'true') {
+         assert.ok(init.body.includes('[rs1:abc-1_+/=]'));
+         const previous=payload.messages.filter(message=>message.role==='assistant');
+         assert.equal(previous.length,1);
+         assert.equal(previous[0].reasoning_content,${JSON.stringify(reasoningDeltas.join(''))});
+         assert.equal(previous[0].content,'MEDIUM_OK');
+       } else {
+         for (const reasoning_content of ${JSON.stringify(reasoningDeltas)}) {
+           const chunk={model:'deepseek-v41-flash-1214',choices:[{index:0,delta:{reasoning_content},finish_reason:null}]};
+           stream+='data: '+JSON.stringify(chunk)+'\\n\\n';
+         }
+       }
      }
      assert.equal(payload.messages[0].role,'system');
      assert.ok(!payload.messages.some(message=>message.role==='developer'));
      const event={choices:[{index:0,delta:{role:'assistant',content:'MEDIUM_OK'},finish_reason:'stop'}]};
-     return new Response('data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
+     return new Response(stream+'data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
    };
  `;
  const fixtureModule=path.join(root,'gateway-transport.mjs');
@@ -1403,27 +1419,38 @@ try{
  const runners=(await readdir(piDir)).filter(name=>/^pi_task-[a-f0-9]+\.mjs$/.test(name));
  assert.equal(runners.length,1,'Portal must install a task runner on disk instead of passing its source on the Windows command line');
  const runnerUrl=pathToFileURL(path.join(piDir,runners[0])).href;
- for (const [endpoint,selection] of [
-  ['https://101.132.86.87/llm/fixture/v1/chat/completions',{provider:'portal-custom',modelId:'glm5.3flash',thinkingLevel:'medium'}],
+ const flashEndpoint=gateway.subagent.model.base_url+'/chat/completions';
+ const flash={provider:'portal-custom',modelId:'glm5.3flash',thinkingLevel:'medium',sessionFile:path.join(gatewayAgent,'flash.jsonl')};
+ for (const [endpoint,selection,resume=false] of [
+  [flashEndpoint,flash],
+  [flashEndpoint,flash,true],
   ['https://openrouter.ai/api/v1/chat/completions',{provider:'openrouter',...savedProfile}],
   ['https://api.openai.com/v1/chat/completions',{provider:'openai',...savedProfile}],
  ]) {
   const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
    pathToFileURL(fixtureModule).href,'--input-type=module','-e',
    `await import(${JSON.stringify(runnerUrl)})`,path.join(sharedRuntime,runtimeManifest.pi.path)],
-   {env:{...process.env,EXPECTED_ENDPOINT:endpoint,EXPECTED_MODEL:selection.modelId,PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
+   {env:{...process.env,EXPECTED_ENDPOINT:endpoint,EXPECTED_MODEL:selection.modelId,EXPECT_REPLAY:String(resume),PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
   const workerExit=once(worker,'close');
   let workerOutput='',workerError='';
   worker.stdout.on('data',b=>{workerOutput+=b;});worker.stderr.on('data',b=>{workerError+=b;});
   worker.stdin.write(JSON.stringify({cwd:workspace,...selection,
-   extension:path.resolve('heart-portal/portal/src/subagent/tool_bridge.mjs'),prompt:'Reply MEDIUM_OK',systemPrompt:'Answer briefly.'})+'\n');
+   extension:path.resolve('heart-portal/portal/src/subagent/tool_bridge.mjs'),prompt:resume?'Reply MEDIUM_OK again':'Reply MEDIUM_OK',systemPrompt:'Answer briefly.'})+'\n');
   assert.equal((await workerExit)[0],0,workerError || workerOutput);
   assert.doesNotMatch(workerOutput+workerError,/reasoning_effort_format|fixture-(profile|override)-key/);
   const workerEvents=workerOutput.trim().split('\n').map(line=>JSON.parse(line));
   assert.ok(workerEvents.some(event=>event.type==='message_end' && event.message.role==='assistant' && event.message.content.some(part=>part.text==='MEDIUM_OK')));
   assert.ok(workerEvents.filter(event=>['message_start','message_end'].includes(event.type)).every(event=>event.message.role==='assistant'));
   assert.deepEqual(workerEvents.filter(event=>['turn_end','agent_end'].includes(event.type)),[{type:'turn_end'},{type:'agent_end'}]);
+  if (selection.sessionFile && !resume) {
+   const rows=(await readFile(selection.sessionFile,'utf8')).trim().split('\n').map(JSON.parse);
+   const answer=rows.find(row=>row.message?.role==='assistant').message;
+   assert.equal(answer.model,selection.modelId);
+   assert.equal(answer.content.find(part=>part.type==='thinking')?.thinking,reasoningDeltas.join(''));
+   assert.equal(answer.content.find(part=>part.type==='text')?.text,'MEDIUM_OK');
+  }
  }
+ console.log('PASS split reasoning markers survive Pi session storage and a fresh worker replay');
  console.log('PASS saved OpenRouter and OpenAI profiles outside the Pi catalog use the exact model and isolated key');
  console.log('PASS medium gateway effort uses high (75) without a retry');
  // Continue protocol tests against the local service; never send fixture credentials to the gateway.

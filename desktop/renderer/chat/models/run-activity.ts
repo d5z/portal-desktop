@@ -1,10 +1,10 @@
-import type { ActivityEntry } from '../../shared/models/chat-activity';
+import { displayReasoning, type ActivityEntry } from '../../shared/models/chat-activity';
 import { completeToolActivity, newToolActivity } from './tool-activity';
 
 const MAX_ENTRIES = 50;
 
 function reasoningPreview(text = '') {
-  const trimmed = text.trim();
+  const trimmed = displayReasoning(text.trim());
   return trimmed.length > 100 ? structuredClone(trimmed.slice(0, 99) + '…') : trimmed;
 }
 

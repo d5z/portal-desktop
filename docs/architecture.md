@@ -124,7 +124,11 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 [Markdown 输入框](../desktop/renderer/shared/components/markdown-editor.tsx)区分用户主动删除和外部清空草稿。后者重置 ProseMirror 的编辑历史，并把可编辑根节点短暂移出后放回原位，释放 Chromium 原生撤销记录对旧文本和换行元素的引用。沿用编辑器实例并恢复原有焦点。当前草稿中的删除仍可撤销。
 
-运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、工具摘要恢复、单步展开和写入失败恢复。
+[轮次活动](../desktop/renderer/chat/models/run-activity.ts)原样拼接 `thinking` 和 `reasoning` 片段。思考摘要、详情和悬浮输入框把 `[rs1:…]` 显示为 `…`，包括尚未收到右括号的流式片段。此替换不应用于正文、进度消息和工具内容。会话临时库和复制对话流 JSON 中，已保留步骤的 `entries[].text` 包含完整标记，`preview` 只供显示。主对话向 Heart [提交本轮输入](../desktop/renderer/chat/runtime/send.ts)和会话信息，由 Heart 组装模型历史和 system。内置子代理由 Portal 和 Pi 管理模型会话。
+
+运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、思考标记导出、工具摘要恢复、单步展开和写入失败恢复。运行 `pnpm run test:subagent-runtime` 验证 Pi 重开同一模型的会话后仍原样回传思考标记。
+
+排查[主对话模型名](../desktop/renderer/chat/models/being-model.ts)时，先看 Heart 的 `/api/llm/routes` 中的 `current.name`。缺少 `current` 时回读 `/api/llm/config`，显式 `null` 会清空选择。名称缺失时可复用同一实例的目录或同一模型的上次名称。已有名称时，详情栏刷新会跳过目录请求。[设置页](../desktop/renderer/chat/hooks/use-model-catalog.ts)另读 `/api/llm/models?route=<provider>`，按 ID 匹配 `models[].name`，没有名称才显示 ID。核对时应区分这两份响应和内置子代理使用的网关目录。
 
 [流解码](../desktop/renderer/chat/runtime/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
 
@@ -647,6 +651,10 @@ The [history cache](../desktop/renderer/chat/history/history-cache.ts) keeps the
 Offer legacy chat import only when the current account cache lacks a message sequence from the same epoch. After ownership confirmation, report inserted and skipped counts from the committed transaction. If sync filled the gaps in the meantime, tell the user no import was needed.
 
 The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
+
+[Run activity](../desktop/renderer/chat/models/run-activity.ts) concatenates reasoning deltas verbatim. Reasoning previews, details and the floating composer show `…` for each `[rs1:…]` marker, including a marker still streaming. This substitution skips replies, progress messages and tool output. The session's temporary store and copied turn JSON preserve the original markers in `entries[].text` for every retained step. The preview is for display only. Heart assembles the main chat history and system prompt. Portal and Pi manage built-in subagent sessions.
+
+For the [main chat model label](../desktop/renderer/chat/models/being-model.ts), compare Heart's `/api/llm/routes` response (`current.name`) with the matching `models[].name` from `/api/llm/models?route=<provider>`. When a name is omitted, the details panel can reuse a catalog entry or the same model's previous name and skip fetching the catalog. Settings loads the catalog separately. Built-in subagents use the gateway's model IDs.
 
 When a tool reports an error flag, the activity view highlights its icon and name in amber. The call still counts toward the total. Expand it to read the original result.
 
