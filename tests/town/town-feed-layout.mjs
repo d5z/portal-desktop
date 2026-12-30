@@ -165,6 +165,35 @@ try {
   });
   await page.getByText('刷新失败，仍显示上次内容：网络不可用', { exact: true }).waitFor();
   assert.equal(await page.locator('.town-live-row').isVisible(), false);
+  await page.evaluate(() => {
+    const { town, api } = window.fixtureApp;
+    api.townAuth = async () => ({ configured: false, restoring: true });
+    town.receiveLive({ ...town.live, generation: 2, revision: 2, phase: 'restoring', beingId: undefined, display: undefined });
+  });
+  await page.locator('#town-body').getByText('正在恢复 Town 连接…', { exact: true }).waitFor();
+  assert.equal(await page.locator('.social-message').count(), 0);
+  assert.equal(await page.locator('.town-meta-row').isVisible(), false);
+  assert.equal(await page.locator('#town-write').isDisabled(), true);
+  await page.locator('#town-auth-button').click();
+  const settings = page.locator('#settings-panel-town');
+  await settings.getByText('正在恢复 Town 连接…', { exact: true }).waitFor();
+  assert.equal(await settings.locator('button[type=submit], #clear-town-token, #save-town-token').count(), 0);
+  await page.evaluate(() => {
+    const { town, api } = window.fixtureApp;
+    api.townAuth = async () => ({ configured: true, beingId: 't_Willow', display: '柳树' });
+    town.receiveLive({ ...town.live, generation: 3, revision: 3, phase: 'connected', beingId: 't_Willow', display: '柳树' });
+  });
+  await settings.getByText(/已保存配对：柳树。.*Town 已连接。/).waitFor();
+  await page.locator('#close-client-settings').click();
+  await page.locator('.social-message').first().waitFor();
+  assert.equal(await page.locator('#town-write').isEnabled(), true);
+  await page.evaluate(() => {
+    const { town } = window.fixtureApp;
+    town.receiveLive({ ...town.live, revision: 4, phase: 'auth-error', beingId: undefined, issue: {kind: 'auth-error', authReason: 'invalid'} });
+  });
+  await page.locator('#town-live-status').getByText(/凭据已失效或被撤销/).waitFor();
+  assert.equal(await page.locator('.social-message').first().isVisible(), true);
+  assert.equal(await page.locator('#town-write').isDisabled(), true);
   assert.deepEqual(errors, []);
   console.log(baseline ? 'Baseline screenshots captured.' : 'PASS: three Town feeds, quote/expansion/copy/filter, shared bubble alignment and header states, responsive widths and sticky headers.');
 } finally { await browser?.close(); fixture?.kill(); }

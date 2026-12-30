@@ -1,6 +1,7 @@
 import { t } from '../../locales/town';
 import { cacheTownData, shareTownData, record, list, type Data } from './data';
 import { collectMentionNames } from './mentions';
+import { needsTownPairing } from './pairing';
 import type { TownActivity } from './activity';
 import type { TownModel } from './town';
 
@@ -26,6 +27,7 @@ export class Firesides {
       | 'mentionNames'
       | 'changed'
       | 'loadFireside'
+      | 'waitForConnection'
     >,
     private readonly detailRequest: () => number,
     private readonly acknowledge: TownActivity['acknowledge'],
@@ -81,13 +83,17 @@ export class Firesides {
       if (generation !== this.detailRequest()) return;
       if (result) {
         if (!result.ok) {
+          if (result.code === 'restoring') {
+            town.waitForConnection(result.message);
+            return;
+          }
           if (town.ringData?.id === id) {
             this.keepAfterRefreshError(result.message);
             return;
           }
           town.detailError = {
             message: result.message,
-            auth: result.code === 'auth',
+            auth: needsTownPairing(result),
             retry: () => void town.loadFireside(id, title, true),
           };
           town.scenes.update({ status: 'error', scope: t('couldntLoadFiresideMessages') });

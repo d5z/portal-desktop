@@ -67,6 +67,49 @@ it('does not connect or request pairing when no Town credential is configured', 
   } finally { live.dispose(); }
 });
 
+it('suspends an active stream during restoration and only resumes when explicitly restarted', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode(
+      'event: hello\ndata: {"town_id":"t_Willow","display_name":"柳树","token_kind":"client","anonymous":false}\n\n',
+    ));
+  } }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  const live = new TownLive(() => 'fixture-token', () => 't_Willow', () => {}, fetcher);
+  try {
+    live.restart();
+    await vi.waitFor(() => expect(live.state.phase).toBe('connected'));
+    const generation = live.state.generation;
+    live.restart('identity');
+    expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(live.state).toMatchObject({
+      generation: generation + 1, phase: 'restoring', sync: 0,
+      beingId: undefined, display: undefined, issue: undefined,
+    });
+    expect(liveStatusText(live.state)).toBe('正在恢复 Town 连接…');
+    live.restart();
+    await vi.waitFor(() => expect(live.state.phase).toBe('connected'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally { live.dispose(); }
+});
+
+it.each([
+  [401, 'invalid bearer token', 'Town 凭据已失效或被撤销，请重新配对。'],
+  [401, 'missing credentials', 'Town 未收到凭据，请重试。'],
+  [401, 'identity conflict', 'Town 身份验证失败，请重试。'],
+  [403, 'forbidden', '当前 Being 无权访问'],
+] as const)('distinguishes SSE HTTP %s %s without disclosing response data', async (status, error, message) => {
+  const fetcher = vi.fn(async () => Response.json({ error, hint: 'fixture-token' }, { status }));
+  const live = new TownLive(() => 'fixture-token', () => 't_Willow', () => {}, fetcher);
+  try {
+    live.restart();
+    await vi.waitFor(() => expect(live.state.phase).toBe('auth-error'));
+    expect(liveStatusText(live.state)).toContain(message);
+    expect(live.state.message).toContain(live.state.issue!.traceId);
+    expect(JSON.stringify(live.state)).not.toContain('fixture-token');
+    expect(fetcher).toHaveBeenCalledOnce();
+  } finally { live.dispose(); }
+});
+
 it('logs failed SSE requests and exposes the same trace ID in connection status', async () => {
   const events: TownRequestEvent[] = [];
   const fetcher = vi.fn(async () => new Response('', { status: 401 }));
@@ -136,8 +179,12 @@ it('filters self-sent and other-recipient events without suppressing live counte
   } finally { live.dispose(); }
 });
 
-it.each([{ being_id: 'other', token_kind: 'client', anonymous: false }, { being_id: 'willow', token_kind: 'being', anonymous: false }])(
-  'rejects an unexpected identity or a non-client authentication path: %j', async hello => {
+it.each([
+  [{ being_id: 'other', token_kind: 'client', anonymous: false }, '与配对 Being 不一致'],
+  [{ being_id: 'willow', token_kind: 'being', anonymous: false }, '未确认 client 身份'],
+  [{ town_id: null, anonymous: true }, 'Town 未收到凭据，请重试。'],
+] as const)(
+  'rejects an unexpected identity or a non-client authentication path: %j', async (hello, message) => {
     const body = `event: hello\ndata: ${JSON.stringify(hello)}\n\n`;
     const fetcher = vi.fn(async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
     const live = new TownLive(() => 'private-client-token', () => 'willow', () => {}, fetcher as typeof fetch);
@@ -145,7 +192,8 @@ it.each([{ being_id: 'other', token_kind: 'client', anonymous: false }, { being_
       live.restart();
       await vi.waitFor(() => expect(live.state.phase).toBe('auth-error'));
       expect(live.state.beingId).toBeUndefined();
-      expect(live.state.message).toContain('凭据无效或已失效');
+      expect(live.state.message).toContain(message);
+      expect(live.state.message).not.toContain('失效');
       expect(fetcher).toHaveBeenCalledTimes(1);
     } finally { live.dispose(); }
   });
@@ -163,7 +211,7 @@ it.each([401, 503])('translates a retained HTTP %s notice without retrying or ch
     expect(saved.message).toContain(traceId);
     initializeLocale('en');
     const translated = liveStatusText(saved);
-    expect(translated).toContain(status === 401 ? 'Town credentials are invalid' : 'SSE request returned HTTP 503');
+    expect(translated).toContain(status === 401 ? 'Town authentication failed' : 'SSE request returned HTTP 503');
     expect(translated).toContain(traceId);
     expect(live.state.message).toBe(saved.message);
     expect(fetcher).toHaveBeenCalledOnce();

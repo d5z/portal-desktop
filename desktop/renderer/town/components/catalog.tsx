@@ -391,7 +391,7 @@ export function DetailError({ town }: { town: TownModel }) {
           else error.retry();
         }}
       >
-        {error.auth ? t('pairAgain') : commonText('retry')}
+        {error.auth ? t('configureTownConnection') : commonText('retry')}
       </button>
     </>
   ) : null;

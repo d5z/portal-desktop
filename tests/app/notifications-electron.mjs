@@ -1,6 +1,6 @@
 // Run the real packaged client with an isolated profile and local SSE fixtures.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, unlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
@@ -119,9 +119,9 @@ try {
   await mkdir('output/playwright', { recursive: true });
   await page.screenshot({ path: 'output/playwright/notifications-electron.png' });
   assert.deepEqual(errors, []);
+  // Unpair before reopening so the fixture token never reaches Town.
+  await page.evaluate(() => window.beings.saveTownToken(''));
   await app.close(); app = undefined;
-  // Reopen only local preferences, without sending the fixture token to Town.
-  await unlink(path.join(directory, 'town-credential.json'));
   app = await launchDesktop({ executablePath: await desktopExecutable(), env: { ...process.env, PORTAL_DESKTOP_USER_DATA: directory } });
   const reopened = await app.firstWindow();
   const settings = await reopened.evaluate(() => window.beings.notifications());

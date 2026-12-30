@@ -108,6 +108,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const errorLog = new ClientErrorLog(userData, () => [
     store?.savedConnection?.token || '',
     store?.savedConnection?.relaySecret || '',
+    town?.credentials?.token || '',
   ]);
   fileDiagnostics.report = (context, error, fields) => {
     errorLog.report(context, error, undefined, fields);
@@ -157,7 +158,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       stopBackgroundPoll();
       clearInterval(updatePoll);
       stopResourceMonitor();
-      town?.live.dispose();
+      town?.dispose();
       notifications?.clear();
       proxy.abortAll();
     },
@@ -241,8 +242,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     town = await createDesktopTown({
       directory,
       store,
+      legacyConnection: configuration.initialConnection,
       secretStorage,
-      clearCredentials: homeClient.desktopRelinkRequired && !restoringHomeBinding,
+      accountId: () => homeClient.accountId,
       errorLog,
       fetcher: net.fetch.bind(net) as typeof fetch,
       notify: (target) => notifications.receive(target),
@@ -602,7 +604,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       store,
       client: homeClient,
       logout: exclusive,
-      clearTown: town?.clear,
+      logoutTown: town?.logout,
       startPortal: async (connection) => {
         await portalController.startHomeConnection(connection, 'automatic');
         refreshPluginModel();
@@ -612,14 +614,14 @@ export function createDesktopApplication(options: DesktopOptions) {
         if (background.state.enabled) await background.disable();
         if (logoutConnection) await portalController.clearLogoutFailure(logoutConnection);
       },
-      connectionChanged: () => {
+      connectionChanged: (access) => {
         proxy.abortAll();
         closePluginSessions();
         dshPlugins?.clearModel();
         if (store.connection && !store.connection.homeAccountId) refreshPluginModel();
         commands.invalidateCalls();
         approvalDialogs.cancel('settings-change');
-        if (town) town.live.restart();
+        if (town) void town.connectionChanged(access);
         else notifications.clear();
         if (!store.connectionAllowed) {
           requestFloatingComposer(lifecycle.window, false);
@@ -670,7 +672,9 @@ export function createDesktopApplication(options: DesktopOptions) {
       portal,
       background,
       townLive: town?.live,
-      townCredentials: town?.credentials,
+      get townCredentials() {
+        return town?.credentials;
+      },
       secretStorage,
       errorLog,
       startedAt: options.startedAt,

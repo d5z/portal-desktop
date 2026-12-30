@@ -94,7 +94,7 @@ export class HomeService {
   openBinding?: () => Promise<void>;
   cancelAutomaticConnection?: () => void;
   beforeLogout?: () => Promise<void>;
-  clearDesktopConnection?: () => Promise<void>;
+  clearDesktopConnection?: (accountId: string) => Promise<void>;
   constructor(
     private client: HomeClient,
     private viewer: Viewer,
@@ -733,9 +733,10 @@ export class HomeService {
       return Promise.resolve(this.beforeLogout?.())
         .catch(() => {})
         .then(() => {
+          const accountId = this.client.accountId;
           const logout = this.client.logout();
           this.update();
-          return Promise.all([logout, this.clearDesktopConnection?.()]);
+          return Promise.all([logout, this.clearDesktopConnection?.(accountId)]);
         })
         .then(() => this.update())
         .catch((error) => this.update({ error: error.message }));

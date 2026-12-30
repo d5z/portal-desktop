@@ -72,10 +72,12 @@ it("routes custom Town requests without forwarding credentials from another dest
   const town = createTownAPI();
   try {
     expect((await town.api.townAuth()).configured).toBe(false);
-    await town.api.town({ kind: "bonfire" });
+    expect(await town.api.town({ kind: "bonfire" })).toMatchObject({ok: false, code: "unpaired"});
+    expect(fetcher).not.toHaveBeenCalled();
+    await town.api.town({ kind: "home" });
     expect(fetcher).toHaveBeenCalledWith(
-      "https://custom.test/api/bonfire/hear?limit=100",
-      expect.objectContaining({ headers: expect.objectContaining({ Accept: "application/json", traceparent: expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/) }) }),
+      "https://custom.test/api",
+      expect.objectContaining({ headers: expect.not.objectContaining({ Authorization: expect.anything() }) }),
     );
     expect(JSON.stringify(fetcher.mock.calls)).not.toContain("old-town-token");
   } finally {

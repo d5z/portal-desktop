@@ -16,6 +16,9 @@ export class TownActivity {
       | 'me'
       | 'view'
       | 'error'
+      | 'pairing'
+      | 'waitingForConnection'
+      | 'requiresCredentials'
       | 'status'
       | 'scenes'
       | 'data'
@@ -90,37 +93,26 @@ export class TownActivity {
     const town = this.town;
     if (town.live && state.revision <= town.live.revision) return;
     const previous = town.live;
+    const restoring = town.waitingForConnection || town.pairing.restoring;
     town.live = state;
     const identityChanged =
-      previous &&
       state.phase !== 'auth-error' &&
-      (previous.generation !== state.generation ||
-        (previous.beingId && previous.beingId !== state.beingId));
+      (previous
+        ? previous.generation !== state.generation ||
+          (previous.beingId && previous.beingId !== state.beingId)
+        : restoring || state.phase === 'restoring');
     const rejected = state.phase === 'auth-error' && previous?.phase !== 'auth-error';
-    if (identityChanged) this.resetIdentity();
+    if (identityChanged) {
+      this.resetIdentity();
+      town.pairing.refreshIdentity();
+    }
     this.onLiveChange();
     if (rejected) {
       ++this.identityRequest;
       this.pairedIdentity = undefined;
-      // A stream may lose authorization while the last REST response is still
-      // perfectly readable. Keep that snapshot visible and only gate writes.
-      const hasReadableData = Boolean(town.data || town.ringData || town.detail);
-      town.error = hasReadableData
-        ? undefined
-        : {
-            get message() {
-              return liveStatusText(state);
-            },
-            auth: true,
-          };
-      town.status = hasReadableData
-        ? t('cachedContent', { message: state.message })
-        : t('townAuthorizationRequired');
-      town.scenes.update({
-        status: hasReadableData ? 'ready' : 'error',
-        scope: hasReadableData ? t('cachedConnection') : t('townAuthorizationMissing'),
-      });
-      town.changed();
+      if (town.pairing.restoring) town.pairing.refreshIdentity();
+      // Let an in-flight REST read decide whether the page is readable.
+      if (!town.loading) this.showAuthError(state);
     }
     if (
       ['connecting', 'connected', 'reconnecting'].includes(state.phase) &&
@@ -133,8 +125,11 @@ export class TownActivity {
     const connected = state.phase === 'connected';
     const changedBeing = connected && town.me !== state.beingId;
     if (changedBeing) town.me = state.beingId || '';
-    if (identityChanged || changedBeing) {
-      if (definitions()[town.view]) void town.load();
+    if (identityChanged || changedBeing || (connected && town.waitingForConnection)) {
+      // A hello can arrive while the current page is loading. Only my-scrolls
+      // needs the newly confirmed ID to construct its request.
+      const pending = !identityChanged && town.loading && town.tab !== 'my-scrolls';
+      if (!pending && definitions()[town.view]) void town.load();
     } else if (connected) {
       const channel = town.channel();
       if (
@@ -145,6 +140,28 @@ export class TownActivity {
     }
     town.changed();
   };
+  showAuthError(state: TownLiveState) {
+    const town = this.town;
+    town.waitingForConnection = false;
+    // The live connection can lose authorization while a REST snapshot remains readable.
+    const hasReadableData = Boolean(town.data || town.ringData || town.detail);
+    if (!hasReadableData && !town.requiresCredentials) return;
+    town.error = hasReadableData
+      ? undefined
+      : {
+          get message() {
+            return liveStatusText(state);
+          },
+          auth: state.issue?.kind === 'auth-error' && state.issue.authReason === 'invalid',
+        };
+    town.status = hasReadableData
+      ? t('cachedContent', { message: liveStatusText(state) })
+      : t('townAuthorizationRequired');
+    town.scenes.update({
+      status: hasReadableData ? 'ready' : 'error',
+      scope: hasReadableData ? t('cachedConnection') : t('townAuthorizationMissing'),
+    });
+  }
   private async refreshPairedIdentity(state: TownLiveState) {
     const town = this.town;
     const request = ++this.identityRequest;

@@ -1,7 +1,12 @@
 import { t } from '../../locales/town';
+import { t as townText } from '../../../shared/locales/town';
 import { liveStatusText } from '../../../shared/town/live-message';
 import { errorText } from '../../shared/models/store';
-import type { TownLiveState, TownAPI } from '../../../shared/town/types';
+import type { TownLiveState, TownAPI, TownResult } from '../../../shared/town/types';
+
+export function needsTownPairing(result: Extract<TownResult, { ok: false }>) {
+  return result.code === 'unpaired' || result.authReason === 'invalid';
+}
 
 /** Credentials and in-flight pairing belong to one dialog session. */
 export class TownPairing {
@@ -16,18 +21,28 @@ export class TownPairing {
   being = '';
   pairCode = '';
   token = '';
-  private auth?: Pick<Awaited<ReturnType<TownAPI['townAuth']>>, 'warning' | 'display'>;
+  private auth?: Pick<
+    Awaited<ReturnType<TownAPI['townAuth']>>,
+    'warning' | 'display' | 'restoring'
+  >;
   private notice?:
     'automaticPairingCanceledBeingMayStill' | 'enterAPairingCodeManually' | 'deviceUnpaired';
   private failure?: { message: string } | 'enterTownCredentials' | 'cancelPairingFailed';
 
+  get restoring() {
+    return this.live()?.phase === 'restoring' || Boolean(this.auth?.restoring);
+  }
+
   get status() {
+    const live = this.live();
+    if (live?.phase === 'restoring') return liveStatusText(live);
+    if (this.auth?.restoring) return townText('restoringConnection');
     if (this.autoPairId) return t('pairingPending', { authChatBeing: this.chatBeing });
     if (this.notice) return t(this.notice);
     if (!this.auth) return '';
     if (this.auth.warning) return this.auth.warning;
+    if (live?.phase === 'auth-error') return liveStatusText(live);
     if (!this.configured) return t('notPaired');
-    const live = this.live();
     const connection =
       live?.phase === 'connected'
         ? t('townConnected')
@@ -64,8 +79,20 @@ export class TownPairing {
   async show(summary = false) {
     this.onOpen();
     if (this.open) return;
-    const revision = ++this.revision;
     this.open = true;
+    await this.load(summary);
+  }
+  refreshIdentity() {
+    if (!this.open && !this.auth && !this.loading) return;
+    if (this.live()?.phase === 'restoring') {
+      const open = this.open;
+      this.dispose();
+      this.open = open;
+    } else if (this.busy) return;
+    void this.load(!this.open);
+  }
+  private async load(summary: boolean) {
+    const revision = ++this.revision;
     this.loading = true;
     this.chatBeing = '';
     this.manual = this.configured = false;
@@ -84,7 +111,7 @@ export class TownPairing {
       this.manual = !this.chatBeing;
       this.configured = state.configured;
       if (summary && state.configured) this.open = false;
-      this.auth = { display: state.display, warning: state.warning };
+      this.auth = { display: state.display, warning: state.warning, restoring: state.restoring };
     } catch (error) {
       if (revision === this.revision) {
         this.failure = { message: errorText(error) };
@@ -136,7 +163,7 @@ export class TownPairing {
     return this.onPaired(clear);
   }
   async autoPair() {
-    if (this.busy || this.loading) return;
+    if (this.busy || this.loading || this.restoring) return;
     if (!this.chatBeing) {
       this.manual = true;
       this.changed();
@@ -167,7 +194,7 @@ export class TownPairing {
     }
   }
   async saveToken(clear: boolean, pair = false) {
-    if (this.busy || this.loading) return;
+    if (this.busy || this.loading || this.restoring) return;
     const revision = ++this.revision;
     this.busy = true;
     this.clearError();

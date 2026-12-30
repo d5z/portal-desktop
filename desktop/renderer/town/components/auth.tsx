@@ -24,6 +24,7 @@ export function TownAuth({
   onDismissSettingsRoute?: () => void;
 }) {
   const town = useModel(model);
+  const restoring = town.pairing.restoring;
   const summary = inline && town.pairing.configured && !town.pairing.open;
   const close = async (back: boolean) => {
     await town.pairing.close();
@@ -73,9 +74,9 @@ export function TownAuth({
         )}
         <div className="dialog-body">
           <p id="town-auth-error" className="form-error" role="alert">
-            {town.pairing.error}
+            {!restoring && town.pairing.error}
           </p>
-          {!summary && (
+          {!restoring && !summary && (
             <>
               <p className="connection-description">
                 {town.pairing.loading
@@ -230,7 +231,7 @@ export function TownAuth({
             <p id="town-auth-state" className="field-help" role="status" aria-live="polite">
               {town.pairing.status}
             </p>
-            {summary && (
+            {!restoring && summary && (
               <button
                 type="button"
                 className="secondary"
@@ -240,7 +241,7 @@ export function TownAuth({
                 {t('pairAgain')}
               </button>
             )}
-            {town.pairing.configured && (
+            {!restoring && town.pairing.configured && (
               <button
                 type="button"
                 id="clear-town-token"

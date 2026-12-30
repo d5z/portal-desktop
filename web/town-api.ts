@@ -1,5 +1,5 @@
 import { t } from './locales';
-import { TownClient, TOWN_ORIGIN, townRoute } from '../desktop/shared/town/client';
+import { TownClient, TOWN_ORIGIN, requiresTownAuth } from '../desktop/shared/town/client';
 import { TownLive } from '../desktop/shared/town/live';
 import { townDisplayName } from '../desktop/shared/town/identity';
 import type { TownServices, TownLiveState } from '../desktop/shared/town/types';
@@ -18,14 +18,35 @@ const KEY = 'town-web:town';
 type Credential = { token: string; beingId: string; display: string };
 const empty = (): Credential => ({ token: '', beingId: '', display: '' });
 
+function currentPairing(key: string) {
+  const saved = readCredential(key) as Credential | null;
+  if (saved) return saved;
+  // readCredential returns null for both an absent key and an explicit disconnect.
+  // Only an absent key can inherit an older pairing.
+  try {
+    return localStorage.getItem(key) === 'null' ? empty() : null;
+  } catch {
+    return null;
+  }
+}
+
 // The phone layout does not start Town. Only use a saved pairing for this Being.
-export function savedTownName(target: TownConnection, beingId: string) {
-  const saved = readCredential(townCredentialKey(target)) as Partial<Credential> | null;
-  return saved?.beingId === beingId && saved.token ? townDisplayName(saved.display, beingId) : '';
+export function savedTownName(target: TownConnection, connection: WebConnection) {
+  const saved = readCredential(
+    townCredentialKey(target, connection.endpoint),
+  ) as Partial<Credential> | null;
+  return saved?.beingId === connection.name && saved.token
+    ? townDisplayName(saved.display, connection.name)
+    : '';
 }
 
 export function createTownAPI(account?: WebConnection): { api: TownServices; dispose(): void } {
-  const chatConnection = account ? () => account : readConnection;
+  const owner = account ?? readConnection();
+  const chatConnection = () => {
+    if (account?.portalFetch) return account;
+    const saved = readConnection();
+    return saved?.endpoint === owner?.endpoint ? saved : null;
+  };
   let credential = empty();
   let storageKey = KEY;
   let disposed = false;
@@ -57,7 +78,9 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
     () => credential.display,
   );
   const save = (next: Credential) => {
+    if (disposed) throw new Error(t('townConnectionClosed'));
     writeCredential(storageKey, next.token ? next : null);
+    client.clearCache();
     credential = next;
     live.restart();
   };
@@ -92,15 +115,21 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
       else if (
         result.code === 'auth' &&
         credential.token &&
-        query.kind !== 'my-scrolls' &&
-        townRoute(query).private
+        result.authReason !== 'missing' &&
+        (requiresTownAuth(query) || query.kind === 'scroll')
       )
-        live.rejectAuth();
+        live.rejectAuth(result.traceId, result.authReason);
       return result;
     },
     sendTown: async (input) => {
       await ready;
-      return client.send(input);
+      const generation = live.state.generation;
+      const result = await client.send(input);
+      if (generation !== live.state.generation)
+        return { ok: false, code: 'auth', message: t('identityChanged') };
+      if (!result.ok && result.code === 'auth' && result.authReason !== 'missing')
+        live.rejectAuth(result.traceId, result.authReason);
+      return result;
     },
     townLive: async () => {
       await ready;
@@ -159,16 +188,16 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
   };
   const ready = connection.then((target) => {
     if (disposed) return;
-    storageKey = townCredentialKey(target);
-    // Portal endpoints include both the account and Being identities.
-    if (account) storageKey += ':' + account.endpoint;
+    // Portal endpoints contain the account and Being. Direct links use their
+    // normalized endpoint, so refreshing the chat token preserves the pairing.
+    storageKey = townCredentialKey(target, owner?.endpoint);
     try {
-      // Only migrate legacy credentials for the original same-origin gateway.
+      // A Being name alone cannot identify the endpoint of an older shared
+      // pairing. Only the standalone same-origin gateway can inherit its key.
+      const saved = currentPairing(storageKey);
       const legacy =
-        !account && target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
-      const saved = readCredential(storageKey) as Credential | null;
-      const previous = legacy ? (readCredential(KEY) as Credential | null) : null;
-      const restored = saved || previous;
+        !owner && target.townOrigin === TOWN_ORIGIN && target.apiBase === location.origin;
+      const restored = saved ?? (legacy ? (readCredential(KEY) as Credential | null) : null);
       if (
         restored &&
         ['token', 'beingId', 'display'].every(
@@ -176,7 +205,7 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
         )
       ) {
         credential = restored;
-        if (previous) {
+        if (!saved) {
           writeCredential(storageKey, restored);
           writeCredential(KEY, null);
         }
@@ -193,6 +222,7 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
     dispose: () => {
       disposed = true;
       pairing.cancel();
+      client.clearCache();
       live.dispose();
       listeners.clear();
     },

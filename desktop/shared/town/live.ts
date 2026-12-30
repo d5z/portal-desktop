@@ -1,14 +1,21 @@
-import { liveFailureText, liveIssueText } from './live-message';
+import { liveFailureText, liveIssueText, restoringText } from './live-message';
 import { t } from '../locales/town';
 import type { NotificationTarget } from '../host/system';
 import type {
   TownChannel,
+  TownLiveAuthReason,
   TownLiveFailure,
   TownLiveIssue,
   TownLiveState,
   TownQuery,
 } from './types';
-import { createTownTraceId, TOWN_ORIGIN, townTraceparent, type TownRequestEvent } from './client';
+import {
+  createTownTraceId,
+  TOWN_ORIGIN,
+  townErrorDetail,
+  townTraceparent,
+  type TownRequestEvent,
+} from './client';
 import { townDisplayName, validTownIdentity } from './identity';
 
 type Data = Record<string, unknown>;
@@ -63,11 +70,12 @@ export class TownLive {
     this.controller?.abort();
     this.controller = undefined;
   }
-  restart() {
+  restart(waitingFor?: TownLiveState['waitingFor']) {
     this.dispose();
     this.seen.clear();
     this.attempts = 0;
     this.operationTraceId = createTownTraceId();
+    const phase = waitingFor ? 'restoring' : this.getToken() ? 'connecting' : 'unpaired';
     this.update({
       generation: this.state.generation + 1,
       sync: 0,
@@ -75,16 +83,21 @@ export class TownLive {
       display: undefined,
       versions: { bonfire: 0, mail: 0, firesides: 0 },
       firesideVersions: {},
-      phase: this.getToken() ? 'connecting' : 'unpaired',
+      phase,
+      waitingFor,
       issue: undefined,
-      message: this.getToken() ? t('confirmingIdentity') : t('unpaired'),
+      message: waitingFor
+        ? restoringText(waitingFor)
+        : phase === 'connecting'
+          ? t('confirmingIdentity')
+          : t('unpaired'),
     });
-    if (this.getToken()) void this.connect(this.state.generation);
+    if (phase === 'connecting') void this.connect(this.state.generation);
   }
-  rejectAuth(traceId?: string) {
-    if (this.state.phase === 'auth-error') return;
+  rejectAuth(traceId?: string, authReason?: TownLiveAuthReason) {
+    if (this.state.phase === 'auth-error' || this.state.phase === 'restoring') return;
     this.dispose();
-    const issue: TownLiveIssue = { kind: 'auth-error', traceId };
+    const issue: TownLiveIssue = { kind: 'auth-error', traceId, authReason };
     this.update({
       phase: issue.kind,
       issue,
@@ -146,9 +159,10 @@ export class TownLive {
         return;
       }
       if ([401, 403].includes(response.status)) {
-        await response.body?.cancel();
+        const { authReason } = await townErrorDetail(response, [token]);
+        if (!current()) return;
         fatal = true;
-        this.rejectAuth(trace.traceId);
+        this.rejectAuth(trace.traceId, status === 403 ? 'permissionDenied' : authReason);
         return;
       }
       if (!response.ok) {
@@ -195,17 +209,18 @@ export class TownLive {
             !expected ||
             expected === beingId ||
             (!expected.startsWith('t_') && expected === data.being_id);
+          const identityMismatch =
+            !matchesExpected || (this.state.beingId && this.state.beingId !== beingId);
           if (
             data.anonymous !== false ||
             data.token_kind !== 'client' ||
             !validTownIdentity(beingId) ||
             (data.town_id !== undefined && !beingId.startsWith('t_')) ||
-            !matchesExpected ||
-            (this.state.beingId && this.state.beingId !== beingId)
+            identityMismatch
           ) {
-            failure = expected && expected !== beingId ? 'sseIdentityMismatch' : 'sseInvalidClient';
+            failure = beingId && identityMismatch ? 'sseIdentityMismatch' : 'sseInvalidClient';
             fatal = true;
-            this.rejectAuth(trace.traceId);
+            this.rejectAuth(trace.traceId, data.anonymous === true ? 'missing' : failure);
             throw new Error('identity');
           }
           if (!hello) {

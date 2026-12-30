@@ -40,7 +40,6 @@ export function registerDiagnosticsIpc(options: {
     portal,
     background,
     townLive,
-    townCredentials,
     secretStorage,
     errorLog,
     startedAt,
@@ -189,7 +188,7 @@ export function registerDiagnosticsIpc(options: {
     const secrets = [
       connection?.token || '',
       connection?.relaySecret || '',
-      townCredentials?.token || '',
+      options.townCredentials?.token || '',
     ];
     const runtimeDirectories = [
       background.installedService?.root || '',

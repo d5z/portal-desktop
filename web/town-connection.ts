@@ -20,8 +20,8 @@ export async function loadTownConnection(): Promise<TownConnection> {
 export function townRequestURL(connection: TownConnection, path: string): string {
   return (connection.apiBase ? connection.apiBase + '/town-api' : connection.townOrigin) + path;
 }
-export function townCredentialKey(connection: TownConnection): string {
-  return 'town-web:town:' + JSON.stringify(connection);
+export function townCredentialKey(connection: TownConnection, endpoint?: string): string {
+  return 'town-web:town:' + JSON.stringify(connection) + (endpoint ? ':' + endpoint : '');
 }
 export function pairingPrompt(connection: TownConnection): string {
   return townPairPrompt().replace(TOWN_ORIGIN, connection.townOrigin);
