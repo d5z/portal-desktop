@@ -133,6 +133,8 @@ try {
   await page.evaluate(() => {
     window.computerAccess = { available: true, accessibility: false, screenRecording: false, screenLocked: false };
     window.permissionCalls = [];
+    window.appReveals = 0;
+    fixtureApp.api.revealRunningApp = async () => { appReveals++; };
     window.hostChecks = 0;
     fixtureApp.api.computerHostAccess = async () => {
       hostChecks++;
@@ -153,6 +155,10 @@ try {
   await settings.getByRole('tab', {name: '权限', exact: true}).click();
   const computer = settings.locator('[aria-labelledby="portal-computer-permissions-heading"]');
   const permissionStatus = name => computer.getByRole('status', { name });
+  const revealApp = computer.getByRole('button', { name: '在访达中显示' });
+  await revealApp.click();
+  assert.equal(await page.evaluate(() => appReveals), 1);
+  assert.deepEqual(await page.evaluate(() => permissionCalls), ['check']);
   for (const [key, label] of [['accessibility', '辅助功能'], ['screenRecording', '屏幕录制']]) {
     const state = permissionStatus(label);
     const request = computer.getByRole('button', { name: '申请' + label });
@@ -171,8 +177,10 @@ try {
     await state.filter({ hasText: /^可用$/ }).waitFor();
     assert.equal(await request.count(), 0);
   }
+  assert.equal(await revealApp.count(), 0);
   await page.evaluate(() => { computerAccess.screenRecording = false; });
   await permissionStatus('屏幕录制').filter({ hasText: /^尚不可用$/ }).waitFor();
+  await revealApp.waitFor();
   assert.equal(await permissionStatus('辅助功能').innerText(), '可用');
   const calls = await page.evaluate(() => permissionCalls);
   assert.deepEqual(calls, ['check', 'accessibility', 'check', 'check', 'screenRecording', 'check', 'check', 'check']);

@@ -21,6 +21,7 @@ import { focusedFloatingComposer, requestFloatingComposer } from './floating-com
 import { editChat } from './context-menu';
 import type { RegisterHandler } from './ipc';
 import { LocalApps } from './local-apps';
+import { runningMacApp } from './resources';
 import { type LocalFilePreviews } from './local-file-preview';
 import type { Exclusive } from './mutations';
 import { type SettingsStore } from './settings';
@@ -134,6 +135,10 @@ export function registerShellIpc(options: {
     });
   });
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
+  handle('beings:reveal-running-app', () => {
+    const bundle = runningMacApp();
+    if (bundle) shell.showItemInFolder(bundle);
+  });
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),
   );

@@ -165,6 +165,7 @@ export function LocalPermissions({ app, busy }: { app: AppModel; busy: boolean }
         api.computerPermissionStatus &&
         api.requestComputerPermission && (
           <PortalComputerPermissions
+            revealApp={api.revealRunningApp}
             readHostAccess={api.computerHostAccess}
             check={api.computerPermissionStatus}
             request={api.requestComputerPermission}

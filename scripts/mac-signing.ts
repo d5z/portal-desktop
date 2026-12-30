@@ -1,6 +1,17 @@
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 
 const machOMagic = new Set(['feedface', 'cefaedfe', 'feedfacf', 'cffaedfe', 'cafebabe', 'bebafeca', 'cafebabf', 'bfbafeca']);
+
+// Only an explicit choice in this checkout may use a developer's signing key.
+export function localMacIdentity() {
+  if (process.env.CI || process.env.CI_COMMIT_TAG || process.env.PORTAL_DESKTOP_RELEASE_TAG || !existsSync('.git')) return '-';
+  const identity = execFileSync('git', ['config', '--local', '--default=-', '--get', 'portal.macDevelopmentIdentity'],
+    { encoding: 'utf8' }).trim().toUpperCase();
+  if (identity !== '-' && !/^[A-F0-9]{40}$/.test(identity))
+    throw new Error('Set portal.macDevelopmentIdentity to a full signing certificate fingerprint.');
+  return identity;
+}
 
 export function ignoreMacSigningFile(file: string) {
   // Portal was signed by upstream before its checksum manifest was generated.

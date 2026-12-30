@@ -195,6 +195,7 @@ const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
   },
   checkLocalFiles: (paths) => invoke('beings:local-files-check', paths),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
+  revealRunningApp: () => invoke('beings:reveal-running-app'),
   previewLocalFile: (path, withHash) => invoke('beings:local-file-preview', path, withHash),
   hashLocalFilePreview: (id) => invoke('beings:local-file-hash', id),
   readLocalFileChunk: (id, offset, length) => invoke('beings:local-file-chunk', id, offset, length),

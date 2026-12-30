@@ -38,6 +38,7 @@ export interface DesktopRequests {
 
   'beings:local-files-check': Desktop['checkLocalFiles'];
   'beings:local-file-reveal': Desktop['revealLocalFile'];
+  'beings:reveal-running-app': Desktop['revealRunningApp'];
   'beings:local-file-preview': Desktop['previewLocalFile'];
   'beings:local-file-hash': Desktop['hashLocalFilePreview'];
   'beings:local-file-chunk': Desktop['readLocalFileChunk'];
