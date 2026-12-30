@@ -183,8 +183,8 @@ export const messages = {
     zh: '请先完成 Being Home 登录，再刷新资料库。',
   },
   connectUnderComputer: {
-    en: 'Connect to Being Home under Computer first.',
-    zh: '请先在电脑栏连接 Being Home。',
+    en: 'Sign in to Being Home under Computer to download workspace files.',
+    zh: '请在电脑栏登录 Being Home，以下载工作区文件。',
   },
   refreshLibrary: {
     en: 'The Home account changed. Refresh the library.',

@@ -368,8 +368,8 @@ export function BeingComputer({
     action = 'cancel-login';
     label = t('cancelSignIn');
   } else if (!state.authenticated) {
-    title = t('connectCloudComputer');
-    detail = t('signInToUseYourCloud');
+    title = t('signInToBeingHome');
+    detail = t('workspaceDownloadHint');
     action = 'login';
     label = t('signIn');
   } else if (state.needsInitialization) {
@@ -653,7 +653,7 @@ export function BeingComputer({
             <strong role="status">
               {busy === 'wake' ? starting : busy === 'open' ? commonText('connecting') : title}
             </strong>
-            {detail && !busy && <p>{detail}</p>}
+            {detail && (!busy || action === 'cancel-login') && <p>{detail}</p>}
             {action && (!busy || action === 'cancel-login') && (
               <button
                 className="primary being-computer-primary"

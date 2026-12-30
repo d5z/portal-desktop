@@ -424,16 +424,16 @@ export const messages = {
     en: 'Sign in to your Being in the desktop app.',
     zh: '请在桌面客户端登录你的 Being。',
   },
-  waitingForSignIn: { en: 'Waiting for sign-in', zh: '等待登录' },
+  waitingForSignIn: { en: 'Waiting for Being Home sign-in', zh: '等待登录 Being Home' },
   authorizeInYourDefaultBrowserThen: {
-    en: 'Authorize in your default browser, then return here.',
-    zh: '在系统浏览器中完成授权，然后回到这里。',
+    en: 'Use your default browser to sign in, then return to Library → Workspace to download files.',
+    zh: '在系统浏览器中完成授权后，返回资料库 → 工作区下载文件。',
   },
   cancelSignIn: { en: 'Cancel sign-in', zh: '取消登录' },
-  connectCloudComputer: { en: 'Connect cloud computer', zh: '连接云电脑' },
-  signInToUseYourCloud: {
-    en: 'Sign in to use your cloud browser.',
-    zh: '登录后即可使用你的云端浏览器。',
+  signInToBeingHome: { en: 'Sign in to Being Home', zh: '登录 Being Home' },
+  workspaceDownloadHint: {
+    en: 'Return to Library → Workspace after signing in. You can download files without starting the cloud computer.',
+    zh: '登录后，返回资料库 → 工作区下载文件，无需启动云电脑。',
   },
   signIn: { en: 'Sign in', zh: '登录' },
   prepareYourCloudComputer: { en: 'Prepare your cloud computer', zh: '准备你的云电脑' },
