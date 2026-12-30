@@ -158,7 +158,7 @@ export function workTaskList(
   const directTasks: WorkItem[] = [];
   for (const thread of threads) {
     const latest = thread.tasks.at(-1)!;
-    if (scope === 'running' && latest.status !== 'running') continue;
+    if (scope === 'running' && latest.status !== 'running' && latest.status !== 'queued') continue;
     const native = scope !== 'tasks' && thread.id.startsWith('agent_');
     if (
       (!native && !thread.id.startsWith('sub_')) ||
@@ -167,8 +167,9 @@ export function workTaskList(
       continue;
     const root = thread.tasks.find((task) => task.id === thread.id)!;
     const session = root.session || '';
+    const sourceSceneId = root.sceneId || (scope === 'running' ? latest.sceneId : '');
     if (scope === 'running') {
-      if (!root.sceneId || reserved.has(session)) continue;
+      if (!sourceSceneId || reserved.has(session)) continue;
     } else if (!native && (!root.sceneId || workLaunchSession.test(session))) continue;
     const description = root.userMessage || root.brief || '';
     directTasks.push({
@@ -179,7 +180,7 @@ export function workTaskList(
       stage: workSessionStages[latest.status],
       projectId: root.projectId || '',
       executor: root.runtimeExecutor || root.executor || 'internal',
-      sourceSceneId: root.sceneId,
+      sourceSceneId,
       createdAt: root.createdAt,
       updatedAt: latest.endedAt || latest.createdAt,
       runIds: [root.id],

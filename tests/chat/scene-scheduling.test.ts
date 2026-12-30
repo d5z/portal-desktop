@@ -25,6 +25,30 @@ it('matches delayed Work execution by recorded request rather than timestamp or 
   expect(rows[1]).toBe(unrelated);
 });
 
+it.each([
+  [200, null],
+  [199, 'running'],
+  [199, 'queued'],
+] as const)('retains earlier activity across %i finished rows and a %s follow-up', (count, status) => {
+  const first = { task_id: 'sub_a', scene_id: 'a', status: 'running', created_ms: 1 };
+  const history = Array.from({ length: count }, (_, i) => ({
+    task_id: 'sub_done_' + i, scene_id: 'b', status: 'done', created_ms: i + 2,
+  }));
+  const last = { task_id: 'sub_b', scene_id: 'b', status, created_ms: count + 2 };
+  const tasks = status ? [first, ...history, last] : [first, ...history];
+  const rows = publicSceneTasks({ tasks }, new Set(['a', 'b']));
+  expect(rows.map(row => [row.id, row.status])).toEqual(tasks.map(row => [row.task_id, row.status]));
+});
+
+it('caps only visible terminal history and preserves queued tasks in ledger order', () => {
+  const tasks = Array.from({ length: 202 }, (_, i) => ({
+    task_id: 'sub_' + i, scene_id: 'a', status: i === 1 ? 'queued' : 'cancelled', created_ms: i,
+  }));
+  const hidden = { task_id: 'sub_hidden', scene_id: 'private', status: 'running', created_ms: 202 };
+  const rows = publicSceneTasks({ tasks: [...tasks, hidden] }, new Set(['a']));
+  expect(rows.map(row => row.id)).toEqual(tasks.slice(1).map(row => row.task_id));
+});
+
 it('keeps client-only unknown status out of Portal ledger results', () => {
   const tasks = ['unknown', 'queued', 'invalid'].map(status => ({
     task_id: status, scene_id: 'a', status, created_ms: 1,

@@ -277,6 +277,12 @@ export const messages = {
   newRunSession: { en: 'New run session', zh: '新建执行会话' },
   needsYou: { en: 'Needs you', zh: '待你处理' },
   runningTasks: { en: 'Running tasks', zh: '正在执行' },
+  conversationActivity: { en: 'Across Work conversations', zh: '全部事项对话' },
+  queuedCount: { en: '{count} queued', zh: '{count} 项排队' },
+  executorQueueNotice: {
+    en: 'Queued by the executor. No further reason was reported.',
+    zh: '执行端已确认排队，未提供具体原因。',
+  },
   runningCount: { en: '{count} running', zh: '{count} 项正在执行' },
   noRunningTasks: { en: 'No tasks running right now', zh: '暂无正在执行的任务' },
   goalDraft: { en: '/work My goal is: ', zh: '/work 我想达成的目标是：' },
