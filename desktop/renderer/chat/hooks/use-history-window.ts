@@ -1,14 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChatItem } from '../models/chat';
-import { HISTORY_WINDOW_PAGE } from '../history/pagination';
+import { historyPageStart, HISTORY_WINDOW_PAGE } from '../history/pagination';
+import { isReplyActivity } from '../models/reply-bubbles';
 
 export { HISTORY_WINDOW_PAGE };
 export function historyWindowStart(items: ChatItem[], firstId?: string) {
   const found = firstId ? items.findIndex((item) => item.id === firstId) : -1;
-  const pageStart = Math.max(0, items.length - HISTORY_WINDOW_PAGE);
   // The global cache may paint just one row from this scene before its own
   // cache arrives. Fill at least a page instead of pinning that partial seed.
-  return found >= 0 ? Math.min(found, pageStart) : pageStart;
+  const pageStart = historyPageStart(items, 1);
+  let start = found >= 0 ? Math.min(found, pageStart) : pageStart;
+  const first = items[start];
+  if (first?.kind === 'message' && first.role === 'being') {
+    while (start > 0) {
+      const previous = items[start - 1];
+      if (previous.kind !== 'run' || !isReplyActivity(previous, first)) break;
+      start--;
+    }
+  }
+  return start;
 }
 export function historyRevealStart(items: ChatItem[], firstId: string | undefined, id: string) {
   const index = items.findIndex((item) => item.id === id);
@@ -128,7 +138,7 @@ export function useHistoryWindow(
     request.current = null;
     setLoading(false);
     boundary.current = undefined;
-    const first = latest.current[Math.max(floor, latest.current.length - HISTORY_WINDOW_PAGE)];
+    const first = latest.current[Math.max(floor, historyWindowStart(latest.current))];
     if (first) setWindows((old) => (old[scope] === first.id ? old : { ...old, [scope]: first.id }));
   }
   return {

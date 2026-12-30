@@ -1,6 +1,20 @@
+import type { ChatItem } from '../models/chat';
 import type { HistoryCache, HistoryMessage } from './history-cache';
 
 export const HISTORY_WINDOW_PAGE = 40;
+
+// Activity can be archived or restored independently of its message. Both the
+// visible page and the in-memory history must keep the same message boundaries.
+export function historyPageStart(items: ChatItem[], pages: number) {
+  let start = items.length;
+  let remaining = pages * HISTORY_WINDOW_PAGE;
+  while (start > 0 && remaining > 0) {
+    start--;
+    if (items[start].kind !== 'run') remaining--;
+  }
+  return start;
+}
+
 type Range = { after: number; before: number; index: number };
 
 // Scan the global sequence before filtering by scene. A missing number may

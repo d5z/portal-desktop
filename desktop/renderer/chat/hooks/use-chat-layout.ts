@@ -50,25 +50,21 @@ export function useChatLayout(visibleItems: ChatItem[], scrollLock: RefObject<bo
       const paragraph = input.firstElementChild;
       const isSingleParagraph =
         input.childElementCount === 1 &&
-        paragraph?.tagName === 'P' &&
+        paragraph instanceof HTMLParagraphElement &&
         !paragraph.querySelector('br:not(.ProseMirror-trailingBreak)');
       let expanded = input.matches('textarea')
         ? (input as HTMLTextAreaElement).value.includes('\n')
         : !isSingleParagraph;
       if (isSingleParagraph && paragraph.textContent) {
-        const range = row.ownerDocument.createRange();
-        range.selectNodeContents(paragraph);
-        const text = range.getBoundingClientRect();
-        const style = getComputedStyle(input);
-        const actions = Array.from(row.children).filter(
-          (child) => !child.classList.contains('chat-composer'),
-        );
-        const available =
-          row.clientWidth -
-          actions.reduce((width, child) => width + child.getBoundingClientRect().width, 0) -
-          actions.length * parseFloat(getComputedStyle(row).columnGap) -
-          2 * (parseFloat(style.getPropertyValue('--chat-prompt-inline-text-inset')) || 0);
-        expanded = text.height > parseFloat(style.lineHeight) + 2 || text.width > available;
+        // Only the compact layout can tell us if the last glyph fits beside the controls.
+        // A paragraph that wraps even at full width can stay expanded without a second layout.
+        const lineHeight = parseFloat(getComputedStyle(paragraph).lineHeight);
+        const wraps = () => Math.round(paragraph.offsetHeight / lineHeight) > 1;
+        expanded = wraps();
+        if (!expanded && area.hasAttribute('data-long-draft')) {
+          area.removeAttribute('data-long-draft');
+          expanded = wraps();
+        }
       }
       area.toggleAttribute('data-long-draft', expanded);
     };

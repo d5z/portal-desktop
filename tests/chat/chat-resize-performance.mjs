@@ -36,6 +36,48 @@ try {
   await page.locator('#chat-frame .message[data-history-seq="120"]').filter({ hasText: '历史消息 119' }).waitFor();
   const chat = page.mainFrame();
   await chat.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // Zoom can leave the compact line a fraction of a pixel short of its last glyph.
+  const input = page.locator('#input');
+  await input.focus();
+  await page.keyboard.insertText('中'.repeat(40));
+  const row = page.locator('#input-row');
+  const exactFit = await row.evaluate(row => {
+    const paragraph = row.querySelector('#input p');
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    return row.getBoundingClientRect().width - paragraph.getBoundingClientRect().width + range.getBoundingClientRect().width;
+  });
+  const checkDraft = async expanded => {
+    const frames = await row.evaluate(async row => {
+      const area = row.closest('#input-area');
+      const editor = row.querySelector('#input');
+      const send = row.querySelector('#send-btn');
+      const frames = [];
+      for (let i = 0; i < 12; i++) {
+        await new Promise(requestAnimationFrame);
+        frames.push([send.getBoundingClientRect().top >= editor.getBoundingClientRect().bottom, area.getBoundingClientRect().height]);
+      }
+      return frames;
+    });
+    assert.ok(frames.slice(2).every(([long, height]) => long === expanded && height === frames.at(-1)[1]),
+      `Composer must settle at the wrap boundary: ${JSON.stringify(frames)}`);
+  };
+  await row.evaluate((row, width) => { row.style.width = width + 'px'; }, exactFit - 0.25);
+  await checkDraft(true);
+  await input.press('Backspace');
+  await checkDraft(false);
+  await page.keyboard.insertText('中');
+  await checkDraft(true);
+  await row.evaluate((row, width) => { row.style.width = width + 'px'; }, exactFit);
+  await checkDraft(false);
+  // Font metrics can change the line count without changing the width of the row.
+  await input.evaluate(el => { el.style.fontSize = '16px'; });
+  await checkDraft(true);
+  await input.evaluate(el => el.style.removeProperty('font-size'));
+  await checkDraft(false);
+  await row.evaluate(row => row.style.removeProperty('width'));
+  await input.press('ControlOrMeta+a');
+  await input.press('Backspace');
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
@@ -148,7 +190,7 @@ try {
   await divider.press('ArrowLeft');
   assert.equal(await page.locator('#being-info').evaluate(node => node.getBoundingClientRect().width), startWidth + 124, 'Keyboard resize stays immediate');
   await divider.dblclick();
-  assert.equal(await page.locator('#being-info').evaluate(node => node.getBoundingClientRect().width), 320, 'Double click restores the default width');
+  assert.equal(await page.locator('#being-info').evaluate(node => node.getBoundingClientRect().width), startWidth, 'Double click restores the default width');
   for (const end of ['pointercancel', 'blur']) {
     await divider.evaluate(node => node.addEventListener('pointerdown', event => { window.resizePointer = event.pointerId; }, { once: true }));
     const bounds = await divider.boundingBox(), x = bounds.x + bounds.width / 2;

@@ -68,6 +68,11 @@ export function quietProgressRuns(items: ChatItem[]): Set<string> {
   );
 }
 
+export function isReplyActivity(run: Run, reply: Message) {
+  const id = run.progressMessageId;
+  return !!id && (id === reply.id || reply.sourceMessageIds?.includes(id));
+}
+
 /** Keep activity above its reply, or after the question before a reply arrives. */
 export function placeReplyActivity(items: ChatItem[]): ChatItem[] {
   if (!items.some((item) => item.kind === 'run' && item.progressMessageId)) return items;

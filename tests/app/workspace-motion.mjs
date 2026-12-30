@@ -299,11 +299,12 @@ try {
   messages.at(-1).content = `${paragraphs}\n\n[最新链接](https://example.test/latest)\n\n${'完整说明'.repeat(65)}`;
   await preview.route('**/api/history*', route => route.fulfill({json:{messages}}));
   await preview.addInitScript(() => {
-    window.beings = {
+    // The desktop fixture publishes app.api as window.beings during startup.
+    document.addEventListener('DOMContentLoaded', () => Object.assign(window.beings, {
       checkLocalFiles:async paths => paths.map(() => true),
       previewLocalFile:async path => ({path,id:'fixture',name:'report.txt',extension:'txt',text:'文件正文'}),
       releaseLocalFilePreview:async () => {},
-    };
+    }), {once:true});
     document.addEventListener('click', event => {
       if (!event.target.closest('a[href]')) return;
       event.preventDefault();

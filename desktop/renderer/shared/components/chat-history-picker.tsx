@@ -113,7 +113,7 @@ export function ChatHistoryPicker({
       </button>
     );
   };
-  if (!history.length && !onCreate)
+  if (sessions.length === 1 && !onCreate)
     return (
       <span className={styles.entry}>
         <span className={styles.name}>{main.scene_meta.scene_label}</span>

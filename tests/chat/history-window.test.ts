@@ -63,6 +63,23 @@ describe('progressive chat history window',()=>{
   expect(rows(300).slice(historyWindowStart(rows(300)))).toHaveLength(HISTORY_WINDOW_PAGE);
   expect(historyWindowStart(rows(12))).toBe(0);
  });
+ it('keeps the same messages on the latest page when a tool record is restored',()=>{
+  const messages=Array.from({length:45},(_,i)=>({kind:'message',id:String(i),role:'user',text:String(i)} as Message));
+  const run={kind:'run',id:'run',progressMessageId:'21',entries:[],start:1,end:2,label:'done',hint:'',arg:''} satisfies Run;
+  const restored=placeReplyActivity([...messages,run]);
+  expect(restored.slice(historyWindowStart(restored)).filter(item=>item.kind==='message'))
+    .toEqual(messages.slice(-HISTORY_WINDOW_PAGE));
+ });
+ it('includes the first reply’s activity without bringing back the previous question’s tools',()=>{
+  const question={kind:'message',id:'q',role:'user',text:'question'} as Message;
+  const first={...question,id:'a',role:'being',replyId:'reply',text:'first'} as Message;
+  const second={...first,id:'b',text:'second'};
+  const run=(id:string,progressMessageId:string):Run=>({kind:'run',id,progressMessageId,entries:[],start:1,end:2,label:'done',hint:'',arg:''});
+  const items=placeReplyActivity(replyBubbles([
+   question,first,second,run('old','q'),run('one','a'),run('two','b'),...rows(HISTORY_WINDOW_PAGE-1),
+  ]));
+  expect(items.slice(historyWindowStart(items)).slice(0,3).map(item=>item.id)).toEqual(['one','two','a']);
+ });
  it('keeps the first visible message when newer replies arrive or older history is prepended',()=>{
   expect(historyWindowStart(rows(305),'260')).toBe(260);
   expect(historyWindowStart([{kind:'separator',id:'older',text:''},...rows(300)],'260')).toBe(261);

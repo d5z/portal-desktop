@@ -1,5 +1,6 @@
 import type { ChatItem, ChatState, Message } from '../models/chat';
 import type { HistoryCache } from './history-cache';
+import { historyPageStart } from './pagination';
 
 // Keep two pages at the live edge. While reading, retain the first loaded page
 // for backward pagination and a margin wider than one page around the viewport.
@@ -34,10 +35,13 @@ export function trimTranscript(
     if (!seq || !cache.activity.stored(item, seq)) pinned.add(anchor);
     else links.set(item, anchor);
   }
+  // Count messages and separators for index retention. Heavy bodies and tool
+  // entries still share the smaller live buffer below.
+  const evictBefore = historyPageStart(rows, 2);
   for (let i = 0; i < rows.length - 40; i++) {
     const message = rows[i];
     const distant = first >= 0 && i >= 40 && (i < first - 64 || i > last + 64);
-    const evict = (following || distant) && i < rows.length - 80;
+    const evict = (following || distant) && i < evictBefore;
     if (
       evict &&
       message.kind === 'separator' &&

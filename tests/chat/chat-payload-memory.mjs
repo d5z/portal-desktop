@@ -654,8 +654,13 @@ try {
   await tools.locator('[data-history-seq="400"]').waitFor();
   await transcript.hover();
   await tools.mouse.wheel(0, -22);
-  await tools.waitForFunction(() =>
-    Number(document.querySelector('[data-history-seq="400"]')?.closest('[data-index]').dataset.index) > 40);
+  // Tool rows can already put the last message past index 40 before the
+  // browser applies the wheel delta. Measure the next scroll only after both.
+  await tools.waitForFunction(() => {
+    const el = document.querySelector('#messages');
+    return el.scrollHeight - el.scrollTop - el.clientHeight >= 21 &&
+      Number(el.querySelector('[data-history-seq="400"]')?.closest('[data-index]').dataset.index) > 40;
+  });
   const settled = await transcript.evaluate(async el => {
     const tick = () => new Promise(requestAnimationFrame);
     const scroll = el.scrollTo.bind(el);
@@ -675,6 +680,55 @@ try {
   assert.ok(Math.abs(settled.shift - 850) < 2, JSON.stringify(settled));
   assert.equal(settled.idleWrites, 0, 'Tool restoration must settle after scrolling stops');
   await tools.close();
+
+  // Background messages push the current scene outside the global live buffer.
+  // Three activity rows cross the two-page memory limit if counted as messages.
+  rows = Array.from({ length: 40 }, (_, i) => ({
+    seq: i + 1, scene_id: 'memory', role: i % 2 ? 'being' : 'user',
+    content: 'row ' + (i + 1) + (i % 2 ? '\n\nParagraph '.repeat(3) : ''),
+    at: '2026-10-01T08:00:00Z',
+  }));
+  const resize = await browser.newPage({ viewport: { width: 1280, height: 680 } });
+  resize.on('pageerror', (error) => errors.push(error.message));
+  await resize.goto(url.href);
+  await resize.locator('[data-history-seq="40"]').waitFor();
+  await resize.evaluate(() => {
+    const { state } = window.session;
+    const anchor = state.items.find(item => item.historySeq === 9);
+    const runs = Array.from({ length: 3 }, (_, i) => ({
+      kind: 'run', id: 'resize-run-' + i, progressMessageId: anchor.id, sceneId: anchor.sceneId,
+      start: i + 1, end: 1001, status: 'done', label: 'done', hint: '', arg: '',
+      entries: [{ type: 'tool', name: 'memory-tool', done: true, arg: 'input', result: 'output' }],
+    }));
+    state.items.splice(state.items.indexOf(anchor) + 1, 0, ...runs);
+    state.changed();
+  });
+  rows.push(...rows.slice(0, 38).map(row => ({ ...row, scene_id: 'other', seq: row.seq + 40 })));
+  await resize.evaluate(() => window.session.runtime.refreshHistory());
+  await resize.waitForFunction(() => {
+    const { items } = window.session.state;
+    return items.find(item => item.historySeq === 9)?.archived && !items.some(item => item.kind === 'run');
+  });
+  assert.equal(await resize.evaluate(() => window.session.state.items[0].historySeq), 1,
+    'Archiving activity must not evict the first message of the active scene');
+  await resize.evaluate(() => {
+    window.bodyReads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (...args) {
+      if (this.name === 'messages' && args[0] === 9) window.bodyReads++;
+      return get.apply(this, args);
+    };
+  });
+  await resize.setViewportSize({ width: 1920, height: 1280 });
+  await resize.waitForFunction(() => window.bodyReads > 0);
+  const restoredTool = await resize.evaluate(async () => {
+    for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+    const { items } = window.session.state;
+    return { reads: window.bodyReads, runs: items.filter(item => item.kind === 'run').map(item => item.id) };
+  });
+  assert.deepEqual(restoredTool, { reads: 1, runs: ['resize-run-0', 'resize-run-1', 'resize-run-2'] },
+    'Resizing must restore the message and all its activity only once');
+  await resize.close();
   assert.deepEqual(errors, []);
   console.log('PASS body eviction, reverse read, tool detail demand, reopen and scene switch', {
     first,

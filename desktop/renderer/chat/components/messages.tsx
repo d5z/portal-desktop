@@ -29,6 +29,7 @@ import {
   type groupVisibleMessages,
   messageMood,
   inferredPushMessages,
+  isReplyActivity,
   quietProgressRuns,
 } from '../models/reply-bubbles';
 import { type PlaceTarget } from '../../shared/lib/navigation';
@@ -171,17 +172,20 @@ export function SystemStatusRow({
 
 // Mutable message identities survive history reconciliation. The revision
 // invalidates settled rows when their data or surrounding controls change.
+// A prepend can move the time divider without changing the message or revision.
 const TranscriptRow = memo(function TranscriptRow({
   item,
+  groupTime,
   render,
 }: {
   item: ChatItem;
-  render: (item: ChatItem) => ReactNode;
+  groupTime?: number;
+  render: (item: ChatItem, groupTime?: number) => ReactNode;
   revision: object;
 }) {
   useLocale();
 
-  return render(item);
+  return render(item, groupTime);
 });
 
 export interface ChatViewProps {
@@ -317,12 +321,7 @@ export function ChatMessages({
       if (startsTimeGroup(item.createdAt, previousMessageTime)) {
         const replyRun =
           item.role === 'being'
-            ? precedingRuns.find(
-                (run) =>
-                  run.progressMessageId &&
-                  (run.progressMessageId === item.id ||
-                    item.sourceMessageIds?.includes(run.progressMessageId)),
-              )
+            ? precedingRuns.find((run) => isReplyActivity(run, item))
             : undefined;
         timeGroups.set(replyRun?.id || item.id, item.createdAt);
       }
@@ -341,7 +340,7 @@ export function ChatMessages({
       ? (taskIds: string[], selectedId?: string) =>
           bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
       : undefined;
-  const renderItem = (item: ChatItem) => {
+  const renderItem = (item: ChatItem, groupTime?: number) => {
     const connectorEntries = chatConnectorCards?.cards.get(item.id);
     const replySeq =
       connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
@@ -404,7 +403,6 @@ export function ChatMessages({
         ))}
       </div>
     );
-    const groupTime = timeGroups.get(item.id);
     const timeDivider =
       groupTime === undefined ? null : (
         <time className="message-time-divider" dateTime={new Date(groupTime).toISOString()}>
@@ -955,6 +953,7 @@ export function ChatMessages({
           ) : (
             <TranscriptRow
               item={item}
+              groupTime={timeGroups.get(item.id)}
               revision={historyRevision}
               render={
                 item.kind === 'separator' ||

@@ -446,7 +446,6 @@ export const messages = {
   aboutReconnecting: { en: 'Reconnecting', zh: '重新连接中' },
   aboutUnstable: { en: 'Unstable connection', zh: '连接不稳定' },
   aboutDownload: { en: 'Download Being Desktop', zh: '下载 Being 桌面端' },
-  beingInfo: { en: 'Being info', zh: 'Being 信息' },
   closeBeingInfo: { en: 'Close Being info', zh: '关闭 Being 信息' },
   closePrivacyNotice: { en: 'Close privacy notice', zh: '关闭隐私说明' },
   loadingConversation: { en: 'Loading conversation', zh: '正在加载对话' },
