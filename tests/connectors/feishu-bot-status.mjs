@@ -135,7 +135,11 @@ try {
     ]);
     assert.ok(await verify.isDisabled());
     assert.ok(await unlink.isEnabled());
-    assert.doesNotMatch(await page.locator('main').innerText(), /\bCLI\b|OAuth|\bHome\b/);
+    assert.equal(
+      await page.locator('.connector-detail-name h3').innerText(),
+      desktop ? '飞书 · Bot 与 CLI' : 'Feishu bot and account',
+    );
+    assert.doesNotMatch(await page.getByRole('tabpanel').innerText(), /\bCLI\b|OAuth|\bHome\b/);
     const initial = await reads();
     for (let index = 0; index < 4; index++) {
       await page.clock.fastForward(5000);
