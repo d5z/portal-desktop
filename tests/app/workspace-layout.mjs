@@ -64,6 +64,7 @@ const bundle = await build({ plugins:[browserAssets(),{name:'preview-chat-origin
   };
   app.api.subagentConfig = async () => ({provider:'openai',model:'local-fixture',thinking:'medium',inherit_model:false,api_key_configured:true});
   app.api.subagentStatus = async () => ({enabled:true,inheritModel:false,configured:true,provider:'openai',model:'local-fixture',thinking:'medium',apiKeyConfigured:true,ready:true,health:'ok',message:''});
+  window.beings = app.api;
   window.fixtureApp = app;
   window.fixtureDsh = dshRuntime;
   createRoot(document.getElementById('root')).render(<App model={app} />);

@@ -34,6 +34,7 @@ function register() {
     afterSave() {},
   });
   return {
+    hostAccess: () => calls.get('beings:computer-host-access')!(),
     status: () => calls.get('beings:computer-permission-status')!(),
     request: (permission: unknown) => calls.get('beings:computer-permission-request')!(permission),
   };
@@ -51,6 +52,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('observes changes to Being access without prompting or launching Portal', () => {
+  const ipc = register();
+  host.isTrustedAccessibilityClient.mockReturnValueOnce(false);
+  host.getMediaAccessStatus.mockReturnValueOnce('granted').mockReturnValueOnce('denied');
+  expect(ipc.hostAccess()).toEqual({ accessibility: false, screenRecording: true });
+  expect(ipc.hostAccess()).toEqual({ accessibility: true, screenRecording: false });
+  expect(ipc.hostAccess()).toEqual({ accessibility: true, screenRecording: true });
+  expect(host.isTrustedAccessibilityClient.mock.calls).toEqual([[false], [false], [false]]);
+  expect(host.getMediaAccessStatus.mock.calls).toEqual([['screen'], ['screen'], ['screen']]);
+  expect(host.requestScreenCaptureAccess).not.toHaveBeenCalled();
+  expect(driver.call).not.toHaveBeenCalled();
 });
 
 it('checks only Being and a fresh Portal process without requesting any permission', async () => {

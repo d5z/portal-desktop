@@ -130,7 +130,57 @@ try {
   assert(await filteredTab.evaluate(el => el === document.activeElement));
   assert.equal(await filteredTab.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
   await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    window.computerAccess = { available: true, accessibility: false, screenRecording: false, screenLocked: false };
+    window.permissionCalls = [];
+    window.hostChecks = 0;
+    fixtureApp.api.computerHostAccess = async () => {
+      hostChecks++;
+      const { accessibility, screenRecording } = computerAccess;
+      return { accessibility, screenRecording };
+    };
+    fixtureApp.api.computerPermissionStatus = async () => {
+      permissionCalls.push('check');
+      return {...computerAccess};
+    };
+    fixtureApp.api.requestComputerPermission = async permission => {
+      permissionCalls.push(permission);
+      const previous = {...computerAccess};
+      await new Promise(resolve => { window.finishRequest = resolve; });
+      return previous;
+    };
+  });
+  await settings.getByRole('tab', {name: '权限', exact: true}).click();
+  const computer = settings.locator('[aria-labelledby="portal-computer-permissions-heading"]');
+  const permissionStatus = name => computer.getByRole('status', { name });
+  for (const [key, label] of [['accessibility', '辅助功能'], ['screenRecording', '屏幕录制']]) {
+    const state = permissionStatus(label);
+    const request = computer.getByRole('button', { name: '申请' + label });
+    await state.filter({ hasText: /^尚不可用$/ }).waitFor();
+    await request.click();
+    await page.evaluate(() => {
+      // Multiple focus events during the request should only queue a single read.
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+      finishRequest();
+    });
+    await computer.getByRole('button', { name: '重新检查' }).waitFor();
+    assert.equal(await state.innerText(), '尚不可用');
+    // Grant in System Settings without another focus event.
+    await page.evaluate(key => { computerAccess[key] = true; }, key);
+    await state.filter({ hasText: /^可用$/ }).waitFor();
+    assert.equal(await request.count(), 0);
+  }
+  await page.evaluate(() => { computerAccess.screenRecording = false; });
+  await permissionStatus('屏幕录制').filter({ hasText: /^尚不可用$/ }).waitFor();
+  assert.equal(await permissionStatus('辅助功能').innerText(), '可用');
+  const calls = await page.evaluate(() => permissionCalls);
+  assert.deepEqual(calls, ['check', 'accessibility', 'check', 'check', 'screenRecording', 'check', 'check', 'check']);
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
+  await computer.waitFor({ state: 'detached' });
+  const reads = await page.evaluate(() => hostChecks);
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  assert.deepEqual(await page.evaluate(() => permissionCalls), calls);
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   const pickWorkspace = settings.locator('[data-pick="workspace"]');
   assert(await pickWorkspace.isEnabled());
@@ -168,6 +218,7 @@ try {
   assert.equal(await directory.inputValue(),'/fixture/retained-draft');
   await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
   await assertAlignedPage();
+  assert.equal(await page.evaluate(() => hostChecks), reads, 'Leaving Permissions stops host checks');
   const sceneCreation = settings.getByRole('switch',{name:'启用对话创建',exact:true});
   const sceneName = settings.getByRole('textbox',{name:'对话名称'});
   const scenePicker = page.locator('#client-main button[aria-label="查看历史对话"]');
