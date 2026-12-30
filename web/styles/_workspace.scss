@@ -17,7 +17,8 @@
     margin: 8px 0;
     overflow-wrap: anywhere;
   }
-  .dialog-body button:not(:where(.ui-segments > button, .web-home-content button, .web-cloud-data button)) {
+  .dialog-body
+    button:not(:where(.ui-segments > button, .web-home-content button, .web-cloud-data button)) {
     min-height: 38px;
     padding: 8px 12px;
     border-radius: var(--radius-md);

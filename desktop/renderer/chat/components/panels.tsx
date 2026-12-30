@@ -74,11 +74,11 @@ export function ChatInfoPanels({
         {soul.quote && <div id="soul-quote">“{soul.quote}”</div>}
         <div id="soul-stats" hidden={!stats.length}>
           {stats.map(([label, value]) => (
-            <div key={String(label)} className="soul-stat">
-              <div className="value" title={statValue(value)}>
+            <div key={String(label)} className={styles.stat}>
+              <div className={styles.value} title={statValue(value)}>
                 {statValue(value)}
               </div>
-              <div className="label">{String(label)}</div>
+              <div className={styles.label}>{String(label)}</div>
             </div>
           ))}
         </div>

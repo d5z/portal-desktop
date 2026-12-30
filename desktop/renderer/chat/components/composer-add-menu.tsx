@@ -25,7 +25,8 @@ export function ComposerAddMenu({
   onReturnFocus?: () => void;
   computerUse?: boolean;
 }) {
-  const webHint = !onUpload && uploadUnavailable && !state.desktop ? t('webUploadsUnavailable') : undefined;
+  const webHint =
+    !onUpload && uploadUnavailable && !state.desktop ? t('webUploadsUnavailable') : undefined;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -164,7 +165,11 @@ export function ComposerAddMenu({
               onClick={() => {
                 close();
                 if (webHint) {
-                  window.open('https://www.meetbeing.cn/?view=download', '_blank', 'noopener,noreferrer');
+                  window.open(
+                    'https://www.meetbeing.cn/?view=download',
+                    '_blank',
+                    'noopener,noreferrer',
+                  );
                 } else onUpload?.();
               }}
             >

@@ -80,7 +80,13 @@ export function CloudData({ api }: { api: HomeAPI }) {
   return <CloudDataPanel source={source} />;
 }
 
-export function CloudDataPanel({ source, web = false }: { source: CloudDataSource; web?: boolean }) {
+export function CloudDataPanel({
+  source,
+  web = false,
+}: {
+  source: CloudDataSource;
+  web?: boolean;
+}) {
   const label = resourceLabels();
   const [state, setState] = useState<CloudState>();
   const [error, setError] = useState('');
@@ -372,7 +378,9 @@ function ResourceChoices({
                     </span>
                     <Icon name="chat-chevron-right" />
                   </>
-                ) : title}
+                ) : (
+                  title
+                )}
               </button>
             </section>
           ))}

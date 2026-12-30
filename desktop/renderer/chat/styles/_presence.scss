@@ -59,30 +59,6 @@
   display: none;
 }
 
-.soul-stat {
-  min-width: 0;
-  padding: 8px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-tint);
-}
-
-.soul-stat .value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: var(--font-xs);
-  font-family: var(--mono);
-}
-
-.soul-stat .label {
-  color: var(--text-muted);
-  font-size: var(--font-2xs);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
 #soul-born {
   font-size: var(--font-xs);
   color: var(--text-muted);

@@ -1,3 +1,27 @@
+.stat {
+  min-width: 0;
+  padding: 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+}
+
+.stat .value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--font-xs);
+  font-family: var(--mono);
+}
+
+.stat .label {
+  color: var(--text-muted);
+  font-size: var(--font-2xs);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
 .card:global(#soul-card) {
   padding: 24px 24px 12px;
 
@@ -18,7 +42,7 @@
       background: var(--surface-tint);
     }
 
-    :global(.soul-stat) {
+    .stat {
       display: flex;
       flex-direction: row-reverse;
       align-items: baseline;
@@ -29,18 +53,18 @@
       border-radius: 0;
       background: transparent;
 
-      & + :global(.soul-stat) {
+      & + .stat {
         border-top: 1px solid var(--border);
       }
 
-      :global(.label) {
+      .label {
         flex: none;
         letter-spacing: normal;
         text-transform: none;
         font-size: var(--font-xs);
       }
 
-      :global(.value) {
+      .value {
         white-space: normal;
         overflow-wrap: anywhere;
         text-align: end;
