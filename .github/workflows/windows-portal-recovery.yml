@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7d46843bc42af3fd4c0dc28c5333f86f664bd6b6
+          ref: e31606191ed19a297bd6cc1b1519a4e5d8ca8ce3
           path: client
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules

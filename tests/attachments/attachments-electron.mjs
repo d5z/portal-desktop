@@ -307,15 +307,24 @@ try {
     return {offset:node.getBoundingClientRect().top-scroll.getBoundingClientRect().top,top:scroll.scrollTop};
   });
   const photoBefore=await photo.elementHandle();
-  const readOffset=()=>currentParagraph.evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#messages').getBoundingClientRect().top);
+  const checkReadingPosition=async change=>{
+    const offset=await currentParagraph.evaluate(async node=>{
+      // A status row can mount before ResizeObserver compensates for its height.
+      // Measure after the first paint, just as we do for the baseline and final reply.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return node.getBoundingClientRect().top-document.querySelector('#messages').getBoundingClientRect().top;
+    });
+    assert.ok(Math.abs(offset-baseline.offset)<2,
+      `${change} must preserve the reading paragraph (before ${baseline.offset}, after ${offset})`);
+  };
   await delta('\n\n流式文本增量。');
   await page.getByText('流式文本增量。',{exact:true}).waitFor();
-  assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'streaming text preserves the reading paragraph');
+  await checkReadingPosition('Streaming text');
   await event('tool_use',{id:'probe-read',name:'read_file',input:{path:'fixture.txt'}});
   await chatScroll.locator('.quiet-activity[data-status="working"]').waitFor({state:'attached'});
   await event('tool_result',{toolCallId:'probe-read',content:'读取完成'});
   await chatScroll.locator('.quiet-activity[data-status="thinking"]').waitFor({state:'attached'});
-  assert.ok(Math.abs(await readOffset()-baseline.offset)<2,'tool results preserve the reading paragraph');
+  await checkReadingPosition('Tool results');
   const receipt=JSON.stringify({type:'being.image-generation',version:1,being_id:'actual_being_id',jobs:[{index:1,title:'生成状态测试',submission:'accepted',generation_id:'gen_probe',client_request_id:'probe',error_code:null}]});
   await delta(receipt);
   await page.getByText('正在确认图片任务…',{exact:true}).waitFor({state:'attached'});
