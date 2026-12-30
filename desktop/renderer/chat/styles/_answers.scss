@@ -110,7 +110,7 @@
   grid-template-columns: 3fr 2fr;
 }
 
-.iui-gallery.iui-layout-collage:has(> :nth-child(3)):not(:has(> :nth-child(4))) > :first-child {
+.iui-gallery.iui-layout-collage > :first-child:nth-last-child(3) {
   grid-row: span 2;
 }
 

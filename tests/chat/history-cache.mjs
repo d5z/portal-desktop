@@ -252,6 +252,38 @@ try {
   assert.equal(result.visible, 60);
   assert.deepEqual(result.loaded, Array.from({ length: 220 }, (_, i) => i + 1));
   assert.deepEqual(result.recent, Array.from({ length: 40 }, (_, i) => i + 221));
+  // A single scene can span several batches of sparse, interleaved sequences.
+  for (const legacy of [false, true]) {
+    const pages = await page.evaluate(async legacy => {
+      const { HistoryCache } = HistoryCacheModule;
+      const cache = new HistoryCache(location.origin + '/interleaved-' + legacy);
+      const store = IDBObjectStore.prototype;
+      const read = store.getAllRecords;
+      if (legacy) store.getAllRecords = undefined;
+      try {
+        await cache.write(Array.from({length: 30}, (_, i) => ({
+          seq: 2 * (i + 1), role: 'user', content: 'row ' + i, scene_id: i % 3 ? 'other' : 'room',
+        })), 60);
+        const page = async (direction, before, after) => {
+          const rows = await cache.readBefore(before, 4, row => row.scene_id === 'room', {direction, after});
+          return rows.map(row => row.seq);
+        };
+        return {
+          backward: await page('prev', 50, 8),
+          forward: await page('next', 50, 8),
+          partial: await page('prev', 50, 32),
+          latest: await page('prev', Infinity, 0),
+        };
+      } finally {
+        if (legacy) store.getAllRecords = read;
+        cache.close();
+      }
+    }, legacy);
+    assert.deepEqual(pages, {
+      backward: [26, 32, 38, 44], forward: [14, 20, 26, 32],
+      partial: [38, 44], latest: [38, 44, 50, 56],
+    });
+  }
   assert.deepEqual(result.oldest.map(row => [row.seq, row.content, row.scene_id, row.scene_label, row.at]), [
     [1, 'updated question', 'old', 'Known room', '2026-10-01T00:00:00Z'],
     [2, 'updated reply', 'old', 'Known room', '2026-10-01T00:00:00Z'],

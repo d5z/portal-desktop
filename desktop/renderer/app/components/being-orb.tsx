@@ -1,9 +1,10 @@
-import { createElement, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import type { ChatSceneActivity, SceneOutbox } from '../../../shared/chat/activity';
 import { t } from '../../locales/app';
 import still from '../assets/orb/being-emerge-still.svg';
-import './being-avatar.js';
 import styles from './being-orb.module.scss';
+
+const AnimatedAvatar = lazy(() => import('./animated-avatar'));
 
 function orbState(online: boolean, pending: boolean, activity?: ChatSceneActivity) {
   if (!online) return 'offline';
@@ -90,13 +91,16 @@ export function BeingOrb({
   visible: boolean;
 }) {
   const { phase, label } = status;
+  const placeholder = <img src={still} alt="" draggable={false} />;
   return (
     <div className="being-profile">
       <div className={`being-avatar ${styles.orb}`} data-phase={phase} aria-hidden="true">
         {visible && phase !== 'offline' ? (
-          createElement('being-avatar', { loading: phase === 'thinking' || phase === 'working' })
+          <Suspense fallback={placeholder}>
+            <AnimatedAvatar loading={phase === 'thinking' || phase === 'working'} />
+          </Suspense>
         ) : (
-          <img src={still} alt="" draggable={false} />
+          placeholder
         )}
       </div>
       <h2>{name}</h2>

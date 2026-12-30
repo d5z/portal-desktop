@@ -364,7 +364,7 @@
   cursor: grabbing;
   user-select: none;
 
-  > * {
+  > :is(.sortableProject, .projectGroup, .sidebarRow) {
     pointer-events: none;
   }
 }

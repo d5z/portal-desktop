@@ -1,7 +1,7 @@
 import { ChatOverlayRoot } from './chat-host';
 import { useLocale } from '../hooks/use-locale';
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Token, Tokens } from 'marked';
+import type { Tokens } from 'marked';
 import { beingFileBlocks } from '../../../shared/files/being';
 import { lexFileMarkdown } from '../../../shared/files/markdown';
 import { t } from '../locales/common';
@@ -11,7 +11,12 @@ import { BeingFilesMessage } from './being-files';
 import { LocalFileAction } from './local-file-link';
 import { MessageCaptionSlot } from './message-action-slot';
 import { MarkdownReferences, MarkdownReferenceScope } from './markdown-references';
-import { renderMarkdown, type MarkdownProps, type CachedBlock } from './markdown/render';
+import {
+  renderMarkdown,
+  type MarkdownProps,
+  type Block,
+  type CachedBlock,
+} from './markdown/render';
 
 export { CodeClipboard } from './clipboard';
 export { WorkResultFiles, WorkTaskTitles } from './markdown/links';
@@ -243,7 +248,7 @@ const MarkdownBody = memo(function MarkdownBody({
           previewMarkdownCode={false}
         />
       ),
-      blockCache: new WeakMap<Token, CachedBlock>(),
+      blockCache: new WeakMap<Block, CachedBlock>(),
     }),
     [
       language,

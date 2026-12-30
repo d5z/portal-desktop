@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
-import { marked, type Tokens, type Token } from 'marked';
+import type { Tokens, Token } from 'marked';
 import { TOWN_ENABLED } from '../../../../shared/environment';
 import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
@@ -228,19 +228,30 @@ export function createMarkdownLinks(
   // Frozen streaming blocks can skip link rendering. Count their links in source order too.
   const firstFileLinks = new Map<string, Token>();
   const showCards = previewLocalFile && !fileLinks && !inlineFileLinks;
-  if (onPlace || showCards)
-    marked.walkTokens(tokens, (token) => {
-      if (token.type !== 'link') return;
-      const { href } = token as Tokens.Link;
-      if (onPlace) {
-        const target = placeFromURL(href);
-        if (target) linked.add(target.view);
+  // Marked.walkTokens concatenates every callback result into a growing array.
+  // Scan the same token tree in source order without copying the prefix on each visit.
+  function scanLinks(tokens: Token[]) {
+    for (const token of tokens) {
+      if (token.type === 'link') {
+        const { href } = token as Tokens.Link;
+        if (onPlace) {
+          const target = placeFromURL(href);
+          if (target) linked.add(target.view);
+        }
+        if (showCards) {
+          const path = previewFileReference(unescapeText(href), true);
+          if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
+        }
       }
-      if (showCards) {
-        const path = previewFileReference(unescapeText(href), true);
-        if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
-      }
-    });
+      if (token.type === 'table') {
+        const table = token as Tokens.Table;
+        for (const row of [table.header, ...table.rows])
+          for (const cell of row) scanLinks(cell.tokens);
+      } else if (token.type === 'list') scanLinks((token as Tokens.List).items);
+      else if ('tokens' in token && token.tokens) scanLinks(token.tokens);
+    }
+  }
+  if (onPlace || showCards) scanLinks(tokens);
   function workWords(
     text: string,
     plain: (value: string) => ReactNode = (value) => value,

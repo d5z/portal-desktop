@@ -98,7 +98,7 @@
     min-height: 0;
     flex-direction: column;
 
-    > :not(.choices) {
+    > :is(div, p):not(.choices) {
       flex: none;
     }
   }

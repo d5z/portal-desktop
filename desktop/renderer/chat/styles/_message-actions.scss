@@ -134,10 +134,11 @@
         }
       }
 
-      // Keep the toolbar geometry stable while only the active feedback is visible.
+      // Target buttons and their tooltip wrappers. A universal descendant of
+      // :has() invalidates styles across the streaming reply on each insertion.
       .message-hover-time,
-      .message-hover-buttons > :not(.message-media-actions),
-      .message-media-actions > :not(#{$feedback}) {
+      .message-hover-buttons > :is(button, span),
+      .message-media-actions > :is(button, span):not(#{$feedback}) {
         opacity: 0;
         pointer-events: none;
       }
