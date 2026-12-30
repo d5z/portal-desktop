@@ -1,6 +1,10 @@
 import { app } from 'electron';
 import path from 'node:path';
 
+export function runningMacApp() {
+  return process.platform === 'darwin' ? path.resolve(process.execPath, '../../..') : undefined;
+}
+
 export function isPackagedClient() {
   // Renaming the development executable makes Electron report isPackaged even when it loads an app from an argument.
   return app.isPackaged && !process.defaultApp;

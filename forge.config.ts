@@ -6,7 +6,7 @@ import { MakerDMG } from '@electron-forge/maker-dmg';
 import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { ignoreMacSigningFile } from './scripts/mac-signing';
+import { ignoreMacSigningFile, localMacIdentity } from './scripts/mac-signing';
 import { makeMacMigrationArchive } from './scripts/mac-migration';
 import migration from './desktop/github-migration.json';
 import { buildRelease, useLocalMacSigning } from './scripts/release-tag.mjs';
@@ -40,19 +40,18 @@ if (process.platform === 'win32') extraResource.push(path.resolve('resources', w
 if (['win32', 'linux'].includes(process.platform)) extraResource.push(path.resolve('resources/portal-computer'));
 const rendererName = 'main_window';
 const macLocalTest = process.platform === 'darwin' && useLocalMacSigning();
-const macIdentity = macLocalTest ? '-' : signing.identity;
+const macIdentity = macLocalTest ? localMacIdentity() : signing.identity;
 // Packager supports continueOnError at runtime but omits it from its public type.
 const macSignOptions: OsxSignOptions & { continueOnError: false } = {
   identity: macIdentity,
   continueOnError: false,
   keychain: process.env.PORTAL_DESKTOP_MAC_KEYCHAIN,
   identityValidation: macIdentity !== '-',
-  preAutoEntitlements: macIdentity !== '-',
+  preAutoEntitlements: !macLocalTest,
   preEmbedProvisioningProfile: false,
   ignore: ignoreMacSigningFile,
-  // Ad-hoc builds have no Team ID, so hardened library validation cannot match
-  // Electron's framework to the app. This applies only to local/CI test builds.
-  optionsForFile: () => macIdentity === '-' ? { timestamp: 'none', hardenedRuntime: false } : {},
+  // Local test packages can include ad-hoc components without a Team ID.
+  optionsForFile: () => macLocalTest ? { timestamp: 'none', hardenedRuntime: false } : {},
 };
 const config: ForgeConfig = {
   outDir: process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out',

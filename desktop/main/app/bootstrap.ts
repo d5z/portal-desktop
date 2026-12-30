@@ -70,7 +70,7 @@ import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { createSkydiveLauncher } from './skydive';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
-import { bundledPnpmCLI, isPackagedClient, nativeResource } from './resources';
+import { bundledPnpmCLI, isPackagedClient, nativeResource, runningMacApp } from './resources';
 import { createApplicationTray, installApplicationMenu, updateTrayMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
@@ -832,10 +832,8 @@ export function createDesktopApplication(options: DesktopOptions) {
     if (window && isPackagedClient()) {
       window.webContents.once('did-finish-load', () => {
         if (window.webContents.getURL() !== shellURL()) return;
-        const macApp =
-          process.platform === 'darwin' ? path.resolve(process.execPath, '../../..') : undefined;
-        void pruneCompletedUpdates(directory, updates.state.currentVersion, macApp).catch((error) =>
-          errorLog.report('update-cleanup', error),
+        void pruneCompletedUpdates(directory, updates.state.currentVersion, runningMacApp()).catch(
+          (error) => errorLog.report('update-cleanup', error),
         );
       });
     }

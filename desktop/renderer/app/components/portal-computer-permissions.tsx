@@ -10,10 +10,12 @@ import { SettingsItem } from '../../shared/components/settings-surface';
 const permissions = ['accessibility', 'screenRecording'] as const;
 
 export function PortalComputerPermissions({
+  revealApp,
   readHostAccess,
   check,
   request,
 }: {
+  revealApp?: () => Promise<void>;
   readHostAccess: Required<PortalAPI>['computerHostAccess'];
   check: Required<PortalAPI>['computerPermissionStatus'];
   request: Required<PortalAPI>['requestComputerPermission'];
@@ -136,6 +138,22 @@ export function PortalComputerPermissions({
             </SettingsItem>
           );
         })}
+        {available && !status.screenLocked && permissions.some((key) => !status[key]) && (
+          <SettingsItem
+            label={t('macPermissionRecovery')}
+            description={t('macPermissionRecoveryHelp')}
+          >
+            {revealApp && (
+              <button
+                type="button"
+                className="download-setting-change"
+                onClick={() => void revealApp()}
+              >
+                {t('revealRunningApp')}
+              </button>
+            )}
+          </SettingsItem>
+        )}
         {status?.available === false && (
           <p className="general-setting-help" role="status">
             {t('macComputerPermissionsUnavailable')}

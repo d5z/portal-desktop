@@ -67,6 +67,15 @@ export const messages = {
   },
   macPermissionReady: { en: 'Available', zh: '可用' },
   macPermissionInactive: { en: 'Unavailable', zh: '尚不可用' },
+  macPermissionRecovery: {
+    en: 'Already enabled in System Settings?',
+    zh: '系统开关已打开，仍不可用？',
+  },
+  macPermissionRecoveryHelp: {
+    en: 'Quit and reopen Being first. If access is still unavailable, the grant may belong to an older copy. Locate this app in Finder, then quit Being. In the affected permission list, remove the old entry with −, add this copy with +, enable it and reopen Being.',
+    zh: '请先退出并重新打开 Being。若仍不可用，授权可能对应旧版本。先在访达中定位当前应用，再退出 Being。仅在受影响的权限列表中点「−」移除旧条目，点「+」添加刚才定位的应用，开启权限后重新打开 Being。',
+  },
+  revealRunningApp: { en: 'Show in Finder', zh: '在访达中显示' },
   macPermissionUnknown: { en: 'Status unknown', zh: '状态未知' },
   requestMacComputerPermission: { en: 'Request {permission}', zh: '申请{permission}' },
   macComputerPermissionsUnavailable: {
