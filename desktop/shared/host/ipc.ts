@@ -123,6 +123,8 @@ export interface DesktopRequests {
   'beings:confirmation-pending': Desktop['confirmationPending'];
   'beings:confirmation-answer': Desktop['answerConfirmation'];
   'beings:tool-approval-pending': Desktop['toolApprovalPending'];
+  'beings:permission-locations': Desktop['permissionLocations'];
+  'beings:edit-permission-location': Desktop['editPermissionLocation'];
   'beings:tool-approval-answer': Desktop['answerToolApproval'];
   'beings:work-session-directory': Desktop['prepareWorkSessionDirectory'];
   'beings:tool-approval-mode': Desktop['setToolApprovalMode'];

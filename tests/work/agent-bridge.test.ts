@@ -16,7 +16,6 @@ import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge/deepseek';
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
-import { defaultPermissionMode } from '../../desktop/shared/security';
 import { workExecutors, workSessionTransport } from '../../desktop/shared/work/transport';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
@@ -140,7 +139,7 @@ it('follows Being for new and resumed Codex turns and rejects unverified policy'
   let mismatch: 'reviewer' | 'network' | 'sandbox' | 'roots' | undefined;
   const turns: object[] = [];
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => defaultPermissionMode;
+  adapter.permissionMode = () => 'full-access';
   const bridge = new AgentBridge([adapter], path.join(cwd, 'connections.json'));
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = bridge;

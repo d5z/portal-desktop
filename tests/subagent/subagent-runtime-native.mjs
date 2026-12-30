@@ -28,11 +28,13 @@ await build({
  export { ClientCapabilityRuntime } from './desktop/main/capabilities/runtime';
  export { authorizeCapability } from './desktop/main/capabilities/policy';
  export { ToolApproval } from './desktop/main/chat/tool-approval';
+ export { ResourceAccess } from './desktop/main/portal/resource-access';
+ export { WorkProjects } from './desktop/main/work/projects';
  export { PortalComputer } from './desktop/main/computer/capability';
  export { HomeWebTools } from './desktop/main/home/web-tools';`,resolveDir:process.cwd()},
  define:{PORTAL_DESKTOP_HOME_DEV:'true'},bundle:true,platform:'node',format:'cjs',outfile:webModule,
 });
-const {HomeClient,HomeWebTools,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval}=createRequire(import.meta.url)(webModule);
+const {HomeClient,HomeWebTools,ClientCommandServer,ClientCapabilityRuntime,PortalComputer,authorizeCapability,ToolApproval,ResourceAccess,WorkProjects}=createRequire(import.meta.url)(webModule);
 const defaultWorkDirectoryOnly=process.argv.includes('--work-default-directory');
 let workNetwork, openWorkNetwork;
 if (defaultWorkDirectoryOnly) {
@@ -142,7 +144,12 @@ const steps={
  node:[['portal_exec',script(`node -e ${quote(node)}`)]],
  readImage:[['portal_file_read',{path:'wide.png'}]],
  imageHistory:[['portal_file_read',{path:'wide.png'}],['portal_file_read',{path:'wide.png'}]],
- files:[['portal_file_write',{path:'edit.txt',content:'before 你好'}],['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],['portal_file_read',{path:'edit.txt'}]],
+ files:[
+  ['portal_file_write',{path:'edit.txt',content:'before 你好'}],
+  ['portal_file_edit',{path:'edit.txt',edits:[{old_text:'before',new_text:'after'}]}],
+  ['portal_file_read',{path:'edit.txt'}],
+  ['portal_file_manage',{action:'mkdir',path:'empty-folder',operations:[],destination:'',expected_sha256:''}],
+ ],
  denied:[['portal_file_write',{path:'denied.txt',content:'must not be written'}]],
  allowed:[['portal_file_write',{path:'allowed.txt',content:'approved'}]],
  budget:[['portal_file_write',{path:'budget.txt',content:'first turn'}],['portal_file_edit',{path:'budget.txt',edits:[{old_text:'first turn',new_text:'second turn'}]}]],
@@ -688,16 +695,25 @@ async function runExecutionPolicyCases(){
  const command=script(windows?'Get-Content -Raw probe.txt':'cat probe.txt',{workdir:outside});
  const queries=[],prompts=[];
  let supervised=false;
- const approval=new ToolApproval(()=>permissionMode,async ({taskId,tool,livePermissionMode})=>{
-  prompts.push({taskId,tool,livePermissionMode});
+ const approval=new ToolApproval(()=>permissionMode,async ({taskId,tool,livePermissionMode,location,duration})=>{
+  prompts.push({taskId,tool,livePermissionMode,level:location?.level});
+  duration?.('task');
   return true;
  },()=>true,()=>supervised);
+ const projects=new WorkProjects(path.join(root,'projects'),undefined,undefined,()=>workspace);
+ const profile=path.join(root,'approval-profile');
+ await mkdir(profile);
+ const access=new ResourceAccess(profile,
+  ()=>({subject:desktopEndpoint,workspace,full:permissionMode==='full-access',allowExec:true}),
+  prompt=>approval.confirm(prompt),async prompt=>({task:prompt.taskId}));
  const desktop=new ClientCommandServer(registration,()=>desktopEndpoint,{
   'security-mode':async ({args})=>{
    queries.push(args);
    return JSON.stringify(approval.executionPolicy(args));
   },
-  'security-approve':(request,signal)=>approval.request(request,signal),
+  'workdir-check':async ({endpoint,args})=>JSON.stringify(await projects.checkWorkdir(endpoint,JSON.parse(args))),
+  'security-approve':(request,signal)=>approval.request(request,signal,access),
+  'file-committed':request=>access.committed(request.args),
   'home-web':(request,signal)=>homeWeb.execute(request.args,signal),
  });
  try{
@@ -712,19 +728,41 @@ async function runExecutionPolicyCases(){
    const results=events.trim().split('\n').map(JSON.parse).filter(e=>e.kind==='tool-result'&&e.name==='portal_exec');
    assert.equal(results.length,1);
    const [result]=results;
-   assert.equal(result.failed,supervised,result.output);
-   if(supervised){
-    // A one-shot approval must not let a supervised task start in a sibling directory.
-    assert.deepEqual(prompts,[{taskId:task_id,tool:'portal_exec',livePermissionMode:false}]);
-    assert.match(result.output,/Sandbox workdir must be inside the workspace|OS sandbox is not available/);
-   }else{
-    assert.deepEqual(queries,[task_id]);
-    assert.deepEqual(prompts,[]);
-    assert.match(result.output,/PI_EXTERNAL_OK/);
-   }
+   // Full access supersedes the saved Pi prompt preference for both runs.
+   assert.equal(result.failed,false,result.output);
+   assert.deepEqual(queries.splice(0),[task_id]);
+   assert.deepEqual(prompts,[]);
+   assert.match(result.output,/PI_EXTERNAL_OK/);
+  }
+  if(windows || process.platform==='darwin'){
+   // Start Pi in its default workspace. Only the individual tools select the project.
+   supervised=false;
+   permissionMode='supervised';
+   await writeFile(executorSettings,JSON.stringify({disabled:[],permissions:{internal:'follow'}}));
+   const project=path.join(root,'.codex','worktrees','checkout');
+   const workdir=path.join(project,'build');
+   await mkdir(workdir,{recursive:true});
+   await projects.add(desktopEndpoint,{directory:project});
+   const file=path.join(workdir,'note.txt');
+   const read=script(windows?'Get-Content -Raw note.txt':'cat note.txt',{workdir});
+   steps.externalProject=[
+    ['portal_file_write',{path:file,content:'first'}],
+    ['portal_file_edit',{path:file,old_text:'first',new_text:'updated'}],
+    ['portal_exec',read],['portal_exec',read],
+   ];
+   const {task_id}=await run('externalProject');
+   const events=await readFile(path.join(root,'state',`task-${task_id}.jsonl`),'utf8');
+   const results=events.trim().split('\n').map(JSON.parse).filter(e=>e.kind==='tool-result');
+   assert.equal(results.length,steps.externalProject.length);
+   for(const result of results)assert.equal(result.failed,false,result.output);
+   assert.equal(await readFile(file,'utf8'),'updated');
+   for(const result of results.slice(-2))assert.match(result.output,/updated/);
+   assert.deepEqual(prompts.map(p=>[p.taskId,p.level]),[[task_id,'write'],[task_id,'execute']]);
   }
  }finally{
+  permissionMode='full-access';
   await desktop.close();
+  access.close();
   await writeFile(registration,original,{mode:0o600});
   await rm(executorSettings,{force:true});
  }
@@ -1298,6 +1336,7 @@ try{
  assert.equal(written.content[0].text.split(/\r?\n/,1)[0],String(sheetSize));
  await run('python');await run('node');await run('files');await run('output');await run('commandFailure');
  assert.equal(await readFile(path.join(workspace,'edit.txt'),'utf8'),'after 你好');
+ assert.deepEqual(await readdir(path.join(workspace,'empty-folder')),[]);
  const result=JSON.parse(await readFile(path.join(workspace,'node-result.json'),'utf8'));assert(result.python.includes('portal-runtime'));assert(result.node.includes('portal-runtime'));
  const config=parse(await readFile(configFile,'utf8'));config.subagent.model.model='inherited-two';await writeFile(configFile,stringify(config));
  await run('switched');assert.equal(requests.at(-1).model,'inherited-two');assert.equal(generation,initialGeneration);

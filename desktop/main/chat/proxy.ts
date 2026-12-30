@@ -10,6 +10,8 @@ import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
+import { composerWorkReferences } from '../../shared/work/references';
+import { workItemId } from '../../shared/work/location';
 import {
   attachmentContextHeading,
   attachmentMessageId,
@@ -70,6 +72,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
 interface ChatSend {
   key: string;
   computer: AbortController;
+  mentionedItems?: Set<string>;
   digest?: string;
   reference?: string;
 }
@@ -120,11 +123,17 @@ export class ChatProxy {
     );
     return turns.length === 1 ? turns[0][1] : undefined;
   }
-  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+  private liveTurn(endpoint: string, sceneId: string) {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint) return;
     const turn = this.activeChatTurn(sceneKey(connection, sceneId), true);
-    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn.computer.signal;
+    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn;
+  }
+  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+    return this.liveTurn(endpoint, sceneId)?.computer.signal;
+  }
+  mentionsWorkItem(endpoint: string, sceneId: string, itemId: string) {
+    return this.liveTurn(endpoint, sceneId)?.mentionedItems?.has(itemId) ?? false;
   }
   endComputerTurn(endpoint: string, sceneId: string) {
     const connection = this.getConnection();
@@ -494,6 +503,10 @@ export class ChatProxy {
           clientRef ??= reference;
           // i18n-ignore: Work source reference for this turn only.
           sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
+        }
+        // Only explicit references in the submitted message count, never the guide or tool input.
+        for (const { id } of composerWorkReferences(text)) {
+          if (workItemId.test(id)) (turn.mentionedItems ??= new Set()).add(id);
         }
         turn.digest = messageDigest(text);
         turn.reference = reference;

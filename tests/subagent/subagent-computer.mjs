@@ -233,7 +233,7 @@ export async function runComputerCases({
     }) => {
       assert.equal(approvalTool, tool);
       assert.deepEqual(conversation, { endpoint, sceneId: sourceScene });
-      assert.equal(livePermissionMode, !superviseTask);
+      assert.equal(livePermissionMode, true);
       const { operation, input } = JSON.parse(detail);
       approved.push({ taskId, ...operationArguments(operation, input) });
       if (grantNextTask) {
@@ -371,9 +371,14 @@ export async function runComputerCases({
     superviseTask = true;
     const executor = await run('computerExecutorSupervised');
     assert.equal(executor.result_head, 'CASE_DONE:computerExecutorSupervised');
+    assert.deepEqual(approved, []);
+    assert.ok(scoped.slice(-2).every(({ decision }) => decision === 'full-access'));
+    desktopSettings.permissionMode = 'supervised';
+    await start('supervised');
+    const restored = await run('computerExecutorSupervised');
     assert.deepEqual(approved, [
-      { taskId: executor.task_id, ...observe() },
-      { taskId: executor.task_id, ...click(snapshot.id) },
+      { taskId: restored.task_id, ...observe() },
+      { taskId: restored.task_id, ...click(snapshot.id) },
     ]);
     assert.ok(
       scoped.slice(-2).every(({ supervised, decision }) => supervised && decision === undefined),
@@ -381,15 +386,13 @@ export async function runComputerCases({
     await rm(executorSettings);
     superviseTask = false;
 
-    desktopSettings.permissionMode = 'supervised';
-    await start('supervised');
     const supervised = await run('computerSupervised');
     assert.equal(supervised.result_head, 'CASE_DONE:computerSupervised');
     assert.deepEqual(approved.slice(2), [
       { taskId: supervised.task_id, ...observe() },
       { taskId: supervised.task_id, ...click(snapshot.id) },
     ]);
-    assert.equal(observed.length, priorActions + 4);
+    assert.equal(observed.length, priorActions + 6);
 
     grantNextTask = true;
     const granted = await run('computerTaskGrant');

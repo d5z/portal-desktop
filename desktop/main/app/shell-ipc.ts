@@ -15,6 +15,7 @@ import { type ApprovalDialogs } from '../chat/approval-dialogs';
 import type { ClientErrorLog } from './error-log';
 import { type AttachmentDownloads } from '../chat/downloads';
 import { sceneKey } from '../chat/scene-guide';
+import { deliveryScope } from '../portal/service-record';
 import { showConfirmation } from './confirmation';
 import { focusedFloatingComposer, requestFloatingComposer } from './floating-composer';
 import { editChat } from './context-menu';
@@ -42,6 +43,7 @@ export function registerShellIpc(options: {
   attachmentDownloads: AttachmentDownloads;
   currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
+  resources: import('../portal/resource-access').ResourceAccess;
   computerModeSaved(): void;
   errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
@@ -62,23 +64,73 @@ export function registerShellIpc(options: {
     browser: getBrowser,
   } = options;
   handle('beings:local-file-preview', (reference: unknown) => localFiles.preview(reference));
+  handle('beings:permission-locations', () => options.resources.list());
+  handle(
+    'beings:edit-permission-location',
+    async (change: import('../../shared/security').LocationChange) => {
+      const connection = store.connection;
+      if (
+        !connection ||
+        !change ||
+        typeof change !== 'object' ||
+        (change.level !== undefined && change.level !== 'read' && change.level !== 'write')
+      )
+        throw new Error(t('invalidComputerAccessPermission'));
+      if ('id' in change && typeof change.id === 'string') {
+        await options.resources.edit(change.id, change.level);
+      } else if (
+        'pick' in change &&
+        (change.pick === 'file' || change.pick === 'folder') &&
+        change.level
+      ) {
+        const result = await dialog.showOpenDialog(getWindow()!, {
+          properties: [change.pick === 'folder' ? 'openDirectory' : 'openFile'],
+        });
+        if (connection !== store.connection) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+        if (!result.canceled && result.filePaths[0])
+          await options.resources.set(result.filePaths[0], change.level);
+      } else throw new Error(t('invalidComputerAccessPermission'));
+      return options.resources.list();
+    },
+  );
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
     approvalDialogs.answer(id, allowed),
   );
-  handle('beings:tool-approval-mode', (id: unknown, mode: unknown) =>
-    exclusive(async () => {
-      const pending = approvalDialogs.current();
-      if (!pending || pending.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
-      if (!pending.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
-      if (mode !== 'supervised' && mode !== 'full-access')
-        throw new Error(t('invalidComputerAccessPermission'));
+  handle('beings:tool-approval-mode', async (id: unknown, mode: unknown, scope) => {
+    if (mode !== 'supervised' && mode !== 'full-access')
+      throw new Error(t('invalidComputerAccessPermission'));
+    const connection = store.connection;
+    const validate = () => {
+      if (!connection || store.connection !== connection || scope !== deliveryScope(connection))
+        throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (id === undefined) return;
+      const current = approvalDialogs.current();
+      if (!current || current.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (!current.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
+    };
+    validate();
+    if (store.effectivePermissions.permissionMode === mode) return mode;
+    if (mode === 'full-access') {
+      const window = getWindow();
+      if (!window) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      const result = await showConfirmation(window, {
+        title: t('enableFullAccess'),
+        message: t('fullAccessWarning'),
+        detail: t('fullAccessPending'),
+        buttons: [t('cancel'), t('enableFullAccess')],
+      });
+      if (result.response !== 1) return null;
+    }
+    return exclusive(async () => {
+      validate();
       await store.save({ ...store.settings, permissionMode: mode });
       options.computerModeSaved();
-      approvalDialogs.renewScope(mode === 'full-access' ? pending.id : undefined);
+      approvalDialogs.renewScope(mode === 'full-access');
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
-    }),
-  );
+      return store.effectivePermissions.permissionMode;
+    });
+  });
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),

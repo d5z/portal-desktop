@@ -479,10 +479,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
       computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
+      mentionsWorkItem: (endpoint, sceneId, itemId) =>
+        proxy.mentionsWorkItem(endpoint, sceneId, itemId),
       superviseTask: () => agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
+      loadWorkApprovalData: (endpoint, projects) => workNetwork.approvalData(endpoint, projects),
       checkWorkdir: (endpoint, args) => workNetwork.checkWorkdir(endpoint, args),
       workContext: (id, signal, sceneId, input) => workNetwork.context(id, signal, sceneId, input),
       homeWeb: (args, signal) => homeWeb(args, signal),
@@ -524,6 +527,9 @@ export function createDesktopApplication(options: DesktopOptions) {
             }),
         ),
       );
+    };
+    workNetwork.onAccessTaskEnded = (endpoint, id) => {
+      if (store.connection?.endpoint === endpoint) commands.resources.endTask(id);
     };
     workNetwork.confirmCommand = (title, detail, signal, followsPortal, sceneId) =>
       commands.confirmOperation(
@@ -663,6 +669,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerShellIpc({
       skydive,
       showWindow: lifecycle.showWindow,
+      resources: commands.resources,
       computerModeSaved: commands.computerModeSaved,
       handle,
       exclusive,
@@ -848,7 +855,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
     workNetwork.approvalWaitSince = (endpoint, taskId) =>
-      approvalDialogs.taskWaitSince(endpoint, taskId);
+      (store.connection?.endpoint === endpoint
+        ? commands.resources.taskWaitSince(taskId)
+        : undefined) ?? approvalDialogs.taskWaitSince(endpoint, taskId);
     workNetwork.readDetails = chatIpc.taskDetails;
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);

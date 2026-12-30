@@ -482,6 +482,12 @@ try {
   }
   assert(operations.has('delivery.retry-archive'));
   assert.equal(operations.size, 52);
+  await application.evaluate(() => { globalThis.plans = []; });
+  const startHelp = resultValue(await rpc('portal_work', {
+    operation: 'run.start.help', id: '', input_json: '', input: { scope: 'scene', item_id: '' },
+  }, 'scene-b'));
+  assert.equal(startHelp.actions[0].toolExample.operation, 'run.start');
+  assert.deepEqual(await application.evaluate(() => globalThis.plans), []);
   assert.deepEqual(await application.evaluate(() => globalThis.reviewed), []);
   assert.ok(!await application.evaluate(() => globalThis.fixture.approvals.current()));
   const emptyList = resultValue(await rpc('portal_work', {operation:'goal.list',input:{}},'scene-b'));
@@ -509,8 +515,8 @@ try {
   assert.equal(sendExample.operation, 'run.send');
   for (const field of ['task_id', 'message', 'request_id']) assert.ok(sendExample.input[field], field);
   for (const args of [{ input: { limit: 1 } }, { input_json: '{"limit":1}' }]) {
-    const denied = await rpc('portal_work', { operation: 'task.list.help', ...args }, 'scene-b');
-    assert.ok(denied.error || denied.result?.isError);
+    const result = await rpc('portal_work', { operation: 'task.list.help', ...args }, 'scene-b');
+    assert.deepEqual(resultValue(result), listHelp);
   }
   const projectHelp = resultValue(await rpc('portal_work', { operation: 'project.add.help' }, 'scene-b'));
   assert.match(projectHelp.actions[0].description, /目录选择窗口/);

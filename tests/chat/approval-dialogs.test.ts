@@ -70,20 +70,30 @@ it('accepts a temporary grant only on the exact trusted computer request', async
   expect(allowTurn).toHaveBeenCalledOnce();
 });
 
-it('saving full access rechecks inheritance on the matching request regardless of tool', async () => {
+it('releases current and queued Portal requests, preserving independent confirmations', async () => {
   const dialogs = new ApprovalDialogs(() => {});
-  const first = dialogs.request({ ...prompt(), tool: 'portal_computer', followsPortal: () => true });
+  const first = dialogs.request({ ...prompt(), followsPortal: () => true });
   const id = dialogs.current()!.id;
-  let inherits = true;
-  const other = dialogs.request({ ...prompt(), tool: 'future_tool', followsPortal: () => inherits });
-  dialogs.renewScope(id);
-  expect(await first).toBe(true);
-  const pending = dialogs.current()!.id;
-  expect(dialogs.current()?.allowOnFullAccess).toBe(true);
-  inherits = false;
-  dialogs.renewScope(pending);
-  expect(dialogs.current()?.scopeChanged).toBe(true);
-  expect(() => dialogs.answer(pending, true)).toThrow();
+  const other = dialogs.request({ ...prompt(), followsPortal: () => true });
+  const explicit = dialogs.request({ ...prompt(), livePermissionMode:false, followsPortal: () => false });
+  dialogs.renewScope(true);
+  expect(await Promise.all([first, other])).toEqual([true,true]);
+  expect(() => dialogs.answer(id, true)).toThrow();
   dialogs.answer(dialogs.current()!.id, false);
-  expect(await other).toBe(false);
+  expect(await explicit).toBe(false);
+});
+
+it('retains preview and queued Work wait time only for the owning connection', async () => {
+  const dialogs = new ApprovalDialogs(vi.fn(), undefined, () => 'owner');
+  const first = dialogs.request(prompt());
+  const second = dialogs.request({ ...prompt(), taskId: 'sub_work', preview: '- before\n+ after' });
+  const since = dialogs.taskWaitSince('owner', 'sub_work');
+  expect(since).toEqual(expect.any(Number));
+  expect(dialogs.taskWaitSince('other', 'sub_work')).toBeUndefined();
+  dialogs.answer(dialogs.current()!.id, false);
+  expect(await first).toBe(false);
+  expect(dialogs.current()).toMatchObject({ preview: '- before\n+ after', requestedAt: since });
+  dialogs.answer(dialogs.current()!.id, true);
+  expect(await second).toBe(true);
+  expect(dialogs.taskWaitSince('owner', 'sub_work')).toBeUndefined();
 });

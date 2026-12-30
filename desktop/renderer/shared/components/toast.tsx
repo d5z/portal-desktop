@@ -9,12 +9,14 @@ export function Toast({
   copied,
   tone,
   quiet,
+  action,
 }: {
   id?: string;
   message: string;
   copied?: boolean;
   tone?: 'error' | 'sync' | 'warning';
   quiet?: boolean;
+  action?: { label: string; run(): void };
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -42,6 +44,11 @@ export function Toast({
         />
       )}
       {copied && message ? <CopySuccessText>{message}</CopySuccessText> : message}
+      {action && (
+        <button type="button" onClick={action.run}>
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }

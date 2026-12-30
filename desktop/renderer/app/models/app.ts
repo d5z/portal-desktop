@@ -1,9 +1,11 @@
 import { HOME_DEV } from '../../../shared/home/api';
-import { defaultPermissionMode } from '../../../shared/security';
+import { defaultPermissionMode, type PermissionMode } from '../../../shared/security';
 import { resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
+import { portalStatus } from '../../portal/status';
+import { permissionChoices } from '../../shared/lib/permissions';
 import { DesktopThemes } from './desktop-themes';
 import { ChatSessions } from './chat-sessions';
 import { t } from '../../locales/app';
@@ -58,6 +60,9 @@ type SettingsRoute =
   | 'apps'
   | 'work-agents';
 
+type ToastAction = { label: string; run(): void };
+type PermissionChange = { mode: PermissionMode; requestId?: string; approvalExpired?: boolean };
+
 export type ChatReauthorizationTarget = {
   action: ChatConnectorReauthorization;
   context: ConnectorContext;
@@ -80,6 +85,134 @@ export class AppModel extends Store {
     this.permissionSettingsOpen = false;
     this.changed();
   };
+  private permissionChange?: PermissionChange;
+  permissionFailure?: PermissionChange & {
+    reason: string;
+    unverified: boolean;
+    action: ToastAction;
+  };
+  get permissionBusy() {
+    return !!this.permissionChange;
+  }
+  get permissionMessage() {
+    return this.permissionFailure
+      ? this.permissionFailureText(this.permissionFailure.unverified)
+      : '';
+  }
+  private permissionFailureText(unverified: boolean) {
+    if (unverified) return t('permissionUnverified');
+    return t('permissionUnchanged', {
+      mode: permissionChoices.find((choice) => choice.value === this.permissionMode)!.title,
+      status: portalStatus(this.snapshot).label,
+    });
+  }
+  private clearPermissionFailure() {
+    if (this.permissionToastMode) {
+      clearTimeout(this.toastTimer);
+      this.toastMessage = '';
+      this.permissionToastMode = undefined;
+    }
+    this.permissionFailure = undefined;
+  }
+  private resetPermissionContext() {
+    this.permissionChange = undefined;
+    this.clearPermissionFailure();
+    this.permissionSettingsOpen = false;
+  }
+  syncPermissionApproval(id?: string) {
+    const change = this.permissionChange ?? this.permissionFailure;
+    if (!change?.requestId || change.requestId === id) return;
+    // The approval can end before the write replies. Still verify the mode, never replay the ID.
+    change.approvalExpired = true;
+    if (this.permissionFailure && !this.permissionFailure.unverified) {
+      this.permissionFailure = undefined;
+      this.changed();
+    }
+  }
+  private rememberPermissionFailure(change: PermissionChange, reason: string, unverified: boolean) {
+    // An expired approval can still be verified, but never retried.
+    if (change.approvalExpired && !unverified) {
+      this.permissionFailure = undefined;
+      return;
+    }
+    const action: ToastAction = {
+      label: unverified ? commonText('refresh') : commonText('retry'),
+      run: () => {
+        const failure = this.permissionFailure;
+        if (failure?.action === action)
+          void this.changePermissionMode(failure.mode, failure.requestId);
+      },
+    };
+    this.permissionFailure = { ...change, reason, unverified, action };
+  }
+  async changePermissionMode(mode: PermissionMode, requestId?: string) {
+    if (this.permissionBusy || !this.hasToken) return false;
+    const refresh = this.permissionFailure?.unverified ? this.permissionFailure : undefined;
+    if (!refresh && this.permissionMode === mode) return true;
+    const change: PermissionChange = refresh ?? { mode, requestId };
+    this.permissionChange = change;
+    this.clearPermissionFailure();
+    this.changed();
+    try {
+      let reason = refresh?.reason;
+      if (!refresh && this.api.setToolApprovalMode) {
+        let committed: PermissionMode | null | undefined;
+        try {
+          committed = await this.api.setToolApprovalMode(
+            requestId,
+            mode,
+            this.snapshot?.deliveryScope,
+          );
+        } catch (error) {
+          reason = errorText(error);
+        }
+        if (this.permissionChange !== change || !this.snapshot || committed === null) return false;
+        if (committed) {
+          // Only merge the committed mode. Chat and Portal events can arrive during confirmation.
+          this.snapshot = {
+            ...this.snapshot,
+            settings: { ...this.snapshot.settings, permissionMode: committed },
+          };
+          this.connectionDraft.syncPermissions();
+          return true;
+        }
+      }
+      // A rejected IPC may follow a completed write. Verify before offering another write.
+      const beforeRead = this.snapshot;
+      const next = await this.api.snapshot().catch(() => undefined);
+      if (this.permissionChange !== change || !this.snapshot) return false;
+      if (next) {
+        if (!this.samePermissionScope(next)) return false;
+        if (!next.settings.hasToken) {
+          this.applySnapshot(next);
+          return false;
+        }
+        // A verification read must not restore an older conversation or overwrite a newer Portal event.
+        this.snapshot = {
+          ...this.snapshot,
+          settings: { ...this.snapshot.settings, permissionMode: next.settings.permissionMode },
+          portal: this.snapshot === beforeRead ? next.portal : this.snapshot.portal,
+        };
+        this.connectionDraft.syncPermissions();
+        if (this.permissionMode === mode) return true;
+      }
+      this.rememberPermissionFailure(change, reason ?? t('couldntApplyPermissions'), !next);
+      this.toast(this.permissionFailureText(!next), false, 'error', change.mode);
+      return false;
+    } finally {
+      if (this.permissionChange === change) {
+        this.permissionChange = undefined;
+        this.changed();
+      }
+    }
+  }
+  private samePermissionScope(next: Snapshot) {
+    return (
+      this.snapshot?.deliveryScope === next.deliveryScope &&
+      this.snapshot?.settings.endpoint === next.settings.endpoint &&
+      this.snapshot?.settings.being === next.settings.being
+    );
+  }
   snapshot?: Snapshot;
   homeState?: HomeState;
   homeBusy?: HomeAction;
@@ -177,6 +310,7 @@ export class AppModel extends Store {
       this.toastError(notice);
     else if (!notice && previousNotice && this.toastMessage === previousNotice) this.toast('');
     if (identityChanged) {
+      this.resetPermissionContext();
       this.homeHeartName = undefined;
       this.chatBeingName = undefined;
       this.rereading = false;
@@ -386,6 +520,14 @@ export class AppModel extends Store {
   toastMessage = '';
   toastCopied = false;
   toastTone?: 'error';
+  // A visible permission result can outlive its approval and retry action.
+  private permissionToastMode?: PermissionMode;
+  get hasPermissionToast() {
+    return !!this.permissionToastMode;
+  }
+  get toastAction() {
+    return this.hasPermissionToast ? this.permissionFailure?.action : undefined;
+  }
   settingsOpen = false;
   subagentSettingsOpen = false;
   subagentTaskIds: string[] = [];
@@ -625,6 +767,7 @@ export class AppModel extends Store {
     void this.initialize();
     return () => {
       ++this.initializeRevision;
+      this.resetPermissionContext();
       this.connectionDraft.cancelDefaults();
       clearTimeout(this.toastTimer);
       cleanups.forEach((cleanup) => cleanup());
@@ -659,7 +802,8 @@ export class AppModel extends Store {
     }
     this.changed();
   }
-  toast = (error: unknown, copied = false, tone?: 'error') => {
+  toast = (error: unknown, copied = false, tone?: 'error', permissionMode?: PermissionMode) => {
+    this.permissionToastMode = permissionMode;
     this.toastCopied = copied;
     this.toastTone = tone;
     this.toastMessage = error === '' ? '' : errorText(error);
@@ -668,6 +812,7 @@ export class AppModel extends Store {
     if (!this.toastMessage) return;
     this.toastTimer = setTimeout(() => {
       this.toastMessage = '';
+      this.permissionToastMode = undefined;
       this.changed();
     }, 6000);
   };
@@ -743,13 +888,14 @@ export class AppModel extends Store {
       };
     const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
-    const sameBeing = Boolean(
-      this.chatSource &&
-      this.snapshot?.deliveryScope === next.deliveryScope &&
-      this.snapshot?.settings.endpoint === next.settings.endpoint &&
-      this.snapshot?.settings.being === next.settings.being,
-    );
-    const sameChat = sameBeing && this.snapshot?.chatScene?.scene_id === next.chatScene?.scene_id;
+    const sameConnection = this.samePermissionScope(next);
+    const sameBeing = Boolean(this.chatSource && sameConnection);
+    const sceneChanged = this.snapshot?.chatScene?.scene_id !== next.chatScene?.scene_id;
+    const sameChat = sameBeing && !sceneChanged;
+    const cachedReload = reload && next === this.snapshot;
+    if (!hasToken || !sameConnection) this.resetPermissionContext();
+    else if (sceneChanged) this.syncPermissionApproval();
+    if (reload || sceneChanged) this.permissionSettingsOpen = false;
     if (!sameChat && this.feedback && this.feedback.kind !== 'client') this.feedback = undefined;
     if (!sameChat || reload) this.subagentTaskIds = [];
     if (reload || !hasToken || !sameBeing) this.portal.reset();
@@ -764,6 +910,16 @@ export class AppModel extends Store {
     }
     this.snapshot = next;
     this.connectionDraft.syncPermissions();
+    const failure = this.permissionFailure;
+    if (!cachedReload) {
+      if ((failure?.mode ?? this.permissionToastMode) === this.permissionMode) {
+        this.clearPermissionFailure();
+      } else if (failure?.unverified) {
+        // Replace only our visible toast, keeping its original expiry and any newer notification.
+        this.rememberPermissionFailure(failure, failure.reason, false);
+        if (this.permissionToastMode) this.toastMessage = this.permissionFailureText(false);
+      }
+    }
     this.workspace.snapshot(next);
     const hasChat = Boolean(hasToken || homeScope);
     const replaceConversation = !hasChat || !this.chatSource || reload;

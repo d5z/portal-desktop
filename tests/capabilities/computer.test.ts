@@ -5,6 +5,7 @@ import {
   type InvocationContext,
 } from '../../desktop/main/capabilities/runtime';
 import { ToolApproval, type ApprovalPrompt } from '../../desktop/main/chat/tool-approval';
+import { ApprovalDialogs } from '../../desktop/main/chat/approval-dialogs';
 import { PortalComputer } from '../../desktop/main/computer/capability';
 import { ComputerPreview } from '../../desktop/main/computer/preview';
 import { ComputerError, type ComputerDriver } from '../../desktop/main/computer/driver';
@@ -143,6 +144,125 @@ it('never reuses a main turn grant across a caller, scene, generation or policy 
   await invoke('observe', app, { endpoint: 'other' });
   expect(prompt).toHaveBeenCalledTimes(6);
   computer.close();
+});
+
+it.each([
+  { choice: 'task', prompts: 1 },
+  { choice: 'once', prompts: 2 },
+])('respects the $choice decision when Pi lists apps after a failed window lookup', async ({ choice, prompts }) => {
+  const { invoke, computer, prompt, call } = setup();
+  if (choice === 'task') prompt.mockImplementationOnce(approveTurn);
+  call.mockRejectedValueOnce(new ComputerError('app_not_found', 'missing', 'computer.windows'));
+  await expect(invoke('windows', app, subagent)).rejects.toThrow('app_not_found');
+  await invoke('apps', {}, subagent);
+  expect(prompt).toHaveBeenCalledTimes(prompts);
+  expect(prompt.mock.calls[0][0].message).toContain(app.app);
+  expect(prompt.mock.calls[0][0].message).toMatch(/窗口和标题|windows and their titles/);
+  if (choice === 'once') expect(prompt.mock.calls[1][0].message).toMatch(/正在运行的应用|apps are running/);
+  for (const [request] of prompt.mock.calls) {
+    expect(request.message).not.toContain('computer.');
+    expect(JSON.parse(request.detail)).toMatchObject({ taskId: subagent.taskId });
+  }
+  expect(call).toHaveBeenCalledTimes(2);
+  computer.close();
+});
+
+it.each([
+  ['type', { text: 'Line one\nLine two' }],
+  ['paste', { text: 'Draft '.repeat(500) }],
+  ['set-value', { element: 7, value: 'New subject' }],
+  ['set-value', { element: 7, value: '' }],
+] as const)('previews the actual input for %s without changing the request', async (operation, args) => {
+  const { invoke, computer, prompt, call } = setup();
+  try {
+    await invoke('observe', app, subagent);
+    expect(prompt.mock.lastCall![0].preview).toBeUndefined();
+    const input = { snapshot_id: '1', ...args, screenshot: false };
+    await invoke(operation, input, subagent);
+    const { preview, detail } = prompt.mock.lastCall![0];
+    const content = 'text' in args ? args.text : args.value;
+    if (content) expect(preview).toContain(content);
+    else expect(preview).toMatch(/清空输入框内容|Clear this field/);
+    expect(JSON.parse(detail).input).toEqual(input);
+    expect(call.mock.lastCall![1]).toMatchObject(input);
+  } finally {
+    computer.close();
+  }
+});
+
+it('normalizes CRLF only in the computer preview and still escapes standalone controls', async () => {
+  const { invoke, computer, prompt, call } = setup();
+  try {
+    await invoke('observe', app, subagent);
+    const text = 'One\r\nTwo\nThree\rFour\tFive\u202e';
+    await invoke('paste', { snapshot_id: '1', text }, subagent);
+    const { preview, detail } = prompt.mock.lastCall![0];
+    expect(preview).toContain('One\nTwo\nThree\\u000dFour\tFive\\u202e');
+    expect(JSON.parse(detail).input.text).toBe(text);
+    expect(call.mock.lastCall![1].text).toBe(text);
+    expect(prompt).toHaveBeenCalledTimes(2);
+  } finally {
+    computer.close();
+  }
+});
+
+it('keeps process selectors in details and uses only the bound window for the summary', async () => {
+  const { invoke, computer, prompt, call } = setup();
+  try {
+    await invoke('observe', app, subagent);
+    await invoke('click', click, subagent);
+    expect(prompt.mock.lastCall![0].message).toContain('Fixture · Draft');
+    const target = { app: 'pid:12' };
+    await invoke('windows', target, subagent);
+    const single = prompt.mock.lastCall![0];
+    expect(JSON.parse(single.detail).input).toEqual(target);
+    expect(call.mock.lastCall![1]).toEqual(target);
+    const other = { app: 'pid:3481' };
+    await invoke('batch', { steps: [{ operation: 'observe', input: other }] }, subagent);
+    const batch = prompt.mock.lastCall![0];
+    expect(JSON.parse(batch.detail).input.steps[0].input).toEqual(other);
+    expect(call.mock.lastCall![1]).toMatchObject(other);
+    for (const { message } of [single, batch]) {
+      expect(message).toMatch(/指定的本机应用|Selected local app/);
+      expect(message).not.toMatch(/pid:|Fixture|Draft/);
+    }
+    expect(prompt).toHaveBeenCalledTimes(4);
+    expect(call).toHaveBeenCalledTimes(4);
+  } finally {
+    computer.close();
+  }
+});
+
+it.each([
+  ['win32', 'PID:3481', true],
+  ['win32', '3481', false],
+  ['linux', 'Pid:612', true],
+  ['linux', '612', true],
+  ['linux', '612 Editor', false],
+  ['darwin', 'PID:3481', false],
+  ['darwin', '3481', false],
+] as const)('summarizes %s app selector %s in single and batch approvals', async (platform, name, isPid) => {
+  vi.stubGlobal('process', { ...process, platform });
+  const { invoke, computer, prompt, call } = setup();
+  try {
+    const target = { app: name };
+    await invoke('windows', target, subagent);
+    await invoke('batch', { steps: [{ operation: 'observe', input: target }] }, subagent);
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenCalledTimes(2);
+    for (const [{ message, detail }] of prompt.mock.calls) {
+      if (isPid) {
+        expect(message).toMatch(/指定的本机应用|Selected local app/);
+        expect(message).not.toContain(name);
+      } else expect(message).toContain(name);
+      const { input } = JSON.parse(detail);
+      expect(input.steps?.[0].input ?? input).toEqual(target);
+    }
+    for (const [, input] of call.mock.calls) expect(input.app).toBe(name);
+  } finally {
+    vi.unstubAllGlobals();
+    computer.close();
+  }
 });
 
 it('isolates grants by Pi task and honors a stricter executor override', async () => {
@@ -518,6 +638,31 @@ it.each([{}, subagent])('follows the effective permission on each call for %o', 
   computer.close();
 });
 
+it('releases a pending Pi card on full access without granting future task access', async () => {
+  const { invoke, prompt, settings, computer, superviseTask, call } = setup();
+  const dialogs = new ApprovalDialogs(() => {});
+  superviseTask.mockReturnValue(true);
+  prompt.mockImplementationOnce((request) => dialogs.request(request));
+  const waiting = invoke('windows', app, subagent);
+  await vi.waitFor(() => expect(dialogs.current()?.taskId).toBe(subagent.taskId));
+  expect(dialogs.current()?.canAllowTurn).toBeUndefined();
+  settings.permissionMode = 'full-access';
+  computer.revokeApprovals();
+  dialogs.renewScope(true);
+  await waiting;
+  expect(dialogs.current()).toBeNull();
+  await invoke('apps', {}, subagent);
+  await invoke('apps');
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(call).toHaveBeenCalledTimes(3);
+  settings.permissionMode = 'supervised';
+  computer.revokeApprovals();
+  await invoke('apps', {}, subagent);
+  expect(prompt).toHaveBeenCalledTimes(2);
+  expect(prompt.mock.lastCall![0].allowTurn).toBeUndefined();
+  computer.close();
+});
+
 it('uses the current Portal mode for all callers even if the transport still reports its startup mode', async () => {
   const { invoke, prompt, settings, computer } = setup('full-access', true);
   await invoke('observe', app);
@@ -531,13 +676,12 @@ it('uses the current Portal mode for all callers even if the transport still rep
   computer.close();
 });
 
-it('does not let full desktop access override supervised subagent calls', async () => {
+it('uses full desktop access for internal Pi without trusting submitted access flags', async () => {
   const { invoke, prompt, call, superviseTask } = setup('full-access', false);
   superviseTask.mockReturnValue(true);
-  prompt.mockResolvedValueOnce(false);
-  await expect(invoke('observe', app, subagent)).rejects.toThrow('approval_denied');
-  expect(prompt).toHaveBeenCalledOnce();
-  expect(call).not.toHaveBeenCalled();
+  await invoke('observe',app,subagent);
+  expect(prompt).not.toHaveBeenCalled();
+  expect(call).toHaveBeenCalled();
   await expect(invoke('observe', { ...app, fullAccess: true }, subagent)).rejects.toThrow(
     'invalid_parameter',
   );
@@ -692,7 +836,8 @@ it('routes the screenshot command to a single window and states the image in the
     expect.any(AbortSignal),
   );
   expect(prompt).toHaveBeenCalledOnce();
-  expect(prompt.mock.calls[0][0].message).toContain('computer.screenshot');
+  expect(prompt.mock.calls[0][0].message).not.toContain('computer.screenshot');
+  expect(JSON.parse(prompt.mock.calls[0][0].detail).operation).toBe('computer.screenshot');
   expect(prompt.mock.calls[0][0].message).toMatch(/截图|screenshot/);
   await invoke('observe', { ...target, screenshot: false });
   expect(prompt.mock.calls[1][0].message).not.toMatch(/截图|screenshot/);

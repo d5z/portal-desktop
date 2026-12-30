@@ -103,9 +103,16 @@
 
 .menuError {
   margin: 5px 9px;
-  color: #c44;
+  color: var(--error);
   font-size: var(--font-caption);
   overflow-wrap: anywhere;
+
+  button {
+    color: inherit;
+    text-decoration: underline;
+    margin-inline-start: 6px;
+    cursor: pointer;
+  }
 }
 
 .dialog {
@@ -157,6 +164,7 @@
   font-size: var(--font-lg);
   font-weight: 600;
   letter-spacing: -0.3px;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -216,12 +224,55 @@
 }
 
 .footer button.manage {
-  margin-right: auto;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-inline-end: auto;
   border: 0;
   color: var(--secondary);
   padding-left: 0;
 }
 
+.header h2 {
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: contents;
+}
+.computerActions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+.split {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--dialogue-primary);
+  color: var(--dialogue-on-primary);
+  &:focus-within {
+    outline: 2px solid var(--secondary);
+    outline-offset: 2px;
+  }
+  label {
+    display: grid;
+    place-items: center;
+    position: relative;
+    border-inline-start: 1px solid color-mix(in srgb, currentcolor 28%, transparent);
+    min-inline-size: 2rem;
+  }
+  select {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
 .turnScope {
   flex: 0 0 100%;
   margin: 0 0 4px;
@@ -264,6 +315,15 @@
   cursor: pointer;
   color: var(--secondary);
   font-size: var(--font-caption);
+}
+
+.workSummary {
+  max-height: min(28vh, 260px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-reading);
+  margin-bottom: 8px;
 }
 
 .request {
@@ -415,12 +475,6 @@ section.dialog:global(#tool-approval-dialog) {
   border-radius: 16px;
   box-shadow: none;
 
-  .approvalIntro {
-    margin: 0;
-    white-space: pre-wrap;
-    font-size: var(--font-body);
-    line-height: 1.73;
-  }
   .approvalCard {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -506,10 +560,7 @@ section.dialog:global(#tool-approval-dialog) {
   }
   .footer {
     border: 0;
-    justify-content: flex-start;
-    .note {
-      margin-inline-start: auto;
-    }
+    justify-content: flex-end;
     button {
       min-height: 26px;
       padding: 4px 10px;
@@ -518,12 +569,10 @@ section.dialog:global(#tool-approval-dialog) {
       border: 0;
       border-radius: 8px;
       color: var(--dialogue-secondary);
-      &.manage,
-      &[data-approval-action='allow-turn'] {
+      &.manage {
         background: var(--dialogue-card);
         border: 1px solid var(--dialogue-edge);
         color: var(--dialogue-ink);
-        margin: 0;
       }
       &:enabled:hover:not([aria-disabled='true']) {
         background: var(--dialogue-control);

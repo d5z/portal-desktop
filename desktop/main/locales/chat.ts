@@ -1,7 +1,53 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  changePreview: {
+    en: 'Before\n{before}\nAfter\n{after}',
+    zh: '修改前\n{before}\n修改后\n{after}',
+  },
+  accessRead: { en: 'Allow reading “{target}”?', zh: '允许读取「{target}」吗？' },
+  accessWrite: {
+    en: 'Allow reading and editing “{target}”?',
+    zh: '允许读取和修改「{target}」吗？',
+  },
+  accessRun: { en: 'Allow running tools in “{target}”?', zh: '允许在「{target}」中运行工具吗？' },
+  accessChanged: {
+    en: 'The location or its permission changed. Try again.',
+    zh: '位置或权限已变更，请重试。',
+  },
+  accessRestricted: {
+    en: 'This folder contains protected locations. Choose a narrower folder.',
+    zh: '该目录包含受限位置，请选择更小的范围。',
+  },
   computerControl: { en: 'Use this computer', zh: '本机操作' },
+  computerSelectedApp: {
+    en: 'Selected local app (check the target in the full parameters)',
+    zh: '指定的本机应用（展开完整参数核对目标）',
+  },
+  computerApps: {
+    en: 'Allow Being to see which apps are running on this computer?',
+    zh: '允许 Being 查看本机正在运行的应用吗？',
+  },
+  computerWindows: {
+    en: 'Allow Being to view this app’s windows and their titles?',
+    zh: '允许 Being 查看此应用的窗口和标题吗？',
+  },
+  computerObserve: { en: 'Read window contents', zh: '读取窗口内容' },
+  computerScreenshot: { en: 'Capture a window screenshot', zh: '获取窗口截图' },
+  computerWait: { en: 'Wait for a window change', zh: '等待窗口变化' },
+  computerClick: { en: 'Click', zh: '点击' },
+  computerAction: { en: 'Use a control', zh: '操作控件' },
+  computerSetValue: { en: 'Replace field contents', zh: '替换输入框内容' },
+  computerClearField: { en: 'Clear this field', zh: '清空输入框内容' },
+  computerInputPreview: { en: 'Text to enter\n{content}', zh: '即将写入的内容\n{content}' },
+  computerScroll: { en: 'Scroll', zh: '滚动' },
+  computerFocus: { en: 'Focus a field', zh: '定位输入框' },
+  computerLaunch: { en: 'Open an app', zh: '打开应用' },
+  computerType: { en: 'Type text', zh: '输入文字' },
+  computerPaste: { en: 'Paste text', zh: '粘贴文字' },
+  computerKey: { en: 'Press a key', zh: '按键' },
+  computerHotkey: { en: 'Use a keyboard shortcut', zh: '使用快捷键' },
+  computerDrag: { en: 'Drag', zh: '拖动' },
   computerBatchRead: {
     en: 'Allow Being to read the listed windows in one batch? Review all steps in the details.',
     zh: '允许 Being 一次读取以下窗口吗？可在详情中核对每步参数。',

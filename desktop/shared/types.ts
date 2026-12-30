@@ -65,7 +65,14 @@ export interface DesktopAPI
   home?: import('./home/api').HomeAPI;
   dshPlugins?: import('./plugins/dsh').DshPluginAPI;
   toolApprovalPending?(): Promise<import('./security').ToolApprovalView | null>;
-  answerToolApproval?(id: string, allowed: boolean | 'allow-turn'): Promise<void>;
+  permissionLocations?(): Promise<import('./security').LocationGrant[]>;
+  editPermissionLocation?(
+    change: import('./security').LocationChange,
+  ): Promise<import('./security').LocationGrant[]>;
+  answerToolApproval?(
+    id: string,
+    allowed: boolean | 'allow-turn' | import('./security').AccessDuration,
+  ): Promise<void>;
   prepareWorkSessionDirectory?(
     endpoint: string,
     sceneId: string,
@@ -75,7 +82,11 @@ export interface DesktopAPI
   onWorkChanged?(callback: (endpoint: string) => void): () => void;
   onChatSessionsChanged?(callback: (endpoint: string, open: boolean) => void): () => void;
   onWorkBlockersChanged?(callback: () => void): () => void;
-  setToolApprovalMode?(id: string, mode: import('./security').PermissionMode): Promise<void>;
+  setToolApprovalMode?(
+    id: string | undefined,
+    mode: import('./security').PermissionMode,
+    deliveryScope: string | undefined,
+  ): Promise<import('./security').PermissionMode | null>;
   onToolApproval?(
     callback: (value: import('./security').ToolApprovalView | null) => void,
   ): () => void;

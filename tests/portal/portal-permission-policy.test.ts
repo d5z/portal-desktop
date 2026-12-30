@@ -6,17 +6,17 @@ import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { permissionMode } from '../../desktop/shared/security';
 import { PermissionPicker } from '../../desktop/renderer/shared/components/permission-picker';
 
-it('offers only full access and ask every time, defaulting legacy automatic review to asking', () => {
+it('offers only full and standard access, defaulting legacy automatic review to asking', () => {
   expect(permissionChoices.map(c => [c.value, c.title])).toEqual([
-    ['full-access', '完全访问'], ['supervised', '每次询问'],
+    ['full-access', '完全访问'], ['supervised', '标准访问'],
   ]);
   for (const value of ['auto-review', 'read-only', 'supervised']) {
     expect(permissionMode(value)).toBe('supervised');
   }
   expect(permissionMode('full-access')).toBe('full-access');
-  expect(permissionMode(undefined)).toBe('full-access');
+  expect(permissionMode(undefined)).toBe('supervised');
   const markup = renderToStaticMarkup(createElement(PermissionPicker, {value:'supervised',onChange:()=>{}}));
-  expect(markup).toContain('每次询问');
+  expect(markup).toContain('标准访问');
   expect(markup).not.toContain('帮我批准');
   expect(markup.match(/role="radio"/g)).toHaveLength(2);
 });

@@ -323,13 +323,15 @@ const api: DesktopAPI = {
     return invoke('beings:subagent-network-result', key);
   },
   toolApprovalPending: () => invoke('beings:tool-approval-pending'),
+  permissionLocations: () => invoke('beings:permission-locations'),
+  editPermissionLocation: (change) => invoke('beings:edit-permission-location', change),
   answerToolApproval: (id, allowed) => invoke('beings:tool-approval-answer', id, allowed),
   prepareWorkSessionDirectory: (endpoint, sceneId, executor, projectId) =>
     invoke('beings:work-session-directory', endpoint, sceneId, executor, projectId),
   onWorkChanged: subscribe('beings:work-changed'),
   onChatSessionsChanged: subscribe('beings:chat-sessions-changed'),
   onWorkBlockersChanged: subscribe('beings:work-blockers-changed'),
-  setToolApprovalMode: (id, mode) => invoke('beings:tool-approval-mode', id, mode),
+  setToolApprovalMode: (id, mode, scope) => invoke('beings:tool-approval-mode', id, mode, scope),
   onToolApproval: subscribe('beings:tool-approval'),
   sceneTasks: () => invoke('beings:scene-tasks'),
   subagentTaskDetails: (endpoint, taskIds) =>

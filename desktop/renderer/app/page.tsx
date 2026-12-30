@@ -504,14 +504,17 @@ export function App({ model }: { model: AppModel }) {
                 slot={approvalSlot}
                 request={approval}
                 setRequest={setApproval}
+                toast={
+                  <Toast
+                    message={app.toastMessage || syncNotice?.message || ''}
+                    action={app.toastAction}
+                    copied={!!app.toastMessage && app.toastCopied}
+                    tone={app.toastMessage ? app.toastTone : syncNotice?.tone}
+                    quiet={app.view === 'work'}
+                  />
+                }
               />
               <DesktopConfirmation api={app.api} />
-              <Toast
-                message={app.toastMessage || syncNotice?.message || ''}
-                copied={!!app.toastMessage && app.toastCopied}
-                tone={app.toastMessage ? app.toastTone : syncNotice?.tone}
-                quiet={app.view === 'work'}
-              />
               <EditContextMenu
                 edit={app.api.editSelection}
                 rootSelector="#client-main, dialog[open]"

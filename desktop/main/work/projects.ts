@@ -132,16 +132,21 @@ export class WorkProjects {
   }
   // A Portal process can start outside its workspace only in this Being's
   // managed directory or under a project explicitly registered on this device.
-  async permitsWorkdir(endpoint: string, directory: unknown) {
+  async checkWorkdir(endpoint: string, directory: unknown) {
     if (typeof directory !== 'string' || !path.isAbsolute(directory))
       throw new Error(t('invalidProjectFolder'));
     const resolved = await realpath(directory);
     if (this.isManagedDirectory(directory) || this.isManagedDirectory(resolved))
-      return (
-        this.ownsExecutionDirectory(endpoint, resolved) &&
-        workDirectoryKey(directory) === workDirectoryKey(resolved)
-      );
-    return !!directoryProject(await this.registered(endpoint), resolved);
+      return {
+        allowed:
+          this.ownsExecutionDirectory(endpoint, resolved) &&
+          workDirectoryKey(directory) === workDirectoryKey(resolved),
+      };
+    const project = directoryProject(await this.registered(endpoint), resolved);
+    return { allowed: !!project, projectRoot: project?.directory };
+  }
+  async permitsWorkdir(endpoint: string, directory: unknown) {
+    return (await this.checkWorkdir(endpoint, directory)).allowed;
   }
   async allocateExecutionDirectory(endpoint: string, id = 'session_' + randomUUID()) {
     const workspace = this.workspace();
