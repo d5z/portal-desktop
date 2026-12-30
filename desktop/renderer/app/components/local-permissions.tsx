@@ -161,9 +161,11 @@ export function LocalPermissions({ app, busy }: { app: AppModel; busy: boolean }
         </div>
       </section>
       {api.platform === 'darwin' &&
+        api.computerHostAccess &&
         api.computerPermissionStatus &&
         api.requestComputerPermission && (
           <PortalComputerPermissions
+            readHostAccess={api.computerHostAccess}
             check={api.computerPermissionStatus}
             request={api.requestComputerPermission}
           />

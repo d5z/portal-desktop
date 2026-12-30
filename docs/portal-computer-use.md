@@ -29,7 +29,7 @@
 
 ## macOS 系统授权
 
-打开 Being 的「设置 → 权限 → 本机操作授权」，查看授权状态，必要时点「重新检查」。只打开设置或检查状态不会请求权限。面板显示 Being 与实际执行的 Portal 进程是否都具备相应权限。点对应的申请按钮后，由你在系统提示中决定是否允许。返回客户端再点「重新检查」。
+打开 Being 的「设置 → 权限」时，「本机操作授权」会自动检查 Being 和 Portal 进程是否都具备相应权限。检查状态不会请求权限。点击对应的申请按钮后，即使一直停留在权限页，授权生效时面板也会自动刷新。切回 Being 时会再次检查，也可以点击「重新检查」。如果 macOS 提示需要重新打开 Being，请按提示操作。
 
 | 系统权限 | 用途 | 何时需要 |
 | --- | --- | --- |
@@ -37,6 +37,8 @@
 | [屏幕与系统音频录制](https://support.apple.com/guide/mac-help/control-access-screen-system-audio-recording-mchld6aa7d23/mac) | 在对话中实时预览目标窗口，按请求提供单窗口截图。采集时关闭音频 | 本机预览和工具截图均需要此权限。只读控件无需此权限 |
 
 如果系统不再弹窗，打开「系统设置 → 隐私与安全性」，在对应列表启用 Being。如找不到，点「+」选择当前运行的 `Being.app`。按系统要求退出并重新打开 Being。无需寻找或安装单独的 Portal Computer 应用。macOS 按[进程归属和程序身份](https://developer.apple.com/forums/thread/678819)记录权限。开发环境、旧签名或旧版本的授权未必适用于当前副本。
+
+如果本机测试包重新构建后，系统开关已打开，Being 仍显示「尚不可用」，请核对授权对应的副本。临时签名会随构建内容变化，旧记录可能仍绑定上一个版本。仅关闭再打开开关可能保留旧签名。「辅助功能」和「屏幕与系统音频录制」分别记录授权。确认不再需要旧版授权后，退出 Being，只在有问题的权限列表中选中旧的 Being，点「−」移除，再点「+」添加当前的 `Being.app` 并开启权限。重新打开 Being 检查该项是否显示「可用」。
 
 **其他功能的授权范围**
 
@@ -219,3 +221,4 @@
 - `pnpm run test:subagent-runtime` 使用真实 Portal 和 Pi、测试模型、模拟窗口及审批验证任务隔离、取消、长中文回执和图片传输。只测本机操作时可追加 `--computer-only`。
 - 在 macOS 运行 `node tests/packaging/portal-computer-native.mjs` 和 `node tests/packaging/portal-computer-browser.mjs` 操作一次性应用及独立 Chrome 本地页面。只使用已有的系统权限。运行 `node --test tests/computer/*.test.mjs` 检查 Linux 和 Windows 驱动，Windows 实机用例仅在对应平台执行。
 - `node tests/packaging/portal-computer-standalone.mjs` 检查本机 macOS 包的资源、原生动态链接、主进程、preload、Portal 协议与签名，并确认没有额外的本机操作应用。打包后用 `node tests/chat/approval-dialog-electron.mjs` 验证授权卡和客户端权限。
+- 验证 macOS 授权时，从访达打开待测副本，在「设置 → 权限」核对实际状态。测试工具直接启动可执行文件时，macOS 可能把权限检查归到启动工具。若系统开关和界面不一致，在「控制台」按 `tccd` 和应用包标识过滤，核对负责进程及签名匹配结果。
