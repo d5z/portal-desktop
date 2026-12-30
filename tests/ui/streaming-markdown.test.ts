@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { marked, type Token } from 'marked';
+import { marked, type Token, type Tokens } from 'marked';
 import { StreamingMarkdown } from '../../desktop/renderer/shared/lib/streaming-markdown';
 
 const parse = (source: string) => marked.lexer(source, { gfm: true, breaks: true });
@@ -9,6 +9,7 @@ describe('incremental Markdown frontier', () => {
   const fixtures = [
     '开头 **粗体**。\n\n第二段。\n\n第三段。\n\n第四段\n===\n\n结尾',
     'a\n\nb\n\n| name | value |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n\nend',
+    'a\n\nb\n\n| name | amount |\n| :--- | ---: |\n| [a][src] | 1 |\n| b | **2** |\n| c | 3 |\n\n[src]: https://example.com',
     'a\n\nb\n\n- first\n\n- second\n  - nested\n\n    continued\n\nend',
     'a\n\nb\n\n> quoted\n>\n> - item\n>   more\n\nend',
     'a\n\nb\n\n```javascript\nconst x = 1;\n\n// not a paragraph\n```\n\nend',
@@ -32,6 +33,19 @@ describe('incremental Markdown frontier', () => {
     const parser = new StreamingMarkdown(parse);
     for (const source of ['a\n\nb\n\nc\n\nd', 'edited\n\nb\n\nc\n\nd', 'edited', '', 'new\n\nreply']) {
       expect(tree(parser.update(source))).toEqual(tree(parse(source)));
+    }
+  });
+
+  it('shares finished table rows while completing the last cell and resolving later links', () => {
+    const parser = new StreamingMarkdown(parse);
+    const prefix = '| name | value |\n| --- | --- |\n| [file][path] | 1 |\n| item | **2';
+    const first = parser.update(prefix)[0] as Tokens.Table;
+    const completed = prefix + '0** |\n| last | 3 |';
+    const table = parser.update(completed)[0] as Tokens.Table;
+    expect(table.rows[0]).toBe(first.rows[0]);
+    expect(tree([table])).toEqual(tree(parse(completed)));
+    for (const next of [completed + '\n\n[path]: /docs/readme.md', completed.replace('file', 'other')]) {
+      expect(tree(parser.update(next))).toEqual(tree(parse(next)));
     }
   });
 

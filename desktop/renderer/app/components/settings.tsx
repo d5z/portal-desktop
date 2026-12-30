@@ -7,7 +7,9 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Icon } from '../../shared/icons/icon';
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -28,7 +30,6 @@ import { dshRuntime } from '../../plugins/dsh/runtime';
 import { PluginCard } from '../../plugins/page';
 import { useManagerFocus } from '../../plugins/dsh/use-manager-focus';
 import { useModel } from '../../shared/hooks/use-model';
-import { ConnectorSettings } from '../../connectors/components/connectors';
 import { WorkAgentSettings } from '../../work/sessions/agent-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
@@ -36,6 +37,12 @@ import { NotificationSettings } from './notification-settings';
 import { LocalPermissions } from './local-permissions';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
+
+const ConnectorSettings = lazy(() =>
+  import('../../connectors/components/connectors').then(({ ConnectorSettings }) => ({
+    default: ConnectorSettings,
+  })),
+);
 
 export const ClientSettings = memo(function ClientSettings({ model }: { model: AppModel }) {
   useLocale();
@@ -648,14 +655,16 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               hidden={activeTab !== 'apps'}
             >
               {open && activeTab === 'apps' && (
-                <ConnectorSettings
-                  model={app}
-                  onDetailChange={setConnectorDetail}
-                  openBrowser={async (url) => {
-                    await app.api.openBrowser(url);
-                    setBrowserDetail(connectorDetail);
-                  }}
-                />
+                <Suspense fallback={<p role="status">{commonText('loading')}</p>}>
+                  <ConnectorSettings
+                    model={app}
+                    onDetailChange={setConnectorDetail}
+                    openBrowser={async (url) => {
+                      await app.api.openBrowser(url);
+                      setBrowserDetail(connectorDetail);
+                    }}
+                  />
+                </Suspense>
               )}
             </div>
           </div>

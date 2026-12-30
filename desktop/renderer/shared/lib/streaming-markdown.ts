@@ -1,4 +1,4 @@
-import type { Token } from 'marked';
+import type { Token, Tokens } from 'marked';
 
 /** Keep two unfinished blocks mutable, as in Harness's streaming renderer.
  * Use the lexer’s own raw spans rather than guessing boundaries from blank lines.
@@ -15,12 +15,24 @@ export class StreamingMarkdown {
 
   update(source: string): Token[] {
     if (source === this.previous) return this.result;
-    if (!source.startsWith(this.previous) || /\r|\]:/.test(source)) {
+    const appending = source.startsWith(this.previous) && !/\r|\]:/.test(source);
+    if (!appending) {
       this.offset = 0;
       this.frozen = [];
     }
     const tailSource = source.slice(this.offset);
     const tail = this.parse(tailSource);
+    // A GFM table is a single mutable block. Keep the lexer's decisions for
+    // the incomplete last row, but share the completed rows with the renderer.
+    const last = this.result.at(-1);
+    if (appending && last?.type === 'table') {
+      const table = tail[this.result.length - 1 - this.frozen.length];
+      if (table?.type === 'table' && table.raw.startsWith(last.raw)) {
+        const previous = (last as Tokens.Table).rows;
+        const rows = (table as Tokens.Table).rows;
+        for (let i = 0; i < previous.length - 1; i++) rows[i] = previous[i];
+      }
+    }
     this.result = [...this.frozen, ...tail];
     this.previous = source;
     // Some lexer constructs consume source without producing a token (link

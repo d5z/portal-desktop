@@ -87,14 +87,17 @@
 .workspace-rail
   .dsh-rail-entries
   :is(button, a[href], [role='button']):not(:has(svg, img, [aria-hidden='true'], [role='img'])) {
+  --dsh-rail-fallback: true;
+
   font-size: 0;
 }
 
-.workspace-rail
-  .dsh-rail-entries
-  :is(button, a[href], [role='button']):not(:has(svg, img, [aria-hidden='true'], [role='img']))
-  > * {
-  font-size: 0;
+// Plugin wrappers can use any tag. Keep the universal rule independent of
+// :has() so inserting a message does not invalidate the entire conversation.
+@container style(--dsh-rail-fallback: true) {
+  .workspace-rail .dsh-rail-entries :is(button, a[href], [role='button']) > * {
+    font-size: 0;
+  }
 }
 
 .workspace-rail
