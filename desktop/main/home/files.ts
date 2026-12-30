@@ -70,9 +70,14 @@ export class HomeFiles {
       this.transferring = false;
     }
   }
-  download(value: unknown, reveal = false, sha256?: unknown) {
+  download(value: unknown, reveal = false, sha256?: unknown, previewSha256?: unknown) {
     if (sha256 !== undefined && (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(sha256)))
       throw new Error(t('downloadMismatch'));
+    if (
+      previewSha256 !== undefined &&
+      (typeof previewSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(previewSha256))
+    )
+      throw new Error(t('fileUnavailable'));
     const file = workspacePath(value);
     return this.transfer(async () => {
       const check = await this.home.fileAccess();
@@ -90,7 +95,7 @@ export class HomeFiles {
           const reader = response.body?.getReader();
           if (!reader) throw new Error(t('fileUnavailable'));
           try {
-            const hash = sha256 ? createHash('sha256') : undefined;
+            const hash = sha256 || previewSha256 ? createHash('sha256') : undefined;
             const target = await open(temporary, 'wx', 0o600);
             try {
               while (true) {
@@ -112,6 +117,7 @@ export class HomeFiles {
         });
         check();
         if (sha256 && digest !== sha256.toLowerCase()) throw new Error(t('downloadMismatch'));
+        if (previewSha256 && digest !== previewSha256.toLowerCase()) return null;
         await rename(temporary, selected);
         if (reveal) this.dialogs.reveal?.(selected);
         return true;

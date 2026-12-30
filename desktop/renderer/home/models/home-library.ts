@@ -24,6 +24,10 @@ export class HomeLibrary extends Store {
   preview: HomeFilePreview | null = null;
   previewLoading = false;
   previewError = '';
+  previewWarning = '';
+  get previewDownloadBlocked() {
+    return this.previewLoading || (!!this.previewWarning && !this.preview);
+  }
   private generation = 0;
   private listing = 0;
   private previewRequest = 0;
@@ -56,6 +60,7 @@ export class HomeLibrary extends Store {
     this.selected = null;
     this.preview = null;
     this.previewError = '';
+    this.previewWarning = '';
     this.previewLoading = false;
     this.changed();
   }
@@ -104,10 +109,12 @@ export class HomeLibrary extends Store {
     }
   }
   closePreview() {
+    if (this.selected && this.failedDownload?.path === this.selected.path) this.failure = undefined;
     this.previewRequest++;
     this.selected = null;
     this.preview = null;
     this.previewError = '';
+    this.previewWarning = '';
     this.previewLoading = false;
     this.changed();
   }
@@ -116,11 +123,12 @@ export class HomeLibrary extends Store {
     this.preview = null;
     this.previewLoading = false;
     this.previewError = '';
+    this.previewWarning = '';
     this.notice = '';
     this.selected = { type: 'directory', path, name: path.split('/').pop()!, size: 0 };
     void this.load(path);
   }
-  async open(entry: HomeFileEntry & { sha256?: string }) {
+  async open(entry: HomeFileEntry & { sha256?: string }, changed = false) {
     if (this.selected?.type === 'directory') this.listing++;
     if (entry.type === 'directory') return this.load(entry.path);
     const ticket = ++this.previewRequest;
@@ -129,6 +137,7 @@ export class HomeLibrary extends Store {
     this.selected = entry;
     this.preview = null;
     this.previewError = '';
+    this.previewWarning = changed ? t('previewChanged') : '';
     this.previewLoading = entry.size <= MAX_HOME_PREVIEW;
     this.changed();
     if (!this.previewLoading) {
@@ -153,19 +162,36 @@ export class HomeLibrary extends Store {
   async download(path: string, reveal = false, sha256?: string): Promise<boolean> {
     if (this.busy) return false;
     const generation = this.generation;
+    const ticket = this.previewRequest;
+    const selected = this.selected?.path === path ? this.selected : null;
+    if (selected && this.previewDownloadBlocked) return false;
+    const preview = selected && this.preview;
     this.busy = true;
     this.failure = undefined;
     this.notice = '';
+    if (preview) this.previewWarning = '';
     this.changed();
     try {
-      const saved = await (sha256 === undefined
-        ? this.api.download(path, reveal)
-        : this.api.download(path, reveal, sha256));
-      if (generation !== this.generation || !saved) return false;
+      let saved: boolean | null;
+      if (selected && preview) {
+        // The import checksum and the bytes currently on screen are independent constraints.
+        const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(preview.bytes));
+        if (ticket !== this.previewRequest) return false;
+        const expected = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('');
+        saved = await this.api.download(path, reveal, sha256, expected);
+        if (saved === null && ticket === this.previewRequest) await this.open(selected, true);
+      } else {
+        saved = await (sha256 === undefined
+          ? this.api.download(path, reveal)
+          : this.api.download(path, reveal, sha256));
+      }
+      if (ticket !== this.previewRequest || !saved) return false;
       this.notice = t('fileSaved');
       return true;
     } catch (error) {
-      if (generation === this.generation)
+      if (ticket === this.previewRequest)
         this.failure = { message: errorText(error), download: { path, reveal, sha256 } };
       return false;
     } finally {

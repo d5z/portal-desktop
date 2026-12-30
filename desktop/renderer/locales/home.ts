@@ -630,6 +630,10 @@ export const messages = {
     en: 'Paste in chunks of up to 4,000 characters.',
     zh: '一次最多输入 4000 个字符，请分段粘贴。',
   },
+  previewChanged: {
+    en: 'The file changed. Nothing was saved. Review the refreshed preview before downloading again.',
+    zh: '文件已变更，未保存。请核对刷新后的预览，再次点击下载。',
+  },
   fileSaved: { en: 'File saved', zh: '文件已保存' },
   waitingForAccountAuthorization: { en: 'Waiting for account authorization', zh: '等待账号授权' },
   preparingTools: { en: 'Preparing tools', zh: '正在准备工具' },

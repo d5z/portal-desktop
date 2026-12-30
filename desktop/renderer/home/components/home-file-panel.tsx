@@ -106,7 +106,7 @@ function SelectedFilePanel({
           <IconButton
             className="file-preview-icon"
             label={t('downloadFile')}
-            disabled={model.busy}
+            disabled={model.busy || model.previewDownloadBlocked}
             onClick={() => void model.download(selected.path, false, selected.sha256)}
           >
             <Icon
@@ -131,6 +131,11 @@ function SelectedFilePanel({
           )}
         </p>
       )}
+      {model.previewWarning && (
+        <p className={styles.previewFeedback} role="alert">
+          {model.previewWarning}
+        </p>
+      )}
       {model.notice && (
         <p className={styles.previewFeedback} role="status">
           {model.notice}
@@ -148,7 +153,7 @@ function SelectedFilePanel({
       ) : model.previewError ? (
         <div className={styles.previewFeedback} role="alert">
           <p>{model.previewError}</p>
-          <button type="button" onClick={() => void model.open(selected)}>
+          <button type="button" onClick={() => void model.open(selected, !!model.previewWarning)}>
             {t('retryPreview')}
           </button>
         </div>
