@@ -4141,8 +4141,13 @@ workTest: try {
   const codexDraft=page.getByLabel('继续与子智能体对话',{exact:true});
   await codexDraft.fill('续聊验收草稿');
   const refreshSession=page.getByRole('button',{name:'刷新会话状态',exact:true});
+  // Reopening restores the reader's position. Bring turn 65's lazy images into view
+  // before comparing their nodes across refreshes, even when turn 66 has the same upload.
+  const previousTurn=page.getByRole('article',{name:'对话轮次',exact:true}).filter({hasText:'第 65 轮请求'});
+  await previousTurn.scrollIntoViewIfNeeded();
+  const olderUpload=previousTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   const existingImage=await linkedImage.elementHandle();
-  const existingUpload=await importedImage.first().locator('img').elementHandle();
+  const existingUpload=await olderUpload.elementHandle();
   const freshSnapshot=page.waitForResponse(r=>r.url()==='beings://desktop/api/subagent/tasks' && r.request().headers()['cache-control']==='no-cache');
   const freshHistory=page.waitForResponse('beings://desktop/api/subagent/tasks/agent_codex_history');
   await refreshSession.click();
@@ -4163,8 +4168,6 @@ workTest: try {
     ['第 66 轮请求','第 66 轮回复：保留完整历史。','done','同一轮追加的用户消息','同一轮追加后的回复','done']);
   await page.locator('button[aria-label="刷新会话状态"][aria-busy="false"]').waitFor();
   assert.equal(await linkedImage.evaluate((image,previous)=>image===previous,existingImage),true);
-  const previousTurn=page.getByRole('article',{name:'对话轮次',exact:true}).filter({hasText:'第 65 轮请求'});
-  const olderUpload=previousTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   assert.equal(await olderUpload.evaluate((image,previous)=>image===previous,existingUpload),true);
   const unchangedRefresh=page.waitForResponse('beings://desktop/api/subagent/tasks/agent_codex_history');
   await refreshSession.click();

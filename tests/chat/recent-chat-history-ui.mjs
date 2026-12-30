@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { AppModel } from './desktop/renderer/app/models/app';
 import { useModel } from './desktop/renderer/shared/hooks/use-model';
 import { BeingInfo } from './desktop/renderer/app/components/workspace-navigation';
+import { useBeingStatus } from './desktop/renderer/app/components/being-orb';
 import { Topbar } from './desktop/renderer/app/components/topbar';
 const scenes = ['a','b'].map(id => ({scene_id:id,scene_meta:{client:'fixture',scene_label:'本地场景 '+id}}));
 const snapshot = {settings:{endpoint:'https://fixture.test/first',being:'fixture',hasToken:true},portal:{phase:'stopped',logs:[]},chatScene:scenes[0],chatSessions:scenes};
@@ -20,9 +21,19 @@ const app = new AppModel({
   recentChatHistory:async endpoint=>{window.historyCalls.push(endpoint);return [];},
 });
 app.applySnapshot(snapshot); app.chatLoading=false; app.sbsKnown=true; app.sbsEnabled=true; app.beingInfoOpen=true;
-  app.startup = 'ready';
+app.startup = 'ready';
 window.app=app;
-function Fixture(){useModel(app);return <div className="workspace-body"><div className="workspace-stage"><Topbar model={app}/><div className="workspace-content">对话区域</div></div><BeingInfo app={app}/></div>;}
+function Fixture(){
+  useModel(app);
+  const beingStatus = useBeingStatus(app.beingConnected && app.connection === 'online', false);
+  return <div className="workspace-body">
+    <div className="workspace-stage">
+      <Topbar model={app} beingStatus={beingStatus}/>
+      <div className="workspace-content">对话区域</div>
+    </div>
+    <BeingInfo app={app} beingStatus={beingStatus}/>
+  </div>;
+}
 createRoot(document.getElementById('root')).render(<Fixture/>);
 ` }, bundle:true,write:false,outfile:'fixture.js',format:'iife',platform:'browser',jsx:'automatic',define:{'import.meta.env.DEV':'false'} });
 const css = await readShellStyles() + (outputFiles.find(file => file.path.endsWith('.css'))?.text || '');

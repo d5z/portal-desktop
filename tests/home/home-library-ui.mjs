@@ -146,7 +146,7 @@ try {
   await page.screenshot({ animations: 'disabled', path: 'output/playwright/home-library-recent-light.png' });
   await workspaceTab.hover();
   await page.locator('#being-info').screenshot({ animations: 'disabled', path: 'output/playwright/home-library-tab-hover.png' });
-  assert.equal(await workspaceTab.evaluate(el => getComputedStyle(el).borderRadius), '6px');
+  assert.equal(await workspaceTab.evaluate(el => getComputedStyle(el).borderRadius), '10px');
   const row = recent.locator('li').first();
   await workspaceTab.hover();
   await workspaceTab.focus();
@@ -172,7 +172,7 @@ try {
   assert.deepEqual(await removeRecent.evaluate(button => {
     const hit = button.getBoundingClientRect(), tile = button.closest('li').getBoundingClientRect();
     return [hit.top - tile.top, tile.right - hit.right, button.querySelector('svg').getBoundingClientRect().width];
-  }), [2, 2, 14]);
+  }), [3, 3, 14]); // 2px inset inside the tile's 1px border.
   assert.equal(await row.evaluate(el => getComputedStyle(el).backgroundColor), rowColor);
   await page.locator('#being-info').screenshot({ animations: 'disabled', path: 'output/playwright/home-library-remove-hover.png' });
   await page.getByRole('radio', { name: '列表视图', exact: true }).click();
