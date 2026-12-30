@@ -6,7 +6,7 @@ import type { WebScenes } from './scenes';
 import { useSwipe } from './swipe';
 import welcome from './portal-welcome.module.scss';
 import { useState } from 'react';
-import { t as homeText } from '../desktop/renderer/locales/home';
+import { useWebConfirmation } from './use-web-confirmation';
 import { t as appText } from '../desktop/renderer/locales/app';
 import {
   destinations,
@@ -327,6 +327,7 @@ export function MobileNavigation({
   busy: boolean;
 }) {
   const [more, setMore] = useState(false);
+  const { ask, dialog } = useWebConfirmation();
   useSwipe('#web-mobile-nav', true, close);
   const run = (action: () => void) => {
     close();
@@ -347,6 +348,7 @@ export function MobileNavigation({
           close();
       }}
     >
+      {dialog}
       <div className="drawer-top">
         <strong tabIndex={-1} autoFocus>
           <img src={logo} alt="" />
@@ -435,8 +437,8 @@ export function MobileNavigation({
               </button>
             ))}
             <button
-              onClick={() => {
-                if (window.confirm(homeText('signOutConfirm'))) run(signOut);
+              onClick={async () => {
+                if (await ask('signOut')) run(signOut);
               }}
             >
               <OptionsIcon action="signOut" />

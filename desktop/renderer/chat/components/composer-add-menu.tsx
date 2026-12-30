@@ -160,6 +160,7 @@ export function ComposerAddMenu({
               type="button"
               role="menuitem"
               disabled={!onUpload}
+              data-web-upload-hint={webHint ? '' : undefined}
               title={webHint || uploadUnavailable || t('imagesDocumentsAndOtherFiles')}
               onClick={() => {
                 close();

@@ -105,6 +105,11 @@
   opacity: var(--opacity-disabled);
   cursor: default;
 }
+.composer-add-menu button[data-web-upload-hint]:disabled {
+  opacity: 1;
+  color: var(--secondary);
+  text-wrap: balance;
+}
 .composer-add-menu button:focus-visible,
 .composer-add-trigger:focus-visible {
   outline: 2px solid var(--accent);

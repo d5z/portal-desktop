@@ -1,6 +1,14 @@
 import { translator } from '../desktop/shared/i18n';
 
 export const messages = {
+  stopComputerTitle: { zh: '停止云电脑？', en: 'Stop cloud computer?' },
+  stopComputerButton: { zh: '停止云电脑', en: 'Stop computer' },
+  clearBrowserTitle: { zh: '清除浏览器数据？', en: 'Clear browser data?' },
+  clearBrowserMessage: {
+    zh: '将清除云端 Chrome 的登录状态、网站数据和浏览记录，并结束接管、重启浏览器。普通文件和连接器授权会保留。',
+    en: 'Cloud Chrome will clear sign-ins, site data and browsing history, end manual control and restart. Files and connector authorizations will be kept.',
+  },
+  signOutTitle: { zh: '退出登录？', en: 'Sign out?' },
   verifyPassword: { zh: '请重新输入账号密码以确认身份', en: 'Confirm your account password' },
   verifySubmit: { zh: '确认身份', en: 'Verify' },
   verifyFailed: { zh: '验证失败，请重试', en: 'Verification failed. Try again.' },

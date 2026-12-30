@@ -109,7 +109,7 @@ try {
   await input.waitFor();
   const add = frame.locator('.composer-add-trigger');
   await add.click();
-  const unavailable = frame.getByRole('menuitem', { name: /Home 对话暂不支持上传附件/ });
+  const unavailable = frame.getByRole('menuitem', { name: /下载桌面端，发送附件/ });
   await unavailable.waitFor();
   assert.equal(await unavailable.isDisabled(), true);
   await input.press('Escape');

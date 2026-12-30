@@ -1,6 +1,7 @@
 import { legalDocuments } from '../desktop/renderer/shared/components/legal-links';
 import { CloudDataPanel } from '../desktop/renderer/home/components/cloud-data';
 import { webCloudData } from './cloud-data';
+import { useWebConfirmation } from './use-web-confirmation';
 import { t as privacy } from '../desktop/renderer/locales/privacy';
 import styles from './computer-actions.module.scss';
 import {
@@ -595,7 +596,13 @@ function Computer({
   const [session, setSession] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState('');
+  const { ask, dialog } = useWebConfirmation();
   const controls = useRef<HTMLDivElement>(null);
+  function confirmAction(action: 'stop' | 'reset' | 'signOut') {
+    setMenu(false);
+    controls.current?.querySelector<HTMLButtonElement>('[aria-haspopup]')?.focus();
+    return ask(action);
+  }
   useEffect(() => {
     if (!menu) return;
     function dismiss(event: Event) {
@@ -847,8 +854,8 @@ function Computer({
                 <button
                   type="button"
                   disabled={blocked}
-                  onClick={() => {
-                    if (window.confirm(privacy('resetMessage'))) void act('browser/reset');
+                  onClick={async () => {
+                    if (await confirmAction('reset')) void act('browser/reset');
                   }}
                 >
                   {privacy('reset')}
@@ -858,8 +865,8 @@ function Computer({
                 <button
                   type="button"
                   disabled={blocked}
-                  onClick={() => {
-                    if (window.confirm(homeText('stopComputerConfirm'))) void act('stop');
+                  onClick={async () => {
+                    if (await confirmAction('stop')) void act('stop');
                   }}
                 >
                   {homeText('stopComputer')}
@@ -869,8 +876,8 @@ function Computer({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(homeText('signOutConfirm'))) signOut();
+                  onClick={async () => {
+                    if (await confirmAction('signOut')) signOut();
                   }}
                 >
                   {homeText('signOutAction')}
@@ -886,6 +893,7 @@ function Computer({
         ) : null
       }
     >
+      {dialog}
       {preview && (
         <Suspense fallback={null}>
           <ReadOnlyPreview
