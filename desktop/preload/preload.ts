@@ -196,6 +196,11 @@ const api: DesktopAPI = {
   previewLocalFile: (path) => invoke('beings:local-file-preview', path),
   releaseLocalFilePreview: (id) => invoke('beings:local-file-release', id),
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
+  attachmentFolderName: (file) => {
+    const parts = webUtils.getPathForFile(file).split(/[\\/]/);
+    const folder = parts.at(-2);
+    return folder && !/^[A-Za-z]:$/.test(folder) ? folder : undefined;
+  },
   registerAttachmentSource: (file) =>
     invoke('beings:attachment-source', webUtils.getPathForFile(file)),
   openSkydive:

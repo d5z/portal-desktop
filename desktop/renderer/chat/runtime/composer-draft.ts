@@ -12,7 +12,7 @@ import type {
   Message,
   ChatState,
 } from '../models/chat';
-import { registerAttachmentSource } from '../attachments/services/source';
+import { pendingFolders, registerAttachmentSource } from '../attachments/services/source';
 import {
   MAX_ATTACHMENT_BYTES,
   LEGACY_WEB_ATTACHMENT_BYTES,
@@ -119,6 +119,8 @@ export function createComposerDraft(
           blob: file,
         };
         if (state.desktop) {
+          const folder = state.host && window.beings.attachmentFolderName?.(file);
+          if (folder) pendingFolders.set(file, folder);
           const reading = (
             state.host
               ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
@@ -126,6 +128,9 @@ export function createComposerDraft(
           )
             .then((token) => {
               pending.sourceToken = token ?? undefined;
+              if (!state.host && !lifetime.aborted && pendingFiles.includes(pending)) {
+                renderPendingFiles();
+              }
             })
             .catch(() => {});
           pendingFileReads.add(reading);

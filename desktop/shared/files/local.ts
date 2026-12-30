@@ -82,5 +82,6 @@ export interface LocalFilesAPI {
   previewLocalFile?(path: string): Promise<LocalFilePreview>;
   releaseLocalFilePreview?(id: string): Promise<void>;
   downloadDirectory?(change?: boolean): Promise<string | undefined>;
+  attachmentFolderName?(file: File): string | undefined;
   registerAttachmentSource?(file: File): Promise<string | null>;
 }

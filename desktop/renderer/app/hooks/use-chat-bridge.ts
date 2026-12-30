@@ -603,6 +603,7 @@ export function useChatBridge(
               type: 'beings:attachment-source-result',
               id: message.id,
               token,
+              folder: app.api.attachmentFolderName?.(message.file),
               revision: message.revision,
             }),
           )

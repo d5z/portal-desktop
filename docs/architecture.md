@@ -153,7 +153,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 路径可能包含系统用户名和目录名。Heart 历史会保留附注，旧版客户端可能直接显示。附件网关及对象存储不会收到本地路径。已变更或无法核实的原件不带路径，也没有解析资料时用 `null` 标记对应序号。在 `guide` 中，长资料分页时优先保留路径，路径列表过长时移至分页资料开头。修改原件仍需用户明确要求和本机写入权限。只有对话请求明确被拒时才提供投递重试，并显示 HTTP 状态码。投递状态不明时，发件箱按房间、引用和实际提交的正文核对历史，不自动重发。运行 `node tests/attachments/attachment-fallback-electron.mjs` 核对无正文发送和刷新恢复。
 
-[输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
+[输入草稿](../desktop/renderer/chat/runtime/composer-draft.ts)管理输入和附件。桌面端同名待发文档在卡片和移除提示中显示直接父目录名。预加载层仅返回目录末级名称，聊天层按本地 File 弱引用保存显示信息，发送和持久化均不携带该名称。切换场景时，输入框、待发附件与发送目标同步切换，历史读取按顺序更新共享游标。附件与发件箱使用同一账号范围。[流处理](../desktop/renderer/chat/runtime/stream.ts)为每个会话持有一份[轮次状态](../desktop/renderer/chat/runtime/stream-turn.ts)。[发送](../desktop/renderer/chat/runtime/send.ts)提交消息后，[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责 SSE 与轮询回放。只有当前读取器能推进游标。连接断开后，[等待回复](../desktop/renderer/chat/runtime/reply-wait.ts)仍可通过历史记录找回回复。[停止操作](../desktop/renderer/chat/runtime/stop.ts)处理主动中止。
 
 参考 [DeepSeek Harness 的流式回复处理](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/api/session-controller/src/client/sessions/assistant-stream.ts)，客户端按会话跟踪提交顺序，迟到的旧回执不能覆盖已受理的新消息。插话返回 202 时继续读取原来的流。插话开启新流时，旧轮次结束等待并保留已有进度。
 
