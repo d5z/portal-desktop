@@ -622,6 +622,7 @@ export const messages = {
   },
   reconnecting: { en: 'Reconnecting…', zh: '正在重新连接…' },
   preparingDisplay: { en: 'Preparing display…', zh: '正在准备画面…' },
+  controlPending: { en: 'Checking control…', zh: '控制权归属待确认' },
   returnUnconfirmedTryAgainOrWait: {
     en: 'Couldn’t confirm whether control was returned to Being. Try again or wait for the lease to expire.',
     zh: '尚未确认控制权是否已交还 Being。请重试或等待租约到期。',
