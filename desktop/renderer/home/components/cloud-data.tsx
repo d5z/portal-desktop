@@ -4,6 +4,7 @@ import { impactFor, type ResourceAction } from '../../../shared/home/privacy';
 import { t } from '../../locales/privacy';
 import { t as common } from '../../shared/locales/common';
 import { PrivacyError, privacyRequest } from '../services/privacy';
+import { Icon } from '../../shared/icons/icon';
 import styles from './cloud-data.module.scss';
 
 const actions = () =>
@@ -79,7 +80,7 @@ export function CloudData({ api }: { api: HomeAPI }) {
   return <CloudDataPanel source={source} />;
 }
 
-export function CloudDataPanel({ source }: { source: CloudDataSource }) {
+export function CloudDataPanel({ source, web = false }: { source: CloudDataSource; web?: boolean }) {
   const label = resourceLabels();
   const [state, setState] = useState<CloudState>();
   const [error, setError] = useState('');
@@ -157,11 +158,21 @@ export function CloudDataPanel({ source }: { source: CloudDataSource }) {
     }
   };
   return (
-    <div className={styles.panel}>
+    <div className={styles.panel} data-web={web || undefined}>
       <header>
-        <span>{state?.username}</span>
-        <button type="button" disabled={refreshing || busy} onClick={() => void refresh()}>
-          {t('check')}
+        <span>
+          {web && <strong>{t('resourceStatus')}</strong>}
+          {state?.username}
+        </span>
+        <button
+          type="button"
+          disabled={refreshing || busy}
+          aria-label={t('check')}
+          aria-busy={refreshing}
+          title={t('check')}
+          onClick={() => void refresh()}
+        >
+          {web ? <Icon name="refresh" /> : t('check')}
         </button>
       </header>
       {(error || state?.error) && <p role="alert">{error || state?.error}</p>}
@@ -175,12 +186,18 @@ export function CloudDataPanel({ source }: { source: CloudDataSource }) {
         <>
           <dl>
             <div>
-              <dt>{t('computer')}</dt>
-              <dd>{label(lifecycle.computer)}</dd>
+              <dt>
+                {web && <Icon name="monitor" />}
+                {t('computer')}
+              </dt>
+              <dd data-state={lifecycle.computer}>{label(lifecycle.computer)}</dd>
             </div>
             <div>
-              <dt>{t('filesystem')}</dt>
-              <dd>{label(lifecycle.filesystem)}</dd>
+              <dt>
+                {web && <Icon name="lucide-folder" />}
+                {t('filesystem')}
+              </dt>
+              <dd data-state={lifecycle.filesystem}>{label(lifecycle.filesystem)}</dd>
             </div>
           </dl>
           {progress && (
@@ -194,6 +211,7 @@ export function CloudDataPanel({ source }: { source: CloudDataSource }) {
             </section>
           )}
           <ResourceChoices
+            web={web}
             key={state.contextVersion}
             submit={submit}
             busy={busy}
@@ -206,12 +224,18 @@ export function CloudDataPanel({ source }: { source: CloudDataSource }) {
   );
 }
 
+function focusReview(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
+
 function ResourceChoices({
+  web,
   submit: change,
   busy,
   state,
   disabled,
 }: {
+  web: boolean;
   submit: (context: string, action: ResourceAction, body: CloudConfirmation) => Promise<void>;
   busy: boolean;
   state: CloudState;
@@ -220,6 +244,7 @@ function ResourceChoices({
   const label = resourceLabels();
   const lifecycle = state.lifecycle!;
   const [selection, select] = useState<{ action: ResourceAction; revision: string }>();
+  const returnTo = useRef<ResourceAction | null>(null);
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const choices = actions().filter(([action]) => impactFor(lifecycle, action));
@@ -260,8 +285,10 @@ function ResourceChoices({
       {message && <p role="alert">{message}</p>}
 
       {selected && impact ? (
-        <section>
-          <h3>{selected[1]}</h3>
+        <section className={styles.review}>
+          <h3 tabIndex={web ? -1 : undefined} ref={web ? focusReview : undefined}>
+            {selected[1]}
+          </h3>
           <p>{selected[2]}</p>
           {(
             [
@@ -292,6 +319,7 @@ function ResourceChoices({
             <button
               disabled={busy}
               onClick={() => {
+                if (web) returnTo.current = selected[0];
                 select(undefined);
                 setPassword('');
                 setMessage('');
@@ -310,17 +338,25 @@ function ResourceChoices({
         </section>
       ) : (
         <>
+          {web && choices.length > 0 && <h3>{t('manageResources')}</h3>}
           {choices.some(([key]) => key.startsWith('close_')) && (
             <>
-              <h3>{t('keepFiles')}</h3>
+              {!web && <h3>{t('keepFiles')}</h3>}
               <p>{t('retained')}</p>
             </>
           )}
           {!choices.length && !disabled && <p>{t('noPreview')}</p>}
           {choices.map(([action, title, description]) => (
-            <section key={action}>
-              <p>{description}</p>
+            <section key={action} className={styles.choice}>
+              {!web && <p>{description}</p>}
               <button
+                data-action={action}
+                ref={(button) => {
+                  if (button && !button.disabled && returnTo.current === action) {
+                    returnTo.current = null;
+                    button.focus();
+                  }
+                }}
                 disabled={disabled || busy}
                 onClick={() => {
                   setPassword('');
@@ -328,7 +364,15 @@ function ResourceChoices({
                   select({ action, revision: lifecycle.revision });
                 }}
               >
-                {title}
+                {web ? (
+                  <>
+                    <span>
+                      <strong>{title}</strong>
+                      <small>{description}</small>
+                    </span>
+                    <Icon name="chat-chevron-right" />
+                  </>
+                ) : title}
               </button>
             </section>
           ))}

@@ -329,7 +329,7 @@ export function HomePanel({
 
 function WebCloudData({ connection }: { connection: WebConnection }) {
   const source = useMemo(() => webCloudData(connection), [connection]);
-  return <CloudDataPanel source={source} />;
+  return <CloudDataPanel source={source} web />;
 }
 
 function Apps({

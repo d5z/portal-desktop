@@ -106,7 +106,7 @@ Web 外壳和对话帧在加载部署配置前先应用浏览器保存的主题�
 
 Portal 向 Home 的 `POST /auth/session/login` 提交 `return_to`，校验授权地址后跳转。回调由 Home 的 `/auth/session/callback` 处理。
 
-「Being Home → 详情 → 配置 → 云端数据管理」与 Desktop 共用状态、影响预览和确认界面。Home 通过 `GET /v1/me` 返回 `lifecycle`，只有允许且有预览的操作才能确认。Web 在提交前重新检查账号、Being 档案及预览版本。当前标签页只保存任务回执，不保存密码。
+「Being Home → 详情 → 配置 → 云端数据管理」与 Desktop 共用资源状态和确认逻辑。Web 在资源状态旁提供刷新按钮。点击管理选项先查看关闭、清除和保留的内容，取消后焦点返回原选项。Home 通过 `GET /v1/me` 返回 `lifecycle`，只有允许且有预览的操作才能确认。Web 在提交前重新检查账号、Being 档案及预览版本。当前标签页只保存任务回执，不保存密码。
 
 云电脑使用 `/v1/me/computer` 下的业务接口。预览与控制分离，观看会话不会获得输入权限。
 

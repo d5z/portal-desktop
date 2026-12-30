@@ -66,6 +66,8 @@ export const messages = {
     en: 'Sign in to Home under Computer and link this Being.',
   },
   noPreview: { zh: '当前没有可用的操作预览。', en: 'No action preview is available.' },
+  resourceStatus: { zh: '资源状态', en: 'Resource status' },
+  manageResources: { zh: '管理资源', en: 'Manage resources' },
   keepFiles: { zh: '是否保留普通文件？', en: 'Keep your files?' },
   retained: {
     zh: '注销后仍保留 Home 账号和 Being 关联。',
