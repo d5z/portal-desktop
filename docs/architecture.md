@@ -216,7 +216,7 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 当前会话没有任何行时，[视口钩子](../desktop/renderer/chat/hooks/use-transcript-memory.ts)仍订阅缓存提交，按跟随底部的规则释放其他会话已保存的正文。非空会话尚未完成布局时暂缓裁剪。运行 `node tests/chat/chat-payload-memory.mjs` 验证空会话、事务回滚、离线回读和草稿，运行 `pnpm test tests/chat/chat-scene-cache.test.ts` 验证跨页补同步、搜索定位和失败恢复。
 
-流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。用户输入和原始历史保持不变。
+流式显示、回放、历史和搜索共用 [Being 回复正文规则](../desktop/renderer/chat/models/being-reply.ts)。当回复开头的 `<thinking>` 块闭合且下一行有正文时，界面只显示正文。Web 和桌面端仅在回复开头的 `[MM-DD HH:mm]` 后有空白和正文时隐藏该前缀，保留独立的时间分隔。用户输入和原始历史保持不变。
 
 关闭桌面端[对话搜索](../desktop/renderer/app/components/search.tsx)时，桌面壳保留关键词，清空结果并通知聊天端停止检索。关闭期间收到的结果不会重新挂载。聊天端保留用于定位消息的摘要，确保点击结果后仍能跳转。[会话菜单](../desktop/renderer/shared/components/chat-history-picker.tsx)只在打开和退出动画期间渲染选项。
 

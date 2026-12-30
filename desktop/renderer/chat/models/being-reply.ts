@@ -62,12 +62,31 @@ export function streamCompletion(items: ChatItem[], message: Message) {
   if (saved?.text.startsWith(message.text)) return saved;
 }
 
-// Some Being replies put a thinking block in the first text delta instead of a
-// reasoning event. Wait for a separate answer line before treating it as metadata.
 export function beingReplyBody(text: string, streaming = false) {
-  return documentReply(stripThinking(text, streaming));
+  const body = stripThinking(text, streaming);
+  return documentReply(stripReplyTime(body, streaming));
 }
 
+// Only a leading [MM-DD HH:mm] followed by whitespace and prose is metadata.
+const replyTime = /^\[(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d\]\s+/;
+
+function stripReplyTime(text: string, streaming: boolean) {
+  const body = text.trimStart();
+  if (!body.startsWith('[')) return text;
+  const prefix = replyTime.exec(body);
+  if (prefix) {
+    const rest = body.slice(prefix[0].length);
+    return rest || (streaming ? '' : text);
+  }
+  // A delta can end anywhere inside the label, including before the separating space.
+  const mask = '[00-00 00:00]';
+  if (streaming && body.length <= mask.length && mask.startsWith(body.replace(/\d/g, '0')))
+    return '';
+  return text;
+}
+
+// Some Being replies put a thinking block in the first text delta instead of a
+// reasoning event. Wait for a separate answer line before treating it as metadata.
 function stripThinking(text: string, streaming: boolean) {
   const open = '<thinking>';
   const close = '</thinking>';
