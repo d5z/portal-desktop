@@ -75,7 +75,7 @@ function createSession(
     attempts: number;
   };
   const connections = new Map<string, Intent>();
-  const reconnectAttempts = new Set<string>();
+  const notices = new Map<string, ChatConnectorCardState['connectionNotice']>();
   const supportsOAuth = (detail: HomeConnectorDetail) =>
     !detail.pairing &&
     detail.methods.some((method) =>
@@ -93,12 +93,11 @@ function createSession(
           item.installation_ids.some((id) => readyIds.includes(id)),
       );
       if (connected) {
-        reconnectAttempts.delete(release);
         return { status: 'ready' };
       }
       if (connections.has(release)) return { status: 'connecting', reconnect: 'required' };
       if (!supportsOAuth(detail)) return { status: 'unavailable', reconnect: 'settings' };
-      return { status: 'available', reconnect: reconnectAttempts.has(release) ? 'failed' : 'required' };
+      return { status: 'available', reconnect: 'required' };
     },
     canConnect: (release, detail) =>
       !connections.has(release) &&
@@ -185,6 +184,10 @@ function createSession(
           }
           if (!matches(state)) continue;
           if (state.status !== 'awaiting_account' && state.status !== 'preparing') {
+            if (action.kind === 'connect') {
+              if (state.status === 'ready') notices.delete(key);
+              else notices.set(key, state.status === 'cancelled' ? 'cancelled' : 'failed');
+            }
             connections.delete(key);
             notify = true;
           }
@@ -201,6 +204,7 @@ function createSession(
       if (active()) {
         for (const [key, intent] of connections) {
           if (++intent.attempts < 45 && Date.now() < intent.expires) continue;
+          if (intent.action.kind === 'connect') notices.set(key, 'timeout');
           connections.delete(key);
           notify = true;
           if (
@@ -238,11 +242,15 @@ function createSession(
       async connectorCard(action, operation, wasReady) {
         const read = async (): Promise<ChatConnectorCardState | null> => {
           const card = await runChatConnectorAction(client, action, 'read', active);
-          // After uninstall there is no installation left for installedStatus to inspect.
-          if (wasReady && action.kind === 'connect' && card?.status === 'available')
+          if (action.kind !== 'connect' || !card) return card;
+          if (card.status === 'ready') notices.delete(action.releaseId);
+          if (card.status === 'connecting' && connections.has(action.releaseId))
+            return { ...card, connectionNotice: 'waiting' };
+          if (card.status === 'available')
             return {
               ...card,
-              reconnect: reconnectAttempts.has(action.releaseId) ? 'failed' : 'required',
+              reconnect: wasReady ? 'required' : card.reconnect,
+              connectionNotice: notices.get(action.releaseId),
             };
           return card;
         };
@@ -258,7 +266,7 @@ function createSession(
         if (!tab) {
           const card = await read();
           return card?.reconnect && card.status === 'available'
-            ? { ...card, reconnect: 'failed' }
+            ? { ...card, connectionNotice: 'failed' }
             : undefined;
         }
         let reconnectCard: Awaited<ReturnType<typeof runChatConnectorAction>> = null;
@@ -276,10 +284,8 @@ function createSession(
             tab.close();
             return card;
           }
-          if (card.reconnect) {
-            reconnectCard = card;
-            reconnectAttempts.add(action.releaseId);
-          }
+          if (action.kind === 'connect') notices.delete(action.releaseId);
+          if (card.reconnect) reconnectCard = card;
           const preview = await client.resources.request<HomeConnectorPreview>(
             context,
             '/v1/me/kit-releases/' + action.releaseId + '/connector-preview',
@@ -312,6 +318,14 @@ function createSession(
               !matchesReauthorizationIntent(next, preview.id, action))
           )
             throw Error(t('homeMismatch'));
+          if (
+            action.kind === 'connect' &&
+            (next.status === 'cancelled' || next.status === 'failed')
+          ) {
+            tab.close();
+            notices.set(action.releaseId, next.status);
+            return { ...card, connectionNotice: next.status };
+          }
           let destination: URL | undefined;
           if (next.status === 'awaiting_account' && next.authorization_url) {
             destination = new URL(next.authorization_url);
@@ -344,21 +358,25 @@ function createSession(
           }
           if (!destination) {
             tab.close();
-            if (next.status === 'ready' && action.kind === 'connect')
-              return await read();
-            return { ...card, status: next.status === 'ready' ? 'ready' : 'connecting' };
+            if (next.status === 'ready' && action.kind === 'connect') return await read();
+            if (next.status === 'ready') return { ...card, status: 'ready' };
+          } else {
+            // A separate window may close without a visibilitychange in the original tab.
+            const timer = window.setInterval(() => {
+              if (!tab.closed && connections.get(key)?.id === preview.id) return;
+              clearInterval(timer);
+              if (active() && connections.get(key)?.id === preview.id) void refresh();
+            }, 1000);
+            signal.addEventListener('abort', () => clearInterval(timer), { once: true });
           }
-          // A separate window may close without a visibilitychange in the original tab.
-          const timer = window.setInterval(() => {
-            if (!tab.closed && connections.get(key)?.id === preview.id) return;
-            clearInterval(timer);
-            if (active() && connections.get(key)?.id === preview.id) void refresh();
-          }, 1000);
-          signal.addEventListener('abort', () => clearInterval(timer), { once: true });
-          return { ...card, status: 'connecting' };
+          return {
+            ...card,
+            status: 'connecting',
+            connectionNotice: action.kind === 'connect' ? 'waiting' : undefined,
+          };
         } catch {
           tab.close();
-          if (reconnectCard && active()) return { ...reconnectCard, reconnect: 'failed' };
+          if (reconnectCard && active()) return { ...reconnectCard, connectionNotice: 'failed' };
           return undefined;
         }
       },
@@ -425,39 +443,36 @@ export function WebConnectorCard(props: Props) {
   const action = props.entries[0]?.action;
   const wasReady = action?.kind === 'connect' && props.entries[0].savedRecord?.status === 'ready';
   const host = props.bridge;
-  const bridge = useMemo<Props['bridge'] | null>(
-    () => {
-      if (!session) return null;
-      let connected = false;
-      return {
-        ...session.bridge,
-        subscribeConnectorCards(listener) {
-          const stop = session.bridge.subscribeConnectorCards(listener);
-          if (action?.kind !== 'connect') return stop;
-          const stopHost = host.subscribeConnectorCards(listener);
-          // A grant can be revoked while the chat stays in the foreground.
-          const timer = window.setInterval(() => {
-            if (connected && session.active() && document.visibilityState === 'visible') listener();
-          }, 60_000);
-          return () => {
-            clearInterval(timer);
-            stopHost();
-            stop();
-          };
-        },
-        async connectorCard(item, operation) {
-          try {
-            const card = await session.bridge.connectorCard(item, operation, wasReady);
-            connected = item.kind === 'connect' && card?.status === 'ready';
-            return card;
-          } catch {
-            return undefined;
-          }
-        },
-      };
-    },
-    [session, action?.kind, host, wasReady],
-  );
+  const bridge = useMemo<Props['bridge'] | null>(() => {
+    if (!session) return null;
+    let connected = false;
+    return {
+      ...session.bridge,
+      subscribeConnectorCards(listener) {
+        const stop = session.bridge.subscribeConnectorCards(listener);
+        if (action?.kind !== 'connect') return stop;
+        const stopHost = host.subscribeConnectorCards(listener);
+        // A grant can be revoked while the chat stays in the foreground.
+        const timer = window.setInterval(() => {
+          if (connected && session.active() && document.visibilityState === 'visible') listener();
+        }, 60_000);
+        return () => {
+          clearInterval(timer);
+          stopHost();
+          stop();
+        };
+      },
+      async connectorCard(item, operation) {
+        try {
+          const card = await session.bridge.connectorCard(item, operation, wasReady);
+          connected = item.kind === 'connect' && card?.status === 'ready';
+          return card;
+        } catch {
+          return undefined;
+        }
+      },
+    };
+  }, [session, action?.kind, host, wasReady]);
   if (session?.active() && bridge)
     return (
       <ConnectorCard

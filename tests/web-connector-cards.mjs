@@ -166,7 +166,8 @@ try {
       if (reconnectResult) {
         if (reconnectResult === 'success') account.grant_revoked = false;
         const status = reconnectResult === 'pending' ? 'preparing'
-          : reconnectResult === 'reject' ? 'failed' : 'ready';
+          : reconnectResult === 'reject' ? 'failed'
+          : reconnectResult === 'cancelled' ? 'cancelled' : 'ready';
         return route.fulfill({ headers, json: { id: 'intent', release_id: release, status } });
       }
       if (path.endsWith('/advance')) {
@@ -279,13 +280,22 @@ try {
   assert.ok(!requests.some(([,path])=>path.endsWith('/confirm')));
   adopted=false;
   await card.locator('button').click();
+  for (const result of ['cancelled', 'reject']) {
+    reconnectResult = 'pending';
+    await card.locator('[data-primary]:enabled').click();
+    await card.getByText(/正在等待授权|Waiting for authorization/).waitFor();
+    reconnectResult = result;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await card.getByText(result === 'cancelled' ? /连接已取消|Connection cancelled/ : /连接失败|Could not connect/).waitFor();
+  }
+  reconnectResult = undefined;
+  const beforeSuccess = requests.length;
   await card.locator('[data-primary]').click();
   await page.waitForFunction(() => window.destination);
   assert.equal(await page.evaluate(() => window.destination), oauth);
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await card.locator('[data-ready=true]').waitFor({ timeout: 10000 });
-  assert.deepEqual(requests.filter(([method])=>method==='POST').map(([,path])=>path),[
-    '/kit-releases/'+release+'/connector-preview',
+  assert.deepEqual(requests.slice(beforeSuccess).filter(([method])=>method==='POST').map(([,path])=>path),[
     '/kit-releases/'+release+'/connector-preview',
     '/kit-connector-enables/intent/confirm',
     '/kit-connector-enables/intent/advance',
@@ -322,6 +332,12 @@ try {
   await reconnect.click();
   await card.getByText(/原账号|原账户|original account/i).waitFor();
   assert.equal(await reconnect.count(), 0);
+  reconnectResult = 'cancelled';
+  await refresh();
+  await card.getByText(/重新连接已取消|Reconnection cancelled/).waitFor();
+  reconnectResult = 'pending';
+  await reconnect.click();
+  await card.getByText(/原账号|original account/i).waitFor();
   reconnectResult = 'reject';
   await refresh();
   await card.getByText(/重新连接失败|Could not reconnect/i).waitFor();

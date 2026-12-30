@@ -177,6 +177,21 @@ export const messages = {
   enableAppPermissions: { en: 'Enable app permissions', zh: '开启应用权限' },
   reconnectApp: { en: 'Reconnect', zh: '重新连接' },
   appConnectionExpired: { en: 'Connection expired.', zh: '连接已失效。' },
+  appConnectFailed: { en: 'Could not connect. Try again.', zh: '连接失败，请重试。' },
+  appConnectCancelled: { en: 'Connection cancelled.', zh: '连接已取消。' },
+  appReconnectCancelled: { en: 'Reconnection cancelled.', zh: '重新连接已取消。' },
+  appConnectTimeout: {
+    en: 'No confirmation received. Check the connection or try again.',
+    zh: '未收到确认，请检查连接状态或重试。',
+  },
+  appConnectWaiting: {
+    en: 'Waiting for authorization. Approve or cancel in the authorization window. If closed, wait for the request to time out.',
+    zh: '正在等待授权。请在授权窗口中确认或取消。若已关窗，请等待请求超时。',
+  },
+  appReconnectWaiting: {
+    en: 'Waiting for the original account. Approve or cancel in the authorization window. If closed, wait for the request to time out.',
+    zh: '正在等待原账号授权。请在授权窗口中确认或取消。若已关窗，请等待请求超时。',
+  },
   appReconnectFailed: { en: 'Could not reconnect. Try again.', zh: '重新连接失败，请重试。' },
   appReconnectSettings: {
     en: 'Connection expired. Reconnect in app settings.',

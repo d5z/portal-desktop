@@ -68,7 +68,8 @@ export type ChatConnectorIconEntry = {
 };
 
 export type ChatConnectorCardState = {
-  reconnect?: 'required' | 'failed' | 'settings';
+  reconnect?: 'required' | 'settings';
+  connectionNotice?: 'waiting' | 'cancelled' | 'failed' | 'timeout';
   releaseId?: string;
   name: string;
   description: string;

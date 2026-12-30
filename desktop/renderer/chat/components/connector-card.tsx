@@ -470,10 +470,16 @@ export function ConnectorCard({
       return t('permissionDeferred');
     if (item.failed) return t('cannotVerifyToolOrAccountStatus');
     if (!card) return t('checkingPermissions');
+    if (card.connectionNotice === 'waiting')
+      return card.reconnect ? t('appReconnectWaiting') : t('appConnectWaiting');
+    if (card.connectionNotice === 'timeout') return t('appConnectTimeout');
+    if (card.connectionNotice === 'cancelled')
+      return card.reconnect ? t('appReconnectCancelled') : t('appConnectCancelled');
+    if (card.connectionNotice === 'failed')
+      return card.reconnect ? t('appReconnectFailed') : t('appConnectFailed');
     if (card.reconnect === 'settings') return t('appReconnectSettings');
     if (card.reconnect && card.status === 'connecting')
       return t('finishReauthorizingTheOriginalAccount');
-    if (card.reconnect === 'failed') return t('appReconnectFailed');
     if (card.reconnect) return t('appConnectionExpired');
     if (!item.action && card.status === 'available') return t('awaitingApproval');
     return {
