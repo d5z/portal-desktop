@@ -72,6 +72,8 @@ try {
   await page.locator('.iui-diagram-stage svg').waitFor();
 
   await page.getByRole('button', { name: '关闭交互示例' }).click();
+  // Returning focus moves the caret. Wait for it before replacing the selected draft.
+  await page.waitForFunction(() => document.activeElement === document.querySelector('#input'));
   await input.fill('/ui');
   const picker = page.getByRole('listbox', {name:'斜杠功能'});
   await picker.getByRole('option', {name:'查看交互示例',exact:true}).waitFor();
