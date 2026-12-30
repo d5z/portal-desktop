@@ -373,7 +373,7 @@ workTest: try {
         state.results.push(result);
         applyWorkOutcome(state,result,item);
       });
-      if (${workInputReview}) globalThis.inputReviewVersion = ({sourceId, targetId, version}) => network.state.items.update(workEndpoint, state => {
+      const inputReviewVersion = ({sourceId, targetId, version}) => network.state.items.update(workEndpoint, state => {
         const addDelivery = (id, n, summary) => {
           const item = state.items.find(row => row.id === id);
           const taskId = 'sub_input_' + id + '_' + n;
@@ -752,6 +752,18 @@ workTest: try {
         handle('beings:plugins-context',()=>{});
       }
       registerLocalProtocol(${JSON.stringify(assets)}, proxy, { plugins, localFiles: files, work: network, town });
+      if (${workInputReview}) globalThis.prepareInputReview = async ids => {
+        await inputReviewVersion({...ids,version:2});
+        // Advance the input after the renderer submits v2, before the real acceptance transaction.
+        const handle=network.handle.bind(network);
+        network.handle=async (request,source)=>{
+          if (request.method==='POST' && new URL(request.url).pathname==='/api/work/items/'+ids.targetId+'/acceptance') {
+            network.handle=handle;
+            await inputReviewVersion({...ids,version:3});
+          }
+          return handle(request,source);
+        };
+      };
       if (${attentionDelivery}) {
         const handle=network.handle.bind(network);
         network.handle=request=>{
@@ -1239,8 +1251,7 @@ workTest: try {
     const create = title => confirmedWork('create', { title, executor: 'internal' });
     const sourceId = (await create('核实座位数')).id;
     const targetId = (await create('会场排布')).id;
-    const revise = version => app.evaluate((_, args) => globalThis.inputReviewVersion(args), { sourceId, targetId, version });
-    await revise(2);
+    await app.evaluate((_, ids) => globalThis.prepareInputReview(ids), {sourceId,targetId});
     await page.evaluate(async id => {
       const app = window.workApp;
       app.openWork(id);
@@ -1256,12 +1267,12 @@ workTest: try {
     assert.equal(await accept.isDisabled(), true);
     await consent.check();
     assert.equal(await accept.isEnabled(), true);
-    // Change the input without refreshing the renderer. The earlier decision must fail at commit.
-    await revise(3);
     const submit = async () => {
-      const response = page.waitForResponse(r => r.url().includes('/items/' + targetId + '/acceptance') && r.request().method() === 'POST');
-      await accept.click();
-      return (await response).status();
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().includes('/items/' + targetId + '/acceptance') && r.request().method() === 'POST'),
+        accept.click(),
+      ]);
+      return response.status();
     };
     assert.equal(await submit(), 409);
     await page.getByRole('button', { name: /当前已验收 v3/ }).waitFor();
