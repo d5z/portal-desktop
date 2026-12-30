@@ -159,15 +159,15 @@ try {
   await frame.locator('#input').fill('保留未发送草稿');
   await frame.locator('#file-input').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('private draft attachment') });
   await frame.locator('#pending-files.active').waitFor();
-  const openPortal = async () => {
+  const openSettings = async () => {
     await waitForChatReady(page);
     await page.locator('#options-trigger').click();
     await clickWhenPointerReady(page, page.locator('#client-settings-button'));
     await page.locator('#client-settings-dialog[open]').waitFor();
-    await page.getByRole('tab',{name:'Portal',exact:true}).click();
-    await page.locator('#portal-settings-page').waitFor({ state: 'visible' });
   };
-  await openPortal();
+  await openSettings();
+  await page.getByRole('tab',{name:'Portal',exact:true}).click();
+  await page.locator('#portal-settings-page').waitFor({ state: 'visible' });
   // Recover a stalled relay through the visible control, preserving runtime mode.
   const beforeRestart = await state();
   acceptRelay = false;
@@ -247,15 +247,19 @@ try {
   }, imported);
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
-    await openPortal();
-    await page.getByRole('button',{name:'本机配置',exact:true}).click();
+    await openSettings();
+    await page.locator('#settings-tab-permissions').click();
+    const panel = page.locator('#settings-panel-permissions');
+    await panel.waitFor();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
-    assert.equal(await page.locator('#exec-input').isEnabled(), true);
-    assert.equal(await page.locator('#kits-input').isEnabled(), true);
-    await page.locator('#exec-input').setChecked(enabled);
-    await page.locator('#kits-input').setChecked(enabled);
-    await page.locator('#save-settings').click();
-    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#save-settings').disabled, enabled);
+    // Each switch saves independently and disables both controls while saving.
+    for (const [selector, key] of [['#exec-input', 'allowExec'], ['#kits-input', 'kitsEnabled']]) {
+      const toggle = panel.locator(selector);
+      assert.equal(await toggle.isChecked(), !enabled);
+      await toggle.click();
+      await until(async () => await toggle.isEnabled() && (await toggle.isChecked()) === enabled);
+      assert.equal((await page.evaluate(() => window.beings.snapshot())).settings[key], enabled);
+    }
     await page.locator('#close-client-settings').click();
     await page.locator('#client-settings-dialog').waitFor({ state: 'hidden' });
     await until(async () => (await state()).phase === 'connected');
