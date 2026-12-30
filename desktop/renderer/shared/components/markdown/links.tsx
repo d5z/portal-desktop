@@ -2,7 +2,11 @@ import { createContext, Fragment, useContext, useEffect, useState, type ReactNod
 import { marked, type Tokens, type Token } from 'marked';
 import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
-import { localFileReference } from '../../../../shared/files/local';
+import {
+  localDirectoryReference,
+  localFileReference,
+  resolveLocalFilePath,
+} from '../../../../shared/files/local';
 import {
   placeFromURL,
   placeNames,
@@ -12,7 +16,8 @@ import {
 } from '../../lib/navigation';
 import { t } from '../../locales/common';
 import { HomeFileLink } from '../being-files';
-import { LocalFileLink } from '../local-file-link';
+import { requestLocalPathAction } from '../../services/copy-local-file-path';
+import { LocalFileDirectory, LocalFileLink } from '../local-file-link';
 import { HighlightedCode } from './highlight';
 import { safeLink, unescapeText } from './text';
 
@@ -32,6 +37,91 @@ function deliveryLinkKey(reference: string) {
 export const WorkTaskTitles = createContext<(() => Promise<Record<string, string>>) | undefined>(
   undefined,
 );
+
+function DirectoryReference({
+  reference,
+  children,
+  enabled,
+}: {
+  reference: string;
+  children: ReactNode;
+  enabled: boolean;
+}) {
+  const path = resolveLocalFilePath(reference, useContext(LocalFileDirectory));
+  return (
+    <DirectoryLink key={path} path={path} enabled={enabled}>
+      {children}
+    </DirectoryLink>
+  );
+}
+
+function DirectoryLink({
+  path,
+  children,
+  enabled,
+}: {
+  path: string;
+  children: ReactNode;
+  enabled: boolean;
+}) {
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  if (
+    !enabled ||
+    unsupported ||
+    typeof window === 'undefined' ||
+    (window.parent === window && !window.beings?.openLocalDirectory)
+  )
+    return (
+      <span>
+        {children} · {t('directoryUnavailable')} <bdi>{path}</bdi>
+      </span>
+    );
+
+  const open = async () => {
+    setPending(true);
+    setMessage('');
+    try {
+      const result = await requestLocalPathAction(path, 'beings:local-directory-open');
+      if (!result) setUnsupported(true);
+      else if (!result.ok)
+        setMessage(
+          result.reason === 'missing'
+            ? t('directoryMissing')
+            : result.reason === 'permission'
+              ? t('fileRevealDenied')
+              : t('unableToOpenContainingFolderTry'),
+        );
+    } catch {
+      setMessage(t('unableToOpenContainingFolderTry'));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-local-file-link"
+        title={path}
+        aria-disabled={pending}
+        onClick={() => {
+          if (!pending) void open();
+        }}
+      >
+        {children}
+      </button>
+      <span role="status">
+        {message && (
+          <>
+            {message} <bdi>{path}</bdi>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
 
 function LegacyWorkTaskTitle({ id, fallback }: { id: string; fallback: ReactNode }) {
   const loadTitles = useContext(WorkTaskTitles);
@@ -213,6 +303,14 @@ export function createMarkdownLinks(
 
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
+    const directory = localDirectoryReference(destination, true);
+    if (directory) {
+      return (
+        <DirectoryReference reference={directory} enabled={!!previewLocalFile && !fileLinks}>
+          {render(link.tokens, false)}
+        </DirectoryReference>
+      );
+    }
     const local = previewLocalFile ? localFileReference(destination, true) : undefined;
     // A snapshot has no live filesystem fallback, even for an empty manifest.
     if (local && fileLinks)

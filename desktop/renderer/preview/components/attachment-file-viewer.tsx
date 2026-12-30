@@ -14,7 +14,7 @@ import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workResultFileResource } from '../../../shared/work/location';
-import { localFileReference } from '../../../shared/files/local';
+import { localDirectoryReference, localFileReference } from '../../../shared/files/local';
 import {
   checkLocalFiles,
   localFileUnavailableMessage,
@@ -200,23 +200,28 @@ export function AttachmentFileViewer({
           'beings:file-preview',
           'beings:local-file-preview',
           'beings:local-files-check',
+          'beings:local-directory-open',
           'beings:local-file-copy-path',
         ].includes(data?.type)
       )
         return;
       const source = new URL(host?.source ?? target!.src);
       if (data.revision !== source.searchParams.get('revision')) return;
-      if (data.type === 'beings:local-file-copy-path') {
+      const directory = data.type === 'beings:local-directory-open';
+      if (directory || data.type === 'beings:local-file-copy-path') {
         const port = event.ports[0];
         if (!port) return;
-        const path = localFileReference(data.path);
-        if (!path || !window.beings.copyLocalFilePath) {
+        const path = directory ? localDirectoryReference(data.path) : localFileReference(data.path);
+        const action = directory
+          ? window.beings.openLocalDirectory
+          : window.beings.copyLocalFilePath;
+        if (!path || !action) {
           port.postMessage(null);
           return;
         }
-        void window.beings.copyLocalFilePath(path).then(
+        void action(path).then(
           (result) => port.postMessage(result),
-          () => port.postMessage(null),
+          () => port.postMessage(directory ? { ok: false, reason: 'unavailable' } : null),
         );
         return;
       }

@@ -1,5 +1,17 @@
 /** A local reference, never a network URL. Relative paths resolve against the Portal workspace. */
 export function localFileReference(value: unknown, decodeURLPath = false): string | undefined {
+  const file = localPath(value, decodeURLPath);
+  // Require a filename extension so ordinary inline code is not turned into a link.
+  return file && /(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i.test(file) ? file : undefined;
+}
+
+export function localDirectoryReference(value: unknown, decodeURLPath = false) {
+  const directory = localPath(value, decodeURLPath);
+  if (!directory || !/[\\/]$/.test(directory) || /^[\\/]{2}/.test(directory)) return;
+  return directory;
+}
+
+function localPath(value: unknown, decodeURLPath: boolean) {
   if (
     typeof value !== 'string' ||
     value.length > 4096 ||
@@ -30,8 +42,7 @@ export function localFileReference(value: unknown, decodeURLPath = false): strin
   }
   file = file.replace(/(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$/, '');
   if (!file || /[\x00-\x1f\x7f]/.test(file) || /^(?:\/\/|\\\\)/.test(file)) return;
-  // Require a filename extension so ordinary inline code is not turned into a link.
-  if (!/(?:^|[\\/])[^\\/]+\.[a-z\d]{1,16}$/i.test(file) || /[<>"|?*]/.test(file)) return;
+  if (/[<>"|?*]/.test(file)) return;
   return file;
 }
 
@@ -77,6 +88,7 @@ export type LocalFileRevealResult =
 
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
+  openLocalDirectory?(path: string): Promise<LocalFileRevealResult>;
   copyLocalFilePath?(path: string): Promise<LocalFileRevealResult>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
   previewLocalFile?(path: string): Promise<LocalFilePreview>;

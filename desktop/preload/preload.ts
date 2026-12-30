@@ -191,6 +191,7 @@ const api: DesktopAPI = {
     configure: (id, config) => invoke('beings:dsh-configure', id, config),
   },
   checkLocalFiles: (paths) => invoke('beings:local-files-check', paths),
+  openLocalDirectory: (path) => invoke('beings:local-directory-open', path),
   copyLocalFilePath: (path) => invoke('beings:local-file-copy-path', path),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
   previewLocalFile: (path) => invoke('beings:local-file-preview', path),

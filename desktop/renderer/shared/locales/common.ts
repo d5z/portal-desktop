@@ -597,6 +597,8 @@ export const messages = {
     en: 'Preview unavailable. Try again or check the file.',
     zh: '文件暂时无法预览，请重试或检查文件。',
   },
+  directoryMissing: { en: 'Folder missing or moved.', zh: '文件夹不存在或已移动。' },
+  directoryUnavailable: { en: 'Open this folder manually:', zh: '请手动打开此文件夹：' },
   fileRevealUnavailable: {
     en: 'File location service unavailable. Quit and restart the client, then try again.',
     zh: '定位文件接口尚未加载，请完全退出并重新启动客户端后再试。',
