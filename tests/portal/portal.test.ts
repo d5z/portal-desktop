@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync } from 'node:fs';
@@ -13,6 +13,14 @@ import { homeConnection, parseConnection } from '../../desktop/main/chat/connect
 import type { Settings } from '../../desktop/shared/types';
 
 const settings: Settings = { endpoint: '', being: '', hasToken: true, workspace: os.tmpdir(), portalBinary: process.execPath, portalName: 'test-portal', autoStart: false, allowExec: false, kitsEnabled: false };
+beforeAll(async () => {
+  // Each macOS profile stages a private executable. Spawn is mocked, so avoid copying Node every time.
+  if (process.platform !== 'darwin') return;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-stub-'));
+  settings.portalBinary = path.join(dir, 'heart-portal');
+  await writeFile(settings.portalBinary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  return () => rm(dir, { recursive: true, force: true });
+});
 const connection = parseConnection('https://example.org/alice/?token=private-token');
 const relay = homeConnection({
   endpoint: 'https://echo.beings.town/A_b9', heart_being_id: 'A_b9',
