@@ -5290,8 +5290,12 @@ workTest: try {
   await sessionList.getByRole('button',{name:/长会话性能检查/}).waitFor();
   const recordedSession=sessionList.getByRole('button',{name:/长会话性能检查/});
   await recordedSession.getByText('已完成',{exact:true}).waitFor();
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','unknown'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  const setHistoryStatus=async status=>{
+    await app.evaluate((_,value)=>globalThis.setWorkTestStatus('agent_codex_history',value),status);
+    // A poll started before this write can still hold the previous task status.
+    await page.evaluate(()=>window.workApp.work.refresh({changed:true}));
+  };
+  await setHistoryStatus('unknown');
   await recordedSession.getByText('同步中',{exact:true}).waitFor();
   await recordedSession.click();
   await header.getByRole('heading',{name:'长会话性能检查',exact:true}).waitFor();
@@ -5301,22 +5305,19 @@ workTest: try {
   assert.equal(await activeTurn.locator('[aria-label="Subagent 的消息"], .run-activity').last().getAttribute('data-status'),'waiting');
   const activeUpload=activeTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   const attachmentBeforeToolResult=await activeUpload.elementHandle();
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','running'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('running');
   await activeTurn.locator('.run-activity[data-status="working"]').getByText('正在执行 printf done',{exact:true}).waitFor();
   assert.equal(await activeTurn.locator('[aria-label="Subagent 的消息"], .run-activity').last().getAttribute('data-status'),'working');
   assert.equal(await activeTurn.locator('.run-activity.running').count(),1);
   assert.equal(await activeUpload.evaluate((image,previous)=>image===previous,attachmentBeforeToolResult),true,'a tool result above the message preserves its attachment');
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','done'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('done');
   await activeTurn.locator('.run-activity.running').waitFor({state:'detached'});
   const replyBox=page.getByRole('textbox',{name:'继续与子智能体对话',exact:true});
   await replyBox.fill('保留草稿直至运行状态明确');
   const runForm=replyBox.locator('xpath=ancestor::form');
   for (const [status,label] of Object.entries({queued:'排队中',running:'执行中',unknown:'状态待核对',done:'已完成',
     failed:'执行失败',cancelled:'已取消',interrupted:'已中断',budget_exhausted:'已达限额',timeout:'已超时'})) {
-    await app.evaluate((_electron,status)=>globalThis.setWorkTestStatus('agent_codex_history',status),status);
-    await page.evaluate(()=>window.workApp.work.refresh());
+    await setHistoryStatus(status);
     const frame=runForm.locator('..');
     await frame.getByRole('status',{name:'运行状态'}).filter({hasText:label}).waitFor();
     const active=['queued','running'].includes(status);
@@ -5331,8 +5332,7 @@ workTest: try {
     assert.equal(await frame.getByRole('status',{name:'运行状态'}).innerText(),label);
     await frame.screenshot({path:path.join(output,'session-'+status+'.png'),animations:'disabled'});
   }
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','done'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('done');
   await sidebar.getByRole('button',{name:'Town-Client',exact:true}).click();
   const child = await page.evaluate(async () => {
     const work=window.workApp.work;
