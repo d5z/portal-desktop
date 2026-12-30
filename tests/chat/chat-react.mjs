@@ -920,6 +920,8 @@ try {
   await page.keyboard.insertText('生成一份可筛选的议程 HTML');
   await frame.locator('#input').getByText('帮我创建一个任务：生成一份可筛选的议程 HTML', { exact: false }).waitFor();
   assert.equal(requests.length, workRequestCount);
+  // Let the Work draft's queued focus finish before selecting all for the next case.
+  await child().evaluate(() => new Promise(requestAnimationFrame));
   await pasteDraft('');
   const draft = { type: 'beings:scene-draft', id: 'draft1', text: '一起看：以下是引用内容：fixture', expiresAt: Date.now() + 10000 };
   await post(draft); await child().waitForFunction(() => (document.querySelector('#input').value ?? document.querySelector('#input').textContent).includes('fixture'));

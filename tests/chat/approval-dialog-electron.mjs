@@ -723,6 +723,7 @@ try {
     return id;
   };
   const hasComputer = ['darwin','win32'].includes(process.platform);
+  let lookupError = /app_not_found|permission_denied/;
   if (hasComputer) {
     const status = computer('computer.status');
     await waitFor(() => replies.has(status), 'Packaged computer helper failed to start');
@@ -731,6 +732,9 @@ try {
     const support = JSON.parse(result.result.content[0].text);
     if (process.platform === 'darwin') assert.equal(support.authorizedHost,true);
     else assert.equal(support.available,true);
+    // A locked Mac rejects the operation before looking up the fixture window.
+    const locked = process.platform === 'darwin' && support.screenLocked === true;
+    if (locked) lookupError = /screen_locked/;
     const observation = computer('computer.observe',{app:'Fixture-Window-Approval'},'portal_client');
     const inline = page.locator('section#tool-approval-dialog');
     const allowTurn = inline.locator('[data-approval-action="allow-turn"]');
@@ -785,8 +789,8 @@ try {
     assert.deepEqual(await inline.locator('option').allTextContents(), ['任务内允许', '每次询问']);
     assert.doesNotMatch(await inline.innerText(), /sub_window_check|computer\.windows/);
     await allowTurn.click();
-    assert.match((await firstLookup).error, /app_not_found|permission_denied/);
-    assert.match((await taskLookup()).error, /app_not_found|permission_denied/);
+    assert.match((await firstLookup).error, lookupError);
+    assert.match((await taskLookup()).error, lookupError);
     assert.equal(await pendingId(), undefined);
     console.log('PASS: Pi computer task approval survives a failed window lookup.');
     await page.locator('#rail-work-trigger').click();
@@ -803,9 +807,9 @@ try {
     assert.doesNotMatch(await dialog.innerText(), /sub_work_window|computer\.windows/);
     assert.match(await dialog.locator('details pre').textContent(), /computer\.windows/);
     await allowTask.click();
-    assert.match((await modalRequest).error, /app_not_found|permission_denied/);
+    assert.match((await modalRequest).error, lookupError);
     await dialog.waitFor({ state: 'detached' });
-    assert.match((await modalLookup()).error, /app_not_found|permission_denied/);
+    assert.match((await modalLookup()).error, lookupError);
     assert.equal(await pendingId(), undefined);
     await page.locator('#rail-chat-trigger').click();
     await input.waitFor();
@@ -832,7 +836,7 @@ try {
         assert.equal(await inline.locator('select').count(), 0);
         assert.equal(await allowTurn.count(), 0);
         await inline.locator(`[data-approval-action="${action}"]`).click();
-        assert.match((await lookup).error, action === 'allow' ? /app_not_found|permission_denied/ : /approval_denied/);
+        assert.match((await lookup).error, action === 'allow' ? lookupError : /approval_denied/);
         await inline.waitFor({ state: 'detached' });
       }
     } finally {
@@ -858,10 +862,11 @@ try {
       await waitFor(() => replies.has(repeated), 'Repeated lookup requested another approval');
       assert.equal(await pendingId(), undefined);
       for (const id of [first, next, repeated])
-        assert.match(JSON.stringify(replies.get(id)), /app_not_found|permission_denied/);
+        assert.match(JSON.stringify(replies.get(id)), lookupError);
     });
     console.log('PASS: Computer approval allows one request or the current turn.');
-    if (process.platform === 'darwin' && support.accessibility && support.screenRecording) {
+    if (locked) console.log('SKIP: live macOS window reads require an unlocked desktop.');
+    else if (process.platform === 'darwin' && support.accessibility && support.screenRecording) {
       await withComputerFixture(async (target, fixture) => {
         const shell = await app.browserWindow(page);
         const pinned = () => shell.evaluate(window => window.isAlwaysOnTop());
@@ -1157,7 +1162,7 @@ try {
     // after the live policy is promoted. No real window or controls are read.
     const lookup = computer('computer.windows', {app:'Fixture-Window-Approval'});
     await waitFor(() => replies.has(lookup), 'Computer did not follow the new Portal permission');
-    assert.match(JSON.stringify(replies.get(lookup)), /app_not_found|permission_denied/);
+    assert.match(JSON.stringify(replies.get(lookup)), lookupError);
     assert.equal(await pendingId(), undefined);
     console.log('PASS: Portal Computer follows full access without a second permission setting.');
   }

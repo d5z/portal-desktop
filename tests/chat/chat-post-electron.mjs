@@ -85,10 +85,6 @@ try {
             () => 'unexpected success',
             (error) => error.name,
           );
-        await (await net.fetch(origin, { credentials: 'omit' })).text();
-        const drop = await failed(post('/drop'));
-        // Allow Chromium to release the failed upload before the independent redirect case.
-        await new Promise((resolve) => setTimeout(resolve, 200));
         const redirect = await failed(post('/redirect'));
         const error = await post('/error');
         const detail = [error.status, error.headers.get('content-type'), await error.text()];
@@ -102,15 +98,20 @@ try {
         const first = new TextDecoder().decode((await reader.read()).value);
         const pending = failed(reader.read());
         controller.abort();
-        return { drop, redirect, detail, empty: empty.status, hold, first, aborted: await pending };
+        const aborted = await pending;
+        // Test the broken connection last. Chromium can still be releasing the
+        // failed upload when another request starts on the same origin.
+        await (await net.fetch(origin, { credentials: 'omit' })).text();
+        const drop = await failed(post('/drop'));
+        return { drop, redirect, detail, empty: empty.status, hold, first, aborted };
       },
       { origin: 'http://127.0.0.1:' + server.address().port, input },
     ),
   ]);
-  assert.equal(posts[0].reused, true);
+  assert.equal(posts.at(-1).reused, true);
   assert.deepEqual(
     posts.map((p) => p.path),
-    ['/drop', '/redirect', '/error', '/empty', '/hold', '/stream'],
+    ['/redirect', '/error', '/empty', '/hold', '/stream', '/drop'],
   );
   assert.ok(posts.every((p) => p.body === input && p.type === 'application/json'));
   assert.deepEqual(results, {
