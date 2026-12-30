@@ -535,6 +535,10 @@ export const messages = {
     en: 'Local Portal unavailable for this Being',
     zh: '此 Being 的本机 Portal 暂不可用',
   },
+  subagentModelsUnavailable: {
+    en: 'This Being’s authentication method does not support subagent model settings.',
+    zh: '当前 Being 的鉴权方式暂不支持配置 subagent 模型。',
+  },
   aboutBeing: { en: 'About Being', zh: '关于 Being' },
   aboutTown: { en: 'About Town', zh: '小镇说明' },
   interactiveExamples: { en: 'Interactive examples', zh: '智能交互示例' },

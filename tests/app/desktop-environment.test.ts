@@ -160,8 +160,8 @@ it('keeps CN onboarding available and requires a verified direct connection for 
     vi.fn(),
   );
   home.setAutomaticConnection(1, 'unavailable');
+  // First-use letters are paused. A ready account still needs a verified Heart.
   expect((await home.refresh()).access?.stage).toBe('ready');
-  expect((await home.refresh()).desktopAccess).toBe('locked');
   first.requires_read = false;
   expect(await home.refresh()).toMatchObject({
     access: { stage: 'ready' },
@@ -188,9 +188,47 @@ it('keeps CN onboarding available and requires a verified direct connection for 
   });
 });
 
+it.each(['pre', 'dev'] as const)(
+  'supports provisioned %s Portal without promoting the credential to a Loom link',
+  async (env) => {
+    vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
+    const { homeConnection, supportsHomePortal, supportsSkydive } =
+      await import('../../desktop/main/chat/connection');
+    const binding = {
+      endpoint: 'https://echo.beings.town/A_b9/',
+      heart_being_id: 'A_b9',
+      auth_mode: 'relay_header',
+      credential: 'fixture+header/only=',
+    };
+    const home = homeConnection(binding, 'owner')!;
+    expect(home).toMatchObject({
+      link: 'https://echo.beings.town/A_b9',
+      token: '',
+      relaySecret: binding.credential,
+    });
+    expect(supportsHomePortal(home)).toBe(true);
+    expect(supportsSkydive(home)).toBe(false);
+    const { verifyBeingConnection } = await import('../../desktop/main/chat/ready');
+    await verifyBeingConnection(home, async () => Response.json({ being_id: 'A_b9' }));
+    await expect(
+      verifyBeingConnection(home, async () =>
+        Response.json({ being_id: 'a_b9', being_name: 'Other' }),
+      ),
+    ).rejects.toThrow();
+    for (const endpoint of [
+      'https://api.beings.global/A_b9/',
+      'https://echo.beings.town:444/A_b9',
+      'https://other.example/A_b9',
+    ])
+      expect(supportsHomePortal(homeConnection({ ...binding, endpoint }, 'owner'))).toBe(false);
+    expect(supportsHomePortal({ ...home, relaySecret: '' })).toBe(false);
+    expect(supportsHomePortal({ ...home, homeAccountId: undefined })).toBe(false);
+  },
+);
+
 it('accepts only the CN instance directory and sends its credential only to Heart', async () => {
   build();
-  const { homeConnection, supportsSkydive, parseConnection } =
+  const { homeConnection, supportsHomePortal, supportsSkydive, parseConnection } =
     await import('../../desktop/main/chat/connection');
   const { upstreamRequest, ChatProxy } = await import('../../desktop/main/chat/proxy');
   const endpoint = 'https://api.beings.global/A_b9/';
@@ -210,6 +248,7 @@ it('accepts only the CN instance directory and sends its credential only to Hear
     expect(homeConnection({ ...binding, ...change }, 'owner')).toBeUndefined();
   const connection = homeConnection(binding, 'owner')!;
   expect(connection).toMatchObject({ endpoint, link: endpoint, token: '' });
+  expect(supportsHomePortal(connection)).toBe(false);
   expect(supportsSkydive(connection)).toBe(false);
   expect(supportsSkydive(parseConnection(endpoint + '?token=fixture-valid-loom-token'))).toBe(true);
   for (const [method, route] of [

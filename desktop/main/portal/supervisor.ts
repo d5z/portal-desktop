@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { readPortalSample, readPortalReady, portalSampleState, portalMessage } from './status';
 import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
-import { redact, type Connection } from '../chat/connection';
+import { redact, supportsHomePortal, type Connection } from '../chat/connection';
 import type { PortalState } from '../../shared/host/portal';
 import type { Settings } from '../../shared/types';
 import { PortalRuntimeError } from '../../shared/errors';
@@ -83,6 +83,8 @@ export class PortalSupervisor extends EventEmitter {
   ) {
     if (this.stopPromise) await this.stopPromise;
     if (this.wanted || this.child) return this.state;
+    if (connection.authMode === 'relay_header' && !supportsHomePortal(connection))
+      throw new Error(t('unsupportedAuth'));
     await access(
       settings.portalBinary,
       process.platform === 'win32' ? constants.F_OK : constants.X_OK,
@@ -182,10 +184,15 @@ export class PortalSupervisor extends EventEmitter {
     const nonce = randomUUID();
     this.launchNonce = nonce;
     const statusPath = path.join(root, '.portal-connection-status.json');
+    const relayHeader = connection.authMode === 'relay_header';
     const inherited = [
       process.env,
       environment,
       ...(settings.portalEnvironmentPath ? [{ PATH: settings.portalEnvironmentPath }] : []),
+      {
+        PORTAL_CONNECT_LINK: relayHeader ? connection.endpoint : connection.link,
+        HEART_PORTAL_RELAY_STDIN: relayHeader ? '1' : undefined,
+      },
     ];
     const env =
       process.platform === 'win32'
@@ -198,11 +205,10 @@ export class PortalSupervisor extends EventEmitter {
       shell: false,
       windowsHide: true,
       detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [relayHeader ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       env: {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
         ...portalClientEnvironment(this.directory),
-        PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',
         HEART_PORTAL_CLIENT_MANAGED: '1',
         HEART_PORTAL_STATUS_FILE: statusPath,
@@ -315,6 +321,12 @@ export class PortalSupervisor extends EventEmitter {
     };
     child.once('error', (error) => finish(error));
     child.once('exit', (code) => finish(undefined, code));
+    if (relayHeader && child.stdin) {
+      // An early exit can close the pipe before the write. The child's exit
+      // drives startup rollback or restart, including when it rejects stdin.
+      child.stdin.on('error', () => {});
+      child.stdin.end(connection.relaySecret + '\n');
+    }
     if (process.platform === 'win32' && child.pid) {
       try {
         saveForegroundRecord(root, {

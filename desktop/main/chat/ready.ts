@@ -65,10 +65,12 @@ export async function verifyBeingConnection(
       await reader.cancel().catch(() => {});
     }
     const status = JSON.parse(Buffer.concat(chunks).toString());
-    // CN instances identify themselves by their case-sensitive ID. A display name is optional.
+    // Older PRE responses only include a display name. CN always requires the
+    // case-sensitive ID, and an explicit ID on a relay binding must agree.
     const name = status?.being_name || status?.name;
     if (
-      ENVIRONMENT === 'cn' && connection.authMode === 'relay_header'
+      connection.authMode === 'relay_header' &&
+      (ENVIRONMENT === 'cn' || status?.being_id !== undefined)
         ? status?.being_id !== connection.being
         : typeof name !== 'string' || !name.trim()
     ) {

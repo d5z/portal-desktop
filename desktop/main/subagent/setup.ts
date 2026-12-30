@@ -82,7 +82,20 @@ export async function canUpdateProfileLive(settings: Settings, profile: Subagent
 export async function readSubagentConfig(
   directory: string,
   settings: Settings,
+  authMode?: Connection['authMode'],
 ): Promise<SubagentConfig> {
+  // A relay-only Portal runs without Pi. Keep the saved Loom profiles private
+  // until that binding is authorized again, including in Work's model picker.
+  if (authMode === 'relay_header')
+    return {
+      enabled: false,
+      profiles: [],
+      inherit_model: false,
+      provider: '',
+      model: '',
+      thinking: 'medium',
+      api_key_configured: false,
+    };
   const subagent = await readStoredSubagent(defaultConfigPath(directory, settings));
   const sameOwner =
     subagent.inherited_from === undefined || subagent.inherited_from === settings.endpoint;

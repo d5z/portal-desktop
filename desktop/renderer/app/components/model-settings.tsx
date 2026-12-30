@@ -254,6 +254,8 @@ export function SubagentModelSettings({
         >
           {!HEART_MODELS_ENABLED && app.homeState?.localPortalUnavailable ? (
             <p className="field-help">{appText('localPortalUnavailableForThisBeing')}</p>
+          ) : app.homeState?.subagentModelsUnavailable ? (
+            <p className="field-help">{appText('subagentModelsUnavailable')}</p>
           ) : (
             <SubagentModels
               key={JSON.stringify([

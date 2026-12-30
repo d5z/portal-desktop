@@ -22,7 +22,7 @@ import type { MutationQueue } from '../app/mutations';
 import { isPackagedClient } from '../app/resources';
 import { type SettingsStore } from '../app/settings';
 import { type ChatProxy } from '../chat/proxy';
-import type { Connection } from '../chat/connection';
+import { supportsHomePortal, type Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
 import { ClientInstall } from '../updates/client-install';
 import { loadRuntimeBundle, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
@@ -363,7 +363,9 @@ export async function createPortalController(options: {
           event: 'staged',
           endpoint: store.connection!.endpoint,
           endpointChanged: previousConnection?.endpoint !== store.connection!.endpoint,
-          credentialChanged: previousConnection?.token !== store.connection!.token,
+          credentialChanged:
+            previousConnection?.token !== store.connection!.token ||
+            previousConnection?.relaySecret !== store.connection!.relaySecret,
           backgroundEnabled: store.settings.backgroundEnabled,
           portalName: store.settings.portalName,
         }),
@@ -376,9 +378,9 @@ export async function createPortalController(options: {
         !!input.subagentProfile ||
         input.subagentInherit === true ||
         input.subagentEnabled !== undefined;
-      const homeCanStart =
-        connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(connection.token);
-      if (home && changesModel && !homeCanStart) throw new Error(t('subagentAuthUnavailable'));
+      const homeCanStart = supportsHomePortal(connection);
+      if (home && changesModel && (!homeCanStart || connection.authMode !== 'loom_token'))
+        throw new Error(t('subagentAuthUnavailable'));
       if (!home && input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
       if (changesWorkspace && previousConnection?.endpoint === connection.endpoint) {
@@ -552,11 +554,10 @@ export async function createPortalController(options: {
     }
   };
   const launchHomePortal = async (connection: Connection, preparedModel = false) => {
-    if (connection.authMode !== 'loom_token' || !/^[a-zA-Z0-9._~-]+$/.test(connection.token))
-      throw new Error(t('unsupportedAuth'));
+    if (!supportsHomePortal(connection)) throw new Error(t('unsupportedAuth'));
     if (background.state.enabled) await background.disable();
     const settings = store.settings;
-    if (!preparedModel) {
+    if (!preparedModel && connection.authMode === 'loom_token') {
       await store.prepareHomeConfig(connection, settings);
       try {
         await syncSubagentModel(
@@ -579,6 +580,7 @@ export async function createPortalController(options: {
     restart = false,
     preparedModel = false,
   ) => {
+    if (!supportsHomePortal(connection)) throw new Error(t('unsupportedAuth'));
     if (restart) await portal.stop();
     const wasPaused = !!takeover.holdMessage;
     // Keep the foreground failure and its native cause. A disabled background
@@ -941,8 +943,7 @@ export async function createPortalController(options: {
           const connection = store.connection;
           if (!connection) return;
           if (connection.homeAccountId) {
-            if (connection.token && /^[a-zA-Z0-9._~-]+$/.test(connection.token))
-              await launchHomePortal(connection);
+            if (supportsHomePortal(connection)) await launchHomePortal(connection);
           } else await portal.start(store.settings, connection);
         },
       });
@@ -982,7 +983,8 @@ export async function createPortalController(options: {
     return () => clearInterval(backgroundPoll);
   };
   return {
-    subagentConfig: () => readSubagentConfig(directory, store.settings),
+    subagentConfig: () =>
+      readSubagentConfig(directory, store.settings, store.savedConnection?.authMode),
     save,
     connectionDefaults,
     startHomeConnection,
