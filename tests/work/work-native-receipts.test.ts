@@ -1,3 +1,6 @@
+import { CodexAdapter } from '../../desktop/main/agent-bridge/codex';
+import { JsonRpcError, JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
+import { t } from '../../desktop/main/locales/subagent';
 import { ClientCapabilityRuntime } from '../../desktop/main/capabilities/runtime';
 import { workCapability } from '../../desktop/main/work/capability';
 import { cp, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -33,12 +36,12 @@ function pause() {
   };
 }
 
-async function fixture(action: (typeof actions)[number]) {
+async function fixture(action: (typeof actions)[number], codex?: CodexAdapter) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-native-receipts-')));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const runtime = { directory: path.join(root, 'live'), endpoint: 'first' };
   await mkdir(runtime.directory);
-  const executor = action === 'send' ? 'agv' : 'codex';
+  const executor = action === 'send' && !codex ? 'agv' : 'codex';
   const tasks: SceneTask[] = [];
   const lookup = vi.fn(async () => {});
   const accepted = vi.fn(async () => {});
@@ -97,6 +100,7 @@ async function fixture(action: (typeof actions)[number]) {
     cancel: vi.fn(),
     close: vi.fn(),
   };
+  if (codex) agent.send = codex.send.bind(codex);
   const peerList = vi.fn<AgentAdapter['list']>(async () => ({ projects: [], tasks: [] }));
   const open = (state = runtime) => {
     const network = new WorkNetwork(
@@ -411,5 +415,88 @@ it.each([6001, 8001])(
       gate.release();
       vi.useRealTimers();
     }
+  },
+);
+
+it.each(['normal', 'busy', 'lost', 'writer-after-start', 'other'] as const)(
+  'handles Codex run.send receipts for %s',
+  async (scenario) => {
+    const adapter = new CodexAdapter([process.execPath]);
+    adapter.permissionMode = () => 'full-access';
+    onTestFinished(() => {
+      adapter.close();
+      vi.restoreAllMocks();
+    });
+    const thread = { id: 'session-0', status: { type: 'idle' }, createdAt: 1 };
+    const writer = new JsonRpcError({
+      code: -32603,
+      message: 'thread-store conflict: thread session-0 already has an active writer',
+    });
+    let busy = scenario === 'busy';
+    const starts: string[] = [];
+    vi.spyOn(JsonRpcProcess.prototype, 'start').mockImplementation(() => {});
+    vi.spyOn(JsonRpcProcess.prototype, 'openSocket').mockRejectedValue(Error('isolated'));
+    vi.spyOn(JsonRpcProcess.prototype, 'notify').mockImplementation(() => {});
+    const rpc = vi
+      .spyOn(JsonRpcProcess.prototype, 'request')
+      .mockImplementation(async (method, params) => {
+        switch (method) {
+          case 'initialize':
+            return {} as never;
+          case 'thread/read':
+            return { thread } as never;
+          case 'thread/turns/list':
+            return { data: [], nextCursor: null } as never;
+          case 'thread/resume':
+            if (busy) throw writer;
+            if (scenario === 'other')
+              throw new JsonRpcError({ code: -32603, message: 'internal error' });
+            return {
+              thread,
+              approvalPolicy: 'never',
+              sandbox: { type: 'dangerFullAccess' },
+            } as never;
+          case 'turn/start':
+            starts.push((params as { threadId: string }).threadId);
+            // Even the same diagnostic is ambiguous after dispatch.
+            if (scenario === 'writer-after-start') throw writer;
+            if (scenario === 'lost') throw new Error('response lost after acceptance');
+            return { turn: { id: '2', status: 'inProgress' } } as never;
+          default:
+            throw Error(method);
+        }
+      });
+    const client = await fixture('send', adapter);
+    const { run, input, status, open } = client;
+    if (busy) {
+      await expect(run('send', input)).rejects.toThrow(t('codexWriterConflict'));
+      expect(await status()).toMatchObject({ status: 'unknown' });
+      expect(starts).toEqual([]);
+      await expect(
+        adapter.native(
+          new Request('beings://codex/thread/resume', {
+            method: 'POST',
+            body: JSON.stringify({ threadId: thread.id }),
+          }),
+        ),
+      ).rejects.toBe(writer);
+      busy = false;
+    }
+    const uncertain = scenario !== 'normal' && scenario !== 'busy';
+    const check = async (client: ReturnType<typeof open>) => {
+      const result = client.run('send', input);
+      if (uncertain) await expect(result).rejects.toThrow('run.request-status');
+      else expect(await result).toMatchObject({ task_id: 'agent_codex_session-0' });
+      expect(await client.status()).toMatchObject(
+        uncertain
+          ? { status: 'unconfirmed' }
+          : { status: 'submitted', turn_id: 'agent_codex_session-0:2' },
+      );
+    };
+    await check(client);
+    rpc.mockClear();
+    await check(open());
+    expect(rpc).not.toHaveBeenCalled();
+    expect(starts).toEqual(scenario === 'other' ? [] : [thread.id]);
   },
 );

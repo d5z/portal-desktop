@@ -1198,7 +1198,17 @@ export class CodexAdapter implements AgentAdapter {
         }
         if (detail.turns?.at(-1)?.task.status === 'running')
           throw new AgentError(t('nativeSessionBusy'), 409);
-        permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
+        // Keep this mapping before turn/start so ambiguous submissions retain their receipts.
+        try {
+          permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
+        } catch (error) {
+          if (
+            error instanceof JsonRpcError &&
+            error.message.includes('already has an active writer')
+          )
+            throw new AgentError(t('codexWriterConflict'), 409);
+          throw error;
+        }
       }
       const { result, runPolicy } = await this.submitTurn(id, input, permission);
       return { turnId: result.turn.id, runPolicy };
