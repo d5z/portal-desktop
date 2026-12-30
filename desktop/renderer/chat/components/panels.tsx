@@ -33,7 +33,6 @@ export function ChatInfoPanels({
   close: () => void;
 }) {
   const soul = state.soul;
-  const web = !state.desktop;
   const connectionLabels: Record<string, string> = {
     online: t('aboutOnline'),
     offline: t('aboutOffline'),
@@ -49,10 +48,11 @@ export function ChatInfoPanels({
     <>
       <Dialog
         id="soul-card"
-        className={web ? styles.card : undefined}
+        className={styles.card}
+        data-desktop={state.desktop || undefined}
         open={panel === 'being'}
         onClose={close}
-        aria-label={t(web ? 'aboutBeingWeb' : 'beingInfo')}
+        aria-labelledby="about-being-title"
       >
         <button
           className="btn-close"
@@ -62,24 +62,16 @@ export function ChatInfoPanels({
         >
           ✕
         </button>
-        {web && (
-          <header className={styles.brand}>
-            <span aria-hidden="true" />
-            <h2>{t('aboutBeingWeb')}</h2>
-          </header>
-        )}
+        <header className={styles.brand}>
+          <span aria-hidden="true" />
+          <h2 id="about-being-title">{t('aboutBeing')}</h2>
+        </header>
         <div id="soul-name">{state.displayName || soul.name || state.name}</div>
-        {web && (
-          <div className={styles.status} data-state={state.connection} role="status">
-            {connectionLabels[state.connection] ?? commonText('connecting')}
-          </div>
-        )}
-        {(!web || (soul.role && soul.role !== 'BEING')) && (
-          <div id="soul-role">{soul.role || 'BEING'}</div>
-        )}
-        {(!web || soul.quote) && (
-          <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
-        )}
+        <div className={styles.status} data-state={state.connection} role="status">
+          {connectionLabels[state.connection] ?? commonText('connecting')}
+        </div>
+        {soul.role && soul.role !== 'BEING' && <div id="soul-role">{soul.role}</div>}
+        {soul.quote && <div id="soul-quote">“{soul.quote}”</div>}
         <div id="soul-stats" hidden={!stats.length}>
           {stats.map(([label, value]) => (
             <div key={String(label)} className="soul-stat">
@@ -90,10 +82,10 @@ export function ChatInfoPanels({
             </div>
           ))}
         </div>
-        {(!web || (soul.born && soul.born !== '—')) && (
-          <div id="soul-born">⟡ {soul.born || '—'}</div>
+        {soul.born && soul.born !== '—' && (
+          <div id="soul-born">{t('aboutCreated', { date: String(soul.born) })}</div>
         )}
-        {web ? (
+        {!state.desktop && (
           <a
             className={styles.download}
             href="https://www.meetbeing.cn/?view=download"
@@ -103,8 +95,6 @@ export function ChatInfoPanels({
             {t('aboutDownload')}
             <Icon name="arrow-up-right-16" />
           </a>
-        ) : (
-          <div id="soul-status">● {soul.status || state.connection}</div>
         )}
         <LegalLinks />
       </Dialog>

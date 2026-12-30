@@ -1,5 +1,54 @@
 .card:global(#soul-card) {
   padding: 24px 24px 12px;
+
+  :global(#soul-born) {
+    margin-bottom: 16px;
+    font-family: inherit;
+  }
+
+  &[data-desktop] {
+    width: min(420px, 100% - 32px);
+
+    :global(#soul-stats):not([hidden]) {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 0 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-tint);
+    }
+
+    :global(.soul-stat) {
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+
+      & + :global(.soul-stat) {
+        border-top: 1px solid var(--border);
+      }
+
+      :global(.label) {
+        flex: none;
+        letter-spacing: normal;
+        text-transform: none;
+        font-size: var(--font-xs);
+      }
+
+      :global(.value) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: end;
+        font-family: inherit;
+        font-weight: 500;
+      }
+    }
+  }
 }
 
 .brand {
@@ -39,6 +88,11 @@
     height: 7px;
     border-radius: 50%;
     background: currentcolor;
+  }
+
+  &[data-state='degraded']::before,
+  &[data-state='reconnecting']::before {
+    background: #d69328;
   }
 
   &[data-state='online']::before {
