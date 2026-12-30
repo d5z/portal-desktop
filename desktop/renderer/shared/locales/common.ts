@@ -157,6 +157,7 @@ export const messages = {
     zh: '操作未完成，请使用 {modifier}{value} 重试',
   },
   editMenu: { en: 'Edit menu', zh: '编辑菜单' },
+  copyFilePath: { en: 'Copy full path', zh: '复制完整路径' },
   previewFile: { en: 'Preview file', zh: '预览文件' },
   cut: { en: 'Cut', zh: '剪切' },
   copy: { en: 'Copy', zh: '复制' },
@@ -565,8 +566,8 @@ export const messages = {
     zh: '微信连接状态响应无效。',
   },
   fileMissingOnThisComputerCheck: {
-    en: 'File missing on this computer. Check its location.',
-    zh: '这台电脑上未找到文件，请确认保存位置。',
+    en: 'File missing on this computer. Restore it to its original location or download it again.',
+    zh: '这台电脑上未找到文件，请将原件放回原位置或重新下载。',
   },
   fileReadDenied: {
     en: 'Read permission denied. Check file permissions.',

@@ -80,6 +80,9 @@ export function registerShellIpc(options: {
     }),
   );
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
+  handle('beings:local-file-copy-path', (reference: unknown) =>
+    localFiles.reveal(reference, (file) => clipboard.writeText(file)),
+  );
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),
   );

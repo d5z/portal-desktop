@@ -36,6 +36,7 @@ export interface DesktopRequests {
   'beings:dsh-configure': Desktop['dshPlugins']['configure'];
 
   'beings:local-files-check': Desktop['checkLocalFiles'];
+  'beings:local-file-copy-path': Desktop['copyLocalFilePath'];
   'beings:local-file-reveal': Desktop['revealLocalFile'];
   'beings:local-file-preview': Desktop['previewLocalFile'];
   'beings:local-file-release': Desktop['releaseLocalFilePreview'];

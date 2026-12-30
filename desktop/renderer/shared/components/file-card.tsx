@@ -18,6 +18,7 @@ export function FileCard({
   title,
   disabled,
   localPath,
+  copyPath,
   className = '',
   layout,
   openLabel,
@@ -33,6 +34,7 @@ export function FileCard({
   disabled?: boolean;
   /** null reserves a local card without exposing an unverified path to the context menu. */
   localPath?: string | null;
+  copyPath?: string;
   layout?: 'list';
   openLabel?: string;
   onPointerEnter?: () => void;
@@ -51,6 +53,7 @@ export function FileCard({
         data-slot="file-card-open"
         disabled={disabled}
         data-local-file={localPath}
+        data-copy-local-path={copyPath}
         aria-label={openLabel || t('previewFileName', { name })}
         title={title}
         onPointerEnter={onPointerEnter}

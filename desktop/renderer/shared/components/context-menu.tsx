@@ -1,3 +1,4 @@
+import { copyLocalFilePath } from '../services/copy-local-file-path';
 import { t } from '../locales/common';
 import { hideMenuPopover, dropdownMenuPopover } from './animate-ui/dropdown-menu-motion';
 import styles from './context-menu.module.scss';
@@ -12,6 +13,7 @@ import type { ChatEditCommand } from '../../../shared/host/window';
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 type Context = {
   file?: string;
+  copyPath?: string;
   x: number;
   y: number;
   editable: boolean;
@@ -27,6 +29,7 @@ type Context = {
 export function EditContextMenu({
   edit,
   onOpenChange,
+  allowCopyPath = false,
   appearance = 'shell',
   rootSelector = '.chat-root',
   selectionSelector = '.content, .reading-text, .panel pre',
@@ -34,6 +37,7 @@ export function EditContextMenu({
 }: {
   edit(command: ChatEditCommand): Promise<boolean>;
   onOpenChange?(open: boolean): void;
+  allowCopyPath?: boolean;
   appearance?: 'shell' | 'chat';
   rootSelector?: string;
   selectionSelector?: string;
@@ -77,7 +81,9 @@ export function EditContextMenu({
       if (!target?.closest?.(rootSelector)) return;
       if (appearance === 'shell' && target.closest('.chat-root')) return;
       if (menu.current?.contains(target)) return;
-      const fileTarget = target.closest<HTMLElement>('[data-local-file]');
+      const fileTarget = target.closest<HTMLElement>('[data-local-file], [data-copy-local-path]');
+      const copyPath =
+        allowCopyPath && previewLocalFile ? fileTarget?.dataset.copyLocalPath : undefined;
       const file = fileTarget?.dataset.localFile;
       const element = target.closest<HTMLElement>('input, textarea, [contenteditable=true]');
       const field =
@@ -104,7 +110,7 @@ export function EditContextMenu({
             event.clientY <= rect.bottom,
         );
       // One delegated listener serves dynamic fields and dialogs; blank space is never a menu target.
-      if (!element && !(file && previewLocalFile) && !selectedText) {
+      if (!element && !copyPath && !(file && previewLocalFile) && !selectedText) {
         close();
         return;
       }
@@ -130,6 +136,7 @@ export function EditContextMenu({
       setContext({
         target,
         file,
+        copyPath,
         x: event.clientX,
         y: event.clientY,
         editable,
@@ -281,6 +288,20 @@ export function EditContextMenu({
                 }}
               >
                 {t('previewFile')}
+              </button>
+            )}
+            {context.copyPath && (
+              <button
+                role="menuitem"
+                type="button"
+                onClick={async () => {
+                  context.restore();
+                  close();
+                  const message = await copyLocalFilePath(context.copyPath!);
+                  setError({ message, portal: context.portal });
+                }}
+              >
+                {t('copyFilePath')}
               </button>
             )}
             {context.editable && (

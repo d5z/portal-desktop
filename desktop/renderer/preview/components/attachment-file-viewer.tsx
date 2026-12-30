@@ -196,13 +196,30 @@ export function AttachmentFileViewer({
           (!target?.src ||
             event.source !== target.contentWindow ||
             event.origin !== 'beings://chat')) ||
-        !['beings:file-preview', 'beings:local-file-preview', 'beings:local-files-check'].includes(
-          data?.type,
-        )
+        ![
+          'beings:file-preview',
+          'beings:local-file-preview',
+          'beings:local-files-check',
+          'beings:local-file-copy-path',
+        ].includes(data?.type)
       )
         return;
       const source = new URL(host?.source ?? target!.src);
       if (data.revision !== source.searchParams.get('revision')) return;
+      if (data.type === 'beings:local-file-copy-path') {
+        const port = event.ports[0];
+        if (!port) return;
+        const path = localFileReference(data.path);
+        if (!path || !window.beings.copyLocalFilePath) {
+          port.postMessage(null);
+          return;
+        }
+        void window.beings.copyLocalFilePath(path).then(
+          (result) => port.postMessage(result),
+          () => port.postMessage(null),
+        );
+        return;
+      }
       if (data.type === 'beings:local-files-check') {
         if (
           typeof data.id !== 'string' ||

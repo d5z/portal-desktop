@@ -95,7 +95,9 @@ export class LocalFilePreviews {
 
   private async resolveFile(reference: unknown) {
     const input = localFileReference(reference);
-    if (!input) throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
+    // A foreign absolute path must never resolve to a namesake in the workspace.
+    if (!input || (process.platform === 'win32' ? input.startsWith('/') : /^[a-z]:[\\/]/i.test(input)))
+      throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
     const expanded = input.startsWith('~/') ? path.join(os.homedir(), input.slice(2)) : input;
     if (!path.isAbsolute(expanded) && !this.workspace())
       throw Object.assign(new Error(t('chooseAWorkingDirectoryInSettings')), {

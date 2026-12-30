@@ -77,6 +77,7 @@ export type LocalFileRevealResult =
 
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
+  copyLocalFilePath?(path: string): Promise<LocalFileRevealResult>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
   previewLocalFile?(path: string): Promise<LocalFilePreview>;
   releaseLocalFilePreview?(id: string): Promise<void>;

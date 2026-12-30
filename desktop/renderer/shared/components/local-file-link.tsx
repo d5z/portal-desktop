@@ -164,6 +164,12 @@ export function LocalFileLink({
       </>
     );
   const ready = availability.path === path && availability.ready === true;
+  const canCopy =
+    availability.path === path &&
+    (ready ||
+      availability.ready === 'unsupported' ||
+      availability.ready === 'too-large' ||
+      (availability.ready !== null && typeof availability.ready === 'object'));
   const showIssue = () => (snapshotPath ? void open() : preview?.(path));
   // Virtual rows remount while scrolling. A filename alone would collapse the card on every check.
   if (card && preview)
@@ -174,6 +180,7 @@ export function LocalFileLink({
           path={path}
           name={name}
           localPath={ready ? path : null}
+          copyPath={canCopy ? path : undefined}
           className="chat-local-file-card"
           disabled={!ready && !reason}
           title={reason || t('previewInClientPath', { path })}
