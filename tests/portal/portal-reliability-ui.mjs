@@ -91,6 +91,15 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   window.connectChat=()=>{app.chatSource='beings://chat/';};
   window.reviewDeferred=()=>{app.work.blockerItemId='work_fixture';app.work.changed();};
   window.permissionMode=()=>app.snapshot.settings.permissionMode;
+  window.failWhileMinimizing=close=>{
+    // Queue the real close click in the same React commit as the failure notification.
+    const unsubscribe=app.subscribe(()=>{
+      if(!app.hasPermissionToast)return;
+      unsubscribe();
+      close.click();
+    });
+    window.finishPermission(false);
+  };
   window.showApproval=id=>{
     app.startup='ready';
     app.chatLoading=false;
@@ -141,7 +150,7 @@ let browser;
 try {
   browser=await chromium.launch({channel:'chrome',headless:true});
   const page=await browser.newPage({viewport:{width:1200,height:800},reducedMotion:'reduce'});
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const errors=[];page.on('pageerror',error=>{console.error(error);errors.push(error.message);});
   await page.goto(url);
   await verifyPermissionFeedback(page);
   if(!feedbackOnly){
@@ -215,7 +224,32 @@ async function verifyPermissionFeedback(page){
   ]);
   assert.equal(await menu.getByRole('button',{name:'重试'}).count(),0);
   assert.deepEqual(await page.evaluate(()=>window.answers),[]);
-  console.log('Permission feedback passed: modal replacement, background verification, minimization and shortcut retry.');
+
+  // Start with a fresh approval. Its first error popover must survive concurrent minimization.
+  await page.reload();
+  await shortcut.waitFor();
+  await page.evaluate(()=>{
+    window.holdPermission=true;
+    window.approval('minimizing',{livePermissionMode:true});
+  });
+  await modal.locator('[data-approval-action="settings"]').click();
+  await menu.locator('[data-mode="full-access"]').click();
+  await page.waitForFunction(()=>!!window.finishPermission);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state:'hidden'});
+  await modal.locator('[data-approval-action="close"]').evaluate(close=>window.failWhileMinimizing(close));
+  await modal.waitFor({state:'detached'});
+  assert.equal(await page.getByRole('button',{name:'等待审批'}).count(),1);
+  assert.equal(await page.locator('#toast:popover-open').count(),1);
+  assert.match(await toast.innerText(),/标准访问.*未启动/);
+  await toast.getByRole('button',{name:'重试'}).click();
+  await page.waitForFunction(()=>window.permissionMode()==='full-access');
+  await toast.waitFor({state:'hidden'});
+  assert.deepEqual(await page.evaluate(()=>window.modeWrites),[
+    {id:'minimizing',mode:'full-access'},{id:'minimizing',mode:'full-access'},
+  ]);
+  assert.deepEqual(await page.evaluate(()=>window.answers),[]);
+  console.log('Permission feedback passed: modal replacement, background verification, concurrent minimization and failure, toast and shortcut retries.');
 }
 
 async function verifyReliability(page){

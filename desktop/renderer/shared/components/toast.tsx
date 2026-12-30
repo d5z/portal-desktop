@@ -21,7 +21,8 @@ export function Toast({
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const toast = ref.current;
-    if (!toast) return;
+    // A closing dialog can detach the portal before its ref moves the toast back to the page.
+    if (!toast?.isConnected) return;
     if (message) {
       if (!toast.matches(':popover-open')) toast.showPopover();
     } else if (toast.matches(':popover-open')) toast.hidePopover();

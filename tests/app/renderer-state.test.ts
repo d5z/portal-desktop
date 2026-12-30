@@ -5,6 +5,7 @@ import { TownModel } from '../../desktop/renderer/town/models/town';
 import { firesideMemberCount, firesideMemberDetails, firesideMembers } from '../../desktop/renderer/town/models/data';
 import { WorkspaceModel } from "../../desktop/renderer/app/models/workspace";
 import { SceneStore } from "../../desktop/renderer/shared/models/scene";
+import { ChatHost } from '../../desktop/renderer/shared/services/chat-host';
 import {
   feedMessages,
   filterMessages,
@@ -252,20 +253,29 @@ describe('permission change feedback (PB-146)', () => {
     expect(app.toastMessage).toBe('');
   });
 
-  it.each(['reload', 'scene'])('keeps a pending permission commit through a same-account %s', async transition => {
+  it.each(['refresh', 'scene'])('keeps a pending permission commit through a same-account %s', async transition => {
     const gate = deferred<'supervised'>();
     const { app, snapshot } = permissions({ setToolApprovalMode: () => gate.promise });
     app.openConnectionSettings('portal');
     app.chatLoading = false;
     const save = app.changePermissionMode('supervised');
-    const source = app.chatSource;
-    if (transition === 'reload') {
+    if (transition === 'refresh') {
+      const host = new ChatHost(app.chatSource, {
+        ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+      });
+      app.chatHost = host;
+      host.receive = vi.fn();
       app.refreshChat();
-      expect(app.chatSource).not.toBe(source);
+      expect(app.chatSource).toBe(host.source);
+      expect(app.chatRefresh?.id).toBeTruthy();
+      expect(host.receive).toHaveBeenCalledWith(expect.objectContaining({
+        data: { type: 'beings:chat-refresh', id: app.chatRefresh?.id, revision: host.revision },
+      }));
     } else {
       app.applySnapshot({ ...snapshot, chatScene: otherScene });
     }
     expect(app.permissionBusy).toBe(true);
+    expect(app.permissionMode).toBe('full-access');
     gate.resolve('supervised');
     expect(await save).toBe(true);
     expect(app.snapshot?.settings.permissionMode).toBe('supervised');
