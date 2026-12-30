@@ -50,6 +50,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
   const root = `/v1/me/connector-imports/${encodeURIComponent(initial.import_id)}`;
   const update = useMemoizedFn(async () => {
     if (!resources || disposed.current || mutating.current || document.hidden) return;
+    if (!confirmed) setError('');
     const request = ++revision.current;
     clearTimeout(timer.current);
     try {
@@ -84,7 +85,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     } catch (e) {
       if (request !== revision.current) return;
       setConfirmed(false);
-      setError(e instanceof Error ? e.message : t('unableToCheckSaveStatus'));
+      setError(e instanceof Error && e.message ? e.message : t('unableToCheckSaveStatus'));
     }
   });
   const resetValue = useEffectEvent(() => setValue(initial.state ? initial : undefined));
@@ -148,18 +149,17 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
       }
     }
   };
+  let status = value ? labels()[value.state] : t('workspaceSaveUnconfirmed');
+  if (!confirmed) {
+    if (resources && !error) status = t('checkingWorkspaceSaveStatus');
+    else if (value?.state === 'ready') status = t('previousWorkspaceSaveUnverified');
+  }
   return (
     <section className="run-artifacts" aria-label={t('connectorWorkspaceFile')}>
       {dialog}
       <div>
         <strong>{value?.name || t('feishuExport')}</strong>
-        <p role="status">
-          {connected && !confirmed && !error
-            ? t('checkingWorkspaceSaveStatus')
-            : value
-              ? labels()[value.state]
-              : t('workspaceSaveUnconfirmed')}
-        </p>
+        <p role="status">{status}</p>
         {value?.size_bytes !== undefined && <small>{formatBytes(value.size_bytes)}</small>}
         {value?.sha256 && (
           <details>

@@ -116,6 +116,10 @@ export const messages = {
   },
   confirmingSave: { en: 'Confirming save…', zh: '保存结果确认中…' },
   fileSavedToWorkspace: { en: 'File saved to workspace', zh: '文件已保存到工作区' },
+  previousWorkspaceSaveUnverified: {
+    en: 'Previously saved to the workspace. The current status could not be verified.',
+    zh: '文件上次已保存到工作区，本次未能核实当前状态。',
+  },
   couldNotSaveToWorkspace: { en: 'Could not save to workspace', zh: '工作区保存失败' },
   deletingWorkspaceCopy: { en: 'Deleting workspace copy…', zh: '正在删除工作区副本…' },
   confirmingDeletion: { en: 'Confirming deletion…', zh: '删除结果确认中…' },
