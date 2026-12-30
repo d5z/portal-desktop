@@ -61,7 +61,18 @@ export async function prepareSkydive(development) {
       });
     }
     await rm(destination, { force: true, recursive: true });
-    await rename(bundle, destination);
+    // Windows can briefly hold a file in the bundle after the smoke test exits.
+    // Retry only the move, keeping the verified build and the cache stamp separate.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(bundle, destination);
+        break;
+      } catch (error) {
+        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || attempt === 20)
+          throw error;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
     await writeFile(stamp, key);
   } finally {
     await rm(stage, { recursive: true, force: true });
