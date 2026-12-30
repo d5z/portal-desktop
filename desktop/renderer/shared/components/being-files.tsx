@@ -17,7 +17,7 @@ import cardStyles from './file-card.module.scss';
 import styles from './being-files.module.scss';
 
 export const HomeFileAction = createContext<
-  ((path: string, action?: 'preview' | 'download' | 'reveal') => void) | undefined
+  ((path: string, action?: 'preview' | 'download' | 'reveal', sha256?: string) => void) | undefined
 >(undefined);
 
 export function HomeFileLink({ path, children }: { path?: string; children: ReactNode }) {

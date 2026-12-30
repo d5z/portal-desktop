@@ -69,17 +69,22 @@ export function HomeFileViewer({
   const { confirm, cancel, dialog } = useConfirmation();
   const [openerPort, setOpenerPort] = useState<MessagePort>();
   const open = useCallback(
-    (path: string, action: 'preview' | 'download' | 'reveal' = 'preview', port?: MessagePort) => {
+    (
+      path: string,
+      action: 'preview' | 'download' | 'reveal' = 'preview',
+      sha256?: string,
+      port?: MessagePort,
+    ) => {
       if (action === 'download' || action === 'reveal') {
         if (store.busy) return;
-        void store.download(path, action === 'reveal').then(() => {
+        void store.download(path, action === 'reveal', sha256).then(() => {
           const message = store.error || store.notice;
           if (message) onNotice?.(message);
         });
         return;
       }
       setOpenerPort(port);
-      void store.open({ path, name: path.split('/').pop()!, type: 'file', size: 0 });
+      void store.open({ path, name: path.split('/').pop()!, type: 'file', size: 0, sha256 });
     },
     [store, onNotice],
   );
@@ -206,6 +211,7 @@ export function HomeFileViewer({
             ? 'reveal'
             : 'download'
           : 'preview',
+        message.sha256,
         event.ports[0],
       );
     };

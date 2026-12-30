@@ -142,6 +142,10 @@ export const messages = {
     zh: '正在核对工作区保存状态…',
   },
   workspaceSaveUnconfirmed: { en: 'Workspace save unconfirmed', zh: '工作区保存状态待核对' },
+  importVersionChanged: {
+    en: 'The checksum differs from the original receipt. Download will use the updated version.',
+    zh: '当前摘要与原导入回执不同，下载将使用更新后的版本。',
+  },
   fileSummary: { en: 'File summary', zh: '文件摘要' },
   viewFile: { en: 'View file', zh: '查看文件' },
   signInAgainToGrantFiles: {

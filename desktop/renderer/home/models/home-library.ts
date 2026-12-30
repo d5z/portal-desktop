@@ -17,10 +17,10 @@ export class HomeLibrary extends Store {
   readonly folderCounts = new Map<string, number>();
   loading = false;
   loaded = false;
-  private failure?: { message: string; download?: { path: string; reveal: boolean } };
+  private failure?: { message: string; download?: { path: string; reveal: boolean; sha256?: string } };
   notice = '';
   busy = false;
-  selected: HomeFileEntry | null = null;
+  selected: (HomeFileEntry & { sha256?: string }) | null = null;
   preview: HomeFilePreview | null = null;
   previewLoading = false;
   previewError = '';
@@ -38,7 +38,7 @@ export class HomeLibrary extends Store {
   }
   async retry() {
     const download = this.failedDownload;
-    if (download) await this.download(download.path, download.reveal);
+    if (download) await this.download(download.path, download.reveal, download.sha256);
     else if (this.failure) await this.load();
   }
   reset() {
@@ -120,7 +120,7 @@ export class HomeLibrary extends Store {
     this.selected = { type: 'directory', path, name: path.split('/').pop()!, size: 0 };
     void this.load(path);
   }
-  async open(entry: HomeFileEntry) {
+  async open(entry: HomeFileEntry & { sha256?: string }) {
     if (this.selected?.type === 'directory') this.listing++;
     if (entry.type === 'directory') return this.load(entry.path);
     const ticket = ++this.previewRequest;
@@ -150,7 +150,7 @@ export class HomeLibrary extends Store {
       }
     }
   }
-  async download(path: string, reveal = false): Promise<boolean> {
+  async download(path: string, reveal = false, sha256?: string): Promise<boolean> {
     if (this.busy) return false;
     const generation = this.generation;
     this.busy = true;
@@ -158,13 +158,15 @@ export class HomeLibrary extends Store {
     this.notice = '';
     this.changed();
     try {
-      const saved = await this.api.download(path, reveal);
+      const saved = await (sha256 === undefined
+        ? this.api.download(path, reveal)
+        : this.api.download(path, reveal, sha256));
       if (generation !== this.generation || !saved) return false;
       this.notice = t('fileSaved');
       return true;
     } catch (error) {
       if (generation === this.generation)
-        this.failure = { message: errorText(error), download: { path, reveal } };
+        this.failure = { message: errorText(error), download: { path, reveal, sha256 } };
       return false;
     } finally {
       if (generation === this.generation) {

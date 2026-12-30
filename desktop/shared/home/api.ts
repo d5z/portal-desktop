@@ -487,5 +487,5 @@ export interface HomeFilePreview {
 export interface HomeFilesAPI {
   list(path: string): Promise<HomeFileList>;
   preview(path: string): Promise<HomeFilePreview>;
-  download(path: string, reveal?: boolean): Promise<boolean>;
+  download(path: string, reveal?: boolean, sha256?: string): Promise<boolean>;
 }

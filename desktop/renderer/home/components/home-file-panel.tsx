@@ -107,7 +107,7 @@ function SelectedFilePanel({
             className="file-preview-icon"
             label={t('downloadFile')}
             disabled={model.busy}
-            onClick={() => void model.download(selected.path)}
+            onClick={() => void model.download(selected.path, false, selected.sha256)}
           >
             <Icon
               name="download-wide"

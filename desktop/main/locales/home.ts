@@ -64,6 +64,10 @@ export const messages = {
     en: 'Invalid file list. Refresh and try again.',
     zh: '文件列表格式不正确，请刷新重试。',
   },
+  downloadMismatch: {
+    en: 'Download does not match the import checksum. Nothing was saved. The file may have changed. Refresh the card and download again.',
+    zh: '下载内容与导入摘要不符，未保存。文件可能已更新，请刷新卡片后重新下载。',
+  },
   fileUnavailable: { en: 'File contents unavailable.', zh: '文件内容不可用。' },
   transferBusy: {
     en: 'Wait for the current file transfer to finish.',
