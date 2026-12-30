@@ -23,7 +23,7 @@ import { DockMorePanel } from './dock-more-panel';
 import { AnimatePresence } from 'motion/react';
 import { useNavigationSort } from './use-navigation-sort';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { PrivacyContent } from '../../chat/components/panels';
+import { legalDocuments } from '../../shared/components/legal-links';
 import { createPortal } from 'react-dom';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import type { AppModel } from '../models/app';
@@ -400,31 +400,29 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
     setBrowserHost(panel.current?.parentElement || null);
   }, []);
   const [tab, setTab] = useState<BeingTab>('profile');
-  const [detail, setDetail] = useState<'privacy' | 'cloud'>();
-  const privacyOpen = !!detail;
-  const heading = detail === 'cloud' ? privacyText('manage') : t('privacy');
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const heading = privacyText('manage');
   const cloudEntry = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const restoreTriggerFocus = useRef(false);
   useLayoutEffect(() => {
     if (app.beingInfoOpen) {
       setTab('profile');
-      setDetail(undefined);
+      setCloudOpen(false);
       closeButton.current?.focus({ preventScroll: true });
     } else if (restoreTriggerFocus.current) {
       restoreTriggerFocus.current = false;
       document.getElementById('toggle-being-info')?.focus();
     }
   }, [app.beingInfoOpen]);
-  const privacyEntry = useRef<HTMLButtonElement>(null);
-  const privacyBack = useRef<HTMLButtonElement>(null);
-  const closePrivacy = () => {
-    setDetail(undefined);
-    requestAnimationFrame(() => (detail === 'cloud' ? cloudEntry : privacyEntry).current?.focus());
+  const cloudBack = useRef<HTMLButtonElement>(null);
+  const closeCloud = () => {
+    setCloudOpen(false);
+    requestAnimationFrame(() => cloudEntry.current?.focus());
   };
   useEffect(() => {
-    if (privacyOpen) privacyBack.current?.focus();
-  }, [privacyOpen]);
+    if (cloudOpen) cloudBack.current?.focus();
+  }, [cloudOpen]);
   const beingId = (app.snapshot?.settings.being || '').trim();
   const name = app.beingDisplayName;
   const hidden =
@@ -435,7 +433,7 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
     app.snapshot?.settings.being,
     app.snapshot?.settings.hasToken,
   ]);
-  const libraryActive = !hidden && !privacyOpen && tab === 'library';
+  const libraryActive = !hidden && !cloudOpen && tab === 'library';
   const model = useModel(app.beingModel);
   const connected = HEART_MODELS_ENABLED && app.hasToken;
   useEffect(() => {
@@ -456,9 +454,9 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
       style={{ width, flexBasis: width }}
       id="being-info"
       className="being-info"
-      aria-label={privacyOpen ? heading : t('beingInfo')}
+      aria-label={cloudOpen ? heading : t('beingInfo')}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented && !privacyOpen) {
+        if (event.key === 'Escape' && !event.defaultPrevented && !cloudOpen) {
           event.stopPropagation();
           closeInfo();
         }
@@ -478,10 +476,10 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
         <button
           ref={closeButton}
           className="icon-button being-info-close"
-          aria-label={detail === 'privacy' ? t('closePrivacyNotice') : t('closeBeingInfo')}
+          aria-label={t('closeBeingInfo')}
           onClick={() => {
-            if (privacyOpen) {
-              closePrivacy();
+            if (cloudOpen) {
+              closeCloud();
               return;
             }
             closeInfo();
@@ -489,19 +487,19 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
         >
           <Icon name="chat-close" width={17} height={17} />
         </button>
-        <div className="being-overview" hidden={privacyOpen}>
+        <div className="being-overview" hidden={cloudOpen}>
           <div className="being-home-title">Being Home</div>
           <BeingOrb
             key={JSON.stringify([endpoint, beingId, currentScene])}
             name={name}
             connection={app.beingConnectionLabel}
             status={beingStatus}
-            visible={!hidden && !privacyOpen}
+            visible={!hidden && !cloudOpen}
           />
           <BeingPager
             key={modelKey}
             value={tab}
-            active={!hidden && !privacyOpen}
+            active={!hidden && !cloudOpen}
             onChange={setTab}
             pages={{
               profile: (
@@ -577,22 +575,24 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
                       <button
                         ref={cloudEntry}
                         className="being-action-row"
-                        onClick={() => setDetail('cloud')}
+                        onClick={() => setCloudOpen(true)}
                       >
                         <Icon name="lucide-folder" />
                         <span className="being-action-copy">{privacyText('manage')}</span>
                         <Icon className="being-action-chevron" name="chat-chevron-right" />
                       </button>
                     )}
-                    <button
-                      ref={privacyEntry}
-                      className="being-action-row"
-                      onClick={() => setDetail('privacy')}
-                    >
-                      <Icon name="lucide-shield-check" />
-                      <span className="being-action-copy">{t('privacy')}</span>
-                      <Icon className="being-action-chevron" name="chat-chevron-right" />
-                    </button>
+                    {legalDocuments.map(({ key, url, icon }) => (
+                      <button
+                        key={key}
+                        className="being-action-row"
+                        onClick={() => void app.run(() => app.api.openBrowser(url))}
+                      >
+                        <Icon name={icon} />
+                        <span className="being-action-copy">{commonText(key)}</span>
+                        <Icon className="being-action-chevron" name="chat-chevron-right" />
+                      </button>
+                    ))}
                   </div>
                 </>
               ),
@@ -607,7 +607,7 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
                 <BeingComputer
                   name={name}
                   api={app.api.home}
-                  active={!hidden && !privacyOpen && tab === 'computer'}
+                  active={!hidden && !cloudOpen && tab === 'computer'}
                   context={app.snapshot?.settings.endpoint || ''}
                   browserHost={browserHost}
                   available={!hidden && tab === 'computer'}
@@ -616,34 +616,30 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
             }}
           />
         </div>
-        {privacyOpen && (
+        {cloudOpen && (
           <section
             className="being-privacy-panel"
             aria-labelledby="being-privacy-title"
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.stopPropagation();
-                closePrivacy();
+                closeCloud();
               }
             }}
           >
             <header>
               <button
-                ref={privacyBack}
+                ref={cloudBack}
                 className="topbar-icon-button"
                 aria-label={t('backToProfile')}
-                onClick={closePrivacy}
+                onClick={closeCloud}
               >
                 ‹
               </button>
               <h2 id="being-privacy-title">{heading}</h2>
             </header>
             <div className="being-privacy-content">
-              {detail === 'cloud' ? (
-                !hidden && app.api.home && <CloudData key={modelKey} api={app.api.home} />
-              ) : (
-                <PrivacyContent />
-              )}
+              {!hidden && app.api.home && <CloudData key={modelKey} api={app.api.home} />}
             </div>
           </section>
         )}

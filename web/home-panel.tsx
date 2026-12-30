@@ -1,3 +1,4 @@
+import { legalDocuments } from '../desktop/renderer/shared/components/legal-links';
 import { CloudDataPanel } from '../desktop/renderer/home/components/cloud-data';
 import { webCloudData } from './cloud-data';
 import { t as privacy } from '../desktop/renderer/locales/privacy';
@@ -69,7 +70,6 @@ export function HomePanel({
   profile,
   details,
   openModels,
-  openPrivacy,
   openApps,
   overlay = false,
   onSectionChange,
@@ -80,7 +80,6 @@ export function HomePanel({
   signOut?: () => void;
   profile?: ReactNode;
   openModels?(): void;
-  openPrivacy?(): void;
   openApps?(): void;
   town?: TownModel;
   embedded?: boolean;
@@ -237,11 +236,13 @@ export function HomePanel({
                         {privacy('manage')}
                         <Glyph name="chat-chevron-right" />
                       </button>
-                      <button onClick={openPrivacy}>
-                        <Glyph name="lucide-shield-check" />
-                        {appText('privacy')}
-                        <Glyph name="chat-chevron-right" />
-                      </button>
+                      {legalDocuments.map(({ key, url, icon }) => (
+                        <button key={key} onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+                          <Glyph name={icon} />
+                          {common(key)}
+                          <Glyph name="chat-chevron-right" />
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ),

@@ -743,9 +743,9 @@ function Workspace({
     setSettingsTab(tab);
     navigate('settings');
   };
-  const about = (action: 'being' | 'privacy') => {
+  const about = () => {
     navigate('chat');
-    post({ type: 'beings:chat-action', action });
+    post({ type: 'beings:chat-action', action: 'being' });
   };
   const view = searchView(search, searchResult);
   const { entries } = view;
@@ -1014,10 +1014,6 @@ function Workspace({
           }
           openApps={() => openSettings('apps')}
           openModels={() => openSettings('models')}
-          openPrivacy={() => {
-            if (!wide) closeHome();
-            post({ type: 'beings:chat-action', action: 'privacy' });
-          }}
         />
       )}
       {settingsOpen && (

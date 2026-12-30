@@ -1,6 +1,8 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  userAgreement: { zh: '用户协议', en: 'Terms of Service' },
+  privacyPolicy: { zh: '隐私政策', en: 'Privacy Policy' },
   feedback: { zh: '问题反馈', en: 'Send feedback' },
   beingBrand: { en: 'Being', zh: 'Being' },
   sourceUnavailableOnDevice: {
