@@ -853,7 +853,13 @@ workTest: try {
   const network=[];const cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.reload();
+  // The shell can render before the lazy Work page configures its endpoint and loads the first snapshot.
+  const waitForWork = target => target.waitForFunction(() => !!window.workApp?.work.snapshot);
+  const reloadWork = async () => {
+    await page.reload();
+    await waitForWork(page);
+  };
+  await reloadWork();
   if (deliveryDeclarations) {
     const { runDeliveryDeclarations } = await import('../support/work-delivery-declarations.mjs');
     await runDeliveryDeclarations({ page, root, projectDirectory, tasks, details });
@@ -1044,7 +1050,7 @@ workTest: try {
     await page.waitForFunction(id=>window.workApp.work.snapshot.items.find(row=>row.id===id)?.role==='文案编辑',copy.id);
     assert.equal(await page.evaluate(id=>window.workApp.work.snapshot.items.find(row=>row.id===id).role,design.id),design.role);
 
-    await page.reload();
+    await reloadWork();
     await page.evaluate(async id=>{const work=window.workApp.work;await work.refresh({changed:true});work.openTask(id)},design.id);
     await page.getByRole('region',{name:'任务详情',exact:true}).waitFor();
     await button(page,'任务编排').click();
@@ -1174,7 +1180,7 @@ workTest: try {
     await node('交叉核对').click();
     await page.screenshot({path:path.join(output,'plan-task.png')});
     await commit();
-    await page.reload();
+    await reloadWork();
     await openTaskPlan();
     const rows=await page.evaluate(()=>window.workApp.work.snapshot.items);
     const saved=title=>rows.find(row=>row.title===title);
@@ -2185,7 +2191,7 @@ workTest: try {
     await app.close();
     app = await launchDesktop(launchOptions);
     const reopened = await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async id => {
       await window.workApp.work.refresh();
       window.workApp.work.openGoals(id);
@@ -2401,7 +2407,7 @@ workTest: try {
     await app.close();
     app = await launchDesktop(launchOptions);
     const reopened = await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async id => {
       const work = window.workApp.work;
       await work.refresh();
@@ -2425,7 +2431,7 @@ workTest: try {
   if (workProjectRename) {
     await page.setViewportSize({width:1440,height:900});
     const showProjectNavigation=async target=>{
-      await target.waitForFunction(()=>!!window.workApp);
+      await waitForWork(target);
       await target.evaluate(()=>{
         const app=window.workApp;
         app.chatSplitOpen=false;
@@ -2639,7 +2645,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const reopened=await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async () => {
       const work = window.workApp.work;
       await work.refresh();
@@ -2759,7 +2765,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const reopened=await app.firstWindow();
-    await reopened.getByRole('button',{name:'事项',exact:true}).waitFor();
+    await waitForWork(reopened);
     const readback=await reopened.evaluate(async id=>{
       const work=window.workApp.work;await work.refresh();
       return {task:work.snapshot.tasks.find(task=>task.id===id),projects:work.projects};
@@ -3068,7 +3074,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const restored=await app.firstWindow();
-    await restored.getByRole('button',{name:'事项',exact:true}).waitFor();
+    await waitForWork(restored);
     const owners=await restored.evaluate(async ids=>{
       const work=window.workApp.work;
       await work.refresh();
@@ -3564,7 +3570,7 @@ workTest: try {
   await restartEditor.waitFor({state:'hidden'});
   await newItem();
   assert.equal(await restartEditor.getByLabel('标题',{exact:true}).inputValue(),'重启后的手动任务草稿');
-  await page.reload();
+  await reloadWork();
   await openAllTasks();
   await newItem();
   assert.equal(await restartEditor.getByLabel('标题',{exact:true}).inputValue(),'重启后的手动任务草稿');
@@ -3770,7 +3776,7 @@ workTest: try {
   await createFolderProject(newSidebarProject);
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Design-System',exact:true}).waitFor();
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/整理本周用户反馈/}).count(),0);
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4262,7 +4268,7 @@ workTest: try {
   assert.deepEqual(sentInHarness.request().postDataJSON().payload.args.request.content,[{type:'file',receiptId:'file-receipt'},{type:'file',receiptId:'image-receipt'}]);
   await pendingFiles.waitFor({state:'hidden'});
   await openWork();
-  await page.reload();
+  await reloadWork();
   await openSessions();
   await sessionList.getByRole('button',{name:/长会话性能检查/}).waitFor();
   assert.equal(await sessionList.getByRole('button',{name:/准备下次发布/}).count(),0);
@@ -4480,7 +4486,7 @@ workTest: try {
   const moved=await moveResponse;
   assert.equal(moved.status(),200);
   assert.deepEqual(moved.request().postDataJSON(),{ids:[createdItem.id],stage:'blocked'});
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4834,7 +4840,7 @@ workTest: try {
   await manager.getByRole('button',{name:'让 Being 查看进度',exact:true}).waitFor();
   assert.equal(network.some(r=>r.url.endsWith('/dispatch')),false);
   assert.equal(received.filter(r=>r.path==='/api/subagent/tasks').length,startedRuns);
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4873,7 +4879,7 @@ workTest: try {
   assert.deepEqual(await deleted.json(),{id:createdItem.id});
   await projectTask.waitFor({state:'detached'});
   await progress.locator('[data-work-item]').filter({hasText:/待办验收/}).waitFor({state:'detached'});
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -5964,6 +5970,7 @@ workTest: try {
   app=await launchDesktop(launchOptions);
   const reopened=await app.firstWindow();
   reopened.on('pageerror',error=>errors.push(error.message));
+  await waitForWork(reopened);
   const restoredNav=reopened.getByRole('navigation',{name:'事项视图',exact:true});
   const newReopenedItem=async()=>{
     if(!await restoredNav.isVisible()) await reopened.getByRole('button',{name:'展开事项侧栏',exact:true}).click();
