@@ -250,8 +250,19 @@ export function Browser({ model: app }: { model: AppModel }) {
       </form>
       <div id="browser-viewport" ref={viewport}>
         <p id="browser-message" role="status">
-          {state.error ||
-            (state.loading ? t('loadingPage') : state.address ? '' : t('browserHint'))}
+          {state.download ? (
+            <>
+              {state.title}
+              {state.download.status === 'completed' && (
+                <>
+                  <br />
+                  <bdi>{state.download.path}</bdi>
+                </>
+              )}
+            </>
+          ) : (
+            state.error || (state.loading ? t('loadingPage') : state.address ? '' : t('browserHint'))
+          )}
         </p>
       </div>
     </WorkspaceDrawer>

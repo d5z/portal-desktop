@@ -82,6 +82,10 @@
 }
 
 #browser-message {
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
   padding: 32px 24px;
   line-height: var(--lh-reading);
   font-size: var(--font-sm);
