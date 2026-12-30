@@ -34,13 +34,18 @@ export function documentReply(text: string) {
   return failure.test(text) ? documentHint(text) : text;
 }
 
-export function replyFailure(message: unknown, source: 'stream' | 'send', request = '') {
+export function replyFailure(
+  message: unknown,
+  source: 'stream' | 'send',
+  request = '',
+  fallback?: string,
+) {
   const text = typeof message === 'string' ? message.trim() : '';
   if (documentRead.test(text) || (diagnostic.test(text) && documentRead.test(request)))
     return documentHint(text, source);
   if (!text || diagnostic.test(text)) {
     console.warn('[chat] reply failure', { source, length: text.length });
-    return t('replyRetry');
+    return fallback ?? t('replyRetry');
   }
   return text;
 }

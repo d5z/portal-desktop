@@ -797,6 +797,14 @@ export const messages = {
     en: 'returned or unverified. Review in Work.',
     zh: '项退回或未核实，可在事项中复核。',
   },
+  modelQuotaInsufficient: {
+    en: 'Insufficient model quota (429). Check your quota or contact your service provider.',
+    zh: '模型额度不足（429），请检查额度或联系服务提供方。',
+  },
+  modelRequestRejected: {
+    en: 'The request was rejected (429).',
+    zh: '请求被拒绝（429）。',
+  },
   modelRateLimited: {
     en: 'The model service is rate limited (429). Try again later.',
     zh: '模型服务暂时限流（429），请稍后重试。',

@@ -8,6 +8,7 @@ import {
   PROGRESS_EVENTS,
   isProgressEvent,
 } from './recovery';
+import { streamLimitTitle } from '../models/model-limit';
 import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { createStreamScheduler } from './scheduler';
@@ -626,7 +627,10 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
-    addMessageNotice('⚠ ' + replyFailure(data.message, 'stream'), currentReplyBubble());
+    const limit = streamLimitTitle(data.message ?? '', data.code);
+    const detail = replyFailure(data.message, 'stream', '', limit && 'HTTP 429');
+    const notice = addMessageNotice('⚠ ' + detail, currentReplyBubble());
+    if (notice && limit) notice.modelLimit = limit;
     turn.streaming = false;
     setStatus('error');
     hideActivity();

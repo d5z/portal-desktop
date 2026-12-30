@@ -1,3 +1,4 @@
+import { streamLimitTitle } from '../models/model-limit';
 import { letterRowId } from '../models/letter-history';
 import { LetterArchive, LetterCard } from './letter-card';
 import { useLocale } from '../../shared/hooks/use-locale';
@@ -124,9 +125,9 @@ export function SystemStatusRow({
   const networkFailure = item.notice === 'network';
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
-  const rateLimited = warning && /^LLM API error 429\b/.test(text);
-  const title = rateLimited
-    ? t('modelRateLimited')
+  const limit = item.modelLimit ?? (warning && streamLimitTitle(text));
+  const title = limit
+    ? t(limit)
     : rejected
       ? t('sendFailed')
       : networkFailure && warning
@@ -139,7 +140,7 @@ export function SystemStatusRow({
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (rateLimited || rejected || networkFailure || timeout) && text !== title
+    : (limit || rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {

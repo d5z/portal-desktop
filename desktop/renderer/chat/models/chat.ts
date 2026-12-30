@@ -1,3 +1,4 @@
+import type { ModelLimitTitle } from './model-limit';
 import type { LlmConfig, ConfigResult } from '../../../shared/llm';
 import type { Run, MessageScene } from '../../shared/models/chat-activity';
 import { UISnapshotStore } from '../../shared/intelligent-ui/snapshots';
@@ -81,6 +82,7 @@ export interface Message extends MessageScene {
   retry?: () => void | Promise<void>;
   attachmentOnly?: boolean;
   retryLabel?: string;
+  modelLimit?: ModelLimitTitle;
   notice?: 'stop' | 'network' | 'timeout' | 'rejected';
   statusRunId?: string;
   /** Message whose bubble owns this feedback. Without one, the notice stays in the timeline. */

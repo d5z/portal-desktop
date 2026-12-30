@@ -4,6 +4,7 @@ import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
 import { chatContent, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import type { AttachmentContext } from '../../../shared/chat/guide';
+import { httpLimit } from '../models/model-limit';
 import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
@@ -149,6 +150,7 @@ export function createMessageSender(
     message.notice = rejection ? 'rejected' : 'network';
     message.retryLabel = commonText('retry');
     changed();
+    return message;
   }
 
   function addTimeoutRetryMessage() {
@@ -705,12 +707,16 @@ export function createMessageSender(
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {
+        const limit = res.status === 429 && failure === 'http' ? httpLimit(error) : undefined;
         const reason =
+          limit?.detail ||
           sendFailureHint(failure, res.status) ||
           (error.trim() ? replyFailure(error, 'send', msg) : t('serviceUnavailable'));
-        if (state.desktop && !workRequest && res.status < 500)
-          addSendFailureMessage(msg, filesToSend, guide, localMessage, reason);
-        else addMessageNotice('⚠ ' + reason, localMessage);
+        const notice =
+          state.desktop && !workRequest && res.status < 500
+            ? addSendFailureMessage(msg, filesToSend, guide, localMessage, reason)
+            : addMessageNotice('⚠ ' + reason, localMessage);
+        if (notice && limit) notice.modelLimit = limit.title;
       }
       setStatus('error');
       return releasePost();
