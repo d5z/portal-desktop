@@ -159,15 +159,15 @@ try {
   await frame.locator('#input').fill('保留未发送草稿');
   await frame.locator('#file-input').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('private draft attachment') });
   await frame.locator('#pending-files.active').waitFor();
-  const openSettings = async () => {
+  const openPortal = async () => {
     await waitForChatReady(page);
     await page.locator('#options-trigger').click();
     await clickWhenPointerReady(page, page.locator('#client-settings-button'));
     await page.locator('#client-settings-dialog[open]').waitFor();
+    await page.getByRole('tab',{name:'Portal',exact:true}).click();
+    await page.locator('#portal-settings-page').waitFor({ state: 'visible' });
   };
-  await openSettings();
-  await page.getByRole('tab',{name:'Portal',exact:true}).click();
-  await page.locator('#portal-settings-page').waitFor({ state: 'visible' });
+  await openPortal();
   // Recover a stalled relay through the visible control, preserving runtime mode.
   const beforeRestart = await state();
   acceptRelay = false;
@@ -247,7 +247,10 @@ try {
   }, imported);
   await until(async () => (await state()).phase === 'connected');
   for (const enabled of [true, false]) {
-    await openSettings();
+    await openPortal();
+    await page.getByRole('button',{name:'本机配置',exact:true}).click();
+    await page.locator('#portal-config-content #settings-form').waitFor();
+    assert.equal(await page.locator('#screenshot-input').count(), 0);
     await page.locator('#settings-tab-permissions').click();
     const panel = page.locator('#settings-panel-permissions');
     await panel.waitFor();
