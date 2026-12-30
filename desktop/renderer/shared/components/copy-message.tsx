@@ -9,11 +9,13 @@ import styles from './copy-message.module.scss';
 export function CopyMessage({
   text,
   copy,
+  requestCopy,
   appearance = 'compact',
   label = t('copyMessage'),
 }: {
   text: string;
   copy: (text: string) => Promise<void>;
+  requestCopy?: (performCopy: () => Promise<void>) => void;
   appearance?: 'compact' | 'chat';
   label?: string;
 }) {
@@ -23,6 +25,16 @@ export function CopyMessage({
   const failed = result === 'failed';
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  async function performCopy() {
+    clearTimeout(timer.current);
+    try {
+      await copy(text);
+      setResult('copied');
+    } catch {
+      setResult('failed');
+    }
+    timer.current = setTimeout(() => setResult(undefined), 2000);
+  }
   const button = (
     <button
       type="button"
@@ -31,16 +43,10 @@ export function CopyMessage({
       data-copy-message={result || 'idle'}
       aria-label={status || label}
       title={appearance === 'chat' ? undefined : status || label}
-      onClick={async (event) => {
+      onClick={(event) => {
         event.stopPropagation();
-        clearTimeout(timer.current);
-        try {
-          await copy(text);
-          setResult('copied');
-        } catch {
-          setResult('failed');
-        }
-        timer.current = setTimeout(() => setResult(undefined), 2000);
+        if (requestCopy) requestCopy(performCopy);
+        else void performCopy();
       }}
     >
       <CopyFeedbackIcon copied={result === 'copied'}>

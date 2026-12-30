@@ -64,8 +64,8 @@ export function MessageHoverRow({
     return () => setExtraActionGroups((count) => count - 1);
   }, []);
   const slot = useMemo(
-    () => ({ actions: actionTarget, menu, registerExtraActions }),
-    [actionTarget, menu, registerExtraActions],
+    () => ({ sent, actions: actionTarget, menu, registerExtraActions }),
+    [sent, actionTarget, menu, registerExtraActions],
   );
   const hasExtraActions = extraActionGroups > 0;
   const { context, refs } = useFloating({

@@ -213,6 +213,19 @@ export const messages = {
   image: { en: 'Image', zh: '图片' },
   horizontallyScrollableTable: { en: 'Horizontally scrollable table', zh: '表格，可横向滚动' },
   table: { en: 'Table', zh: '表格' },
+  confirmTableCopy: { en: 'Copy AI-generated table?', zh: '复制 AI 生成的表格？' },
+  tableCopyRisk: {
+    en: 'AI-generated tables may contain errors. Check the data before using it.',
+    zh: 'AI 生成的表格可能有误，请在使用前核实数据。',
+  },
+  tableCopyResponsibility: {
+    en: 'If you publish this table, keep any existing AI labels, clearly identify it as AI-generated and take responsibility for what you publish.',
+    zh: '如需发布，请保留已有的 AI 标识，明确注明内容由 AI 生成，并对发布的内容负责。',
+  },
+  skipTableCopyPrompt: {
+    en: 'Don’t ask again for AI-generated tables',
+    zh: '复制 AI 生成的表格时不再提示',
+  },
   copyTable: { en: 'Copy table', zh: '复制表格' },
   expandTable: { en: 'Expand table', zh: '展开表格' },
   tablePreview: { en: 'Table preview', zh: '表格预览' },
