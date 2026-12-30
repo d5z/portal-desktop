@@ -219,3 +219,75 @@ it('removes an untouched draft when the server saved only the question before lo
   expect(restored.state.items.filter((item) => item.kind === 'message' && item.role === 'user')).toHaveLength(1);
   expect(posts).toBe(1);
 });
+
+const savedQuestion = { seq: 1, role: 'user', content: original.trim(), scene_id: 'room' };
+
+it('keeps unconfirmed Portal 204 text through the five-minute deadline and reload', async () => {
+  result = 204;
+  const chat = await load('room', 'alice', true);
+  await chat.send();
+  await vi.advanceTimersByTimeAsync(299_000);
+  expect(chat.state.items.some((i) => i.kind === 'run' && i.status === 'waiting')).toBe(true);
+  await vi.advanceTimersByTimeAsync(11_000);
+  expect(chat.state.items.some((i) => i.kind === 'run' && i.status === 'timeout')).toBe(true);
+  expect(chat.state.draft).toBe(original);
+  expect((await load('room', 'alice', true)).state.draft).toBe(original);
+  expect(posts).toBe(1);
+});
+
+it('checkpoints before a POST can finish, without redispatching after reload', async () => {
+  const transport = fetch;
+  let sent = 0;
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (new URL(url).pathname !== '/api/chat/stream') return transport(url, init);
+    sent++;
+    return new Promise<Response>((_, reject) =>
+      init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
+    );
+  });
+  await (await load('room', 'alice', true)).send();
+  expect((await load('room', 'alice', true)).state.draft).toBe(original);
+  expect(sent).toBe(1);
+});
+
+it.each(['startup', 'refresh', 'retry'])('checks saved history at %s without a second POST', async (phase) => {
+  result = 503;
+  await (await load('room', 'alice', true)).send();
+  if (phase === 'startup') history = [savedQuestion];
+  const chat = await load('room', 'alice', true);
+  history = [savedQuestion];
+  if (phase === 'refresh') await chat.runtime.refreshHistory();
+  if (phase === 'retry') {
+    await chat.runtime.send(chat.state.draft);
+    await vi.advanceTimersByTimeAsync(50);
+  }
+  expect(chat.state.draft).toBe('');
+  expect(chat.state.items.filter(i => i.kind === 'message' && i.role === 'user')).toHaveLength(1);
+  expect(posts).toBe(1);
+});
+
+it('does not confirm a later same-text send against older history', async () => {
+  history = [savedQuestion];
+  result = 503;
+  await (await load('room', 'alice', true)).send();
+  expect((await load('room', 'alice', true)).state.draft).toBe(original);
+  expect(posts).toBe(1);
+});
+
+it('keeps an edited draft even when the user changes it back to the original text', async () => {
+  result = 503;
+  const chat = await load('room', 'alice', true);
+  await chat.send();
+  chat.state.draft = 'another draft';
+  chat.state.draft = original;
+  history = [savedQuestion];
+  expect((await load('room', 'alice', true)).state.draft).toBe(original);
+});
+
+it('does not retry an ambiguous non-Portal 503', async () => {
+  result = 503;
+  await (await load()).send();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(posts).toBe(1);
+  expect((await load()).state.draft).toBe(original);
+});

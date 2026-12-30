@@ -1310,7 +1310,17 @@ export class CodexAdapter implements AgentAdapter {
             );
           if (!input.length) throw new AgentError(t('originalMissing'), 409);
         }
-        permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
+        // Keep this mapping before turn/start so ambiguous submissions retain their receipts.
+        try {
+          permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
+        } catch (error) {
+          if (
+            error instanceof JsonRpcError &&
+            error.message.includes('already has an active writer')
+          )
+            throw new AgentError(t('codexWriterConflict'), 409);
+          throw error;
+        }
         if (target !== undefined)
           await this.checkPredecessor(
             id,

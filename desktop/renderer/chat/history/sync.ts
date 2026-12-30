@@ -160,6 +160,11 @@ export function createHistorySync(
       if (item.kind !== 'message' || !item.historySeq) continue;
       if (item.proactive !== undefined) local.set(item.historySeq, { proactive: item.proactive });
       if (item.role === 'user') {
+        if (item.replyFailure !== undefined)
+          local.set(item.historySeq, {
+            ...local.get(item.historySeq),
+            replyFailure: item.replyFailure,
+          });
         const attachmentRef =
           item.attachmentRef ??
           (item.attachmentViews?.length === 1 ? item.attachmentViews[0].message_id : undefined);
@@ -704,8 +709,11 @@ export function createHistorySync(
           )
           .slice(0, 21);
         if (lifetime.aborted || cache !== historyCache) return false;
-        insertHistoryRows(rows);
+        // A cache commit trims the transcript against the old viewport. Insert
+        // the target afterwards so navigation can reveal it before it is evicted.
         await cache.write(rows, 0);
+        if (lifetime.aborted || cache !== historyCache) return false;
+        insertCachedHistory(rows);
         return refresh ? rows.some((row) => row.seq === seq && !!row.content.trim()) : found();
       } catch {
         return false;

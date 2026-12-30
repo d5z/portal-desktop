@@ -74,7 +74,6 @@ export class StreamTurn {
     reply: PendingReply;
     run: Run;
     sendTimeoutNoticeId?: string;
-    confirmDraft?: () => void;
   } | null = null;
   settled = false;
   stopped = false;

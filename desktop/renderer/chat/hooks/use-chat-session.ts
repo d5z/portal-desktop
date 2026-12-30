@@ -25,11 +25,12 @@ export function useChatSession(
         connection,
         onSbs: bridge.onSbs,
         onBeingName: (name) => bridge.send({ type: 'beings:being-name', name }),
-        onSceneActivity: (activity, outbox) =>
+        onSceneActivity: (activity, outbox, failedTasks) =>
           bridge.send({
             type: 'beings:scene-activity',
             activity,
             outbox,
+            failedTasks,
             sends: Object.fromEntries(
               [...state.desktopSends].filter(([id]) => Object.hasOwn(activity, id)),
             ),

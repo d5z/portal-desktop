@@ -1,3 +1,4 @@
+import { DocumentRecovery } from './document-recovery';
 import { t as attachmentText } from '../../shared/locales/attachments';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
@@ -191,6 +192,7 @@ function useLocalPreviews(message: Message, imageCache?: HistoryCache) {
   }, [attachmentRef, sceneId, imageCache, cached, scopeKey]);
   return {
     scopeKey,
+    cached: previews,
     images: previews?.images,
     localNames: localDocumentNames ?? previews?.localNames,
   };
@@ -289,11 +291,16 @@ export function AttachmentMessageContent({
           <div>
             {message.missingImage ? <small>{commonText('unableToLoadImage')}</small> : photos}
             {!!previews.localNames?.length && (
-              <div className="attachment-file-label">
-                {previews.localNames.map((name, index) => (
-                  <FileName key={index} name={name} />
-                ))}
-              </div>
+              <DocumentRecovery
+                key={previews.scopeKey}
+                names={previews.localNames}
+                scene={message.sceneId ?? ''}
+                reference={message.attachmentRef ?? ''}
+                endpoint={endpoint}
+                cache={imageCache}
+                previews={previews.cached}
+                sync={previews.cached?.documentSync ?? message.documentSync}
+              />
             )}
             {!message.attachmentOnly && message.text && (
               <div className="attachment-caption">
@@ -310,7 +317,8 @@ export function AttachmentMessageContent({
       ) : ready ? (
         <LoadedAttachmentMessage
           photos={photos}
-          localNames={previews.localNames}
+          previews={previews}
+          imageCache={imageCache}
           message={message}
           onLoaded={onLoaded}
           processing={processing}
@@ -327,7 +335,8 @@ export function AttachmentMessageContent({
 }
 function LoadedAttachmentMessage({
   photos,
-  localNames,
+  previews,
+  imageCache,
   message,
   onLoaded,
   processing,
@@ -337,8 +346,9 @@ function LoadedAttachmentMessage({
   endpoint: string;
   cacheScope: string;
   photos: ReactNode;
-  localNames?: string[];
+  previews: ReturnType<typeof useLocalPreviews>;
 }) {
+  const { localNames } = previews;
   const [fetched, setFetched] = useState<{ key: string; views: AttachmentMessage[] }>({
       key: '',
       views: [],
@@ -601,26 +611,39 @@ function LoadedAttachmentMessage({
               )}
               endpoint={endpoint}
             >
-              {renderAttachmentRuns(
-                rows,
-                isImage,
-                (part, index) =>
-                  typeof part === 'string' ? (
-                    <div className="attachment-file-label" key={`local-${index}`}>
-                      <FileName name={part} />
-                    </div>
-                  ) : (
-                    <AttachmentCard
-                      key={part.attachment_id}
-                      showExcerpt={expandedFiles}
-                      part={part}
-                      endpoint={endpoint}
-                      processing={processing?.part === part ? processing.content : undefined}
-                      localImage={views.length === 1 ? localImages[index] : undefined}
-                    />
-                  ),
-                !overlay || hasBrowserAttachments(),
-              )}
+              <DocumentRecovery
+                key={previews.scopeKey}
+                names={local ? (localNames ?? []) : []}
+                scene={message.sceneId ?? ''}
+                reference={message.attachmentRef ?? ''}
+                endpoint={endpoint}
+                cache={imageCache}
+                previews={previews.cached}
+                sync={previews.cached?.documentSync ?? message.documentSync}
+              >
+                {(localRows) =>
+                  renderAttachmentRuns(
+                    rows,
+                    isImage,
+                    (part, index) =>
+                      typeof part === 'string' ? (
+                        <div className="attachment-file-label" key={`local-${index}`}>
+                          {localRows[index]}
+                        </div>
+                      ) : (
+                        <AttachmentCard
+                          key={part.attachment_id}
+                          showExcerpt={expandedFiles}
+                          part={part}
+                          endpoint={endpoint}
+                          processing={processing?.part === part ? processing.content : undefined}
+                          localImage={views.length === 1 ? localImages[index] : undefined}
+                        />
+                      ),
+                    !overlay || hasBrowserAttachments(),
+                  )
+                }
+              </DocumentRecovery>
             </AttachmentImageGallery>
             {!!captions.length && (
               <div className="attachment-caption">

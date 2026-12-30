@@ -29,6 +29,7 @@ section.preview {
     justify-content: flex-start;
     .viewport {
       @include computer-pane.computer-viewport;
+
       inset: auto;
       align-self: flex-start;
     }
@@ -42,6 +43,7 @@ section.preview {
   }
   .heading {
     @include computer-pane.computer-heading;
+
     display: flex;
     align-items: center;
     flex: none;

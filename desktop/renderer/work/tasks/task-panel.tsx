@@ -5,7 +5,7 @@ import { EmptyResults } from '../../shared/components/empty-results';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkIconButton } from '../components/controls';
-import type { runningTaskRows } from '../models/task-view';
+import type { queuedTaskRows, runningTaskRows } from '../models/task-view';
 import { WorkTaskCollection } from './task-collection';
 import { WorkTaskRow } from './task-row';
 import { WorkTaskDetail } from './task-detail';
@@ -20,6 +20,7 @@ export function WorkTaskPanel({
   scopedTasks,
   matchingTasks,
   runningTasks,
+  queuedTasks,
   plan,
   beingAction,
   viewingConversation,
@@ -39,6 +40,7 @@ export function WorkTaskPanel({
   scopedTasks: WorkItem[];
   matchingTasks: WorkItem[];
   runningTasks: ReturnType<typeof runningTaskRows>;
+  queuedTasks: ReturnType<typeof queuedTaskRows>;
   plan: (item: WorkItem) => void;
   beingAction?: { label: string; open: () => Promise<void> };
   viewingConversation: boolean;
@@ -171,8 +173,14 @@ export function WorkTaskPanel({
           {t('taskNotFound')}
         </p>
       )}
-      {work.panel === 'running' &&
-        (runningTasks.length ? (
+      {work.panel === 'running' && (
+        <>
+          <p className={styles.taskListCount}>{t('conversationActivity')}</p>
+          {runningTasks.length > 0 && (
+            <p className={styles.taskListCount}>
+              {t('runningCount', { count: runningTasks.length })}
+            </p>
+          )}
           <ul className={styles.taskList} aria-label={t('runningTasks')}>
             {runningTasks.map(({ item, run }) => (
               <WorkTaskRow
@@ -189,9 +197,32 @@ export function WorkTaskPanel({
               />
             ))}
           </ul>
-        ) : (
-          <EmptyResults quiet title={t('noRunningTasks')} />
-        ))}
+          {queuedTasks.length > 0 && (
+            <>
+              <p className={styles.taskListCount}>
+                {t('queuedCount', { count: queuedTasks.length })}
+              </p>
+              <ul className={styles.taskList}>
+                {queuedTasks.map(({ item, reason }) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={styles.queueEntry}
+                      onClick={() => openFromList(item)}
+                    >
+                      <strong>{item.title}</strong>
+                      <span>{reason}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {!runningTasks.length && !queuedTasks.length && work.snapshot && !work.syncError && (
+            <EmptyResults quiet title={t('noRunningTasks')} />
+          )}
+        </>
+      )}
       {showList && (
         <WorkTaskCollection
           {...view}

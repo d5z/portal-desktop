@@ -121,23 +121,26 @@ function clearInput() {
   keyboard.blur();
 }
 function render() {
-  const controlling = !!state?.can_control && !preview && visible && live;
+  const unknown = releaseUnconfirmed && !state;
+  const controlling = !releasing && !!state?.can_control && !preview && visible && live;
   const ownsControl = !!state?.owns_control;
   document.body.classList.toggle('controlling', controlling);
-  control.textContent = ownsControl ? t('returnToBeing') : t('takeControl');
+  control.textContent = unknown || ownsControl ? t('returnToBeing') : t('takeControl');
   control.disabled =
-    busy || (!ownsControl && (!state?.ready || !live || !!state.controlled_elsewhere));
+    busy || unknown || (!ownsControl && (!state?.ready || !live || !!state.controlled_elsewhere));
   status.textContent = releasing
     ? t('returningControl')
-    : ownsControl
-      ? controlling
-        ? t('youreInControl')
-        : live
-          ? t('youreStillInControlPaused')
-          : t('youreStillInControl')
-      : state?.controlled_elsewhere
-        ? t('anotherWindowHasControl')
-        : t('viewOnly');
+    : unknown
+      ? t('controlPending')
+      : ownsControl
+        ? controlling
+          ? t('youreInControl')
+          : live
+            ? t('youreStillInControlPaused')
+            : t('youreStillInControl')
+        : state?.controlled_elsewhere
+          ? t('anotherWindowHasControl')
+          : t('viewOnly');
   keyboard.disabled = !controlling;
 }
 let loadingLabel = () => commonText('connecting');
@@ -259,11 +262,13 @@ async function snapshot(current: number) {
     );
 }
 function accept(next: BrowserState) {
-  state = next;
   if (releaseUnconfirmed && !next.owns_control) {
     releaseUnconfirmed = false;
     notice.hidden = true;
+  } else if (releaseUnconfirmed && !state) {
+    showError(t('returnUnconfirmedTryAgainOrWait'));
   }
+  state = next;
   if (!next.can_control) clearInput();
   const nextMode = !next.ready
     ? 'unavailable'
@@ -281,24 +286,40 @@ function accept(next: BrowserState) {
   if (mode === 'unavailable') loading(() => t('preparingDisplay'));
   render();
 }
+let pollVersion = 0;
 let polling = false;
+function schedulePoll() {
+  if (!stopped) pollTimer = setTimeout(() => void poll(), visible ? 2000 : 10_000);
+}
 async function poll() {
-  if (stopped || polling) return;
+  if (stopped || polling || releasing) return;
+  const version = pollVersion;
   polling = true;
   clearTimeout(pollTimer);
   try {
-    accept(await api.request('state'));
+    const next = await api.request('state');
+    if (version !== pollVersion) return;
+    accept(next);
     if (!preview && visible && live && state?.can_control && Date.now() - lastRenew > 25_000) {
-      accept(await api.request('control', 'renew'));
+      const renewed = await api.request('control', 'renew');
+      if (version !== pollVersion) return;
+      accept(renewed);
       lastRenew = Date.now();
     }
   } catch {
+    if (version !== pollVersion) return;
+    if (releaseUnconfirmed) {
+      state = undefined;
+      notice.hidden = true;
+    }
     stopStream();
     mode = undefined;
     loading(() => t('reconnecting'));
   } finally {
-    polling = false;
-    if (!stopped) pollTimer = setTimeout(() => void poll(), visible ? 2000 : 10_000);
+    if (version === pollVersion) {
+      polling = false;
+      schedulePoll();
+    }
   }
 }
 control.addEventListener('click', async () => {
@@ -306,15 +327,29 @@ control.addEventListener('click', async () => {
   const action = state?.owns_control ? 'release' : 'claim';
   busy = true;
   releasing = action === 'release';
+  if (releasing) {
+    // A state request started before release cannot confirm its outcome.
+    pollVersion++;
+    polling = false;
+    clearTimeout(pollTimer);
+    clearInput();
+    releaseUnconfirmed = false;
+    notice.hidden = true;
+  }
   render();
   try {
     accept(await api.request('control', action));
+    if (releasing) schedulePoll();
     lastRenew = Date.now();
     releaseUnconfirmed = false;
     notice.hidden = true;
   } catch {
     releaseUnconfirmed = action === 'release';
-    showError(action === 'release' ? t('returnUnconfirmedTryAgainOrWait') : undefined);
+    if (releaseUnconfirmed) {
+      releasing = false;
+      state = undefined;
+      render();
+    } else showError();
     await poll();
   } finally {
     busy = false;
@@ -346,7 +381,7 @@ api.subscribe((event) => {
   render();
 });
 function input(value: BrowserInput) {
-  if (!visible || preview || !live || !state?.can_control) return;
+  if (releasing || !visible || preview || !live || !state?.can_control) return;
   const version = inputEpoch;
   void api
     .request('input', value)

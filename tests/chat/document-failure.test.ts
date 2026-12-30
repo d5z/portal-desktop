@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initializeLocale } from '../../desktop/shared/i18n';
 import { visibleMessageText } from '../../desktop/renderer/chat/history/reconcile';
 import { searchEntries } from '../../desktop/renderer/chat/history/conversation-search';
-import { replyFailure } from '../../desktop/renderer/chat/models/document-failure';
+import {
+  documentReadNotice,
+  replyFailure,
+} from '../../desktop/renderer/chat/models/document-failure';
 import {
   completeToolActivity,
   newToolActivity,
@@ -113,7 +116,33 @@ it.each([
   { error: '读取没有完成，请稍后重试' },
 ])('gives a recovery step for the document request when HTTP 409 returns %j', (body) => {
   const hint = replyFailure(JSON.stringify(body), 'send', '读取样本文档末行');
-  expect(hint).toContain('暂时无法读取文档');
+  expect(hint).toContain('本次未取得文档内容');
   expect(hint).toContain('重试');
   expect(hint).not.toMatch(/kit_call|[{}]/);
+});
+
+it.each([
+  '⚠ ZQ_X77',
+  '⚠ {"error":"kit_call_ledger_full"}',
+  '⚠ Error: private_trace\n at secret.js:99',
+  '⚠️ 读取没有完成，请稍后重试',
+])('shows only the localized recovery instruction for %s', (warning) => {
+  expect(documentReadNotice('读取样本文档末行', warning)).toBe(
+    '本次未取得文档内容。请稍后重试，或直接粘贴需要处理的内容。',
+  );
+});
+
+it('preserves permission guidance and ignores unrelated notices', () => {
+  const question = '读取样本文档末行';
+  const permission = replyFailure('{"error":"permission_denied"}', 'send', question);
+  expect(documentReadNotice(question, '⚠ ' + permission)).toBe(permission);
+  expect(documentReadNotice('查询天气', '⚠ 请求失败')).toBeUndefined();
+  expect(documentReadNotice(question, '正在连接')).toBeUndefined();
+});
+
+it('provides the result and recovery step in English', () => {
+  initializeLocale('en');
+  const hint = documentReadNotice('Read the document', '⚠ UNKNOWN');
+  expect(hint).toContain('didn’t get the document content');
+  expect(hint).toContain('Try again');
 });

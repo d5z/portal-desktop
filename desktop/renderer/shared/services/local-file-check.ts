@@ -8,6 +8,20 @@ import {
 export type LocalFileAvailability = LocalFileCheckResult | null;
 
 export function readLocalFileAvailability(value: unknown): LocalFileAvailability {
+  if (value && typeof value === 'object') {
+    const { reason, sizeBytes, limitBytes } = value as Record<string, unknown>;
+    if (
+      reason === 'too-large' &&
+      typeof sizeBytes === 'number' &&
+      typeof limitBytes === 'number' &&
+      Number.isSafeInteger(sizeBytes) &&
+      Number.isSafeInteger(limitBytes) &&
+      sizeBytes > limitBytes &&
+      limitBytes > 0
+    )
+      return { reason, sizeBytes, limitBytes };
+    return null;
+  }
   return typeof value === 'boolean' ||
     localFileUnavailableReasons.includes(value as (typeof localFileUnavailableReasons)[number])
     ? (value as LocalFileCheckResult)
@@ -15,6 +29,12 @@ export function readLocalFileAvailability(value: unknown): LocalFileAvailability
 }
 
 export function localFileUnavailableMessage(value: LocalFileAvailability) {
+  if (value && typeof value === 'object')
+    return t('filePreviewSizeDetails', {
+      size: value.sizeBytes.toLocaleString(),
+      limit: value.limitBytes / (1024 * 1024),
+      limitBytes: value.limitBytes.toLocaleString(),
+    });
   switch (value) {
     case 'missing':
       return t('fileMissingOnThisComputerCheck');

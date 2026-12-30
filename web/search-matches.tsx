@@ -35,13 +35,16 @@ export function SearchMatches({
     return (
       <button
         key={id}
+        data-search-hit={id + '/' + sceneId}
         className="chat-search-result"
         title={text}
         aria-current={current?.sceneId === sceneId && current.seq === seq ? true : undefined}
         onClick={() => onSelect(sceneId, seq)}
       >
         <SearchResultContent
-          title={title && duplicates.has(title) ? `${title} · ${sceneId}` : title || sceneId || `#${seq}`}
+          title={
+            title && duplicates.has(title) ? `${title} · ${sceneId}` : title || sceneId || `#${seq}`
+          }
           author={role ? (role === 'user' ? t('you') : 'Being') : undefined}
           text={text}
           query={query.trim()}

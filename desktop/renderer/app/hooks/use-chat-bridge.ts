@@ -27,6 +27,15 @@ export function createChatHost(app: AppModel, source: string) {
   return new ChatHost(source, {
     hasChatSession: (sceneId) => app.chatSource === source && app.hasChatSession(sceneId),
     workChoiceSent: (id) => app.work.workChoiceSent(id),
+    currentSession() {
+      const scene = app.snapshot?.chatScene;
+      if (app.chatSource !== source || !scene) return;
+      return {
+        id: scene.scene_id,
+        label: scene.scene_meta.scene_label,
+        scope: app.chatHistoryScope,
+      };
+    },
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
@@ -621,6 +630,7 @@ export function useChatBridge(
               type: 'beings:attachment-source-result',
               id: message.id,
               token,
+              folder: app.api.attachmentFolderName?.(message.file),
               revision: message.revision,
             }),
           )
@@ -708,7 +718,12 @@ export function useChatBridge(
           isChatSceneActivityMap(message.activity) &&
           (message.sends === undefined || isSceneSendMap(message.sends))
         )
-          app.setChatSceneActivity(message.activity, message.outbox, message.sends);
+          app.setChatSceneActivity(
+            message.activity,
+            message.outbox,
+            message.failedTasks,
+            message.sends,
+          );
         return;
       }
       if (message.type === 'beings:scene-history-status') {
@@ -750,6 +765,8 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:history-scope-state') {
+        if (message.sceneId !== undefined && message.sceneId !== app.snapshot?.chatScene?.scene_id)
+          return;
         if (message.scope === 'current' || message.scope === 'all')
           app.setChatHistoryScope(message.scope);
         return;

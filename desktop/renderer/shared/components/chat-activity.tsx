@@ -334,6 +334,9 @@ export function ChatActivity({
   const status = run.status || run.outcome || 'thinking';
   const repeatError = status === 'error' && errorAlreadyShown;
   const supersededNotice = superseded && status !== 'done';
+  const previousFailure = superseded && status === 'error' && !repeatError && (
+    <ChatStatusRow title={run.label || CHAT_SCENE_ACTIVITY_LABELS.error} detail={run.hint} />
+  );
   if (run.end && status === 'stopped' && !run.entries.length && !run.scheduling?.tasks.length) {
     if (superseded) return null;
     return (
@@ -377,18 +380,21 @@ export function ChatActivity({
     (run.end && run.entries.some((entry) => entry.type === 'tool' && entry.error))
   ) {
     return (
-      <DetailedChatActivity
-        run={run}
-        sceneLabel={sceneLabel}
-        repeatError={repeatError}
-        superseded={supersededNotice}
-        onOpenSubagents={onOpenSubagents}
-        showTrace={showDetails}
-        showDuration={showDuration}
-        replyWait={replyWait}
-      >
-        {children}
-      </DetailedChatActivity>
+      <>
+        {previousFailure}
+        <DetailedChatActivity
+          run={run}
+          sceneLabel={sceneLabel}
+          repeatError={repeatError}
+          superseded={supersededNotice}
+          onOpenSubagents={onOpenSubagents}
+          showTrace={showDetails}
+          showDuration={showDuration}
+          replyWait={replyWait}
+        >
+          {children}
+        </DetailedChatActivity>
+      </>
     );
   }
   const attention = !superseded && !repeatError && ['error', 'timeout', 'stopped'].includes(status);
@@ -403,9 +409,17 @@ export function ChatActivity({
     !artifacts.length &&
     !run.entries.some((entry) => entry.workspaceFile || entry.workspaceError)
   )
-    return children ?? null;
+    return previousFailure ? (
+      <>
+        {previousFailure}
+        {children}
+      </>
+    ) : (
+      (children ?? null)
+    );
   return (
     <div className="chat-run">
+      {previousFailure}
       {attention ? (
         <ChatStatusRow
           title={title}
@@ -689,7 +703,7 @@ function DetailedChatActivity({
                   )}
                 </div>
               )}
-              {showHint && !replyWait && <p className="run-hint">{run.hint}</p>}
+              {showHint && !superseded && !replyWait && <p className="run-hint">{run.hint}</p>}
               {!run.end && run.context && <p className="run-hint">{run.context}</p>}
               {run.scheduling && !onOpenSubagents && <SceneScheduling {...run.scheduling} />}
               <div className="run-list">

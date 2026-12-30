@@ -162,16 +162,18 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
     if (town) await settings.getByRole('tab', {name:'subagent', exact:true}).click();
     await settings.getByRole('region', {name:'当前 subagent 模型'}).getByText('local-fixture').waitFor();
     assert.equal(await settings.getByRole('tab', {name:'Being 模型', exact:true}).count(), Number(town));
-    if (!town) {
-      await application.evaluate(({BrowserWindow}) => {
-        BrowserWindow.getAllWindows()[0].webContents.send('beings:home-state', {
-          authenticated:true, desktopAccess:'linked', accountId:'owner', viewer:'closed',
-          sessionVersion:1, homeBound:true, localPortalUnavailable:true, beingConnection:'ready',
-        });
+    await application.evaluate(({BrowserWindow}, unavailable) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('beings:home-state', {
+        authenticated:true, desktopAccess:'linked', accountId:'owner', viewer:'closed',
+        sessionVersion:1, homeBound:true, localPortalUnavailable:unavailable, beingConnection:'ready',
+        subagentModelsUnavailable:true,
       });
-      await settings.getByText('此 Being 的本机 Portal 暂不可用').waitFor();
-      assert.equal(await settings.getByText('local-fixture').count(), 0);
-    }
+    }, !town);
+    await settings.getByText(town ? '当前 Being 的鉴权方式暂不支持配置 subagent 模型。' : '此 Being 的本机 Portal 暂不可用').waitFor();
+    assert.equal(await settings.getByText('local-fixture').count(), 0);
+    await settings.locator('#settings-tab-portal').click();
+    assert.equal(await settings.locator('#start-portal').isEnabled(), town);
+    if (!town) await settings.getByText('当前环境暂未开放设备 Relay，仍可与 Being 对话。').waitFor();
     await settings.locator('#settings-tab-shortcuts').click();
     await settings.getByText('发送工作消息', {exact:true}).waitFor();
     assert.equal(await settings.getByText('发送 Town 消息', {exact:true}).count(), Number(town));

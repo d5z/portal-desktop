@@ -1,3 +1,6 @@
+import { t as replyText } from '../../locales/chat-runtime';
+import { streamLimitTitle } from '../models/model-limit';
+import { documentReadNotice } from '../models/document-failure';
 import { letterRowId } from '../models/letter-history';
 import { modelErrorTitle } from '../models/being-reply';
 import { LetterArchive, LetterCard } from './letter-card';
@@ -126,17 +129,22 @@ export function SystemStatusRow({
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
   const modelError = warning && modelErrorTitle(text);
-  const title = rejected
-    ? t('sendFailed')
-    : networkFailure && warning
-      ? t('networkErrorDeliveryUnconfirmed')
-      : timeout
-        ? t('noNewReplyYet')
-        : modelError || text || t('conversationError');
+  const limit = item.modelLimit ?? (warning && streamLimitTitle(text));
+  const title = limit
+    ? t(limit)
+    : rejected
+      ? t('sendFailed')
+      : networkFailure && warning
+        ? t('networkErrorDeliveryUnconfirmed')
+        : timeout
+          ? t('noNewReplyYet')
+          : stopPending
+            ? replyText('stopRequestUnconfirmed')
+            : modelError || text || t('conversationError');
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (modelError || rejected || networkFailure || timeout) && text !== title
+    : (limit || modelError || rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {
@@ -275,12 +283,19 @@ export function ChatMessages({
       },
     });
   }
-  const { progressRuns, latestRunByScene } = useMemo(() => {
+  const { progressRuns, latestRunByScene, failedRequests } = useMemo(() => {
     const latest = new Map<string | undefined, string>();
+    const failedRequests = new Set<string>();
     for (const item of timelineItems) {
+      if (item.kind === 'run' && item.outcome === 'error' && item.progressMessageId)
+        failedRequests.add(item.progressMessageId);
       if (item.kind === 'run' && !item.autonomousOrigin) latest.set(item.sceneId, item.id);
     }
-    return { progressRuns: quietProgressRuns(timelineItems), latestRunByScene: latest };
+    return {
+      progressRuns: quietProgressRuns(timelineItems),
+      latestRunByScene: latest,
+      failedRequests,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.historyRevision]);
   const timeGroups = new Map<string, number>();
@@ -443,6 +458,14 @@ export function ChatMessages({
     const notices = (item.sourceMessageIds || [item.id]).flatMap(
       (id) => bubbleNotices.get(id) || [],
     );
+    const documentWarning =
+      mobileWeb && item.role === 'user'
+        ? notices.find(
+            (notice) =>
+              !notice.modelLimit && !notice.notice && !notice.retry && notice.text.startsWith('⚠'),
+          )
+        : undefined;
+    const recovery = documentWarning && documentReadNotice(item.text, documentWarning.text);
     const body = themePreview?.body ?? replyBody;
     const reply = item.role === 'being' ? connectorReplyText(body, !!cards) : body;
     const displayBody = body && !reply && !cards ? t('connectorLinkHidden') : reply;
@@ -654,9 +677,11 @@ export function ChatMessages({
                         {t('sendingMessage')}
                       </small>
                     )}
-                    {notices.map((notice) => (
-                      <SystemStatusRow key={notice.id} item={notice} inActions />
-                    ))}
+                    {notices.map((notice) =>
+                      recovery && notice === documentWarning ? null : (
+                        <SystemStatusRow key={notice.id} item={notice} inActions />
+                      ),
+                    )}
                     {attachment ? (
                       <AttachmentMessageStatus message={item} processing={processing} />
                     ) : (
@@ -845,11 +870,26 @@ export function ChatMessages({
                     <p role="status">{t('invalidTheme')}</p>
                   ))}
               </MessageHoverRow>
+              {recovery && (
+                <div className="message-feedback" role="alert">
+                  {recovery}
+                </div>
+              )}
               {cards}
             </ImageMessageTime.Provider>
           )}
         </div>
         {item.role === 'user' && historicalActivity}
+        {item.role === 'user' && item.replyFailure && !failedRequests.has(item.id) && (
+          <ChatStatusRow
+            title={replyText(item.replyFailure)}
+            detail={replyText(
+              item.replyFailure === 'workLoopStopped'
+                ? 'checkWorkReceipts'
+                : 'checkBeforeResending',
+            )}
+          />
+        )}
       </Fragment>
     );
   };

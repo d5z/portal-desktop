@@ -60,7 +60,9 @@ export function connectorCards(timeline: ChatItem[], scene: MessageScene, deskto
         const action =
           record.kind === 'connect' &&
           record.key.startsWith('connect:') &&
-          (record.status === 'available' || record.status === 'connecting') &&
+          (record.status === 'available' ||
+            record.status === 'connecting' ||
+            (!desktop && record.status === 'ready')) &&
           inCurrentScene(item, scene)
             ? chatConnectorAction({
                 kind: 'connect',

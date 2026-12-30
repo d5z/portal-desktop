@@ -9,6 +9,7 @@ import { LocalPreviewSource } from './local-preview-source';
 import { sendDesktopEvent } from './events';
 import { htmlPreviewPolicy, previewLinkScript } from './html-preview';
 import {
+  localDirectoryReference,
   previewFileReference,
   localFileChunkSize,
   type LocalFilePreview,
@@ -139,9 +140,15 @@ export class LocalFilePreviews {
     }
   }
 
-  private async resolveFile(reference: unknown) {
-    const input = previewFileReference(reference);
-    if (!input) throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
+  private async resolvePath(reference: unknown, kind: 'file' | 'directory' = 'file') {
+    const input =
+      kind === 'directory' ? localDirectoryReference(reference) : previewFileReference(reference);
+    // A foreign absolute path must never resolve to a namesake in the workspace.
+    if (
+      !input ||
+      (process.platform === 'win32' ? input.startsWith('/') : /^[a-z]:[\\/]/i.test(input))
+    )
+      throw Object.assign(new Error(t('invalidLocalPath')), { code: 'INVALID_PATH' });
     const expanded = input.startsWith('~/') ? path.join(os.homedir(), input.slice(2)) : input;
     if (!path.isAbsolute(expanded) && !this.workspace())
       throw Object.assign(new Error(t('chooseAWorkingDirectoryInSettings')), {
@@ -156,18 +163,22 @@ export class LocalFilePreviews {
       });
     }
     const info = await stat(file);
-    if (!info.isFile())
-      throw Object.assign(new Error(t('selectAFileFoldersCannotBe')), { code: 'INVALID_PATH' });
-    return file;
+    if (kind === 'directory' ? !info.isDirectory() : !info.isFile())
+      throw Object.assign(
+        new Error(t(kind === 'directory' ? 'invalidLocalPath' : 'selectAFileFoldersCannotBe')),
+        { code: 'INVALID_PATH' },
+      );
+    return { file, info };
   }
 
   async reveal(
     reference: unknown,
-    showItem: (file: string) => void,
+    showItem: (file: string) => void | Promise<void>,
+    kind: 'file' | 'directory' = 'file',
   ): Promise<LocalFileRevealResult> {
     let file: string;
     try {
-      file = await this.resolveFile(reference);
+      ({ file } = await this.resolvePath(reference, kind));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, reason: 'missing' };
@@ -176,12 +187,12 @@ export class LocalFilePreviews {
       throw error;
     }
     // Revealing a file requires no content read or preview support.
-    showItem(file);
+    await showItem(file);
     return { ok: true };
   }
 
   private async resolvePreviewFile(reference: unknown) {
-    const file = await this.resolveFile(reference);
+    const { file } = await this.resolvePath(reference);
     const extension = path.extname(file).slice(1).toLowerCase() || 'txt';
     const mime = Object.hasOwn(binaryTypes, extension) ? binaryTypes[extension] : undefined;
     if (!mime && !mayPreviewAsText(file))
@@ -197,7 +208,7 @@ export class LocalFilePreviews {
     return Promise.all(
       references.map((reference) =>
         this.resolvePreviewFile(reference).then(
-          () => true,
+          (): LocalFileCheckResult => true,
           (error): LocalFileCheckResult => {
             switch ((error as NodeJS.ErrnoException).code) {
               case 'ENOENT':

@@ -87,6 +87,7 @@ export function Work({ app }: { app: AppModel }) {
     scopedTasks,
     matchingTasks,
     runningTasks,
+    queuedTasks,
     rowRuns,
     threads,
     projectGroups,
@@ -152,6 +153,7 @@ export function Work({ app }: { app: AppModel }) {
     projectGroups,
     attentionCount,
     runningCount: runningTasks.length,
+    queuedCount: queuedTasks.length,
     collectionHeading,
     openSidebarTask,
     openProjectEditor,
@@ -160,7 +162,8 @@ export function Work({ app }: { app: AppModel }) {
   const scroll = useWorkScroll(work, peeking);
   const sceneId = app.snapshot?.chatScene?.scene_id || '';
   useWorkContext(app, view, {
-    taskCount: work.panel === 'running' ? runningTasks.length : matchingTasks.length,
+    taskCount:
+      work.panel === 'running' ? runningTasks.length + queuedTasks.length : matchingTasks.length,
     threadCount: threads.length,
     attentionCount: attentionQueue.groups?.all.length,
     failed: !!(workError || attentionQueue.offline),
@@ -406,6 +409,7 @@ export function Work({ app }: { app: AppModel }) {
                 scopedTasks={scopedTasks}
                 matchingTasks={matchingTasks}
                 runningTasks={runningTasks}
+                queuedTasks={queuedTasks}
                 sceneId={sceneId}
                 copyDirectory={(directory) => workActions.copy(directory, t('folderPath'))}
                 viewingConversation={managedChat}

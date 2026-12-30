@@ -31,17 +31,18 @@ export class ClientBrowser {
     });
   }
   private update(patch: Partial<BrowserState> = {}) {
+    this.state = { ...this.state, ...patch };
     if (this.view && !this.view.webContents.isDestroyed()) {
       const contents = this.view.webContents;
       const index = contents.navigationHistory.getActiveIndex(),
         entries = contents.navigationHistory.getAllEntries();
       this.state = {
         ...this.state,
-        canGoBack: index > 0,
+        // Attachment responses leave the previous page at the current history index.
+        canGoBack: this.state.download ? Boolean(contents.getURL()) : index > 0,
         canGoForward: index >= 0 && index < entries.length - 1,
       };
     }
-    this.state = { ...this.state, ...patch };
     if (!this.window.isDestroyed()) this.publish(this.state);
   }
   private track(url: string) {
@@ -76,6 +77,31 @@ export class ClientBrowser {
     const contents = view.webContents;
     this.contents = contents;
     const current = () => this.view === view && !contents.isDestroyed();
+    const onDownload = (
+      _event: Electron.Event,
+      item: Electron.DownloadItem,
+      source: Electron.WebContents,
+    ) => {
+      if (!current() || source !== contents) return;
+      const download = { status: 'progressing' } as const;
+      this.update({ download, title: t(download.status), loading: false, error: undefined });
+      this.layout();
+      item.once('done', (_event, status) => {
+        if (!current() || this.state.download !== download) return;
+        this.update({
+          title:
+            status === 'completed'
+              ? t('completed')
+              : status === 'cancelled'
+                ? t('cancelled')
+                : t('interrupted'),
+          loading: false,
+          download: status === 'completed' ? { status, path: item.getSavePath() } : { status },
+        });
+      });
+    };
+    browserSession.on('will-download', onDownload);
+    contents.once('destroyed', () => browserSession.off('will-download', onDownload));
     const guard = (event: Electron.Event, url: string) => {
       try {
         browserURL(url);
@@ -98,11 +124,19 @@ export class ClientBrowser {
         if (current()) this.update();
       });
     });
+    contents.on('did-start-navigation', (event) => {
+      if (current() && event.isMainFrame && this.state.download) {
+        this.update({ download: undefined, title: t('opening') });
+        this.layout();
+      }
+    });
     contents.on('did-start-loading', () => {
-      if (current()) this.update({ loading: true, error: undefined });
+      if (current() && !this.state.download) this.update({ loading: true, error: undefined });
     });
     contents.on('did-stop-loading', () => {
-      if (current()) this.update({ loading: false });
+      if (!current()) return;
+      const title = this.state.title === t('opening') ? t('title') : this.state.title;
+      this.update({ loading: false, title });
     });
     const navigated = (_event: Electron.Event, url: string) => {
       if (!current()) return;
@@ -119,7 +153,7 @@ export class ClientBrowser {
       if (isMainFrame) navigated(event, url);
     });
     contents.on('page-title-updated', (_event, title) => {
-      if (current())
+      if (current() && !this.state.download)
         this.update({ title: redact(title, [...this.secrets]).slice(0, 160) || t('title') });
     });
     contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
@@ -131,7 +165,7 @@ export class ClientBrowser {
     return view;
   }
   private failed() {
-    this.update({ loading: false, error: t('loadFailed') });
+    this.update({ download: undefined, title: t('title'), loading: false, error: t('loadFailed') });
     this.layout();
   }
   open(input?: string) {
@@ -143,7 +177,7 @@ export class ClientBrowser {
     }
     const view = this.create();
     this.track(target);
-    this.update({ title: t('opening'), loading: true, error: undefined });
+    this.update({ download: undefined, title: t('opening'), loading: true, error: undefined });
     this.layout();
     void view.webContents.loadURL(target).catch(() => {
       /* did-fail-load reports a sanitized error. */
@@ -166,7 +200,8 @@ export class ClientBrowser {
   private layout() {
     if (!this.view || this.window.isDestroyed()) return;
     const bounds = this.bounds;
-    const visible = this.state.open && Boolean(bounds?.visible) && !this.state.error;
+    const visible =
+      this.state.open && Boolean(bounds?.visible) && !this.state.error && !this.state.download;
     if (!visible || !bounds) {
       this.view.setVisible(false);
       return;
@@ -200,6 +235,17 @@ export class ClientBrowser {
     if (!contents || contents.isDestroyed()) return;
     const index = contents.navigationHistory.getActiveIndex(),
       entries = contents.navigationHistory.getAllEntries();
+    if (this.state.download && action === 'back' && contents.getURL()) {
+      this.track(contents.getURL());
+      const title = redact(contents.getTitle(), [...this.secrets]).slice(0, 160);
+      this.update({ download: undefined, title: title || t('title') });
+      this.layout();
+      return;
+    }
+    if (this.state.download && action === 'reload') {
+      this.open(this.url);
+      return;
+    }
     if (action === 'back' && index > 0) contents.navigationHistory.goToIndex(index - 1);
     if (action === 'forward' && index >= 0 && index < entries.length - 1)
       contents.navigationHistory.goToIndex(index + 1);
@@ -223,6 +269,7 @@ export class ClientBrowser {
     this.secrets.clear();
     this.update({
       open: false,
+      download: undefined,
       address: '',
       title: t('title'),
       loading: false,

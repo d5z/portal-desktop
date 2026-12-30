@@ -1,3 +1,4 @@
+import type { ModelLimitTitle } from './model-limit';
 import type { LlmConfig, ConfigResult } from '../../../shared/llm';
 import type { Run, MessageScene } from '../../shared/models/chat-activity';
 import { UISnapshotStore } from '../../shared/intelligent-ui/snapshots';
@@ -28,6 +29,7 @@ export interface Attachment {
   uploadProgress?: import('../attachments/services/transfer').UploadProgress;
   sourceToken?: string;
   uploadKey?: string;
+  recoveryHash?: string;
   attachmentId?: string;
   jobId?: string;
 }
@@ -56,6 +58,7 @@ export interface Message extends MessageScene {
   timestamp: string;
   createdAt?: number;
   historySeq?: number;
+  replyFailure?: import('../history/history-cache').HistoryMessage['replyFailure'];
   // The canonical body is in HistoryCache. Keep identity and the index label.
   archived?: boolean;
   historyContentError?: boolean;
@@ -68,6 +71,7 @@ export interface Message extends MessageScene {
   consecutive: boolean;
   attachmentRef?: string;
   localDocumentNames?: string[];
+  documentSync?: import('../attachments/services/document-sync').DocumentSync;
   imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
@@ -83,6 +87,7 @@ export interface Message extends MessageScene {
   retry?: () => void | Promise<void>;
   attachmentOnly?: boolean;
   retryLabel?: string;
+  modelLimit?: ModelLimitTitle;
   notice?: 'stop' | 'network' | 'timeout' | 'rejected';
   statusRunId?: string;
   /** Message whose bubble owns this feedback. Without one, the notice stays in the timeline. */
@@ -384,6 +389,7 @@ export interface RuntimeOptions {
   onSceneActivity?(
     activity: Record<string, import('../../../shared/chat/activity').ChatSceneActivity>,
     outbox?: Record<string, import('../../../shared/chat/activity').SceneOutbox>,
+    failedTasks?: Record<string, string[]>,
   ): void;
   onHistoryEpochChanged?(): void;
   onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;

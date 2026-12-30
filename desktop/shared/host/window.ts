@@ -22,6 +22,8 @@ export type ChatEditCommand = 'cut' | 'copy' | 'paste';
 export type FloatingComposerPlacement = { growUp: boolean; growLeft: boolean; glass: boolean };
 
 export interface BrowserState {
+  download?:
+    { status: 'progressing' | 'cancelled' | 'interrupted' } | { status: 'completed'; path: string };
   open: boolean;
   address: string;
   title: string;

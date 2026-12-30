@@ -50,6 +50,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
   const root = `/v1/me/connector-imports/${encodeURIComponent(initial.import_id)}`;
   const update = useMemoizedFn(async () => {
     if (!resources || disposed.current || mutating.current || document.hidden) return;
+    if (!confirmed) setError('');
     const request = ++revision.current;
     clearTimeout(timer.current);
     try {
@@ -84,7 +85,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
     } catch (e) {
       if (request !== revision.current) return;
       setConfirmed(false);
-      setError(e instanceof Error ? e.message : t('unableToCheckSaveStatus'));
+      setError(e instanceof Error && e.message ? e.message : t('unableToCheckSaveStatus'));
     }
   });
   const resetValue = useEffectEvent(() => setValue(initial.state ? initial : undefined));
@@ -148,33 +149,47 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
       }
     }
   };
+  const original = initial.state === 'ready' ? initial : undefined;
+  const sha256 = value?.sha256 ?? (original?.path === value?.path ? original?.sha256 : undefined);
+  let status = value ? labels()[value.state] : t('workspaceSaveUnconfirmed');
+  if (!confirmed) {
+    if (resources && !error) status = t('checkingWorkspaceSaveStatus');
+    else if (value?.state === 'ready') status = t('previousWorkspaceSaveUnverified');
+  }
   return (
     <section className="run-artifacts" aria-label={t('connectorWorkspaceFile')}>
       {dialog}
       <div>
         <strong>{value?.name || t('feishuExport')}</strong>
-        <p role="status">
-          {connected && !confirmed && !error
-            ? t('checkingWorkspaceSaveStatus')
-            : value
-              ? labels()[value.state]
-              : t('workspaceSaveUnconfirmed')}
-        </p>
+        <p role="status">{status}</p>
         {value?.size_bytes !== undefined && <small>{formatBytes(value.size_bytes)}</small>}
-        {value?.sha256 && (
+        {confirmed &&
+          value?.state === 'ready' &&
+          original?.sha256 &&
+          value.sha256 &&
+          original.sha256.toLowerCase() !== value.sha256.toLowerCase() && (
+            <p role="status">{t('importVersionChanged')}</p>
+          )}
+        {sha256 && (
           <details>
             <summary>{t('fileSummary')}</summary>
-            <code>{value.sha256}</code>
+            <code>{sha256}</code>
           </details>
         )}
         {value?.error_code && <p>{value.error_code}</p>}
         {error && <p role="alert">{error}</p>}
         {connected && confirmed && value?.state === 'ready' && value.path && (
           <>
-            <button type="button" onClick={() => open?.(value.path!, 'preview')}>
+            <button
+              type="button"
+              onClick={() => open?.(value.path!, 'preview', sha256 ? { sha256 } : undefined)}
+            >
               {t('viewFile')}
             </button>
-            <button type="button" onClick={() => open?.(value.path!, 'download')}>
+            <button
+              type="button"
+              onClick={() => open?.(value.path!, 'download', sha256 ? { sha256 } : undefined)}
+            >
               {t('downloadFile')}
             </button>
             <button
@@ -197,7 +212,7 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
             {t('retrySaving')}
           </button>
         )}
-        {error && (
+        {(error || (connected && confirmed && value?.state === 'ready' && sha256)) && (
           <button type="button" disabled={busy} onClick={() => void update()}>
             {t('refreshSaveStatus')}
           </button>

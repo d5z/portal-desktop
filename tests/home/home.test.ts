@@ -299,7 +299,7 @@ describe('Home operation and account lifecycle', () => {
     expect(f.request).not.toHaveBeenCalledWith('/v1/me/eligibility');
     expect(f.client.pending).toBeUndefined();
   });
-  it.each(['/v1/me', '/v1/me/eligibility', '/v1/me/onboarding', '/v1/me/first-use', '/v1/me/heart'])(
+  it.each(['/v1/me', '/v1/me/eligibility', '/v1/me/onboarding', '/v1/me/heart'])(
     'retains only a verified session during a temporary failure of %s and recovers',
     async (path) => {
       const f = serviceFixture();

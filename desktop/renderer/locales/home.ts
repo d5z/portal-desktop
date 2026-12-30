@@ -424,16 +424,16 @@ export const messages = {
     en: 'Sign in to your Being in the desktop app.',
     zh: '请在桌面客户端登录你的 Being。',
   },
-  waitingForSignIn: { en: 'Waiting for sign-in', zh: '等待登录' },
+  waitingForSignIn: { en: 'Waiting for Being Home sign-in', zh: '等待登录 Being Home' },
   authorizeInYourDefaultBrowserThen: {
-    en: 'Authorize in your default browser, then return here.',
-    zh: '在系统浏览器中完成授权，然后回到这里。',
+    en: 'Use your default browser to sign in, then return to Library → Workspace to download files.',
+    zh: '在系统浏览器中完成授权后，返回资料库 → 工作区下载文件。',
   },
   cancelSignIn: { en: 'Cancel sign-in', zh: '取消登录' },
-  connectCloudComputer: { en: 'Connect cloud computer', zh: '连接云电脑' },
-  signInToUseYourCloud: {
-    en: 'Sign in to use your cloud browser.',
-    zh: '登录后即可使用你的云端浏览器。',
+  signInToBeingHome: { en: 'Sign in to Being Home', zh: '登录 Being Home' },
+  workspaceDownloadHint: {
+    en: 'Return to Library → Workspace after signing in. You can download files without starting the cloud computer.',
+    zh: '登录后，返回资料库 → 工作区下载文件，无需启动云电脑。',
   },
   signIn: { en: 'Sign in', zh: '登录' },
   prepareYourCloudComputer: { en: 'Prepare your cloud computer', zh: '准备你的云电脑' },
@@ -522,8 +522,8 @@ export const messages = {
     zh: '恢复电脑会重建运行环境并中断当前任务，工作区文件会保留。',
   },
   signOutConfirm: {
-    en: 'Sign out on this device. The cloud computer will keep running.',
-    zh: '退出此设备上的登录，云端电脑继续运行。',
+    en: 'Signing out on this device won’t wake or stop the cloud computer.',
+    zh: '仅退出本设备上的登录，不会唤醒或停止云电脑。',
   },
   link: { en: 'Link', zh: '关联' },
   stop: { en: 'Stop', zh: '停止' },
@@ -622,6 +622,7 @@ export const messages = {
   },
   reconnecting: { en: 'Reconnecting…', zh: '正在重新连接…' },
   preparingDisplay: { en: 'Preparing display…', zh: '正在准备画面…' },
+  controlPending: { en: 'Checking control…', zh: '控制权归属待确认' },
   returnUnconfirmedTryAgainOrWait: {
     en: 'Couldn’t confirm whether control was returned to Being. Try again or wait for the lease to expire.',
     zh: '尚未确认控制权是否已交还 Being。请重试或等待租约到期。',
@@ -629,6 +630,10 @@ export const messages = {
   pasteLimit: {
     en: 'Paste in chunks of up to 4,000 characters.',
     zh: '一次最多输入 4000 个字符，请分段粘贴。',
+  },
+  previewChanged: {
+    en: 'The file changed. Nothing was saved. Review the refreshed preview before downloading again.',
+    zh: '文件已变更，未保存。请核对刷新后的预览，再次点击下载。',
   },
   fileSaved: { en: 'File saved', zh: '文件已保存' },
   waitingForAccountAuthorization: { en: 'Waiting for account authorization', zh: '等待账号授权' },
@@ -639,6 +644,15 @@ export const messages = {
   connectionOrToolSetupFailed: { en: 'Connection or tool setup failed', zh: '连接或工具准备失败' },
   resultPending: { en: 'Result pending', zh: '结果待确认' },
   connectionExpired: { en: 'Connection expired', zh: '连接已过期' },
+  appConnectionCancelled: { en: 'Connection to {name} canceled.', zh: '已取消连接「{name}」。' },
+  appConnectionFailed: {
+    en: 'Could not connect to {name}. Check your account permissions, then select Connect to try again.',
+    zh: '「{name}」连接失败。请检查账号权限，再点击「连接」重试。',
+  },
+  connectionRetryHint: {
+    en: 'Check your account permissions, then try connecting again.',
+    zh: '请检查账号权限，然后重新连接。',
+  },
   connectionCanceled: { en: 'Connection canceled', zh: '连接已取消' },
   someToolsHaveErrors: { en: 'Some tools have errors', zh: '部分工具运行异常' },
   waitingForTheDeviceToConnect: { en: 'Waiting for the device to connect', zh: '等待运行设备连接' },

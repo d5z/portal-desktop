@@ -1,3 +1,6 @@
+// Keep local display metadata out of queued attachments and upload payloads.
+export const pendingFolders = new WeakMap<Blob, string>();
+
 /** File is structured-cloned to the trusted shell; no renderer-supplied path is accepted. */
 export function registerAttachmentSource(file: File): Promise<string | undefined> {
   if (!window.parent || window.parent === window) return Promise.resolve(undefined);
@@ -19,8 +22,13 @@ export function registerAttachmentSource(file: File): Promise<string | undefined
         event.data?.type === 'beings:attachment-source-result' &&
         event.data.id === id &&
         event.data.revision === revision
-      )
-        finish(typeof event.data.token === 'string' ? event.data.token : undefined);
+      ) {
+        const { folder, token } = event.data;
+        if (typeof folder === 'string' && folder && !/[\\/]/.test(folder)) {
+          pendingFolders.set(file, folder);
+        }
+        finish(typeof token === 'string' ? token : undefined);
+      }
     };
     const timer = setTimeout(() => finish(), 15000);
     window.addEventListener('message', receive);

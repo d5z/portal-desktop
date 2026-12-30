@@ -90,6 +90,7 @@ export interface HomeState {
   syncFailure?: SyncFailure;
   beingConnection?: HomeBeingConnectionState;
   localPortalUnavailable?: boolean;
+  subagentModelsUnavailable?: boolean;
   homeBound?: boolean;
   revision?: number;
   desktopAccess?: HomeDesktopAccess;
@@ -492,5 +493,11 @@ export interface HomeFilePreview {
 export interface HomeFilesAPI {
   list(path: string): Promise<HomeFileList>;
   preview(path: string, includeOwner?: boolean): Promise<HomeFilePreview>;
-  download(path: string, reveal?: boolean): Promise<boolean>;
+  /** false means cancelled, null means the preview changed before save. */
+  download(
+    path: string,
+    reveal?: boolean,
+    sha256?: string,
+    previewSha256?: string,
+  ): Promise<boolean | null>;
 }

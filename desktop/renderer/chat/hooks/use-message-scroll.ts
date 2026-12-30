@@ -227,6 +227,9 @@ export function useMessageScroll(
     const node = elements.current.get(id);
     if (node) {
       show(node);
+      // Match commitRange's deferred jump. Capture the new reading position
+      // before the next virtual row measurement can move the target.
+      layout();
       return true;
     }
     const index = items.findIndex((item) => item.id === id);

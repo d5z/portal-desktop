@@ -8,7 +8,7 @@ import { ChatOverlayRoot } from './chat-host';
 import { t } from '../locales/common';
 import { ErrorIndicator } from './error-indicator';
 import { createContext, useContext, type ReactNode } from 'react';
-import type { BeingFiles } from '../../../shared/files/being';
+import type { BeingFile, BeingFiles } from '../../../shared/files/being';
 import type { DeliveryVersion } from '../services/delivery-preview';
 import { Icon } from '../icons/icon';
 import { IconButton } from './icon-button';
@@ -44,6 +44,34 @@ export function HomeFileLink({ path, children }: { path?: string; children: Reac
       {children}
     </button>
   );
+}
+
+// Rank by path within each name so reordering a receipt never renumbers its sources.
+function deliverySources(files: BeingFile[]) {
+  const groups = new Map<string, Set<string>>();
+  for (const { name, path } of files) {
+    const paths = groups.get(name) ?? new Set<string>();
+    paths.add(path);
+    groups.set(name, paths);
+  }
+  const sources = new Map<string, Map<string, string>>();
+  for (const [name, paths] of groups) {
+    if (paths.size < 2) continue;
+    const labels = new Map<string, string>();
+    [...paths].sort().forEach((path, index) => {
+      const folder = path.split('/').at(-2);
+      // Never expand to ancestors, URLs or hidden directories to resolve collisions.
+      const hint =
+        folder === undefined
+          ? t('deliveryRoot')
+          : /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,23}$/u.test(folder)
+            ? folder
+            : '';
+      labels.set(path, hint ? `#${index + 1} · ${hint}` : `#${index + 1}`);
+    });
+    sources.set(name, labels);
+  }
+  return (file: BeingFile) => sources.get(file.name)?.get(file.path);
 }
 
 export function BeingFilesMessage({
@@ -83,6 +111,7 @@ export function BeingFilesMessage({
       </div>
     );
   const files = receipt.files!;
+  const sourceFor = deliverySources(files);
   if (inline && previews && open) {
     const photos: typeof files = [];
     const documents: typeof files = [];
@@ -113,6 +142,7 @@ export function BeingFilesMessage({
             <DeliveryCard
               key={JSON.stringify([file.path, file.sha256, index])}
               file={file}
+              origin={sourceFor(file)}
               open={open}
               compact={documents.length > 2}
               showDirectory={
@@ -125,15 +155,22 @@ export function BeingFilesMessage({
     );
   }
   const cards = files.map((file, index) => {
+    const origin = sourceFor(file);
+    const name = origin ? `${file.name} · ${origin}` : file.name;
     return (
       <FileCard
         key={JSON.stringify([file.path, file.sha256, index])}
         path={file.path}
         name={file.name}
+        metadataPrefix={origin}
+        openLabel={t('previewFileName', { name })}
         size={file.size}
         sha256={file.sha256}
         disabled={!open}
-        title={[file.path, file.caption, open ? t('clickToPreview') : t('openInTheDesktopClient')]
+        title={[
+          !origin && file.caption && !/[\\/]/.test(file.caption) ? file.caption : name,
+          open ? t('clickToPreview') : t('openInTheDesktopClient'),
+        ]
           .filter(Boolean)
           .join('\n')}
         onOpen={() =>
@@ -144,7 +181,7 @@ export function BeingFilesMessage({
           (desktop ? (
             <ChatActionMenu
               className={cardStyles.download}
-              label={t('fileActionsForName', { name: file.name })}
+              label={t('fileActionsForName', { name })}
             >
               <button type="button" role="menuitem" onClick={() => open(file.path, 'download')}>
                 <Icon name="chat-download" />
@@ -154,7 +191,7 @@ export function BeingFilesMessage({
           ) : (
             <IconButton
               className={cardStyles.download}
-              label={t('downloadFileName', { name: file.name })}
+              label={t('downloadFileName', { name })}
               title={t('downloadFile')}
               onClick={() => open(file.path, 'download')}
             >

@@ -8,6 +8,8 @@ import {
   type RoutedEvent,
   isProgressEvent,
 } from './recovery';
+import { streamLimitTitle } from '../models/model-limit';
+import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { createStreamScheduler } from './scheduler';
 import { createChatTransport, createConnectionMonitor } from './transport';
@@ -184,6 +186,8 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     finalizeReplayStream,
   });
   const wait = createReplyWait(context, {
+    historyCache: () => (options.historyOwner() ?? history).historySearchCache(),
+    recovery: composer.recovery,
     refreshReplyStatus() {
       const owner = options.historyOwner();
       void (owner?.refreshBeingStatus ?? refreshBeingStatus)('reply');
@@ -691,10 +695,14 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     stopCatchUpWatcher();
     removeThinkingIndicator();
     finalizePartialBubble();
-    const error = replyFailureMessage(data.message, 'stream');
+    const limit = streamLimitTitle(data.message ?? '', data.code);
+    const error = limit
+      ? replyFailure(data.message, 'stream', '', 'HTTP 429')
+      : replyFailureMessage(data.message, 'stream');
     const target = currentReplyBubble() ?? state.items.find((item) => item.id === requestId);
     const notice = addMessageNotice('⚠ ' + error, target?.kind === 'message' ? target : undefined);
     if (notice && turn.run && !turn.run.end) notice.statusRunId = turn.run.id;
+    if (notice && limit) notice.modelLimit = limit;
     turn.streaming = false;
     setStatus({ error: modelErrorTitle(error) || error });
     hideActivity();
@@ -964,6 +972,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     void refreshBeingStatus();
     await reconcileHistory({ full: true });
     if (lifetime.aborted) return;
+    composer.recovery.reconcile();
     // Avoid a second full history reconciliation on the first health probe.
     setConnState('online');
     setStatus('connected');
@@ -984,7 +993,20 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
   return {
     start,
     captureSendSnapshot: () => ({ draft: state.draft, files: composer.snapshot() }),
-    prepareSend,
+    async prepareSend(...args: Parameters<typeof prepareSend>) {
+      const [files, snapshot] = args;
+      if (!files && snapshot && composer.recovery.isRetry(snapshot.draft)) {
+        await history.refreshHistory();
+        if (lifetime.aborted) return false;
+        composer.recovery.reconcile();
+        if (!composer.recovery.isRetry(snapshot.draft)) return false;
+        if (state.historyLoadFailed) {
+          addMessage('system', t('deliveryUnconfirmedCheckHistory'));
+          return false;
+        }
+      }
+      return prepareSend(...args);
+    },
     isBusy: () =>
       (turn.streaming && !turn.replayTransportOnly && !turn.autonomous) ||
       !!turn.pendingReply ||

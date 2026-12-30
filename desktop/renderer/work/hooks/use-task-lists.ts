@@ -1,6 +1,6 @@
 import { t } from '../../locales/work';
 import type { WorkProject } from '../../../shared/work/types';
-import { matchTaskView, runningTaskRows, taskProjectId } from '../models/task-view';
+import { matchTaskView, queuedTaskRows, runningTaskRows, taskProjectId } from '../models/task-view';
 import { useMemo } from 'react';
 import type { WorkItem } from '../../../shared/work/domain';
 import { workTaskList } from '../../../shared/work/view';
@@ -60,10 +60,15 @@ export function useTaskLists(work: WorkModel) {
     for (const thread of allThreads) runs.set(thread.id, thread.tasks.at(-1)!);
     return runs;
   }, [work.snapshot?.tasks, allThreads]);
-  const runningTasks = useMemo(
-    () => runningTaskRows(workTaskList(work.snapshot, allThreads, 'running'), rowRuns),
-    [work.snapshot, allThreads, rowRuns],
-  );
+  const { runningTasks, queuedTasks } = useMemo(() => {
+    // A local submission placeholder is not an executor queue receipt.
+    const confirmed = allThreads.filter((thread) => thread.tasks.at(-1) !== work.runs.pendingTask);
+    const items = workTaskList(work.snapshot, confirmed, 'running');
+    return {
+      runningTasks: runningTaskRows(items, rowRuns),
+      queuedTasks: queuedTaskRows(items, rowRuns),
+    };
+  }, [work.snapshot, allThreads, rowRuns, work.runs.pendingTask]);
   const scopedSessionItem = work.snapshot?.items?.find((item) => item.id === work.sessionItemScope);
   const threads = useMemo(
     () =>
@@ -94,6 +99,7 @@ export function useTaskLists(work: WorkModel) {
     scopedTasks,
     matchingTasks,
     runningTasks,
+    queuedTasks,
     rowRuns,
     threads,
     projectGroups,

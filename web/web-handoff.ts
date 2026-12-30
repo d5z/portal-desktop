@@ -11,10 +11,22 @@ export async function handoff(
   const target = new URL('desktop/web/start', portal.api);
   const options = { promptOnReauth: false };
   const grant = await portalRequest(
-    portal, '/v1/me/computer/desktop-handoff', signal, user, {}, 'POST', options,
+    portal,
+    '/v1/me/computer/desktop-handoff',
+    signal,
+    user,
+    {},
+    'POST',
+    options,
   );
   const latest = await portalRequest(
-    portal, '/v1/me/computer', signal, user, undefined, 'GET', options,
+    portal,
+    '/v1/me/computer',
+    signal,
+    user,
+    undefined,
+    'GET',
+    options,
   );
   signal.throwIfAborted();
   if (

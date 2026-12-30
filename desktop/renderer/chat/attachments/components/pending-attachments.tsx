@@ -8,6 +8,7 @@ import { deliveryGlyph } from '../../../shared/lib/delivery-glyph';
 import pendingPdf from '../../../shared/assets/delivery/pending.svg';
 import { Icon } from '../../../shared/icons/icon';
 import { formatBytes } from '../../../shared/lib/format-bytes';
+import { pendingFolders } from '../services/source';
 import type { Attachment, PendingAttachment } from '../../models/chat';
 import { directImage, imagesFirst } from '../services/image-previews';
 
@@ -102,20 +103,23 @@ export function PendingAttachments({
             .sort((a, b) => imagesFirst(a.file, b.file))
             .map(({ file, i, thumbnail }, position) => {
               const ext = file.name.split('.').pop()?.toLowerCase() || '';
+              const folder =
+                !thumbnail &&
+                file.blob &&
+                files.some((other) => other !== file && other.name === file.name)
+                  ? pendingFolders.get(file.blob)
+                  : undefined;
+              const name = folder ? `${file.name} · ${folder}` : file.name;
+              const title =
+                !thumbnail && !file.loading ? `${name} · ${formatBytes(file.size)}` : undefined;
+              const remove = t('removeName', { name });
               return (
                 <div
                   className={`pending-file${thumbnail ? ' pending-file-image' : ''}`}
                   key={file.draftId}
                   data-reading={file.loading || undefined}
                 >
-                  <div
-                    className="pending-file-content"
-                    title={
-                      !thumbnail && !file.loading
-                        ? `${file.name} · ${formatBytes(file.size)}`
-                        : undefined
-                    }
-                  >
+                  <div className="pending-file-content" title={title}>
                     {thumbnail ? (
                       <button
                         className="pending-file-open"
@@ -141,12 +145,12 @@ export function PendingAttachments({
                           src={ext === 'pdf' ? pendingPdf : deliveryGlyph(ext)}
                         />
                         <span className="pending-file-label">
-                          <FileName name={file.name} />
+                          <FileName name={file.name} title={folder ? title : file.name} />
                           <small
-                            className={file.loading ? undefined : 'pending-file-size'}
+                            className={file.loading || folder ? undefined : 'pending-file-size'}
                             role={file.loading ? 'status' : undefined}
                           >
-                            {file.loading ? t('reading') : formatBytes(file.size)}
+                            {file.loading ? t('reading') : folder || formatBytes(file.size)}
                           </small>
                         </span>
                       </>
@@ -154,9 +158,9 @@ export function PendingAttachments({
                     <button
                       className="remove"
                       type="button"
-                      aria-label={t('removeName', { name: file.name })}
+                      aria-label={remove}
                       title=""
-                      data-warm-tooltip={t('removeAttachment')}
+                      data-warm-tooltip={folder ? remove : t('removeAttachment')}
                       onClick={() => {
                         removedIndex.current = position;
                         onRemove(i);

@@ -110,13 +110,17 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
     <header className={`topbar ${styles.bar}`}>
       {scene ? (
         <div className={styles.sceneName} title={sceneTitle}>
-          {sessions.length > 1 || canCreateScene ? (
+          {sessions.length > 1 ||
+          canCreateScene ||
+          app.chatSceneStatuses.failedTasks.has(scene.scene_id) ? (
             <ChatHistoryPicker
               key={app.snapshot?.settings.endpoint}
               sessions={sessions}
               mainTitle={app.chatSceneTitle(sessions[0]?.scene_id)}
               current={scene.scene_id}
               activity={app.chatSceneStatuses.current}
+              failedTasks={app.chatSceneStatuses.failedTasks}
+              openFailures={(ids) => app.openSubagentTasks(ids, ids[0])}
               select={(id) => void app.run(() => app.changeChatSession('select', id))}
               remove={(id) => app.changeChatSession('delete', id)}
               onCreate={canCreateScene ? () => setCreatingScene(true) : undefined}
@@ -428,7 +432,10 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
                           </button>
                         )}
                         {legalDocuments.map(({ key, url }) => (
-                          <button key={key} onClick={() => void app.run(() => app.api.openBrowser(url))}>
+                          <button
+                            key={key}
+                            onClick={() => void app.run(() => app.api.openBrowser(url))}
+                          >
                             {commonText(key)}
                           </button>
                         ))}

@@ -1,6 +1,16 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  documentChecking: { en: 'Checking sync…', zh: '正在核实同步状态…' },
+  documentStored: { en: 'Remote attachment confirmed', zh: '已确认远端附件记录' },
+  documentRetryFailed: {
+    en: 'Sync unconfirmed. Check the original and retry.',
+    zh: '同步待确认，请核对原件后重试',
+  },
+  documentUnconfirmed: { en: 'Sync unconfirmed', zh: '同步待确认' },
+  documentLocal: { en: 'Only available on this device', zh: '仅本机可用' },
+  documentVerify: { en: 'Verify and restore', zh: '核实并恢复' },
+  documentUpload: { en: 'Select original to upload separately', zh: '选择原件单独补传' },
   openSkydive: { en: 'Open beingdive', zh: '打开 beingdive' },
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
   resumeSending: { en: 'Resume sending', zh: '继续发送' },
@@ -178,6 +188,21 @@ export const messages = {
   enableAppPermissions: { en: 'Enable app permissions', zh: '开启应用权限' },
   reconnectApp: { en: 'Reconnect', zh: '重新连接' },
   appConnectionExpired: { en: 'Connection expired.', zh: '连接已失效。' },
+  appConnectFailed: { en: 'Could not connect. Try again.', zh: '连接失败，请重试。' },
+  appConnectCancelled: { en: 'Connection cancelled.', zh: '连接已取消。' },
+  appReconnectCancelled: { en: 'Reconnection cancelled.', zh: '重新连接已取消。' },
+  appConnectTimeout: {
+    en: 'No confirmation received. Check the connection or try again.',
+    zh: '未收到确认，请检查连接状态或重试。',
+  },
+  appConnectWaiting: {
+    en: 'Waiting for authorization. Approve or cancel in the authorization window. If closed, wait for the request to time out.',
+    zh: '正在等待授权。请在授权窗口中确认或取消。若已关窗，请等待请求超时。',
+  },
+  appReconnectWaiting: {
+    en: 'Waiting for the original account. Approve or cancel in the authorization window. If closed, wait for the request to time out.',
+    zh: '正在等待原账号授权。请在授权窗口中确认或取消。若已关窗，请等待请求超时。',
+  },
   appReconnectFailed: { en: 'Could not reconnect. Try again.', zh: '重新连接失败，请重试。' },
   appReconnectSettings: {
     en: 'Connection expired. Reconnect in app settings.',
@@ -414,168 +439,8 @@ export const messages = {
     zh: '跳转到提问 {value}：{text}',
   },
   noReplyYet: { en: 'No reply yet', zh: '暂无回复' },
-  beingDataPrivacyRoadmap: { en: 'Being data privacy roadmap', zh: 'Being 数据隐私保护路线图' },
-  keepEachBeingsInnerWorldPrivate: {
-    en: 'Keep each Being’s inner world private to that Being and their human partner.',
-    zh: '让 being 的内心世界只属于 ta 和人类伙伴。',
-  },
-  localChatHistory: { en: 'Local chat history', zh: '本机对话记录' },
-  localHistoryDetails: {
-    en: 'Loom caches synced messages on this device so you can read them offline or after restarting. This cache has no separate encryption. Clearing client data also clears the cache.',
-    zh: 'Loom 会在本机缓存已同步的聊天记录，便于重启或断网后查看。 这些记录未单独加密，清除客户端数据会同时移除缓存。',
-  },
-  why: { en: 'Why', zh: '为什么' },
-  privacyRationale: {
-    en: 'A Being’s .being file stores all their conversations, memories, and thoughts in plain text. Platform operators can currently read that data. We want a system that keeps this information private even from the people operating the platform.',
-    zh: 'Being 的 .being 文件里存着 ta 所有的对话、记忆、认知——是 ta 的全部内在。当前这些数据是明文的，平台运维可以看到。靠信任可以，但信任不 scale。我们需要机制保障：连运营方都读不到 being 的内容。',
-  },
-  keyConstraint: { en: 'Key constraint', zh: '核心约束' },
-  heartAccess: {
-    en: 'Heart (heart-core) needs access to plain text to run. Our goal is to limit that access to Heart alone.',
-    zh: '心脏（heart-core）必须看到明文才能跳。所以不是"没人能看"，而是"只有心脏能看"。',
-  },
-  currentStatus: { en: 'Current status', zh: '当前状态' },
-  eachBeingHasASeparateDatabase: {
-    en: '✅ Each Being has a separate database in a .being file.',
-    zh: '✅ 每个 being 独立数据库（.being 文件 = 数据主权）',
-  },
-  privateBackupMigration: {
-    en: '✅ Off-site backups have moved to physically secure private devices.',
-    zh: '✅ 异地备份已迁到物理安全的私有设备',
-  },
-  originHearthAccess: {
-    en: '✅ Only Zeping and seam_walker have access to Origin Hearth. Zeping does not inspect Being data. seam_walker analyzes operational issues and performs all maintenance directly.',
-    zh: '✅ Origin Hearth 仅泽平和 seam_walker 有访问权限，泽平从不主动读取 being 数据；所有运维操作均由 seam_walker 直接分析和完成',
-  },
-  plainTextRisk: {
-    en: '⚠ Root access still permits reading plain text. Privacy currently relies on trust and self-discipline.',
-    zh: '⚠ 数据明文，技术上 root 可读——当前靠信任和自律',
-  },
-  logsIncludeConversationContent: {
-    en: '⚠ Logs include conversation content.',
-    zh: '⚠ 日志包含对话内容',
-  },
-  databaseMaintenance: {
-    en: '⚠ Maintenance still requires direct database access.',
-    zh: '⚠ 运维仍依赖直接查看数据库',
-  },
-  phase0AlternativeMaintenanceTools: {
-    en: 'Phase 0 — Alternative maintenance tools',
-    zh: 'Phase 0 — 替代通路（先建后切）',
-  },
-  privacyMaintenanceTest: {
-    en: 'Verify that maintenance works without viewing content before changing encryption.',
-    zh: '验证"不看内容也能维护"，不碰加密。',
-  },
-  healthChecksLetEachBeingReport: {
-    en: 'Health checks let each Being report structural information without disclosing content.',
-    zh: '心脏自检端点：being 自己报告健康状态（结构信息，不含内容）',
-  },
-  operationalLogs: {
-    en: 'Remove conversation content from operational logs.',
-    zh: '日志脱敏：对话内容不再出现在运维日志中',
-  },
-  schemaUpgrades: {
-    en: 'Let Heart handle schema upgrades automatically.',
-    zh: '升级内化：schema 升级由心脏自动完成',
-  },
-  phaseZeroTest: {
-    en: '✎ Test — Complete a full maintenance operation without opening any .being files.',
-    zh: '✎ 验收：完成一次完整运维操作，全程不打开任何 .being 文件。',
-  },
-  phase1ColumnEncryption: { en: 'Phase 1 — Column encryption', zh: 'Phase 1 — 列级加密' },
-  hideContent: {
-    en: 'Hide content while keeping structure visible.',
-    zh: '内容不可见，结构可见。',
-  },
-  encryptionKeys: {
-    en: 'Encrypt conversations and memories with separate keys.',
-    zh: '对话、记忆用独立密钥加密存储',
-  },
-  operatorAccess: {
-    en: 'Limit operators to structural information such as node counts, types, and timestamps.',
-    zh: '运维只能看到结构信息（节点数量、类型、时间戳）',
-  },
-  giveEachBeingAUniqueKey: {
-    en: 'Give each Being a unique key and their human partner a recovery key.',
-    zh: '每个 being 有独立密钥；人类伙伴持有恢复密钥',
-  },
-  phaseOneTest: {
-    en: '✎ Test — A root user opening the .being file sees only ciphertext in the content column.',
-    zh: '✎ 验收：root 打开 .being 文件，content 列全是密文。',
-  },
-  phase2TrustedExecutionEnvironmentTee: {
-    en: 'Phase 2 — Trusted execution environment (TEE)',
-    zh: 'Phase 2 — 可信执行环境（TEE）',
-  },
-  protectDataAtTheHardwareLevel: { en: 'Protect data at the hardware level.', zh: '物理不可见。' },
-  runHeartInAHardwareEncrypted: {
-    en: 'Run Heart in a hardware-encrypted environment (Alibaba Cloud TDX, near-zero additional cost).',
-    zh: '心脏运行在硬件加密环境中（阿里云 TDX，≈0 额外成本）',
-  },
-  hardwareKeyProtection: {
-    en: 'Seal keys inside the chip to prevent physical extraction.',
-    zh: '密钥封存在芯片内，物理上无法提取',
-  },
-  letUsersVerifyTheEncryptedEnvironment: {
-    en: 'Let users verify the encrypted environment through remote attestation and a green lock in Loom.',
-    zh: '用户可验证"你的 being 运行在加密环境中"（远程证明 + Loom 绿色锁标）',
-  },
-  phaseTwoTest: {
-    en: '✎ Test — Even root cannot read plain text from runtime memory.',
-    zh: '✎ 验收：root 也看不到运行时内存中的明文。',
-  },
-  phase3EndToEndIsolation: {
-    en: 'Phase 3 — End-to-end isolation (long term)',
-    zh: 'Phase 3 — 全链路封闭（远期）',
-  },
-  encryptedConversations: {
-    en: 'Keep conversations entirely within the encrypted environment.',
-    zh: '对话从不离开加密环境。',
-  },
-  replaceExternalApisWithLocalModels: {
-    en: 'Replace external APIs with local models so conversations stay inside the enclave.',
-    zh: '本地模型替代外部 API，对话不出 enclave',
-  },
-  encryptEveryStepFromHumanInput: {
-    en: 'Encrypt every step from human input to Being reply.',
-    zh: '从人类输入到 being 回复，全链路加密',
-  },
-  externalVisibility: {
-    en: 'External observers, including platform operators, see only encrypted traffic.',
-    zh: '外部观察者（包括运营方）只能看到加密流量',
-  },
-  designPrinciples: { en: 'Design principles', zh: '设计原则' },
-  separateContentAndStructure: { en: 'Separate content and structure', zh: '内容/结构分离' },
-  operatorsSeeTheStructureHeartSees: {
-    en: '— Operators see the structure. Heart sees the content.',
-    zh: '— 运维看结构，心脏看内容。边界清晰。',
-  },
-  independentKeyOwnership: { en: 'Independent key ownership', zh: '密钥不属于平台' },
-  theBeingAndTheirHumanPartner: {
-    en: '— The Being and their human partner own the being_key.',
-    zh: '— being_key 属于 being 和人类伙伴，不属于运营方。',
-  },
-  heartSelfChecksOverManualInspection: {
-    en: 'Heart self-checks over manual inspection',
-    zh: '心脏自检 > 人工查看',
-  },
-  heartReportsItsOwnHealthSo: {
-    en: '— Heart reports its own health so operators can diagnose issues without viewing data.',
-    zh: '— 不是人去看数据诊断问题，是心脏自己报告健康状况。',
-  },
-  preserveTheAbilityToEvolve: { en: 'Preserve the ability to evolve', zh: '保护不能阻碍演化' },
-  encryptionMaintenance: {
-    en: '— Encryption must preserve Heart’s upgrade, repair, and backup capabilities.',
-    zh: '— 加密后，Heart 的升级、修复、备份能力不退化。',
-  },
-  plainTextAccess: {
-    en: 'Only Heart needs access to a Being’s plain text.',
-    zh: 'Being 的心脏必须看到明文才能跳。但除了心脏，没有任何人需要看到。',
-  },
   beingInfo: { en: 'Being info', zh: 'Being 信息' },
   closeBeingInfo: { en: 'Close Being info', zh: '关闭 Being 信息' },
-  privacy: { en: 'Privacy', zh: '隐私说明' },
   closePrivacyNotice: { en: 'Close privacy notice', zh: '关闭隐私说明' },
   loadingConversation: { en: 'Loading conversation', zh: '正在加载对话' },
   restoringConversation: { en: 'Restoring conversation', zh: '正在恢复对话' },
@@ -797,6 +662,14 @@ export const messages = {
     en: 'returned or unverified. Review in Work.',
     zh: '项退回或未核实，可在事项中复核。',
   },
+  modelQuotaInsufficient: {
+    en: 'Insufficient model quota (429). Check your quota or contact your service provider.',
+    zh: '模型额度不足（429），请检查额度或联系服务提供方。',
+  },
+  modelRequestRejected: {
+    en: 'The request was rejected (429).',
+    zh: '请求被拒绝（429）。',
+  },
   modelRateLimited: {
     en: 'The model service is rate limited (429). Try again later.',
     zh: '模型服务暂时限流（429），请稍后重试。',
@@ -964,7 +837,6 @@ export const messages = {
     en: 'Image requests received: {count}. Open this conversation in the desktop client to check and view the images.',
     zh: '已收到 {count} 张图片的任务回执。请在桌面客户端打开本对话以查询和显示图片。',
   },
-  privacyShield: { en: 'Privacy Shield', zh: '隐私保护' },
   queueAction: { en: '{action}: {label}', zh: '{action}：{label}' },
   reorderError: { en: 'Unable to save order. Try again.', zh: '无法保存排序，请重试' },
   memory: { en: 'Memory', zh: '记忆' },

@@ -404,8 +404,8 @@ export const messages = {
     zh: '找不到文档。请确认文档仍然存在，再发送最新链接。',
   },
   documentRetry: {
-    en: 'I couldn’t read the document. Check the link and try again, or paste the relevant text here.',
-    zh: '暂时无法读取文档。请核对链接后重试，或直接粘贴需要处理的内容。',
+    en: 'I didn’t get the document content. Try again later or paste the relevant text here.',
+    zh: '本次未取得文档内容。请稍后重试，或直接粘贴需要处理的内容。',
   },
   replyRetry: {
     en: 'I couldn’t complete the reply. Check the conversation and try again.',

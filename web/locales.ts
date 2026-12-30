@@ -77,6 +77,11 @@ export const messages = {
     en: 'Cloud apps are temporarily unavailable.',
     zh: '云端应用暂时无法加载',
   },
+  progressUnavailable: {
+    zh: '暂时查不到开通进度，稍后会自动重试。',
+    en: 'We can’t check your setup progress right now. We’ll retry shortly.',
+  },
+  retryProgress: { zh: '重新查询进度', en: 'Check progress again' },
   sessionUnavailable: {
     en: 'Session unavailable. Please retry.',
     zh: '暂时无法确认登录状态，请稍后重试。',
@@ -87,6 +92,10 @@ export const messages = {
   loginDenied: {
     en: 'Sign-in denied. Contact your administrator.',
     zh: '登录请求被拒绝，请联系管理员。',
+  },
+  loginStorageUnavailable: {
+    en: 'Session storage is unavailable. Allow site data in your browser, then click “Connect my Being” to retry.',
+    zh: '浏览器会话存储不可用。请在浏览器中允许此网站存储数据，然后点击“连接我的 Being”重试。',
   },
   loginOpenFailed: {
     en: 'Could not open sign-in. Use the button above to retry.',

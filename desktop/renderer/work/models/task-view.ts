@@ -5,6 +5,8 @@ import type { SceneTask } from '../../../shared/subagent/tasks';
 import type { WorkProject } from '../../../shared/work/types';
 import {
   workBlockingQuestion,
+  workQueuedLaunch,
+  workQueueNotice,
   workDependencyIds,
   workPriorities,
   workStages,
@@ -365,7 +367,7 @@ export function taskStageMatches(stage: WorkStage, filters: TaskFilters) {
 export function runningTaskRows(items: readonly WorkItem[], runs: ReadonlyMap<string, SceneTask>) {
   const rows: { item: WorkItem; run: SceneTask }[] = [];
   for (const item of items) {
-    if (item.stage !== 'in_progress') continue;
+    if (item.stage !== 'in_progress' || workQueuedLaunch(item)) continue;
     const run = runs.get(item.activeRun?.taskId || item.runIds.at(-1) || '');
     if (run?.status !== 'running') continue;
     const check = item.activeRun?.check?.kind;
@@ -376,6 +378,20 @@ export function runningTaskRows(items: readonly WorkItem[], runs: ReadonlyMap<st
     rows.push({ item, run });
   }
   return rows.sort((a, b) => b.run.createdAt - a.run.createdAt);
+}
+
+export function queuedTaskRows(items: readonly WorkItem[], runs: ReadonlyMap<string, SceneTask>) {
+  const rows: { item: WorkItem; reason: string }[] = [];
+  for (const item of items) {
+    if (item.stage === 'done' || item.stage === 'cancelled') continue;
+    const run = runs.get(item.activeRun?.taskId || item.runIds.at(-1) || '');
+    if (workQueuedLaunch(item)) {
+      rows.push({ item, reason: workQueueNotice() });
+    } else if (run?.status === 'queued') {
+      rows.push({ item, reason: t('executorQueueNotice') });
+    }
+  }
+  return rows;
 }
 
 export function matchTaskView(

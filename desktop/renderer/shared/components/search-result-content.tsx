@@ -15,7 +15,11 @@ function MatchText({ text, query }: { text: string; query: string }) {
 }
 
 export function SearchResultContent({
-  title, author, text, query, at,
+  title,
+  author,
+  text,
+  query,
+  at,
 }: {
   title: string;
   author?: string;

@@ -431,7 +431,10 @@ export function MobileNavigation({
               {t('aboutBeing')}
             </button>
             {legalDocuments.map(({ key, url, icon }) => (
-              <button key={key} onClick={() => run(() => window.open(url, '_blank', 'noopener,noreferrer'))}>
+              <button
+                key={key}
+                onClick={() => run(() => window.open(url, '_blank', 'noopener,noreferrer'))}
+              >
                 <Glyph name={icon} />
                 {commonText(key)}
               </button>

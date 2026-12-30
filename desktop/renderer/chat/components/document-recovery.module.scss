@@ -1,0 +1,28 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--chat-edge);
+  border-radius: 12px;
+  color: var(--chat-text, var(--text-primary, CanvasText));
+  text-align: start;
+
+  strong {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  button {
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--font-xs);
+    cursor: pointer;
+    border: 0;
+    padding: 4px 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

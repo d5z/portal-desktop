@@ -23,8 +23,10 @@ export function registerHomeIpc(
   handle('beings:home-files-preview', (path: unknown, includeOwner?: boolean) =>
     files.preview(path, includeOwner === true),
   );
-  handle('beings:home-files-download', (path: unknown, reveal?: boolean) =>
-    files.download(path, reveal === true),
+  handle(
+    'beings:home-files-download',
+    (path: unknown, reveal?: boolean, sha256?: string, previewSha256?: string) =>
+      files.download(path, reveal === true, sha256, previewSha256),
   );
   handle('beings:home-state', () => {
     home.contextChanged();

@@ -239,3 +239,22 @@
     font-size: var(--font-xs);
   }
 }
+
+.work .queueEntry {
+  display: grid;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  &:hover:not(:disabled) {
+    background: var(--hover);
+  }
+
+  > span {
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+}

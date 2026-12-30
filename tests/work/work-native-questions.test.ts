@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/pro
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { t as subagentText } from '../../desktop/main/locales/subagent';
 import { CodexAdapter } from '../../desktop/main/agent-bridge/codex';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { JsonRpcError, JsonRpcProcess } from '../../desktop/main/agent-bridge/json-rpc';
@@ -411,7 +412,7 @@ it.each([
       await f.request(f.route + '/notes', { value: 'Concurrent edit' });
       throw new JsonRpcError(conflict);
     });
-    await expect(f.send()).rejects.toThrow(JSON.stringify(conflict));
+    await expect(f.send()).rejects.toThrow(subagentText('codexWriterConflict'));
     expect(f.resume).toHaveBeenCalledOnce();
     expect(f.calls.mock.calls.some(([method]) => method === 'thread/unsubscribe')).toBe(false);
     expect(f.turns.map((turn) => turn.id)).toEqual(['turn']);

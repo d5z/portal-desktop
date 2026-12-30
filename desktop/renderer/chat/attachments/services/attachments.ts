@@ -1,4 +1,5 @@
 import { t } from '../../../shared/locales/attachments';
+import { documentHash, findBinding } from './document-sync';
 import { uploadAttachment, type UploadProgress } from './transfer';
 import type { Attachment } from '../../models/chat';
 import type { AttachmentContext } from '../../../../shared/chat/guide';
@@ -155,6 +156,8 @@ export async function prepareAttachments(input: {
         },
       ).catch(gatewayFailure);
       if (attachment) file.attachmentId = attachment.attachment_id;
+      else file.recoveryHash = await documentHash(bytes).catch(() => undefined);
+      signal.throwIfAborted();
       file.uploadProgress = attachment
         ? { phase: 'complete', loaded: file.size, total: file.size }
         : { phase: 'local', loaded: 0, total: file.size };
@@ -184,7 +187,23 @@ export async function prepareAttachments(input: {
         scene_label: input.sceneLabel,
         attachment_ids: uploaded.map((file) => file.attachmentId),
       })
-      .catch(gatewayFailure);
+      .catch(async (error) => {
+        gatewayFailure(error);
+        if (
+          attachmentRecord(error) &&
+          typeof error.status === 'number' &&
+          error.status >= 400 &&
+          error.status < 500
+        )
+          return undefined;
+        // The gateway may have committed before the response was lost.
+        return findBinding(
+          views,
+          input.sceneId,
+          uploaded.map((file) => file.attachmentId!),
+          input.text,
+        ).catch(gatewayFailure);
+      });
   if (!view) {
     transfer.localRef = 'doc_' + input.key;
     await save();

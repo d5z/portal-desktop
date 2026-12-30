@@ -1,5 +1,5 @@
 import { t } from '../locales/chat';
-import { ENVIRONMENT, HEART_ORIGIN } from '../../shared/environment';
+import { ENVIRONMENT, HEART_ORIGIN, HEART_RELAY_ENABLED } from '../../shared/environment';
 export interface Connection {
   endpoint: string;
   being: string;
@@ -35,6 +35,17 @@ export function parseConnection(input: string): Connection {
   return { endpoint, being, token, relaySecret, link: `${endpoint}/?token=${token}` };
 }
 
+export function homeRelayEndpoint(being: string) {
+  return HEART_ORIGIN + '/' + being + (ENVIRONMENT === 'cn' ? '/' : '');
+}
+
+export function supportsHomePortal(connection: Connection | null | undefined) {
+  if (!connection?.homeAccountId || !HEART_RELAY_ENABLED) return false;
+  if (connection.authMode === 'relay_header')
+    return !!connection.relaySecret && connection.endpoint === homeRelayEndpoint(connection.being);
+  return connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(connection.token);
+}
+
 export function homeConnection(
   value: Record<string, unknown>,
   accountId: string,
@@ -63,7 +74,7 @@ export function homeConnection(
   // CN Home hands out an instance directory with header-only authentication.
   if (
     ENVIRONMENT === 'cn' &&
-    (endpoint !== `${HEART_ORIGIN}/${being}/` || authMode !== 'relay_header')
+    (endpoint !== homeRelayEndpoint(being) || authMode !== 'relay_header')
   )
     return;
   const base = ENVIRONMENT === 'cn' ? endpoint : url.origin + '/' + being;

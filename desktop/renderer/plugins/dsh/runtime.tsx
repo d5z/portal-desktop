@@ -82,6 +82,29 @@ export function DshSlot({
   const props = React.useContext(DshSlotContext);
   return props?.renderSlot(name, owner, options) ?? null;
 }
+
+// Electron subtracts no-drag rectangles even when pointer events pass through.
+// Track only injected body mounts, including replacements created during replay.
+const injectedMounts = new WeakSet<HTMLElement>();
+const injectedIds = new Set<string>();
+let mountObserver: MutationObserver | undefined;
+
+function syncMountRegions() {
+  mountObserver ??= new MutationObserver(syncMountRegions);
+  mountObserver.disconnect();
+  mountObserver.observe(document.body, { childList: true });
+  for (const mount of document.body.children) {
+    if (!(mount instanceof HTMLElement)) continue;
+    if (!injectedMounts.has(mount) && !injectedIds.has(mount.id)) continue;
+    const passive = getComputedStyle(mount).pointerEvents === 'none';
+    const region = passive ? 'initial' : 'no-drag';
+    if (mount.style.getPropertyValue('-webkit-app-region') !== region)
+      mount.style.setProperty('-webkit-app-region', region);
+    mount.toggleAttribute('data-dsh-pass-through', passive);
+    mountObserver.observe(mount, { attributes: true, attributeFilter: ['class', 'style'] });
+  }
+}
+
 /** Town owns the surface; the published standalone renderer owns DSH slot semantics. */
 export class DshClientRuntime extends Store {
   state: DshPluginState = { plugins: [], clients: [], routes: [], injections: [] };
@@ -869,10 +892,10 @@ export class DshClientRuntime extends Store {
         )
           script.remove();
       const nodes = [...template.content.childNodes];
+      const macBody = row.placement !== 'head' && window.beings?.platform === 'darwin';
       if (row.placement !== 'head') {
         // Electron's native drag hit testing ignores DOM z-index. Injected UI
-        // must exclude the underlying Town titlebar from its hit area. Keep an
-        // ID rule as well: plugins may recreate their mount during a replay.
+        // must exclude the underlying Town titlebar from its interactive area.
         const selectors: string[] = [];
         for (const element of template.content.children) {
           if (
@@ -880,6 +903,11 @@ export class DshClientRuntime extends Store {
             ['LINK', 'STYLE', 'META'].includes(element.tagName)
           )
             continue;
+          if (macBody) {
+            injectedMounts.add(element);
+            if (element.id) injectedIds.add(element.id);
+            continue;
+          }
           element.style.setProperty('-webkit-app-region', 'no-drag');
           if (element.id) selectors.push(`body > #${CSS.escape(element.id)}`);
         }
@@ -911,7 +939,9 @@ export class DshClientRuntime extends Store {
       );
       (row.placement === 'head' ? document.head : document.body).append(template.content);
       try {
+        if (macBody) syncMountRegions();
         await Promise.all(styles);
+        if (mountObserver && styles.length) syncMountRegions();
       } catch (error) {
         for (const node of nodes) node.remove();
         throw error;

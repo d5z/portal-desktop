@@ -17,6 +17,8 @@ async function bundle(name, contents, platform = 'browser', resolveDir = process
 try {
   const workspace = path.join(dir, 'portal-desktop Workspace', 'qimen-study'); await mkdir(workspace,{recursive:true});
   const file = path.join(workspace, '八字排盘工具.html');
+  const note = path.join(workspace, 'note.txt');
+  await writeFile(note, 'Checklist\nQA-NORTH-V2');
   const delivery = path.join(workspace, '交付 测试');
   await mkdir(delivery);
   const markdownFile = path.join(delivery, 'plan-week1.md');
@@ -114,7 +116,7 @@ try {
         ]}}} close={()=>setOpen(false)} openWork={()=>{}} send={()=>{}}/>}</>;
     }
 
-    createRoot(document.getElementById('root')).render(<AttachmentFileViewer><div id="compact-file" className={workStyles.work} style={{width:180,maxWidth:180}}><WorkArtifactFile file={{path:${JSON.stringify(compactFile)},name:${JSON.stringify(compactName)}}}/></div><div className="workspace-body" style={{height:"100vh"}}><div className="workspace-stage"><div id="chat-frame" data-chat-host="desktop"><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun} showDetails={false}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不支持预览](<${pathToFileURL(path.join(workspace, '.portal-connection.url')).href}>)\n\n[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><div id="inline-paths"><Markdown chat content={${JSON.stringify('请检查 `src/app.ts` 和 `README.md`，再讨论 `Cargo.toml`、`main.rs`、`main.go`、`report.docx`、`archive.zip`。')}}/></div><TaskPreviewFixture/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></div></div></div><div id="archives" hidden>
+    createRoot(document.getElementById('root')).render(<AttachmentFileViewer><div id="compact-file" className={workStyles.work} style={{width:180,maxWidth:180}}><WorkArtifactFile file={{path:${JSON.stringify(compactFile)},name:${JSON.stringify(compactName)}}}/></div><div className="workspace-body" style={{height:"100vh"}}><div className="workspace-stage"><div id="chat-frame" data-chat-host="desktop"><div className="chat-root" style={{padding:24}}><div className="message being"><div className="content">{${process.env.LOCAL_PREVIEW_TOOL_ACTIVITY === '1'} ? <ChatActivity run={toolRun} showDetails={false}/> : <Markdown chat content={${JSON.stringify(`页面已生成，点击下面的文件即可在当前对话中预览。\n\n[预览页面](<${file}>)\n\n你可以继续告诉我需要修改的地方。`)}}/>}</div></div><Markdown chat content={${JSON.stringify(`[预览 PDF](<${pdfFile}>)`)}}/><Markdown chat content={${JSON.stringify(`[不支持预览](<${pathToFileURL(path.join(workspace, '.portal-connection.url')).href}>)\n\n[不存在](<${path.join(workspace, 'missing.html')}>)\n\n` + '`' + path.join(workspace, 'Example.app') + '` ' + '`' + path.join(workspace, '.portal-connection.url') + '`')}}/><div id="inline-paths"><Markdown chat content={${JSON.stringify('请检查 `src/app.ts` 和 `README.md`，再讨论 `Cargo.toml`、`main.rs`、`main.go`、`report.docx`、`archive.zip`。')}}/></div><div id="repeat-note"><Markdown chat content={${JSON.stringify(`[清单](<${note}>)\n\n[再看清单](<${note}>)`)}}/></div><TaskPreviewFixture/><textarea aria-label="继续修改" defaultValue="把标题改成蓝色"/><EditContextMenu appearance="chat" edit={async()=>true}/></div></div></div></div><div id="archives" hidden>
       {${JSON.stringify([docx,archive,image,recipe,script,config,binary].map(file=>({path:file,name:path.basename(file)})))}.map(file => <WorkArtifactFile key={file.path} file={file}/>)}
     </div></AttachmentFileViewer>);
   `);
@@ -177,6 +179,17 @@ try {
   const chat = page.locator('#chat-frame');
   const card = chat.getByRole('button', {name:'预览文件：八字排盘工具.html', exact:true});
   await card.waitFor();
+  const repeated = chat.locator('#repeat-note');
+  assert.equal(await repeated.locator('.chat-local-file-card').count(), 1);
+  for (const entry of [repeated.getByRole('button', {name: '预览文件：note.txt', exact: true}),
+    repeated.locator('button.chat-local-file-link', {hasText: '再看清单'})]) {
+    await entry.click({timeout: 5000});
+    await page.locator('.client-file-viewer').getByText(/QA-NORTH-V2/).waitFor({timeout: 5000});
+    await revealAndCheck(note);
+    await page.getByRole('button', {name: '关闭文件预览', exact: true}).click();
+    await page.locator('.client-file-viewer').waitFor({state: 'detached'});
+  }
+  console.log('PB-92 PASS: one card, two opens verified against note.txt and QA-NORTH-V2');
   const cardSize = button => button.evaluate(node => {
     // Compare layout pixels, independent of subpixel rounding during hover.
     const card = node.closest('[data-slot="file-card"]');
@@ -386,7 +399,7 @@ try {
   await page.getByRole('menuitem', {name:'预览文件'}).click();
   await preview.getByRole('heading', {name:'同一文件修改完成'}).waitFor();
   assert.equal(await chat.getByRole('button', {name:'预览文件：missing.html',exact:true}).count(),0);
-  assert.equal(await chat.locator('[data-local-file]').count(),2);
+  assert.equal(await chat.locator('[data-local-file]').count(),4);
   await chat.getByRole('button', {name: '查看文件问题：missing.html', exact: true}).click({button:'right'});
   await page.getByRole('menuitem',{name:'预览文件'}).waitFor({state:'hidden'});
   await page.keyboard.press('Escape');

@@ -83,7 +83,7 @@ export function HomeFileViewer({
     ) => {
       if (action === 'download' || action === 'reveal') {
         if (store.busy) return;
-        void store.download(path, action === 'reveal').then(() => {
+        void store.download(path, action === 'reveal', version?.sha256).then(() => {
           const message = store.error || store.notice;
           if (message) onNotice?.(message);
         });
@@ -95,6 +95,7 @@ export function HomeFileViewer({
         name: path.split('/').pop()!,
         type: 'file',
         size: 0,
+        sha256: version?.sha256,
         read: version && previews ? (signal) => previews.open(path, version, signal) : undefined,
       });
     },

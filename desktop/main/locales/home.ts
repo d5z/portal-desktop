@@ -64,6 +64,10 @@ export const messages = {
     en: 'Invalid file list. Refresh and try again.',
     zh: '文件列表格式不正确，请刷新重试。',
   },
+  downloadMismatch: {
+    en: 'Download does not match the import checksum. Nothing was saved. The file may have changed. Refresh the card and download again.',
+    zh: '下载内容与导入摘要不符，未保存。文件可能已更新，请刷新卡片后重新下载。',
+  },
   fileUnavailable: { en: 'File contents unavailable.', zh: '文件内容不可用。' },
   transferBusy: {
     en: 'Wait for the current file transfer to finish.',
@@ -183,8 +187,8 @@ export const messages = {
     zh: '请先完成 Being Home 登录，再刷新资料库。',
   },
   connectUnderComputer: {
-    en: 'Connect to Being Home under Computer first.',
-    zh: '请先在电脑栏连接 Being Home。',
+    en: 'Sign in to Being Home under Computer to download workspace files.',
+    zh: '请在电脑栏登录 Being Home，以下载工作区文件。',
   },
   refreshLibrary: {
     en: 'The Home account changed. Refresh the library.',

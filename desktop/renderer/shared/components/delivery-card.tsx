@@ -21,13 +21,16 @@ export function DeliveryCard({
   file,
   open,
   compact,
+  origin,
   showDirectory,
 }: {
   compact: boolean;
+  origin?: string;
   showDirectory?: (path: string) => void;
   file: BeingFile;
   open: OpenHomeFile;
 }) {
+  const name = origin ? `${file.name} · ${origin}` : file.name;
   const browser = useContext(HomeFilePreview)?.browser;
   const ext = showDirectory ? 'folder' : file.name.split('.').pop()?.toLowerCase() || '';
   const large = (file.size ?? 0) > MAX_HOME_PREVIEW;
@@ -76,7 +79,7 @@ export function DeliveryCard({
       {!compact && audio && !large && !failed && !changedTo ? (
         blob ? (
           <DeliveryAudio
-            name={file.name}
+            name={name}
             blob={blob}
             fail={() => {
               report(0);
@@ -86,7 +89,7 @@ export function DeliveryCard({
             onPlaying={onPlaying}
           />
         ) : (
-          <div className={styles.loading}>{file.name}</div>
+          <div className={styles.loading}>{name}</div>
         )
       ) : (
         <>
@@ -103,15 +106,16 @@ export function DeliveryCard({
             type="button"
             className={styles.row}
             data-slot="file-card-open"
-            title={[file.caption || file.name, file.sha256].filter(Boolean).join('\n')}
+            title={[file.caption || name, file.sha256].filter(Boolean).join('\n')}
             onClick={() =>
               showDirectory ? showDirectory(file.path) : open(file.path, action, version)
             }
           >
             <img alt="" src={deliveryGlyph(ext)} />
             <span>
-              <FileName name={file.name} />
+              <FileName name={file.name} title={name} />
               <small>
+                {origin && `${origin} · `}
                 {file.sha256 && !showDirectory && `${file.sha256.slice(0, 8)} · `}
                 {changedTo && !preview
                   ? t('deliveryChanged')
@@ -145,10 +149,7 @@ export function DeliveryCard({
         </>
       )}
       {!showDirectory && (
-        <ChatActionMenu
-          className={styles.more}
-          label={t('fileActionsForName', { name: file.name })}
-        >
+        <ChatActionMenu className={styles.more} label={t('fileActionsForName', { name })}>
           <button type="button" role="menuitem" onClick={() => open(file.path, 'download')}>
             {t(file.sha256 ? 'downloadCurrent' : 'downloadOriginal')}
           </button>

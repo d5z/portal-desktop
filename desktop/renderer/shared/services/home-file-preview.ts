@@ -16,6 +16,7 @@ export function requestHomeFilePreview(
       type: 'beings:home-file-download',
       reveal: action === 'reveal',
       path,
+      sha256: version?.sha256,
       revision: new URLSearchParams(location.search).get('revision'),
     },
     '*',

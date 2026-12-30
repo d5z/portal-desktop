@@ -135,8 +135,12 @@ export function FeishuChatHost({
         try {
           await poll(signal, running, presence);
         } catch (error) {
-          if (error instanceof Error && 'status' in error &&
-              [401, 403, 404].includes(Number(error.status))) presence.polling = false;
+          if (
+            error instanceof Error &&
+            'status' in error &&
+            [401, 403, 404].includes(Number(error.status))
+          )
+            presence.polling = false;
         }
         busy = false;
         if (signal.aborted) return;
@@ -150,12 +154,14 @@ export function FeishuChatHost({
       void tick();
     }
     start();
-    const channel = typeof BroadcastChannel !== 'undefined'
-      ? new BroadcastChannel(feishuConnectionChannel)
-      : undefined;
-    if (channel) channel.onmessage = ({ data }) => {
-      if (data === 'connected') wake();
-    };
+    const channel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel(feishuConnectionChannel)
+        : undefined;
+    if (channel)
+      channel.onmessage = ({ data }) => {
+        if (data === 'connected') wake();
+      };
     const resume = () => {
       if (!document.hidden) wake();
     };

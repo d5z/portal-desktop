@@ -110,6 +110,10 @@ export const messages = {
     en: 'Original instructions or attachments not found.',
     zh: '找不到原始运行指令或附件。',
   },
+  codexWriterConflict: {
+    en: 'Another client is using this Codex session. No message was sent. Release the session in that client, then retry in the same session.',
+    zh: '另一客户端正在占用此 Codex 会话，本次消息未发送。请在另一客户端释放会话后，回到原会话重试。',
+  },
   nativeSessionBusy: {
     en: 'This session is running in the native client.',
     zh: '此会话正在原生客户端执行。',

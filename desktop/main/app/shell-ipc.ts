@@ -135,6 +135,19 @@ export function registerShellIpc(options: {
     });
   });
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
+  handle('beings:local-directory-open', (reference: unknown) =>
+    localFiles.reveal(
+      reference,
+      async (directory) => {
+        const error = await shell.openPath(directory);
+        if (error) throw new Error(error);
+      },
+      'directory',
+    ),
+  );
+  handle('beings:local-file-copy-path', (reference: unknown) =>
+    localFiles.reveal(reference, (file) => clipboard.writeText(file)),
+  );
   handle('beings:reveal-running-app', () => {
     const bundle = runningMacApp();
     if (bundle) shell.showItemInFolder(bundle);

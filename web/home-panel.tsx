@@ -238,7 +238,10 @@ export function HomePanel({
                         <Glyph name="chat-chevron-right" />
                       </button>
                       {legalDocuments.map(({ key, url, icon }) => (
-                        <button key={key} onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+                        <button
+                          key={key}
+                          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+                        >
                           <Glyph name={icon} />
                           {common(key)}
                           <Glyph name="chat-chevron-right" />
@@ -744,7 +747,11 @@ function Computer({
     } catch (failure) {
       tab?.close();
       if (signal.aborted) return;
-      if (kind === 'open' && failure instanceof PortalError && failure.code === 'reauthentication_required')
+      if (
+        kind === 'open' &&
+        failure instanceof PortalError &&
+        failure.code === 'reauthentication_required'
+      )
         setError(t('computerLoginRequired'));
       else setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
     } finally {

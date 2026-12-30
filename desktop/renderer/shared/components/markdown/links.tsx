@@ -5,6 +5,7 @@ import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
 import {
   isChecksumManifest,
+  localDirectoryReference,
   looksLikeLocalFile,
   previewFileReference,
   resolveLocalFilePath,
@@ -21,6 +22,7 @@ import {
 } from '../../lib/navigation';
 import { t } from '../../locales/common';
 import { HomeFileLink } from '../being-files';
+import { requestLocalPathAction } from '../../services/copy-local-file-path';
 import type { SnapshotForSource } from '../local-file-context';
 import { LocalFileDirectory, LocalFileLink } from '../local-file-link';
 import { workFileTarget } from '../work-artifact-file';
@@ -71,6 +73,91 @@ function MarkdownFileLink({
 export const WorkTaskTitles = createContext<(() => Promise<Record<string, string>>) | undefined>(
   undefined,
 );
+
+function DirectoryReference({
+  reference,
+  children,
+  enabled,
+}: {
+  reference: string;
+  children: ReactNode;
+  enabled: boolean;
+}) {
+  const path = resolveLocalFilePath(reference, useContext(LocalFileDirectory));
+  return (
+    <DirectoryLink key={path} path={path} enabled={enabled}>
+      {children}
+    </DirectoryLink>
+  );
+}
+
+function DirectoryLink({
+  path,
+  children,
+  enabled,
+}: {
+  path: string;
+  children: ReactNode;
+  enabled: boolean;
+}) {
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  if (
+    !enabled ||
+    unsupported ||
+    typeof window === 'undefined' ||
+    (window.parent === window && !window.beings?.openLocalDirectory)
+  )
+    return (
+      <span>
+        {children} · {t('directoryUnavailable')} <bdi>{path}</bdi>
+      </span>
+    );
+
+  const open = async () => {
+    setPending(true);
+    setMessage('');
+    try {
+      const result = await requestLocalPathAction(path, 'beings:local-directory-open');
+      if (!result) setUnsupported(true);
+      else if (!result.ok)
+        setMessage(
+          result.reason === 'missing'
+            ? t('directoryMissing')
+            : result.reason === 'permission'
+              ? t('fileRevealDenied')
+              : t('unableToOpenContainingFolderTry'),
+        );
+    } catch {
+      setMessage(t('unableToOpenContainingFolderTry'));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-local-file-link"
+        title={path}
+        aria-disabled={pending}
+        onClick={() => {
+          if (!pending) void open();
+        }}
+      >
+        {children}
+      </button>
+      <span role="status">
+        {message && (
+          <>
+            {message} <bdi>{path}</bdi>
+          </>
+        )}
+      </span>
+    </>
+  );
+}
 
 function LegacyWorkTaskTitle({ id, fallback }: { id: string; fallback: ReactNode }) {
   const loadTitles = useContext(WorkTaskTitles);
@@ -138,11 +225,21 @@ export function createMarkdownLinks(
   },
 ) {
   const linked = new Set<PlaceView>();
-  if (onPlace)
+  // Frozen streaming blocks can skip link rendering. Count their links in source order too.
+  const firstFileLinks = new Map<string, Token>();
+  const showCards = previewLocalFile && !fileLinks && !inlineFileLinks;
+  if (onPlace || showCards)
     marked.walkTokens(tokens, (token) => {
       if (token.type !== 'link') return;
-      const target = placeFromURL((token as Tokens.Link).href);
-      if (target) linked.add(target.view);
+      const { href } = token as Tokens.Link;
+      if (onPlace) {
+        const target = placeFromURL(href);
+        if (target) linked.add(target.view);
+      }
+      if (showCards) {
+        const path = previewFileReference(unescapeText(href), true);
+        if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
+      }
     });
   function workWords(
     text: string,
@@ -254,6 +351,14 @@ export function createMarkdownLinks(
 
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
+    const directory = localDirectoryReference(destination, true);
+    if (directory) {
+      return (
+        <DirectoryReference reference={directory} enabled={!!previewLocalFile && !fileLinks}>
+          {render(link.tokens, false)}
+        </DirectoryReference>
+      );
+    }
     if (!TOWN_ENABLED && isTownLink(destination)) return render(link.tokens, false);
     const place = placeFromURL(destination);
     const local = previewLocalFile && !place ? previewFileReference(destination, true) : undefined;
@@ -294,7 +399,7 @@ export function createMarkdownLinks(
     ) : homeFile ? (
       <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink>
     ) : local ? (
-      <MarkdownFileLink path={local} card={!inlineFileLinks}>
+      <MarkdownFileLink path={local} card={firstFileLinks.get(local) === link}>
         {render(link.tokens, false)}
       </MarkdownFileLink>
     ) : (

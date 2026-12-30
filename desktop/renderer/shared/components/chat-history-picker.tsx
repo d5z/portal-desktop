@@ -16,6 +16,8 @@ export function ChatHistoryPicker({
   mainTitle,
   current,
   activity,
+  failedTasks,
+  openFailures,
   select,
   remove,
   onCreate,
@@ -27,6 +29,8 @@ export function ChatHistoryPicker({
   select: (id: string) => void;
   remove?: (id: string) => Promise<void>;
   activity?: Partial<Record<string, ChatSceneActivity>>;
+  failedTasks?: ReadonlyMap<string, string[]>;
+  openFailures?: (ids: string[]) => void;
   onCreate?: () => void;
   disabled?: boolean;
 }) {
@@ -40,7 +44,8 @@ export function ChatHistoryPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const first = sessions[0];
-  if (!first || (sessions.length === 1 && !onCreate)) return null;
+  if (!first || (sessions.length === 1 && !onCreate && !failedTasks?.get(current)?.length))
+    return null;
   const history = !remove || present ? sessions.slice(1) : [];
   const main = mainTitle
     ? { ...first, scene_meta: { ...first.scene_meta, scene_label: mainTitle } }
@@ -92,47 +97,77 @@ export function ChatHistoryPicker({
     dismiss();
     if (id !== current) select(id);
   };
-  const renderChoice = (scene: ChatScene) => {
-    const status = activityLabel(scene.scene_id);
+  const failureAction = (id: string) => {
+    const ids = failedTasks?.get(id);
+    if (!ids?.length || !openFailures) return null;
     return (
       <button
         type="button"
-        className={styles.choice}
-        data-scene-id={scene.scene_id}
-        aria-current={scene.scene_id === current || undefined}
-        title={scene.scene_meta.scene_label}
-        onClick={() => choose(scene.scene_id)}
+        className={styles.failure}
+        onClick={() => {
+          dismiss();
+          openFailures(ids);
+        }}
       >
-        <span className={styles.name}>{scene.scene_meta.scene_label}</span>
-        {status && <span className={styles.status}>{status}</span>}
-        {scene.scene_id === current && <Icon name="check-16" width="16" height="16" />}
+        {activityLabel(id)} ({ids.length})
       </button>
+    );
+  };
+  if (!history.length && !onCreate)
+    return (
+      <span className={styles.entry}>
+        <span className={styles.name}>{main.scene_meta.scene_label}</span>
+        {failureAction(current)}
+      </span>
+    );
+  const renderChoice = (scene: ChatScene) => {
+    const action = failureAction(scene.scene_id);
+    const status = !action && activityLabel(scene.scene_id);
+    return (
+      <div className={styles.entry}>
+        <button
+          type="button"
+          className={styles.choice}
+          data-scene-id={scene.scene_id}
+          aria-current={scene.scene_id === current || undefined}
+          title={scene.scene_meta.scene_label}
+          onClick={() => choose(scene.scene_id)}
+        >
+          <span className={styles.name}>{scene.scene_meta.scene_label}</span>
+          {status && <span className={styles.status}>{status}</span>}
+          {scene.scene_id === current && <Icon name="check-16" width="16" height="16" />}
+        </button>
+        {action}
+      </div>
     );
   };
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={styles.trigger}
-        aria-label={t('viewConversationHistory')}
-        aria-expanded={open}
-        aria-describedby={`${titleId}-current`}
-        aria-controls={popupId}
-        popoverTarget={popupId}
-        disabled={disabled || busy}
-        onKeyDown={(event) => {
-          if (event.key !== 'ArrowDown') return;
-          event.preventDefault();
-          if (!popup.current?.matches(':popover-open')) event.currentTarget.click();
-          popup.current?.querySelector('button')?.focus();
-        }}
-      >
-        <span id={`${titleId}-current`} className={styles.name}>
-          {selected.scene_meta.scene_label}
-        </span>
-        <Icon name="chevron-down-20" width="16" height="16" />
-      </button>
+      <span className={styles.entry}>
+        <button
+          ref={trigger}
+          type="button"
+          className={styles.trigger}
+          aria-label={t('viewConversationHistory')}
+          aria-expanded={open}
+          aria-describedby={`${titleId}-current`}
+          aria-controls={popupId}
+          popoverTarget={popupId}
+          disabled={disabled || busy}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            if (!popup.current?.matches(':popover-open')) event.currentTarget.click();
+            popup.current?.querySelector('button')?.focus();
+          }}
+        >
+          <span id={`${titleId}-current`} className={styles.name}>
+            {selected.scene_meta.scene_label}
+          </span>
+          <Icon name="chevron-down-20" width="16" height="16" />
+        </button>
+        {failureAction(current)}
+      </span>
       <div
         ref={popup}
         id={popupId}

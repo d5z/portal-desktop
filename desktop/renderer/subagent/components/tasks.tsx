@@ -1,3 +1,4 @@
+import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
 import { localized, listSeparator, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
@@ -163,6 +164,8 @@ export function SubagentTaskPanel({
     });
   }
   function phase(task: SceneTask) {
+    if (task.status === 'done' && (task.callback === 'failed' || task.callback === 'unconfirmed'))
+      return CHAT_SCENE_ACTIVITY_LABELS['callback-failed'];
     if (task.status !== 'running') return labels()[task.status];
     const activity = details.find((item) => item.taskId === task.id)?.steps || [];
     const pending = activity.filter(
@@ -285,7 +288,7 @@ export function SubagentTaskPanel({
                           : 'error'
                   }
                 />
-                <strong>{labels()[selected.status]}</strong>
+                <strong>{phase(selected)}</strong>
               </span>
               <span>
                 {elapsed(selected)}

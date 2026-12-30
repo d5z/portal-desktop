@@ -10,6 +10,7 @@ export const messages = {
     zh: '来源对话在本机暂不可用。',
   },
   rereadLetter: { en: 'Read letter again', zh: '重读来信' },
+  deliveryRoot: { en: 'Workspace root', zh: '工作区根目录' },
   deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },
   deliveryPages: { en: '{count} pages', zh: '{count} 页' },
   deliverySheets: { en: '{count} sheets', zh: '{count} 个工作表' },
@@ -135,6 +136,10 @@ export const messages = {
   },
   confirmingSave: { en: 'Confirming save…', zh: '保存结果确认中…' },
   fileSavedToWorkspace: { en: 'File saved to workspace', zh: '文件已保存到工作区' },
+  previousWorkspaceSaveUnverified: {
+    en: 'Previously saved to the workspace. The current status could not be verified.',
+    zh: '文件上次已保存到工作区，本次未能核实当前状态。',
+  },
   couldNotSaveToWorkspace: { en: 'Could not save to workspace', zh: '工作区保存失败' },
   deletingWorkspaceCopy: { en: 'Deleting workspace copy…', zh: '正在删除工作区副本…' },
   confirmingDeletion: { en: 'Confirming deletion…', zh: '删除结果确认中…' },
@@ -156,6 +161,10 @@ export const messages = {
     zh: '正在核对工作区保存状态…',
   },
   workspaceSaveUnconfirmed: { en: 'Workspace save unconfirmed', zh: '工作区保存状态待核对' },
+  importVersionChanged: {
+    en: 'The checksum differs from the original receipt. Download will use the updated version.',
+    zh: '当前摘要与原导入回执不同，下载将使用更新后的版本。',
+  },
   fileSummary: { en: 'File summary', zh: '文件摘要' },
   viewFile: { en: 'View file', zh: '查看文件' },
   signInAgainToGrantFiles: {
@@ -172,6 +181,7 @@ export const messages = {
     zh: '操作未完成，请使用 {modifier}{value} 重试',
   },
   editMenu: { en: 'Edit menu', zh: '编辑菜单' },
+  copyFilePath: { en: 'Copy full path', zh: '复制完整路径' },
   previewFile: { en: 'Preview file', zh: '预览文件' },
   cut: { en: 'Cut', zh: '剪切' },
   copy: { en: 'Copy', zh: '复制' },
@@ -222,6 +232,19 @@ export const messages = {
   image: { en: 'Image', zh: '图片' },
   horizontallyScrollableTable: { en: 'Horizontally scrollable table', zh: '表格，可横向滚动' },
   table: { en: 'Table', zh: '表格' },
+  confirmTableCopy: { en: 'Copy AI-generated table?', zh: '复制 AI 生成的表格？' },
+  tableCopyRisk: {
+    en: 'AI-generated tables may contain errors. Check the data before using it.',
+    zh: 'AI 生成的表格可能有误，请在使用前核实数据。',
+  },
+  tableCopyResponsibility: {
+    en: 'If you publish this table, keep any existing AI labels, clearly identify it as AI-generated and take responsibility for what you publish.',
+    zh: '如需发布，请保留已有的 AI 标识，明确注明内容由 AI 生成，并对发布的内容负责。',
+  },
+  skipTableCopyPrompt: {
+    en: 'Don’t ask again for AI-generated tables',
+    zh: '复制 AI 生成的表格时不再提示',
+  },
   copyTable: { en: 'Copy table', zh: '复制表格' },
   expandTable: { en: 'Expand table', zh: '展开表格' },
   tablePreview: { en: 'Table preview', zh: '表格预览' },
@@ -581,8 +604,8 @@ export const messages = {
     zh: '微信连接状态响应无效。',
   },
   fileMissingOnThisComputerCheck: {
-    en: 'File missing on this computer. Check its location.',
-    zh: '这台电脑上未找到文件，请确认保存位置。',
+    en: 'File missing on this computer. Restore it to its original location or download it again.',
+    zh: '这台电脑上未找到文件，请将原件放回原位置或重新下载。',
   },
   fileReadDenied: {
     en: 'Read permission denied. Check file permissions.',
@@ -597,8 +620,12 @@ export const messages = {
     zh: '文件存在，但暂不支持此格式的预览。',
   },
   fileExceedsPreviewSizeLimit: {
-    en: 'File exceeds preview size limit.',
-    zh: '文件存在，但超过预览大小限制。',
+    en: 'File exceeds the preview limit. Select “Show in folder” to find the original.',
+    zh: '文件超过预览上限。点击“打开所在文件夹”定位原件。',
+  },
+  filePreviewSizeDetails: {
+    en: 'This file ({size} bytes) exceeds the preview limit of {limit} MiB ({limitBytes} bytes). Select “Show in folder” to find the original.',
+    zh: '文件大小为 {size} 字节，超过预览上限 {limit} MiB（{limitBytes} 字节）。点击“打开所在文件夹”定位原件。',
   },
   unableToCheckLocalFileTry: {
     en: 'Unable to check local file. Try again.',
@@ -608,6 +635,8 @@ export const messages = {
     en: 'Preview unavailable. Try again or check the file.',
     zh: '文件暂时无法预览，请重试或检查文件。',
   },
+  directoryMissing: { en: 'Folder missing or moved.', zh: '文件夹不存在或已移动。' },
+  directoryUnavailable: { en: 'Open this folder manually:', zh: '请手动打开此文件夹：' },
   fileRevealUnavailable: {
     en: 'File location service unavailable. Quit and restart the client, then try again.',
     zh: '定位文件接口尚未加载，请完全退出并重新启动客户端后再试。',

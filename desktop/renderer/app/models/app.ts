@@ -218,6 +218,14 @@ export class AppModel extends Store {
   }
   snapshot?: Snapshot;
   homeState?: HomeState;
+  // Keep only display metadata across settings mounts, never the authorization URL.
+  connectorAttempt?: {
+    id: string;
+    releaseId: string;
+    name: string;
+    connectionId?: string | null;
+    result?: 'cancelled' | 'failed';
+  };
   homeBusy?: HomeAction;
   rereading = false;
   feedback?: FeedbackEntry;
@@ -302,8 +310,10 @@ export class AppModel extends Store {
       state.accountId !== this.homeState?.accountId ||
       state.desktopAccess !== this.homeState?.desktopAccess ||
       state.sessionVersion !== this.homeState?.sessionVersion;
-    if (identityChanged || state.contextVersion !== this.homeState?.contextVersion)
-      this.feedback = undefined;
+    const contextChanged =
+      identityChanged || state.contextVersion !== this.homeState?.contextVersion;
+    if (contextChanged) this.feedback = undefined;
+    if (contextChanged || !state.authenticated) this.connectorAttempt = undefined;
     const previous = this.homeState;
     this.homeState = state;
     // The same state is delivered by subscription and by the IPC result. Notify once per failure.
@@ -510,9 +520,10 @@ export class AppModel extends Store {
   setChatSceneActivity(
     activity: Record<string, ChatSceneActivity>,
     outbox?: unknown,
+    failedTasks?: unknown,
     sends?: Record<string, string>,
   ) {
-    this.chatSceneStatuses.observe(activity, outbox);
+    this.chatSceneStatuses.observe(activity, outbox, failedTasks);
     const endpoint = this.snapshot?.settings.endpoint;
     if (endpoint)
       void this.api
@@ -893,7 +904,7 @@ export class AppModel extends Store {
     this.setSbsEnabled();
     this.post({ type: 'beings:sbs-request' });
   };
-  applySnapshot(next: Snapshot, reload = false) {
+  applySnapshot(next: Snapshot, reload = false, origin: 'refresh' | 'selection' = 'refresh') {
     const hasToken = !this.homeOnly && next.settings.hasToken;
     if (this.homeOnly)
       next = {
@@ -908,6 +919,20 @@ export class AppModel extends Store {
     this.work.configure(next.settings.endpoint);
     const sameConnection = this.samePermissionScope(next);
     const sameBeing = Boolean(this.chatSource && sameConnection);
+    // Portal refreshes carry the endpoint's active scene, which can lag a window selection.
+    // Explicit selections publish to the live runtime through ChatSessions instead.
+    const selectedId = this.snapshot?.chatScene?.scene_id;
+    if (
+      sameBeing &&
+      hasToken &&
+      origin === 'refresh' &&
+      next.chatSessions &&
+      selectedId !== next.chatScene?.scene_id
+    ) {
+      const selected = next.chatSessions?.find((scene) => scene.scene_id === selectedId);
+      if (selected) next = { ...next, chatScene: selected };
+      else reload = true;
+    }
     const sceneChanged = this.snapshot?.chatScene?.scene_id !== next.chatScene?.scene_id;
     const sameChat = sameBeing && !sceneChanged;
     const cachedReload = reload && next === this.snapshot;
@@ -988,8 +1013,7 @@ export class AppModel extends Store {
     this.changed();
   }
   frameLoaded() {
-    // A remounted conversation starts from the original host URL. The user may
-    // have switched rooms since then without replacing the host.
+    // Replay changes made between session construction and bridge subscription.
     if (!this.chatLoading) {
       this.sessions.postCurrentSession();
       return;

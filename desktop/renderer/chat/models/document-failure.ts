@@ -34,13 +34,34 @@ export function documentReply(text: string) {
   return failure.test(text) ? documentHint(text) : text;
 }
 
-export function replyFailure(message: unknown, source: 'stream' | 'send', request = '') {
+export function replyFailure(
+  message: unknown,
+  source: 'stream' | 'send',
+  request = '',
+  fallback?: string,
+) {
   const text = typeof message === 'string' ? message.trim() : '';
   if (documentRead.test(text) || (diagnostic.test(text) && documentRead.test(request)))
     return documentHint(text, source);
   if (!text || diagnostic.test(text)) {
     console.warn('[chat] reply failure', { source, length: text.length });
-    return t('replyRetry');
+    return fallback ?? t('replyRetry');
   }
   return text;
+}
+
+// A failed Web POST attaches a warning to the original question. Only display
+// trusted recovery text here, even if the server returned an unfamiliar format.
+export function documentReadNotice(request: string, warning: string) {
+  if (!warning.startsWith('⚠') || !documentRead.test(request)) return;
+  const text = warning.replace(/^⚠\uFE0F?\s*/u, '');
+  for (const key of [
+    'documentPermission',
+    'documentReconnect',
+    'documentMissing',
+    'feishuAppPermissions',
+  ] as const) {
+    if (text === t(key)) return text;
+  }
+  return t('documentRetry');
 }

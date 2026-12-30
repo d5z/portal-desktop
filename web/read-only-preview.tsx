@@ -188,7 +188,11 @@ export default function ReadOnlyPreview({
           {phase === 'ended' ? t('previewStopped') : homeText('preparingDisplay')}
         </span>
       )}
-      {expanded && error && <div className={styles.error} role="alert">{error}</div>}
+      {expanded && error && (
+        <div className={styles.error} role="alert">
+          {error}
+        </div>
+      )}
       {!expanded && (
         <button
           type="button"

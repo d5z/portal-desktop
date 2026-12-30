@@ -173,7 +173,8 @@ const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
     files: {
       list: (path) => invoke('beings:home-files-list', path),
       preview: (...args) => invoke('beings:home-files-preview', ...args),
-      download: (path, reveal) => invoke('beings:home-files-download', path, reveal),
+      download: (path, reveal, sha256, previewSha256) =>
+        invoke('beings:home-files-download', path, reveal, sha256, previewSha256),
     },
     state: () => invoke('beings:home-state'),
     refresh: () => invoke('beings:home-refresh'),
@@ -194,6 +195,8 @@ const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
     configure: (id, config) => invoke('beings:dsh-configure', id, config),
   },
   checkLocalFiles: (paths) => invoke('beings:local-files-check', paths),
+  openLocalDirectory: (path) => invoke('beings:local-directory-open', path),
+  copyLocalFilePath: (path) => invoke('beings:local-file-copy-path', path),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
   revealRunningApp: () => invoke('beings:reveal-running-app'),
   previewLocalFile: (path, withHash) => invoke('beings:local-file-preview', path, withHash),
@@ -203,6 +206,11 @@ const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
   onLocalPreviewFailed: subscribe('beings:local-preview-failed'),
   onLocalPreviewNavigated: subscribe('beings:local-preview-navigated'),
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
+  attachmentFolderName: (file) => {
+    const parts = webUtils.getPathForFile(file).split(/[\\/]/);
+    const folder = parts.at(-2);
+    return folder && !/^[A-Za-z]:$/.test(folder) ? folder : undefined;
+  },
   registerAttachmentSource: (file) =>
     invoke('beings:attachment-source', webUtils.getPathForFile(file)),
   openSkydive:

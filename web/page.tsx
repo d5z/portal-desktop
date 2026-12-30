@@ -264,6 +264,12 @@ function Workspace({
       location.origin,
     );
   };
+  // Closing settings in the same tab does not fire visibilitychange in the chat frame.
+  const settingsWereOpen = useRef(false);
+  useEffect(() => {
+    if (settingsWereOpen.current && !settingsOpen) post({ type: 'beings:chat-connector-refresh' });
+    settingsWereOpen.current = settingsOpen;
+  }, [settingsOpen]);
   const refreshChat = () => {
     if (!frame.current || refreshRef.current) return;
     const id = crypto.randomUUID();
@@ -659,7 +665,13 @@ function Workspace({
       Array.isArray(data.entries) &&
       data.entries.length <= 2000 &&
       data.entries.every(
-        (entry: { id?: unknown; text?: unknown; sceneId?: unknown; role?: unknown; at?: unknown }) =>
+        (entry: {
+          id?: unknown;
+          text?: unknown;
+          sceneId?: unknown;
+          role?: unknown;
+          at?: unknown;
+        }) =>
           typeof entry?.id === 'string' &&
           /^history-\d+$/.test(entry.id) &&
           typeof entry.sceneId === 'string' &&
@@ -1062,15 +1074,22 @@ function Workspace({
         aria-label={t('searchChats')}
         id="web-search"
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+          if (
+            event.nativeEvent.isComposing ||
+            !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)
+          )
+            return;
           const input = event.currentTarget.querySelector('input');
-          const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.chat-search-result')];
+          const buttons = [
+            ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.chat-search-result'),
+          ];
           const index = buttons.findIndex((button) => button === event.target);
           if (event.target !== input && index < 0) return;
           if (event.key === 'Enter' && index >= 0) return;
           event.preventDefault();
           if (event.key === 'Enter') buttons[0]?.click();
-          else if (event.key === 'ArrowDown') buttons[Math.min(index + 1, buttons.length - 1)]?.focus();
+          else if (event.key === 'ArrowDown')
+            buttons[Math.min(index + 1, buttons.length - 1)]?.focus();
           else if (index <= 0) input?.focus();
           else buttons[index - 1]?.focus();
         }}
@@ -1088,7 +1107,11 @@ function Workspace({
             value={search}
             onChange={(event) => historySearch.changeQuery(event.target.value)}
           />
-          <button className="icon-button close" aria-label={t('closeSearch')} onClick={historySearch.close} />
+          <button
+            className="icon-button close"
+            aria-label={t('closeSearch')}
+            onClick={historySearch.close}
+          />
         </div>
         <div id="chat-search-results" className="web-search-results" ref={historySearch.body}>
           <SearchMatches

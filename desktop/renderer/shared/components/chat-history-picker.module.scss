@@ -84,6 +84,40 @@
   }
 }
 
+.entry {
+  display: flex;
+  .trigger {
+    min-width: 0;
+  }
+
+  align-items: center;
+  min-width: 0;
+
+  .choice {
+    min-width: 0;
+  }
+}
+
+.failure {
+  flex: none;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  max-width: 75%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+
+  &:hover {
+    background: var(--hover);
+  }
+}
+
 .status {
   flex: none;
   color: var(--secondary);

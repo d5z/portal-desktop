@@ -1,7 +1,7 @@
 import { t } from '../locales/home';
 import { workspacePath, workspaceListing } from '../../shared/files/being';
 import { open, rename, rm } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   MAX_HOME_PREVIEW,
   homePreviewTooLarge,
@@ -70,7 +70,14 @@ export class HomeFiles {
       this.transferring = false;
     }
   }
-  download(value: unknown, reveal = false) {
+  download(value: unknown, reveal = false, sha256?: unknown, previewSha256?: unknown) {
+    if (sha256 !== undefined && (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(sha256)))
+      throw new Error(t('downloadMismatch'));
+    if (
+      previewSha256 !== undefined &&
+      (typeof previewSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(previewSha256))
+    )
+      throw new Error(t('fileUnavailable'));
     const file = workspacePath(value);
     return this.transfer(async () => {
       const check = await this.home.fileAccess();
@@ -84,28 +91,37 @@ export class HomeFiles {
       if (!selected) return false;
       const temporary = selected + '.' + randomUUID() + '.part';
       try {
-        await this.client.request(contentPath(file), {}, async (response, progress) => {
-          const reader = response.body?.getReader();
-          if (!reader) throw new Error(t('fileUnavailable'));
-          try {
-            const target = await open(temporary, 'wx', 0o600);
+        const digest = await this.client.request(
+          contentPath(file),
+          {},
+          async (response, progress) => {
+            const reader = response.body?.getReader();
+            if (!reader) throw new Error(t('fileUnavailable'));
             try {
-              while (true) {
-                const part = await reader.read();
-                check();
-                if (part.done) break;
-                progress();
-                await target.writeFile(part.value);
+              const hash = sha256 || previewSha256 ? createHash('sha256') : undefined;
+              const target = await open(temporary, 'wx', 0o600);
+              try {
+                while (true) {
+                  const part = await reader.read();
+                  check();
+                  if (part.done) break;
+                  progress();
+                  hash?.update(part.value);
+                  await target.writeFile(part.value);
+                }
+              } finally {
+                await target.close();
               }
+              return hash?.digest('hex');
             } finally {
-              await target.close();
+              await reader.cancel().catch(() => {});
+              reader.releaseLock();
             }
-          } finally {
-            await reader.cancel().catch(() => {});
-            reader.releaseLock();
-          }
-        });
+          },
+        );
         check();
+        if (sha256 && digest !== sha256.toLowerCase()) throw new Error(t('downloadMismatch'));
+        if (previewSha256 && digest !== previewSha256.toLowerCase()) return null;
         await rename(temporary, selected);
         if (reveal) this.dialogs.reveal?.(selected);
         return true;

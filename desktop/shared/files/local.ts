@@ -1,6 +1,12 @@
 import type { TextPreviewEncoding } from './text-preview';
 
 /** A local reference, never a network URL. Relative paths resolve against the Portal workspace. */
+export function localDirectoryReference(value: unknown, decodeURLPath = false) {
+  const directory = localPath(value, decodeURLPath);
+  if (!directory || !/[\\/]$/.test(directory) || /^[\\/]{2}/.test(directory)) return;
+  return directory;
+}
+
 function localPath(value: unknown, decodeURLPath: boolean): string | undefined {
   if (
     typeof value !== 'string' ||
@@ -90,7 +96,10 @@ export const localFileUnavailableReasons = [
   'unavailable',
 ] as const;
 // false is retained for older main/preload versions that only report availability.
-export type LocalFileCheckResult = boolean | (typeof localFileUnavailableReasons)[number];
+export type LocalFileCheckResult =
+  | boolean
+  | (typeof localFileUnavailableReasons)[number]
+  | { reason: 'too-large'; sizeBytes: number; limitBytes: number };
 
 /** Maximum payload of a single local preview read, independent of file size. */
 export const localFileChunkSize = 384 * 1024;
@@ -119,6 +128,8 @@ export type LocalFileRevealResult =
 
 export interface LocalFilesAPI {
   checkLocalFiles?(paths: string[]): Promise<LocalFileCheckResult[]>;
+  openLocalDirectory?(path: string): Promise<LocalFileRevealResult>;
+  copyLocalFilePath?(path: string): Promise<LocalFileRevealResult>;
   revealLocalFile?(path: string): Promise<LocalFileRevealResult | boolean>;
   /** 'inline' hashes only a small reply. A content probe can reject an otherwise readable file. */
   previewLocalFile?(
@@ -131,5 +142,6 @@ export interface LocalFilesAPI {
   onLocalPreviewFailed?(callback: (id: string) => void): () => void;
   onLocalPreviewNavigated?(callback: (id: string) => void): () => void;
   downloadDirectory?(change?: boolean): Promise<string | undefined>;
+  attachmentFolderName?(file: File): string | undefined;
   registerAttachmentSource?(file: File): Promise<string | null>;
 }

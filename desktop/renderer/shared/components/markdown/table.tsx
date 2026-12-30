@@ -1,15 +1,35 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { t } from '../../locales/common';
 import { Icon } from '../../icons/icon';
 import { ChatActionTooltip } from '../chat-action-tooltip';
 import { CodeClipboard } from '../clipboard';
 import { CopyMessage } from '../copy-message';
+import { ConfirmationDialog } from '../confirmation-dialog';
+import { MessageActionSlot } from '../message-action-slot';
+import { ChatFeedback, ChatOverlayRoot } from '../chat-host';
 import { Dialog } from '../dialog';
 
 export function MarkdownTableScroll({ children, text }: { children: ReactNode; text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
   const copy = useContext(CodeClipboard);
+  const overlay = useContext(ChatOverlayRoot);
+  const generated = useContext(MessageActionSlot)?.sent === false;
+  const { accountId } = useContext(ChatFeedback);
+  const preference = 'beings:skip-table-copy:v1:' + (accountId ?? 'local');
+  const [pending, setPending] = useState<() => Promise<void>>();
+  function requestCopy(performCopy: () => Promise<void>) {
+    try {
+      if (localStorage.getItem(preference) === '1') {
+        void performCopy();
+        return;
+      }
+    } catch {
+      // Keep asking when preferences are unavailable.
+    }
+    setPending(() => performCopy);
+  }
   const [overflow, setOverflow] = useState(false);
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
@@ -45,7 +65,13 @@ export function MarkdownTableScroll({ children, text }: { children: ReactNode; t
   return (
     <div className="markdown-table" data-copy-group>
       <div className="markdown-table-actions" data-markdown-copy="exclude">
-        <CopyMessage appearance="chat" text={text} copy={copy} label={t('copyTable')} />
+        <CopyMessage
+          appearance="chat"
+          text={text}
+          copy={copy}
+          requestCopy={generated ? requestCopy : undefined}
+          label={t('copyTable')}
+        />
         {overflow && (
           <ChatActionTooltip content={t('expandTable')}>
             <button
@@ -62,6 +88,31 @@ export function MarkdownTableScroll({ children, text }: { children: ReactNode; t
         )}
       </div>
       {scroller}
+      {pending &&
+        createPortal(
+          <ConfirmationDialog
+            prompt={{
+              title: t('confirmTableCopy'),
+              message: t('tableCopyRisk'),
+              detail: t('tableCopyResponsibility'),
+              checkboxLabel: t('skipTableCopyPrompt'),
+              buttons: [t('cancel'), t('copyTable')],
+            }}
+            onAnswer={({ response, checkboxChecked }) => {
+              setPending(undefined);
+              if (response !== 1) return;
+              if (checkboxChecked) {
+                try {
+                  localStorage.setItem(preference, '1');
+                } catch {
+                  // A failed preference write must not prevent this confirmed copy.
+                }
+              }
+              void pending();
+            }}
+          />,
+          overlay ?? document.body,
+        )}
       {open && (
         <Dialog
           className="markdown-table-preview"

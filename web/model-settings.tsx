@@ -114,13 +114,22 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
             signal: AbortSignal.timeout(15000),
           });
           if (signal.aborted) return;
-          const config = await initial.clone().json().catch(() => null);
+          const config = await initial
+            .clone()
+            .json()
+            .catch(() => null);
           if (signal.aborted) return;
           if (initial.status === 404 && config?.error === 'heart_catalog_unsupported') {
             setError('modelCatalogUnsupported');
             return;
           }
-          if (!initial.ok || !config || typeof config !== 'object' || Array.isArray(config) || config.error) {
+          if (
+            !initial.ok ||
+            !config ||
+            typeof config !== 'object' ||
+            Array.isArray(config) ||
+            config.error
+          ) {
             setError(initial.status === 403 ? 'modelAccessDenied' : 'modelUnavailable');
             return;
           }
@@ -180,7 +189,15 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
       <div className="settings-section-card home-model-access">
         <SettingsItem
           label={portalText('modelSettingsUnavailable')}
-          description={webText(error)}
+          description={
+            error === 'modelAccessDenied'
+              ? webText('modelAccessDenied')
+              : error === 'modelCatalogUnsupported'
+                ? webText('modelCatalogUnsupported')
+                : error === 'modelUnavailable'
+                  ? webText('modelUnavailable')
+                  : webText('homeUnavailable')
+          }
         >
           <button
             type="button"

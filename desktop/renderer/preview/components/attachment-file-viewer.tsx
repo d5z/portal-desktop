@@ -14,6 +14,7 @@ import { homeRecentFiles } from '../../shared/models/home-recent-files';
 import { IconButton } from '../../shared/components/icon-button';
 import { Icon } from '../../shared/icons/icon';
 import { workResultFileResource } from '../../../shared/work/location';
+import { localDirectoryReference, localFileReference } from '../../../shared/files/local';
 import { previewFileReference } from '../../../shared/files/local';
 import type { TextPreviewEncoding } from '../../../shared/files/text-preview';
 import { localPreviewReference } from '../../shared/services/file-preview-bridge';
@@ -85,7 +86,7 @@ export function AttachmentFileViewer({
   const host = useContext(ChatHostContext);
   const [file, setFile] = useState<FileView | null>(null);
   const [local, setLocal] = useState<LocalTarget>(),
-    [error, setError] = useState(''),
+    [error, setError] = useState<string | { oversized: string }>(''),
     [busy, setBusy] = useState(false),
     [source, setSource] = useState(false);
   const localReference = local?.reference;
@@ -180,7 +181,12 @@ export function AttachmentFileViewer({
       const unavailable = (reason: LocalFileAvailability) => {
         if (ticket !== sequence.current) return;
         setBusy(false);
-        setError(localFileUnavailableMessage(reason));
+        const message = localFileUnavailableMessage(reason);
+        setError(
+          reason === 'too-large' || (reason && typeof reason === 'object')
+            ? { oversized: message }
+            : message,
+        );
         if (reason == null) return;
         const target = frame.current;
         if (!target) localFileChanges.dispatchEvent(new CustomEvent(path, { detail: reason }));
@@ -197,7 +203,12 @@ export function AttachmentFileViewer({
       };
       const [available] = await checkLocalFiles(window.beings, [path]);
       if (ticket !== sequence.current) return;
-      if (available === true || available === 'unsupported' || available === 'too-large')
+      if (
+        available === true ||
+        available === 'unsupported' ||
+        available === 'too-large' ||
+        (available && typeof available === 'object')
+      )
         setRevealPath(path);
       if (available !== true) return unavailable(available);
       try {
@@ -298,13 +309,35 @@ export function AttachmentFileViewer({
           (!target?.src ||
             event.source !== target.contentWindow ||
             event.origin !== 'beings://chat')) ||
-        !['beings:file-preview', 'beings:local-file-preview', 'beings:local-files-check'].includes(
-          data?.type,
-        )
+        ![
+          'beings:file-preview',
+          'beings:local-file-preview',
+          'beings:local-files-check',
+          'beings:local-directory-open',
+          'beings:local-file-copy-path',
+        ].includes(data?.type)
       )
         return;
       const source = new URL(host?.source ?? target!.src);
       if (data.revision !== source.searchParams.get('revision')) return;
+      const directory = data.type === 'beings:local-directory-open';
+      if (directory || data.type === 'beings:local-file-copy-path') {
+        const port = event.ports[0];
+        if (!port) return;
+        const path = directory ? localDirectoryReference(data.path) : localFileReference(data.path);
+        const action = directory
+          ? window.beings.openLocalDirectory
+          : window.beings.copyLocalFilePath;
+        if (!path || !action) {
+          port.postMessage(null);
+          return;
+        }
+        void action(path).then(
+          (result) => port.postMessage(result),
+          () => port.postMessage(directory ? { ok: false, reason: 'unavailable' } : null),
+        );
+        return;
+      }
       if (data.type === 'beings:local-files-check') {
         if (
           typeof data.id !== 'string' ||
@@ -553,7 +586,17 @@ export function AttachmentFileViewer({
                 {t('readingLocalFile')}
               </div>
             )}
-            {error && (
+            {typeof error === 'object' && (
+              <div className="client-file-body">
+                <section>
+                  <p role="status">{error.oversized}</p>
+                  <button type="button" className="secondary" onClick={() => void reveal()}>
+                    {t('showInFolder')}
+                  </button>
+                </section>
+              </div>
+            )}
+            {typeof error === 'string' && error && (
               <div className="client-file-body">
                 <div className={styles.error}>
                   <span role="alert">{error}</span>

@@ -20,6 +20,12 @@
     background: var(--chat-code-surface);
   }
 
+  // Back the translucent code tint with an opaque surface while text scrolls underneath.
+  .message.being .content .code-block > .markdown-code-toolbar {
+    background: linear-gradient(var(--chat-code-surface), var(--chat-code-surface))
+      var(--chat-being-bubble);
+  }
+
   .message.being .content pre code {
     background: transparent;
   }

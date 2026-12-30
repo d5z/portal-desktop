@@ -541,6 +541,7 @@ export function ChatView({
                     {!nativeTouch && (
                       <EditContextMenu
                         appearance="chat"
+                        allowCopyPath={state.desktop}
                         edit={bridge.edit}
                         onOpenChange={setContextMenuOpen}
                       />

@@ -5,7 +5,12 @@ import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
 import { executorFailure } from '../agent-bridge/protocol';
 import { redactSubagentText } from './activity';
-import { CALLBACK_STATES, PORTAL_TASK_STATUSES, type SceneTask } from '../../shared/subagent/tasks';
+import {
+  CALLBACK_STATES,
+  isActiveTaskStatus,
+  PORTAL_TASK_STATUSES,
+  type SceneTask,
+} from '../../shared/subagent/tasks';
 
 const statuses = new Set(PORTAL_TASK_STATUSES);
 export function publicSceneTasks(
@@ -15,6 +20,8 @@ export function publicSceneTasks(
 ): SceneTask[] {
   const tasks = (document as { tasks?: unknown })?.tasks;
   if (!Array.isArray(tasks)) return [];
+  // Portal appends in launch order. Only terminal rows consume the history budget.
+  let finished = 0;
   return tasks
     .filter(
       (task) =>
@@ -26,7 +33,9 @@ export function publicSceneTasks(
         statuses.has(task.status) &&
         Number.isFinite(task.created_ms),
     )
-    .slice(-200)
+    .reverse()
+    .filter((task) => isActiveTaskStatus(task.status) || ++finished <= 200)
+    .reverse()
     .map((task) => ({
       ...(task.scene_id && CALLBACK_STATES.includes(task.callback)
         ? {

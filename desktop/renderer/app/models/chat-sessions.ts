@@ -40,7 +40,7 @@ export class ChatSessions {
         )
           return;
         const switched = next.chatScene?.scene_id !== app.snapshot.chatScene?.scene_id;
-        app.applySnapshot(next);
+        app.applySnapshot(next, false, 'selection');
         if (open || switched) this.openCurrentSession();
         this.postCurrentSession();
       });
@@ -76,7 +76,7 @@ export class ChatSessions {
     if (app.snapshot?.settings.endpoint !== endpoint || request !== this.sessionChange) return;
     const keepCurrent =
       operation === 'delete' && next.chatScene?.scene_id === app.snapshot.chatScene?.scene_id;
-    app.applySnapshot(next);
+    app.applySnapshot(next, false, 'selection');
     if (!keepCurrent) this.openCurrentSession(historySeq, options?.keepView);
     this.postCurrentSession();
   };

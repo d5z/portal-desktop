@@ -12,6 +12,7 @@ import {
 import { useLocale } from '../desktop/renderer/shared/hooks/use-locale';
 import {
   PortalError,
+  ProgressUnavailable,
   inspectPortal,
   login,
   portalConnection,
@@ -39,6 +40,20 @@ export function PortalStartup() {
   return <StartupScreen label={appText('startingApp')} message={appText('startupLoading')} />;
 }
 
+// This marker only signals other tabs to refresh. The server verifies the session.
+function loginMarker(portal: Portal, operation: 'consume' | 'prepare' | 'clear') {
+  const key = sessionChannel(portal);
+  try {
+    const storage = window.sessionStorage;
+    const callback = operation !== 'clear' && storage.getItem(key) === '1';
+    storage.removeItem(key);
+    if (operation === 'prepare') storage.setItem(key, '1');
+    return callback;
+  } catch {
+    return null;
+  }
+}
+
 type Session = Awaited<ReturnType<typeof inspectPortal>>;
 export function PortalEntry({
   portal,
@@ -54,6 +69,7 @@ export function PortalEntry({
   const syncNotice = useSyncNotice(syncFailure);
   const [session, setSession] = useState<Session>();
   const errors = {
+    progress: t('progressUnavailable'),
     unavailable: t('sessionUnavailable'),
     disabled: t('loginDisabled'),
     cancelled: t('loginCancelled'),
@@ -63,6 +79,7 @@ export function PortalEntry({
   };
   const [errorKey, setError] = useState<keyof typeof errors>();
   const error = errorKey ? errors[errorKey] : '';
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [reading, setReading] = useState(false);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -99,7 +116,7 @@ export function PortalEntry({
       setError(undefined);
     } catch (err) {
       if (!ctrl.signal.aborted) {
-        setError(connectionError(err));
+        setError(err instanceof ProgressUnavailable ? 'progress' : connectionError(err));
         const transient =
           err instanceof TypeError ||
           (err instanceof DOMException && err.name === 'TimeoutError') ||
@@ -136,8 +153,8 @@ export function PortalEntry({
     bc.onmessage = update;
     const url = new URL(location.href);
     const failure = url.searchParams.get('portal_error');
-    const callback = !!sessionStorage.getItem(sessionChannel(portal));
-    sessionStorage.removeItem(sessionChannel(portal));
+    const callback = loginMarker(portal, 'consume');
+    setStorageUnavailable(callback === null);
     if (failure || url.searchParams.has('code') || url.searchParams.has('state'))
       history.replaceState(null, '', returnPath(portal, url.href));
     void current.current().then(() => {
@@ -154,11 +171,15 @@ export function PortalEntry({
     };
   }, [portal]);
   const waiting = session?.access.stage === 'waiting';
+  const progressUnavailable = errorKey === 'progress';
+  const retryProgress = () => {
+    if (!flight.current) return refresh();
+  };
   useHomeRefresh({
-    enabled: !busy,
-    waiting,
+    enabled: !busy && !(progressUnavailable && checking),
+    waiting: waiting || progressUnavailable,
     retry: !!session && errorKey === 'unavailable',
-    refresh,
+    refresh: progressUnavailable ? retryProgress : refresh,
   });
   const [notice, setNotice] = useState('');
   const sessionError = syncFailure ? '' : error;
@@ -183,7 +204,12 @@ export function PortalEntry({
     const ctrl = (flight.current = new AbortController());
     try {
       if (!session) {
-        sessionStorage.setItem(sessionChannel(portal), '1');
+        const unavailable = loginMarker(portal, 'prepare') === null;
+        setStorageUnavailable(unavailable);
+        if (unavailable) {
+          setBusy(false);
+          return;
+        }
         await login(portal, ctrl.signal);
         return;
       }
@@ -201,7 +227,7 @@ export function PortalEntry({
       location.replace(returnPath(portal, result.redirect_uri || portal.base));
     } catch (err) {
       if (!ctrl.signal.aborted) {
-        if (!session) sessionStorage.removeItem(sessionChannel(portal));
+        if (!session) setStorageUnavailable(loginMarker(portal, 'clear') === null);
         if (session || (err instanceof PortalError && err.status === 404))
           setError(connectionError(err));
         else if (err instanceof PortalError && err.status === 403) setError('denied');
@@ -225,6 +251,14 @@ export function PortalEntry({
         : null,
     [portal, user, access],
   );
+  if (progressUnavailable)
+    return (
+      <StartupScreen message={error} loading={checking}>
+        <button className="primary" disabled={checking} onClick={retryProgress}>
+          {t('retryProgress')}
+        </button>
+      </StartupScreen>
+    );
   if (session && access)
     return (
       <>
@@ -289,7 +323,7 @@ export function PortalEntry({
   return (
     <PortalWelcome
       checking={checking}
-      error={error}
+      error={storageUnavailable ? t('loginStorageUnavailable') : error}
       connect={() => void action()}
       refresh={() => void refresh()}
     />

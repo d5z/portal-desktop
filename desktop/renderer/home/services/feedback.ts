@@ -80,11 +80,14 @@ class FeedbackFailure extends Error {
   }
 }
 
+export class FeedbackConflict extends Error {}
+
 /** One form owns its upload reservations, completed parts and ambiguous submission. */
 export class FeedbackSubmission {
   private uploads = new WeakMap<File, Upload>();
   private log?: File;
-  private readonly formKey = crypto.randomUUID();
+  private formKey: string = crypto.randomUUID();
+  private separate = false;
   private submitted = false;
   private active?: AbortController;
   constructor(
@@ -93,6 +96,13 @@ export class FeedbackSubmission {
     },
     private context: string,
   ) {}
+  startSeparateTicket() {
+    this.formKey = crypto.randomUUID();
+    this.separate = true;
+    // The original ticket may already own the uploaded files.
+    this.uploads = new WeakMap();
+  }
+
   cancel() {
     this.active?.abort();
   }
@@ -262,10 +272,10 @@ export class FeedbackSubmission {
         client_context: { os_version: osVersion, arch },
         ...(attachment_ids.length && { attachment_ids }),
       });
-      // All edits and retries of the same card share one per-user database key.
+      // Keep the card key across edits until the user explicitly starts another ticket.
       // Do not put the account or conversation identifiers into request headers.
-      let key: string = this.formKey;
-      if (cardKey) {
+      let key = this.formKey;
+      if (cardKey && !this.separate) {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cardKey));
         key =
           'feed.v1.' +
@@ -274,22 +284,23 @@ export class FeedbackSubmission {
       try {
         const response = await this.request(feedbackTickets, signal, body, key);
         const data = await response.json();
-        if (!feedbackId.test(data.feedback_id)) throw Error();
+        if (typeof data?.feedback_id !== 'string' || !feedbackId.test(data.feedback_id))
+          throw Error();
       } catch (error) {
-        // This specific ticket conflict means a previous POST committed with different fields.
-        // Attachment conflicts and reservation errors never confirm a ticket.
-        if (!(
+        if (
           error instanceof FeedbackFailure &&
           error.status === 409 &&
           error.code === 'idempotency_conflict'
-        ))
-          throw error;
+        )
+          throw new FeedbackConflict(t('conflict'));
+        throw error;
       }
       this.submitted = true;
       if (cardKey) markFeedbackSubmitted(cardKey);
     } catch (error) {
       if (signal.aborted) throw Error(t('cancelled'));
       controller.abort();
+      if (error instanceof FeedbackConflict) throw error;
       if (error instanceof FeedbackFailure) {
         if (error.code.startsWith('feedback_upload_') || error.code === 'feedback_file_not_found')
           this.uploads = new WeakMap();
