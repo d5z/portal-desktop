@@ -14,6 +14,8 @@ export function assertDesktopProtocols(protocols) {
     throw new Error('Bundled Portal is missing the required desktop computer protocol. Run pnpm run build:portal.');
   if (protocols.permissionProtocol !== 1)
     throw new Error('Bundled Portal is missing the live desktop permission protocol. Run pnpm run build:portal.');
+  if (protocols.relayHeaderProtocol !== 1)
+    throw new Error('Bundled Portal is missing the relay header protocol. Run pnpm run build:portal.');
 }
 
 export function checkPortalCapabilities(binary) {

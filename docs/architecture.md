@@ -54,7 +54,8 @@ CN 首版与 RC 共用基础版本 `0.1.22`。GitLab 从 GitHub 读取 `cn-v0.1.
 
 - [服务能力](../desktop/shared/environment.ts)决定是否组装小镇、注册协议和展示入口。CN 不加载小镇凭据、不启动长连接，也不允许插件、旧链接或通知打开小镇。Home 应用目录、连接器和本地 Kit 仍可使用。渠道附件和媒体任务关闭，聊天文件沿用内联发送路径。
 - CN 正式包在创建主窗口、插件窗口、悬浮输入框、内置浏览器、云电脑视图和后台聊天窗口时禁用 Electron DevTools。应用菜单和快捷键列表不提供入口，F12 不打开开发者工具。RC、Beta 和开发模式保留调试功能。
-- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
+- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。当前 CN 连接不开放 Heart 模型设置和设备 Relay。
+- DEV 和 PRE 的 Home 连接核验账号绑定及 Heart 状态后，按 `auth_mode` 启动本机 Portal。旧绑定沿用 `loom_token`。自动开通的 `relay_header` 只允许连接当前环境的 `echo.beings.town`。主进程通过子进程标准输入传递凭据，Portal 在 `/_relay` 的 WebSocket 握手首帧填入 `loom_token`，收到 `ok: true` 后才报告已连接。Heart HTTP 请求和回调使用 `X-Relay-Secret`。Relay 凭据不进入链接、启动参数或模型配置，当前进程停用 Pi 并保留原有模型配置。
 - 上海 CN 的本机档案和登录会话按 API 主机名隔离，默认使用 `portal-desktop-api.meetbeing.cn` 档案和 `~/portal-desktop-api.meetbeing.cn Workspace`。首次切换需登录，原有档案和工作目录保留。PRE 继续使用已有档案。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
 
 ### 模块和依赖方向
@@ -539,6 +540,8 @@ Subagent 内置模型反代按[桌面包环境](../desktop/shared/environment.ts
 GitLab reads the GitHub source tag `cn-vX.Y.Z` for CN releases. The installed version is `X.Y.Z` and the CN update API uses `vX.Y.Z`. The original GitHub tag `v0.1.22` remains the RC 4 migration tag.
 
 The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. CN uses Home for account access, onboarding, the first letter and binding checks. Chat and history require a verified direct Heart connection. If it is unavailable, the user can retry while staying signed in. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
+
+After verifying the Home binding and Heart status, DEV and PRE start Portal according to the returned `auth_mode`. Existing `loom_token` bindings keep their Loom link. For `relay_header`, Desktop passes the credential to the managed process over stdin only for `echo.beings.town`. Portal sends it in the `loom_token` field of the first WebSocket frame on `/_relay` and reports a connection only after receiving `ok: true`. Heart HTTP requests and callbacks use `X-Relay-Secret`. The credential stays out of links, launch arguments and model configuration. Pi stays off for this process and saved model settings remain intact. CN supports Heart HTTP access but has no device Relay endpoint enabled.
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 

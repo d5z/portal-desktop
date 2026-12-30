@@ -1,5 +1,5 @@
 import { matchesHomeHeart, type HomeHeart } from '../../shared/home/api';
-import { homeConnection, type Connection } from '../chat/connection';
+import { homeConnection, supportsHomePortal, type Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
 import { MutationQueue, type Exclusive } from '../app/mutations';
 import type { SettingsStore } from '../app/settings';
@@ -41,6 +41,26 @@ export function installHomeBeingConnection(
   };
   const run = options.exclusive ?? new MutationQueue().run;
   let pending: { session: number; apply: (heart: HomeHeart) => void } | undefined;
+  home.onAccessRevoked = () => {
+    if (!active) return;
+    // Invalidate an approval waiting behind a settings write. A new binding
+    // still awaiting the current Heart check already superseded that approval.
+    if (!pending) epoch++;
+    // Retain the encrypted record for recovery, but never leave a device
+    // connected to a Heart that Home has explicitly stopped authorizing.
+    const previous = active;
+    const session = homeClient.sessionVersion;
+    home.setAutomaticConnection(session, 'unavailable');
+    void run(async () => {
+      if (active !== previous) return;
+      active = undefined;
+      portalReady = false;
+      await options.stopPortal?.();
+    }).catch(() => {
+      if (session === homeClient.sessionVersion && !active)
+        home.setAutomaticConnection(session, 'unavailable', false, true);
+    });
+  };
   home.onAccessReady = (heart) => {
     const task = pending;
     pending = undefined;
@@ -57,8 +77,7 @@ export function installHomeBeingConnection(
       account && payload?.status === 'ready' ? homeConnection(payload, account) : undefined;
     const status =
       payload?.status === 'not_bound' ? 'not_bound' : binding == null ? 'legacy' : 'unavailable';
-    const canStartPortal =
-      candidate?.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(candidate.token);
+    const canStartPortal = supportsHomePortal(candidate);
     const retained = active?.homeAccountId === account;
     const same =
       candidate &&
@@ -89,7 +108,7 @@ export function installHomeBeingConnection(
         }
         return;
       }
-      if (!same) {
+      if (!same || !active) {
         const previous = store.savedConnection;
         if (
           previous &&
@@ -142,7 +161,8 @@ export function installHomeBeingConnection(
       apply: (heart) => {
         if (!current()) return;
         if (!matchesHomeHeart(candidate, heart)) {
-          home.setAutomaticConnection(session, 'unavailable');
+          if (active) home.onAccessRevoked?.();
+          else home.setAutomaticConnection(session, 'unavailable');
           return;
         }
         connect();

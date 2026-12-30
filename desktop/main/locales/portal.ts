@@ -84,8 +84,8 @@ export const messages = {
   connectFirst: { en: 'Connect a Being first.', zh: '请先连接 Being。' },
   currentConfig: { en: 'Current local configuration', zh: '当前本机配置' },
   subagentAuthUnavailable: {
-    en: 'This Being’s authentication method cannot start local Portal. Subagent settings were not applied.',
-    zh: '当前 Being 鉴权方式无法启动本机 Portal，暂不能应用 subagent 配置。',
+    en: 'This Being’s authentication method does not support subagent model settings.',
+    zh: '当前 Being 的鉴权方式暂不支持配置 subagent 模型。',
   },
   unsupportedAuth: {
     en: 'The current Portal engine does not support this Being’s authentication method.',

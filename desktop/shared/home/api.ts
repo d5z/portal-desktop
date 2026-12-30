@@ -90,6 +90,7 @@ export interface HomeState {
   syncFailure?: SyncFailure;
   beingConnection?: HomeBeingConnectionState;
   localPortalUnavailable?: boolean;
+  subagentModelsUnavailable?: boolean;
   homeBound?: boolean;
   revision?: number;
   desktopAccess?: HomeDesktopAccess;

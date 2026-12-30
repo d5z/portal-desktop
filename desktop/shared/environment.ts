@@ -14,6 +14,8 @@ export const ENVIRONMENT: Environment =
 export const TOWN_ENABLED = ENVIRONMENT !== 'cn';
 export const DEVTOOLS_ENABLED = ENVIRONMENT !== 'cn';
 export const HOME_CHAT_PROXY_ENABLED = ENVIRONMENT !== 'cn';
+// Shanghai Heart serves instance HTTP routes but has not opened device Relay.
+export const HEART_RELAY_ENABLED = ENVIRONMENT !== 'cn';
 export const HEART_MODELS_ENABLED = ENVIRONMENT !== 'cn';
 export const HEART_PROXY_ENV = ENVIRONMENT === 'cn' ? 'cn' : 'pre';
 export const CHANNEL_ATTACHMENTS_ENABLED = ENVIRONMENT !== 'cn';

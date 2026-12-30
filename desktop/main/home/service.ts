@@ -1,6 +1,11 @@
 import { feedbackLogArchive, feedbackMethod } from '../../shared/home/feedback';
 import { HomeFeedback, type FeedbackLogCollector } from './feedback';
-import { accountAccess, accountMethod, initialLetterEnabled, invitation } from '../../shared/home/onboarding';
+import {
+  accountAccess,
+  accountMethod,
+  initialLetterEnabled,
+  invitation,
+} from '../../shared/home/onboarding';
 import { HOME_CHAT_PROXY_ENABLED } from '../../shared/environment';
 import { recordSyncFailure } from '../../shared/home/sync';
 import { t as commonText } from '../../shared/locales/common';
@@ -107,6 +112,7 @@ export class HomeService {
   collectFeedbackLogs?: FeedbackLogCollector;
   private verifiedSession = -1;
   onAccessReady?: (heart: HomeHeart) => void;
+  onAccessRevoked?: () => void;
   private requestedConnection?: string;
   private get desktopAccess() {
     if (
@@ -190,6 +196,8 @@ export class HomeService {
           : automatic?.status,
       localPortalUnavailable: automatic?.localPortalUnavailable,
       homeBound: desktopAccess === 'linked' && !!this.connection()?.homeAccountId,
+      subagentModelsUnavailable:
+        desktopAccess === 'linked' && this.connection()?.authMode === 'relay_header',
       relinkRequired: this.client.desktopRelinkRequired,
       sessionVersion: this.client.sessionVersion,
       chatBeingId:
@@ -213,15 +221,24 @@ export class HomeService {
     this.closeWebTools?.();
     this.client.cancelRequests();
     this.refreshFlight = undefined;
-    this.clearAccess();
+    this.clearAccess('switch');
     this.update();
   }
-  private clearAccess() {
+  private revokeConnection() {
+    if (!this.authorizedConnection) return;
+    this.authorizedConnection = undefined;
+    if (!this.connection()?.homeAccountId) return;
+    this.requestedConnection = undefined;
+    this.onAccessRevoked?.();
+  }
+  private clearAccess(reason: 'switch' | 'revoked' = 'revoked') {
     this.fileRevision++;
     const closeViewer = this.state.viewer !== 'closed';
     this.me = undefined;
     this.verifiedSession = -1;
-    this.authorizedConnection = undefined;
+    // A local switch already has a stop/start transaction of its own.
+    if (reason === 'switch') this.authorizedConnection = undefined;
+    else this.revokeConnection();
     this.readyChat = undefined;
     this.computerFlight = undefined;
     this.viewIntent++;
@@ -271,7 +288,14 @@ export class HomeService {
     if (denial) throw new Error(t(denial));
     const heart = await this.client.request<HomeHeart>('/v1/me/heart');
     check(me);
-    if (!matchesHomeHeart(this.connection(), heart)) throw new Error(t('linkAccount'));
+    if (typeof heart?.configured !== 'boolean') throw new HomeError(502, 'invalid_response');
+    if (!matchesHomeHeart(this.connection(), heart)) {
+      if (account) {
+        this.clearAccess();
+        this.update();
+      }
+      throw new Error(t('linkAccount'));
+    }
     if (this.state.canReadFiles === false) this.update({ canReadFiles: true });
     // Stamp the bytes with the same verified identity that authorized their read.
     const owner = JSON.stringify([
@@ -404,6 +428,7 @@ export class HomeService {
     this.verifiedSession = session;
     const connection = this.connection();
     const matched = matchesHomeHeart(connection, heart);
+    if (!matched) this.revokeConnection();
     if (!heart.configured || heart.conflicted) this.setAutomaticConnection(session, 'unavailable');
     else {
       this.onAccessReady?.(heart);

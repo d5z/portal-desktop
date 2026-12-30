@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { OrphanPortalRecovery } from '../../desktop/main/portal/orphan';
-import { parseConnection } from '../../desktop/main/chat/connection';
+import { homeConnection, parseConnection } from '../../desktop/main/chat/connection';
 import { command } from '../../desktop/main/portal/command';
 import macLaunch from '../../desktop/main/portal/mac-launch.py?raw';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
@@ -25,6 +25,32 @@ it('does not inspect native processes on unsupported platforms', async () => {
   const run = vi.fn();
   expect(await new OrphanPortalRecovery('/profile', python, run, 'linux').conflicts(connection)).toEqual([]);
   expect(run).not.toHaveBeenCalled();
+});
+
+it.skipIf(process.platform === 'win32')('matches only verified managed relay orphans for the same Home endpoint, including after a switch to Loom', async () => {
+  const endpoint = 'https://echo.beings.town/A_b9';
+  const relay = homeConnection({ endpoint, heart_being_id: 'A_b9', auth_mode: 'relay_header', credential: 'fixture' }, 'owner')!;
+  const proof = 'a'.repeat(64);
+  const binary = '/fixture/heart-portal';
+  const snapshot = (link: string, flag = '1', identity = proof) => JSON.stringify({
+    environment: { PORTAL_CONNECT_LINK: link, HEART_PORTAL_RELAY_STDIN: flag }, proof: identity,
+  });
+  const snapshots = [
+    snapshot(endpoint), snapshot(endpoint, ''), snapshot(endpoint, '1', 'bad-proof'),
+    snapshot(endpoint.toLowerCase()), snapshot(endpoint + '/?token=unexpected'),
+    snapshot('https://example.org/A_b9'), snapshot(endpoint + '/'),
+  ];
+  const run = vi.fn(async (file: string, args: string[]) => {
+    if (file === '/bin/ps')
+      return snapshots.map((_, i) => `${100 + i} ${process.getuid!()} ${binary}`).join('\n');
+    return snapshots[Number(args[3]) - 100];
+  });
+  const recovery = new OrphanPortalRecovery('/profile', python, run, 'darwin');
+  const target = [expect.objectContaining({ pid: 100, orphan: { binary, proof } })];
+  expect(await recovery.conflicts(relay)).toEqual(target);
+  expect(run).toHaveBeenCalledWith(python, ['-ISB', '-c', macLaunch, '100', binary, '/profile', 'inspect']);
+  expect(await recovery.conflicts(parseConnection(endpoint + '/?token=rotated'))).toEqual(target);
+  expect(await recovery.conflicts(parseConnection('https://example.org/A_b9/?token=fixture'))).toEqual([]);
 });
 
 // This journey scans the native processes, recovers a child, waits up to 25s

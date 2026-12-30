@@ -7,7 +7,8 @@ import { app, net, type BrowserWindow } from 'electron';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import { SettingsStore, type SecretStorage } from '../../desktop/main/app/settings';
-import { parseConnection } from '../../desktop/main/chat/connection';
+import { homeConnection, parseConnection } from '../../desktop/main/chat/connection';
+import { homeSessionFile } from '../../desktop/main/app/profile';
 import type { ChatProxy } from '../../desktop/main/chat/proxy';
 import { installHomeBeingConnection } from '../../desktop/main/home/being-connection';
 import { HomeClient } from '../../desktop/main/home/client';
@@ -119,6 +120,217 @@ async function homeFixture() {
   vi.spyOn(OrphanPortalRecovery.prototype, 'conflicts').mockResolvedValue([]);
   return { ...client, home };
 }
+
+async function relayFixture() {
+  const { directory, controller, portal, store } = await createClient();
+  store.connection = null;
+  store.settings.workspace = directory;
+  const endpoint = 'https://echo.beings.town/Ab9';
+  const queue = new MutationQueue();
+  const upstream = {
+    credential: 'fixture+header/initial=',
+    heartId: 'Ab9',
+    offline: false,
+    conflicted: false,
+  };
+  const session = {
+    version: 1,
+    tokens: { subject: 'owner', access: 'access', refresh: 'refresh', expires: 0 },
+  };
+  await writeFile(
+    path.join(directory, homeSessionFile),
+    JSON.stringify({
+      credential: storage.encryptString(JSON.stringify(session)).toString('base64'),
+    }),
+  );
+  const client = new HomeClient(directory, storage, vi.fn(), async (url) => {
+    const route = new URL(String(url)).pathname;
+    if (route.endsWith('/native/oauth/token'))
+      return Response.json({
+        access_token: 'fixture-access',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        being_connection: {
+          status: 'ready',
+          endpoint,
+          heart_being_id: 'Ab9',
+          auth_mode: 'relay_header',
+          credential: upstream.credential,
+        },
+      });
+    if (route.endsWith('/v1/me'))
+      return Response.json({
+        user: { id: 'owner' },
+        being: { id: 'profile', being_id: 'profile-id' },
+        files_enabled: true,
+        storage_enabled: true,
+        storage: { status: 'ready' },
+      });
+    if (route.endsWith('/eligibility'))
+      return Response.json({ state: 'active', can_redeem: false });
+    if (route.endsWith('/onboarding'))
+      return Response.json({ status: 'linked', being_id: 'profile-id' });
+    if (route.endsWith('/first-use'))
+      return Response.json({ version: '1', being_id: 'profile-id', requires_read: false });
+    if (route.endsWith('/heart')) {
+      if (upstream.offline) return new Response(null, { status: 503 });
+      return Response.json({
+        configured: true,
+        conflicted: upstream.conflicted,
+        origin: 'https://echo.beings.town',
+        heart_being_id: upstream.heartId,
+      });
+    }
+    throw new Error('Unexpected Home route');
+  });
+  await client.load();
+  const home = new HomeService(
+    client,
+    { open: vi.fn(), close: vi.fn() },
+    () => store.savedConnection,
+    vi.fn(),
+  );
+  const verify = vi.fn<typeof fetch>(async (input, init) => {
+    expect(input).toBe(endpoint + '/api/status');
+    expect(new Headers(init?.headers).get('X-Relay-Secret')).toBe(upstream.credential);
+    return Response.json({ being_name: 'Fixture' });
+  });
+  vi.spyOn(ExternalPortalObserver.prototype, 'conflicts').mockResolvedValue([]);
+  vi.spyOn(OrphanPortalRecovery.prototype, 'conflicts').mockResolvedValue([]);
+  const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);
+  vi.spyOn(portal, 'waitReady').mockResolvedValue(undefined);
+  const stop = vi.fn(async () => {});
+  const restore = installHomeBeingConnection(client, home, store, {
+    exclusive: queue.run,
+    fetch: verify,
+    stopPortal: stop,
+    startPortal: (connection) => controller.startHomeConnection(connection, 'automatic'),
+  });
+  return { client, home, store, queue, upstream, endpoint, verify, start, stop, restore };
+}
+
+it('starts PRE Portal only after Home and Heart agree and rotates its private credential', async () => {
+  const { client, home, store, upstream, endpoint, verify, start, stop, restore } =
+    await relayFixture();
+  upstream.heartId = 'ab9';
+  restore();
+  await vi.waitFor(() => expect(home.state.beingConnection).toBe('unavailable'));
+  expect(verify).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  upstream.heartId = 'Ab9';
+  await client.refreshBeingConnection();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  expect(home.state).toMatchObject({
+    desktopAccess: 'linked',
+    localPortalUnavailable: false,
+    subagentModelsUnavailable: true,
+  });
+  expect(start.mock.calls[0][1]).toMatchObject({
+    token: '',
+    relaySecret: upstream.credential,
+    link: endpoint,
+  });
+  expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain(
+    upstream.credential,
+  );
+  await client.refreshBeingConnection();
+  upstream.credential = 'fixture+header/rotated=';
+  await client.refreshBeingConnection();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start.mock.calls[1][1].relaySecret).toBe(upstream.credential);
+  await store.load();
+  expect(store.savedConnection).toMatchObject({
+    token: '',
+    relaySecret: upstream.credential,
+    link: endpoint,
+  });
+});
+
+it('keeps a verified relay during a Home outage but stops on a confirmed binding mismatch', async () => {
+  const { client, home, store, upstream, endpoint, start, stop, restore } = await relayFixture();
+  restore();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  upstream.offline = true;
+  expect((await home.refresh()).desktopAccess).toBe('linked');
+  expect(stop).not.toHaveBeenCalled();
+  upstream.offline = false;
+  upstream.heartId = 'Other';
+  await client.refreshBeingConnection();
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  expect(store.savedConnection?.endpoint).toBe(endpoint);
+  expect(home.state.desktopAccess).not.toBe('linked');
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it.each(['refresh', 'library'])(
+  'revokes queued approvals on a %s conflict and reconnects after verification',
+  async (source) => {
+    const { client, home, queue, upstream, start, stop, restore } = await relayFixture();
+    restore();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    await queue.revision;
+    let release!: () => void;
+    const lock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void queue.run(() => lock);
+    try {
+      await client.refreshBeingConnection();
+      await home.refresh();
+      expect(queue.pending).toBe(2);
+      upstream.conflicted = true;
+      if (source === 'library') await expect(home.fileAccess()).rejects.toThrow();
+      else await home.refresh();
+      upstream.conflicted = false;
+    } finally {
+      release();
+      await queue.revision;
+    }
+    expect(stop).toHaveBeenCalledOnce();
+    expect(home.state.desktopAccess).not.toBe('linked');
+    await home.refresh();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    expect(home.state.desktopAccess).toBe('linked');
+  },
+);
+
+it('retries relay Portal manually and saves regular settings without allowing Loom model changes', async () => {
+  const { controller, portal, store, directory } = await homeFixture();
+  const connection = homeConnection(
+    {
+      endpoint: 'https://echo.beings.town/alice',
+      heart_being_id: 'alice',
+      auth_mode: 'relay_header',
+      credential: 'fixture+header/only=',
+    },
+    'account',
+  )!;
+  await store.save({ ...store.settings, workspace: directory }, true, connection);
+  vi.mocked(net.fetch).mockImplementation(async () => Response.json({ name: 'Alice' }));
+  const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);
+  vi.spyOn(portal, 'waitReady').mockResolvedValue(undefined);
+  await controller.start();
+  await controller.start(true);
+  expect(await controller.subagentConfig()).toMatchObject({
+    enabled: false,
+    profiles: [],
+    model: '',
+    api_key_configured: false,
+  });
+  await controller.save({ ...store.settings, portalName: 'new-name' });
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(start.mock.calls.at(-1)?.[0].portalName).toBe('new-name');
+  await expect(controller.save({ ...store.settings, subagentEnabled: true })).rejects.toThrow(
+    'subagent',
+  );
+  expect(start).toHaveBeenCalledTimes(3);
+  const unsupported = { ...connection, endpoint: 'https://other.example/alice' };
+  await expect(controller.startHomeConnection(unsupported, 'manual')).rejects.toThrow('鉴权');
+  await expect(readFile(path.join(directory, 'portal-takeover.json'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+});
 
 it('retains the native Home startup failure when a background check also fails', async () => {
   const { directory, controller, home, portal, errorLog, background } = await homeFixture();

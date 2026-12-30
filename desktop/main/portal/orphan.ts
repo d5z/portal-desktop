@@ -1,7 +1,8 @@
 import { t } from '../locales/portal';
 import path from 'node:path';
+import { HEART_RELAY_ENABLED } from '../../shared/environment';
 import { command, windowsPowerShellScript, type Command } from './command';
-import { parseConnection, type Connection } from '../chat/connection';
+import { homeRelayEndpoint, parseConnection, type Connection } from '../chat/connection';
 import { portalIdentity, type PortalConflict } from './external';
 import macLaunch from './mac-launch.py?raw';
 import windowsOrphan from './windows-orphan.ps1?raw';
@@ -89,11 +90,16 @@ export class OrphanPortalRecovery {
             'inspect',
           ]),
         );
-        if (
-          portalIdentity(parseConnection(launch.environment.PORTAL_CONNECT_LINK)) !==
-          portalIdentity(connection)
-        )
-          continue;
+        const link = launch.environment.PORTAL_CONNECT_LINK;
+        if (launch.environment.HEART_PORTAL_RELAY_STDIN === '1') {
+          // An orphan can outlive a change of credentials or authentication mode.
+          if (
+            !HEART_RELAY_ENABLED ||
+            link !== homeRelayEndpoint(connection.being) ||
+            new URL(link).origin !== new URL(connection.endpoint).origin
+          )
+            continue;
+        } else if (portalIdentity(parseConnection(link)) !== portalIdentity(connection)) continue;
         if (!/^[a-f0-9]{64}$/.test(launch.proof)) continue;
       } catch {
         continue;

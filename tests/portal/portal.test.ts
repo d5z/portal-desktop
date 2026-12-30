@@ -9,18 +9,22 @@ import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 import * as foreground from '../../desktop/main/portal/foreground-record';
 import * as status from '../../desktop/main/portal/status';
 import { portalConfig } from '../../desktop/main/portal/config';
-import { parseConnection } from '../../desktop/main/chat/connection';
+import { homeConnection, parseConnection } from '../../desktop/main/chat/connection';
 import type { Settings } from '../../desktop/shared/types';
 
 const settings: Settings = { endpoint: '', being: '', hasToken: true, workspace: os.tmpdir(), portalBinary: process.execPath, portalName: 'test-portal', autoStart: false, allowExec: false, kitsEnabled: false };
 const connection = parseConnection('https://example.org/alice/?token=private-token');
+const relay = homeConnection({
+  endpoint: 'https://echo.beings.town/A_b9', heart_being_id: 'A_b9',
+  auth_mode: 'relay_header', credential: 'fixture+/%&=secret',
+}, 'owner')!;
 const directories: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function fixture() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'beings-portal-')); directories.push(dir);
   const children: any[] = [];
   const spawn = vi.fn(() => {
-    const child = Object.assign(new EventEmitter(), { pid: 12345, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    const child = Object.assign(new EventEmitter(), { pid: 12345, exitCode: null, signalCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
     child.kill.mockImplementation(() => { queueMicrotask(() => child.emit('exit', 0)); return true; });
     children.push(child); return child;
   });
@@ -28,6 +32,38 @@ async function fixture() {
   return { dir, portal, spawn, children };
 }
 describe('Portal supervision', () => {
+  it('sends the Home relay credential only on each new child’s private stdin', async () => {
+    const f = await fixture();
+    await f.portal.start(settings, relay, { PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_RELAY_STDIN: '0' });
+    const checkLaunch = (index: number) => {
+      const call = f.spawn.mock.calls[index] as unknown as [string, string[], { env: NodeJS.ProcessEnv; stdio: string[] }];
+      expect(call[2].stdio).toEqual(['pipe', 'pipe', 'pipe']);
+      expect(call[2].env.PORTAL_CONNECT_LINK).toBe(relay.endpoint);
+      expect(call[2].env.HEART_PORTAL_RELAY_STDIN).toBe('1');
+      expect(JSON.stringify(call).includes(relay.relaySecret)).toBe(false);
+      const child = f.children[index];
+      expect(child.stdin.writableEnded).toBe(true);
+      expect(child.stdin.read().toString()).toBe(relay.relaySecret + '\n');
+    };
+    checkLaunch(0);
+    expect(await readFile(path.join(f.dir, 'desktop-portal.toml'), 'utf8')).not.toContain(relay.relaySecret);
+    f.children[0].stderr.write(relay.relaySecret + '\n');
+    expect(f.portal.state.logs).toEqual(['[redacted]']);
+    vi.useFakeTimers();
+    f.children[0].emit('exit', 1);
+    await vi.advanceTimersByTimeAsync(5000);
+    checkLaunch(1);
+    f.children[0].stdin.emit('error', Object.assign(new Error(relay.relaySecret), { code: 'EPIPE' }));
+    expect(f.portal.state).toMatchObject({ phase: 'starting', logs: [] });
+    f.children[1].emit('exit', 0);
+    await f.portal.stop();
+  });
+  it('rejects a relay credential outside a supported Home binding before spawning', async () => {
+    const f = await fixture();
+    await expect(f.portal.start(settings, { ...relay, homeAccountId: undefined })).rejects.toThrow();
+    await expect(f.portal.start(settings, { ...relay, endpoint: 'https://example.org/A_b9' })).rejects.toThrow();
+    expect(f.spawn).not.toHaveBeenCalled();
+  });
   it('starts each Windows child with no previous readiness file for readers to hold open', async () => {
     const f = await fixture();
     const previous = path.join(f.dir, '.portal-ready.json');
@@ -148,7 +184,7 @@ describe('Portal supervision', () => {
     const source = 'workspace = "/existing"\n[tools]\nscreenshot = true\n[security]\nexec_allowlist = ["git"]\n';
     await writeFile(config, source);
     await f.portal.start({ ...settings, portalConfigPath: config, portalEnvironmentPath: '/custom/bin:/usr/bin' }, connection,
-      { TOOL_FIXTURE_SETTING: 'preserved', HEART_PORTAL_SUPERVISED: '0' });
+      { TOOL_FIXTURE_SETTING: 'preserved', HEART_PORTAL_SUPERVISED: '0', HEART_PORTAL_RELAY_STDIN: '1' });
     const call = f.spawn.mock.calls[0] as unknown as [string, string[], any];
     expect(call[1]).toContain(config);
     expect(call[1]).toEqual(['--config', expect.any(String), '--name', settings.portalName,
@@ -156,6 +192,10 @@ describe('Portal supervision', () => {
     if (process.platform === 'win32') expect(call[2].env.PATH.split(';')[0]).toBe('/custom/bin:/usr/bin');
     else expect(call[2].env.PATH).toBe('/custom/bin:/usr/bin');
     expect(call[2].env.TOOL_FIXTURE_SETTING).toBe('preserved');
+    expect(call[2].env.PORTAL_CONNECT_LINK).toBe(connection.link);
+    expect(call[2].env.HEART_PORTAL_RELAY_STDIN).toBeUndefined();
+    expect(call[2].stdio[0]).toBe('ignore');
+    expect(f.children[0].stdin.writableEnded).toBe(false);
     expect(call[2].env.HEART_PORTAL_SUPERVISED).toBe('1');
     expect(call[2].env.HEART_PORTAL_CLIENT_FILE).toBe(path.join(f.dir, '.portal-client.json'));
     expect(await readFile(config, 'utf8')).toBe(source);
