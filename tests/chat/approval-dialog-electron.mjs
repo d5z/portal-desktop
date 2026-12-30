@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import os from 'node:os';
@@ -640,9 +640,13 @@ try {
     await page.locator('#options-trigger').click();
     await page.locator('#client-settings-button').click();
     await page.locator('#settings-tab-permissions').click();
-    const savedLevel = panel.getByRole('combobox',{name:persistent,exact:true});
+    const savedPath = await realpath(persistent);
+    const savedLevel = panel.getByRole('combobox', { name: savedPath, exact: true });
     await savedLevel.selectOption('read');
-    await waitFor(async()=> (await page.evaluate(()=>window.beings.permissionLocations()))[0]?.level==='read','Could not downgrade the folder');
+    await waitFor(async () => {
+      const grants = await page.evaluate(() => window.beings.permissionLocations());
+      return grants.some(grant => grant.path === savedPath && grant.folder && grant.level === 'read');
+    }, 'Could not downgrade the folder');
     await page.locator('#close-client-settings').click();
     await duringComputerTurn('更新只读目录中的文件。',async()=>{
       const write=requestTool('portal_file_write',{path:path.join(persistent,'two.md'),content:'blocked'},scene_id);

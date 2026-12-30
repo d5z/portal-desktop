@@ -1,8 +1,9 @@
 import { t as sharedT } from '../locales/common';
 import { clauseSeparator } from '../i18n';
 import { t } from '../locales/town';
-import type { TownPost, TownQuery, TownResult } from './types';
+import type { TownAuthReason, TownKind, TownPost, TownQuery, TownResult } from './types';
 import { normalizeTownDisplay, normalizeTownIdentity, validTownIdentity } from './identity';
+import { townAuthText } from './live-message';
 
 export const TOWN_ORIGIN = 'https://beings.town';
 const idPattern = /^[a-zA-Z0-9_-]{1,160}$/;
@@ -61,14 +62,39 @@ function requestFailure(error: unknown, status?: number) {
   if (isTimeout(error)) return 'timeout';
   return status === undefined ? 'network' : 'response';
 }
-export function townRoute(query: TownQuery, beingId = ''): { route: string; private: boolean } {
+
+// Even visibility=public lists require authentication. A single public scroll
+// can be read anonymously, but may include private content when paired.
+const authenticatedKinds = new Set<TownKind>([
+  'bonfire',
+  'firesides',
+  'fireside',
+  'fireside-members',
+  'inbox',
+  'sent',
+  'scrolls',
+  'my-scrolls',
+]);
+
+export function requiresTownAuth(query: Pick<TownQuery, 'kind'>) {
+  return authenticatedKinds.has(query?.kind);
+}
+
+export function townRoute(query: TownQuery, beingId = '') {
+  return {
+    route: townPath(query, beingId),
+    private: requiresTownAuth(query) || query.kind === 'scroll',
+  };
+}
+
+function townPath(query: TownQuery, beingId: string) {
   if (!query || typeof query !== 'object') throw new Error(t('invalidRequest'));
   const offset = query.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000)
     throw new Error(t('invalidPage'));
   switch (query.kind) {
     case 'home':
-      return { route: '/api', private: false };
+      return '/api';
     case 'announcements': {
       if (
         query.category !== undefined &&
@@ -80,7 +106,7 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
       const params = new URLSearchParams({ limit: '24', offset: String(offset) });
       if (query.category) params.set('category', query.category);
       if (query.includeExpired) params.set('include_expired', 'true');
-      return { route: '/api/announcements?' + params, private: false };
+      return '/api/announcements?' + params;
     }
     case 'announcement': {
       if (
@@ -89,10 +115,10 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
         ['help', 'mentions', 'subscribe'].includes(query.id)
       )
         throw new Error(t('invalidAnnouncementId'));
-      return { route: `/api/announcements/${query.id}`, private: false };
+      return `/api/announcements/${query.id}`;
     }
     case 'contacts':
-      return { route: '/api/contacts', private: false };
+      return '/api/contacts';
     case 'seeds': {
       const params = new URLSearchParams({ limit: '24', offset: String(offset) });
       for (const field of ['q', 'domain', 'tag', 'kit', 'lifecycle'] as const) {
@@ -104,7 +130,7 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
           throw new Error(t('invalidSeedStatus'));
         if (value.trim()) params.set(field, value.trim());
       }
-      return { route: '/api/seeds?' + params, private: false };
+      return '/api/seeds?' + params;
     }
     case 'seed':
     case 'seed-lineage':
@@ -113,34 +139,30 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
         throw new Error(t('invalidSeedId'));
       const suffix =
         query.kind === 'seed-lineage' ? '/lineage' : query.kind === 'seed-absorbs' ? '/absorb' : '';
-      return { route: `/api/seeds/${query.id}${suffix}`, private: false };
+      return `/api/seeds/${query.id}${suffix}`;
     }
     case 'bonfire': {
       const limit = query.limit ?? 100;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)
         throw new Error(t('bonfireLimit'));
-      return { route: `/api/bonfire/hear?limit=${limit}`, private: true };
+      return `/api/bonfire/hear?limit=${limit}`;
     }
     case 'firesides':
-      return { route: '/api/fireside/list', private: true };
+      return '/api/fireside/list';
     case 'fireside':
     case 'fireside-members': {
       if (typeof query.id !== 'string' || !/^\d{1,16}$/.test(query.id))
         throw new Error(t('invalidFiresideId'));
-      return {
-        route:
-          query.kind === 'fireside'
-            ? `/api/fireside/hear?fireside_id=${query.id}&limit=50`
-            : `/api/fireside/members?fireside_id=${query.id}`,
-        private: true,
-      };
+      return query.kind === 'fireside'
+        ? `/api/fireside/hear?fireside_id=${query.id}&limit=50`
+        : `/api/fireside/members?fireside_id=${query.id}`;
     }
     case 'inbox':
-      return { route: '/api/messages?with=received', private: true };
+      return '/api/messages?with=received';
     case 'sent':
-      return { route: '/api/messages?with=sent', private: true };
+      return '/api/messages?with=sent';
     case 'embers':
-      return { route: `/api/embers?limit=24&offset=${offset}`, private: false };
+      return `/api/embers?limit=24&offset=${offset}`;
     case 'scrolls':
     case 'my-scrolls': {
       const kind = query.scrollKind || '';
@@ -155,10 +177,7 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
         query.kind === 'my-scrolls'
           ? `${beingId.startsWith('t_') ? 'author' : 'being_id'}=${beingId}`
           : 'visibility=public';
-      return {
-        route: `/api/scrolls?${scope}&limit=24&offset=${offset}${kind ? '&kind=' + kind : ''}`,
-        private: true,
-      };
+      return `/api/scrolls?${scope}&limit=24&offset=${offset}${kind ? '&kind=' + kind : ''}`;
     }
     case 'grove': {
       if (
@@ -166,25 +185,19 @@ export function townRoute(query: TownQuery, beingId = ''): { route: string; priv
         !['', 'grown', 'growing', 'sprouting'].includes(query.groveStatus)
       )
         throw new Error(t('invalidGroveStatus'));
-      return {
-        route: `/api/grove?limit=24&offset=${offset}${query.groveStatus ? '&status=' + query.groveStatus : ''}`,
-        private: false,
-      };
+      return `/api/grove?limit=24&offset=${offset}${query.groveStatus ? '&status=' + query.groveStatus : ''}`;
     }
     case 'kit-comments':
       if (typeof query.id !== 'string' || !idPattern.test(query.id))
         throw new Error(t('invalidContentId'));
-      return { route: `/api/grove/${query.id}/comments`, private: false };
+      return `/api/grove/${query.id}/comments`;
     case 'kit':
     case 'ember':
     case 'scroll': {
       if (typeof query.id !== 'string' || !idPattern.test(query.id))
         throw new Error(t('invalidContentId'));
       const resource = { kit: 'grove', ember: 'embers', scroll: 'scrolls' }[query.kind];
-      return {
-        route: `/api/${resource}/${query.id}${query.kind === 'kit' ? '' : '?limit=10000&offset=' + offset}`,
-        private: query.kind === 'scroll',
-      };
+      return `/api/${resource}/${query.id}${query.kind === 'kit' ? '' : '?limit=10000&offset=' + offset}`;
     }
     default:
       throw new Error(t('unsupportedRequest'));
@@ -204,7 +217,20 @@ export class TownClient {
     private origin = TOWN_ORIGIN,
     private getBeingId: () => string = () => '',
     private reportRequest?: (event: TownRequestEvent) => void,
+    private isRestoring: () => boolean = () => false,
   ) {}
+  clearCache() {
+    this.cacheIdentity = '';
+    // Detach in-flight reads, including a switch back to the same credential.
+    this.conditionalCache = new Map();
+  }
+  private credentials() {
+    if (this.isRestoring())
+      return { ok: false, code: 'restoring', message: t('restoringConnection') } as const;
+    const token = this.getToken();
+    if (!token) return { ok: false, code: 'unpaired', message: t('unpaired') } as const;
+    return { ok: true, token } as const;
+  }
   private report(event: TownRequestEvent) {
     try {
       this.reportRequest?.(event);
@@ -291,7 +317,7 @@ export class TownClient {
         },
         async (response) => {
           if (!response.ok) {
-            const detail = await townErrorDetail(response, [this.getToken(), code]);
+            const { detail } = await townErrorDetail(response, [this.getToken(), code]);
             const label =
               response.status === 429
                 ? t('pairRateLimit')
@@ -346,8 +372,9 @@ export class TownClient {
     }
   }
   async send(input: TownPost, traceId?: string): Promise<TownResult> {
-    const token = this.getToken();
-    if (!token) return { ok: false, code: 'auth', message: t('pairFirst') };
+    const credentials = this.credentials();
+    if (!credentials.ok) return credentials;
+    const { token } = credentials;
     if (!input || typeof input.content !== 'string' || !input.content.trim())
       throw new Error(t('emptyMessage'));
     const limit = input.kind === 'bonfire' ? 4000 : 32000;
@@ -448,15 +475,18 @@ export class TownClient {
     return value;
   }
   async query(query: TownQuery, traceId?: string, signal?: AbortSignal): Promise<TownResult> {
-    if (query?.kind === 'my-scrolls' && (!this.getToken() || !this.getBeingId()))
-      return { ok: false, code: 'auth', message: t('connectToViewScrolls') };
-    const route = townRoute(query, this.getBeingId());
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    const identity = this.getToken();
-    if (identity !== this.cacheIdentity) {
-      this.conditionalCache.clear();
-      this.cacheIdentity = identity;
+    const credentials = this.credentials();
+    const token = credentials.ok ? credentials.token : '';
+    if (token !== this.cacheIdentity) {
+      this.clearCache();
+      this.cacheIdentity = token;
     }
+    if (!credentials.ok && requiresTownAuth(query)) return credentials;
+    const beingId = this.getBeingId();
+    if (query?.kind === 'my-scrolls' && !beingId)
+      return { ok: false, code: 'restoring', message: t('confirmingIdentity') };
+    const route = townRoute(query, beingId);
+    const headers: Record<string, string> = { Accept: 'application/json' };
     const cacheable = [
       'scrolls',
       'my-scrolls',
@@ -466,12 +496,12 @@ export class TownClient {
       'ember',
       'seed',
     ].includes(query.kind);
-    const cached = cacheable ? this.conditionalCache.get(route.route) : undefined;
+    const cache = this.conditionalCache;
+    const cached = cacheable ? cache.get(route.route) : undefined;
     if (cached?.etag) headers['If-None-Match'] = cached.etag;
     else if (cached?.modified) headers['If-Modified-Since'] = cached.modified;
     // Loom/relay credentials are never used here. Public content needs no credentials.
     const url = new URL(this.origin + route.route);
-    const token = this.getToken();
     if (route.private && token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -499,17 +529,16 @@ export class TownClient {
             query.kind === 'fireside-members'
               ? await readTownMembersJson(response)
               : await readTownJson(response);
-          if (cacheable && identity === this.getToken()) {
+          if (cacheable && cache === this.conditionalCache && token === this.getToken()) {
             const etag = response.headers.get('etag') || '',
               modified = response.headers.get('last-modified') || '';
-            this.conditionalCache.delete(route.route);
+            cache.delete(route.route);
             const noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i.test(
               response.headers.get('cache-control') || '',
             );
             if (!noStore && (etag || modified)) {
-              this.conditionalCache.set(route.route, { etag, modified, data });
-              if (this.conditionalCache.size > 24)
-                this.conditionalCache.delete(this.conditionalCache.keys().next().value!);
+              cache.set(route.route, { etag, modified, data });
+              if (cache.size > 24) cache.delete(cache.keys().next().value!);
             }
           }
           return { ok: true, data, fetchedAt: new Date().toISOString() } as TownResult;
@@ -636,12 +665,20 @@ function cleanTownDetail(detail: string, secrets: string[]): string {
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .slice(0, 1600);
 }
-async function townErrorDetail(response: Response, secrets: string[]): Promise<string> {
+export async function townErrorDetail(
+  response: Response,
+  secrets: string[],
+): Promise<{ detail: string; authReason?: TownAuthReason }> {
   try {
     const data = await readTownJson(response);
-    return cleanTownDetail(
+    let authReason: TownAuthReason | undefined;
+    if (response.status === 401) {
+      if (data.error === 'missing credentials') authReason = 'missing';
+      if (data.error === 'invalid bearer token') authReason = 'invalid';
+    }
+    const detail = cleanTownDetail(
       [
-        townText(data.error),
+        authReason ? '' : townText(data.error),
         townText(data.hint),
         townWarning(data.recipient_warning),
         townWarning({ candidates: data.candidates }),
@@ -650,24 +687,30 @@ async function townErrorDetail(response: Response, secrets: string[]): Promise<s
         .join(' · '),
       secrets,
     );
+    return { detail, authReason };
   } catch {
-    return '';
+    return { detail: '' };
   }
 }
 async function townError(response: Response, token: string): Promise<TownResult> {
   const status = response.status;
   const code =
     status === 401 ? 'auth' : status === 403 ? 'forbidden' : status === 404 ? 'not-found' : 'http';
+  const { detail, authReason } = await townErrorDetail(response, [token]);
   const label =
     status === 401
-      ? t('invalidCredentials')
+      ? townAuthText(authReason)
       : status === 403
         ? t('permissionDenied')
         : status === 404
           ? t('notFound')
           : t('httpError', { status });
-  const detail = await townErrorDetail(response, [token]);
-  return { ok: false, code, message: detail ? `${label} ${detail}` : label };
+  return {
+    ok: false,
+    code,
+    ...(authReason && { authReason }),
+    message: detail ? `${label} ${detail}` : label,
+  };
 }
 
 function joinBytes(chunks: Uint8Array[], length: number) {

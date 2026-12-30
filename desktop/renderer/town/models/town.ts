@@ -2,6 +2,9 @@ import { Firesides } from './firesides';
 import { TownActivity } from './activity';
 import { TownMessages } from './messages';
 import { listSeparator } from '../../../shared/i18n';
+import { t as townText } from '../../../shared/locales/town';
+import { requiresTownAuth } from '../../../shared/town/client';
+import { liveStatusText } from '../../../shared/town/live-message';
 import { t } from '../../locales/town';
 import {
   collectTownDetail,
@@ -27,7 +30,7 @@ import type {
   SeedFilters,
 } from '../../../shared/town/types';
 import { cacheTownData, shareTownData, str, list, date, type Data } from './data';
-import { TownPairing } from './pairing';
+import { needsTownPairing, TownPairing } from './pairing';
 import { definitions, isCatalogView } from './views';
 
 const catalogRefreshInterval = 30_000;
@@ -69,11 +72,14 @@ export class TownModel extends Store {
       : null;
   }
   loading = false;
+  private loadingGeneration?: number;
+  waitingForConnection = false;
   status = '';
   error?: { message: string; auth: boolean };
   me = '';
   private needsPairing = false;
   get authLabel() {
+    if (this.waitingForConnection || this.live?.phase === 'restoring') return t('townConnection');
     return this.me ? '@' + this.me : this.needsPairing ? t('pairBeing') : t('townConnection');
   }
   feedFilters: Record<string, FeedFilters> = {};
@@ -211,6 +217,9 @@ export class TownModel extends Store {
       ? (this.view as TownChannel)
       : undefined;
   }
+  get requiresCredentials() {
+    return Boolean(this.channel()) || (!this.directId && requiresTownAuth(this.query()));
+  }
   private readonly activity = new TownActivity(
     this,
     () => this.onLiveChange(),
@@ -235,6 +244,9 @@ export class TownModel extends Store {
     this.firesides.reset();
     this.dataKey = '';
     this.pageKey = '';
+    this.error = undefined;
+    this.waitingForConnection = false;
+    this.needsPairing = false;
     this.refreshError = '';
     this.activity.reset();
     this.mentionNames = new Map();
@@ -537,6 +549,11 @@ export class TownModel extends Store {
     this.detailError = undefined;
     this.error = undefined;
     this.refreshError = '';
+    this.waitingForConnection = false;
+    if (liveAtStart?.phase === 'restoring' && this.requiresCredentials) {
+      this.waitForConnection();
+      return;
+    }
     if (cachedCatalog && !refresh && Date.now() - cachedCatalog.at < catalogRefreshInterval) {
       this.loading = false;
       this.scenes.update({ status: 'ready', scope: this.status });
@@ -544,6 +561,7 @@ export class TownModel extends Store {
       return;
     }
     this.loading = true;
+    this.loadingGeneration = liveAtStart?.generation;
     if (!preserveContent) this.status = '';
     if (this.view === 'kits') {
       void this.tools.refreshApps();
@@ -557,8 +575,8 @@ export class TownModel extends Store {
         const id = this.directId;
         const auth = await this.api.townAuth().catch(() => ({ configured: false, beingId: '' }));
         if (generation !== this.request) return;
-        this.me = auth.configured ? auth.beingId || '' : '';
-        this.needsPairing = !this.me;
+        this.me = auth.configured ? this.live?.beingId || auth.beingId || '' : '';
+        this.needsPairing = !auth.configured;
         this.scenes.update({ identity: this.me });
         this.status = t('linkFromChat');
         if (this.view === 'firesides')
@@ -613,11 +631,12 @@ export class TownModel extends Store {
           this.api.townAuth().catch(() => ({ configured: false, beingId: '' })),
         ]);
         if (generation !== this.request) return;
-        this.me = auth.configured ? auth.beingId || '' : '';
+        this.me = auth.configured ? this.live?.beingId || auth.beingId || '' : '';
         this.needsPairing = !auth.configured;
         if (!result.ok) {
-          if (preserveContent) this.keepAfterRefreshError(result.message);
-          else this.fail(result.message, result.code === 'auth');
+          if (result.code === 'restoring') this.waitForConnection(result.message);
+          else if (preserveContent) this.keepAfterRefreshError(result.message);
+          else this.fail(result.message, needsTownPairing(result));
           return;
         }
         // Paginated collections were checked before their pages were merged.
@@ -682,6 +701,41 @@ export class TownModel extends Store {
         this.changed();
       }
     }
+  }
+  get canRetryRestore() {
+    return this.live?.waitingFor === 'being' || this.live?.waitingFor === 'storage';
+  }
+  retry() {
+    if (this.error?.auth) return this.pairing.show();
+    // A my-scrolls query needs the Being ID from the live stream.
+    if (this.tab === 'my-scrolls' && this.live?.phase === 'auth-error') return this.reconnect();
+    return this.load();
+  }
+  reconnect() {
+    const home = this.api.home;
+    if (home && this.live?.waitingFor === 'being')
+      return this.run(() => home.action('retry-being'));
+    return this.run(() => this.api.reconnectTown());
+  }
+  waitForConnection(message = townText('restoringConnection')) {
+    if (this.live?.phase === 'auth-error') {
+      this.activity.showAuthError(this.live);
+      return;
+    }
+    // The first live snapshot may have finished restoration before this read settled.
+    if (
+      this.live &&
+      this.live.phase !== 'restoring' &&
+      this.loadingGeneration !== this.live.generation
+    ) {
+      void this.load();
+      return;
+    }
+    this.waitingForConnection = true;
+    this.loading = false;
+    this.status = this.live?.phase === 'restoring' ? liveStatusText(this.live) : message;
+    this.scenes.update({ status: 'loading', scope: this.status });
+    this.changed();
   }
   private keepAfterRefreshError(message: string) {
     this.refreshError = t('refreshFailed', { message });
@@ -800,6 +854,7 @@ export class TownModel extends Store {
         }
         this.detailError = {
           message: result.message,
+          auth: needsTownPairing(result),
           retry: () => void this.loadDetail(query, append),
         };
         this.scenes.update({ status: 'error', scope: t('couldntLoadDetails') });

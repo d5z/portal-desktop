@@ -196,7 +196,7 @@ function Workspace({
     void loadTownConnection()
       .then((value) => {
         if (!active) return;
-        if (phone) setMobileTownName(savedTownName(value, connection.name));
+        if (phone) setMobileTownName(savedTownName(value, connection));
         else setPairPrompt(pairingPrompt(value));
       })
       .catch(() => {});
@@ -389,7 +389,7 @@ function Workspace({
   const [resources, setResources] = useState<{ town: TownModel; scenes: SceneStore }>();
   useEffect(() => {
     if (phone || !townEnabled) return;
-    const transport = createTownAPI(connection.portalFetch ? connection : undefined);
+    const transport = createTownAPI(connection);
     const scenes = new SceneStore();
     const town = new TownModel(
       transport.api,

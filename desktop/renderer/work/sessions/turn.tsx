@@ -114,7 +114,7 @@ export const WorkTurn = memo(
         const text = messageText(step);
         if (!text) return undefined;
         lastTrace = index;
-        return { type: 'think', id: step.itemId, text };
+        return { type: step.kind === 'thinking' ? 'think' : 'progress', id: step.itemId, text };
       }
       if (step.kind !== 'tool') return undefined;
       const outcome = outcomes.get(step.callId);

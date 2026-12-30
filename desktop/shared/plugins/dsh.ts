@@ -1,8 +1,11 @@
 /** DSH package identity stays separate from the existing Town HTML Plugin SDK. */
 import type { HostLocale } from '../i18n';
 import { t } from '../locales/dsh';
-import type { DshServiceConfig } from '../../../plugins/sdk/dsh';
-export type { DshServiceConfig } from '../../../plugins/sdk/dsh';
+import type { DshServiceConfig as SdkServiceConfig } from '../../../plugins/sdk/dsh';
+import type { HEART_PROXY_ENV } from '../environment';
+export interface DshServiceConfig extends SdkServiceConfig {
+  heartEnv?: typeof HEART_PROXY_ENV;
+}
 export interface DshMissingClient {
   kind: 'module' | 'service';
   ids: string[];

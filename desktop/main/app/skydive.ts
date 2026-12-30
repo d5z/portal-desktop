@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { Duplex, type Writable } from 'node:stream';
 import { dialogueThemeKey, type DesktopTheme } from '../../shared/theme';
+import { HEART_PROXY_ENV } from '../../shared/environment';
 import { redact, supportsSkydive } from '../chat/connection';
 import { SkydiveDesktop } from '../computer/skydive';
 import { t } from '../locales/app';
@@ -206,7 +207,15 @@ export function createSkydiveLauncher(
         resolve();
       });
       // Only the bundled child receives this frame. Keep secrets out of argv, env and logs.
-      stdin.write(JSON.stringify({ being, token, controlScope, theme: currentTheme() }) + '\n');
+      stdin.write(
+        JSON.stringify({
+          being,
+          token,
+          heartEnv: HEART_PROXY_ENV,
+          controlScope,
+          theme: currentTheme(),
+        }) + '\n',
+      );
     });
     if (!signal.aborted) active = { stdin, starting: ready, signal };
     return { ready, being, signal, finished };

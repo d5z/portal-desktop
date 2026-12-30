@@ -1,6 +1,21 @@
 import { expect, it } from 'vitest';
 import { RunActivity } from '../../desktop/renderer/chat/models/run-activity';
 
+it('previews incomplete and long reasoning markers without editing the stream', () => {
+  const log = new RunActivity();
+  const start = 'before [rs1:' + 'a'.repeat(120);
+  log.appendReasoning(start);
+  const pending = log.snapshot();
+  expect(pending[0]).toMatchObject({ text: start, preview: 'before …' });
+  log.appendReasoning('] after [rs2:literal]');
+  log.finishReasoning();
+  expect(log.snapshot()[0]).toMatchObject({
+    text: start + '] after [rs2:literal]',
+    preview: 'before … after [rs2:literal]',
+  });
+  expect(pending[0].text).toBe(start);
+});
+
 it('keeps published reasoning and tool snapshots stable across continuation and replay', () => {
   const log = new RunActivity();
   expect(log.appendReasoning('开始')).toBe('started');

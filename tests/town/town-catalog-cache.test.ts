@@ -18,7 +18,7 @@ describe('catalog cache',()=>{
  });
  it('discards validators when a refreshed response prohibits storage',async()=>{
   const headers:Headers[]=[];
-  const client=new TownClient(()=>'',(async(_url:unknown,init?:RequestInit)=>{
+  const client=new TownClient(()=>'fixture-token',(async(_url:unknown,init?:RequestInit)=>{
    headers.push(new Headers(init?.headers));
    return Response.json({scrolls:[]},{headers:{ETag:'"v1"',...(headers.length===2?{'Cache-Control':'private, no-store'}:{})}});
   }) as typeof fetch);
@@ -40,6 +40,25 @@ describe('catalog cache',()=>{
   expect(headers[1].get('If-None-Match')).toBe('"v1"');
   identity='b';await client.query({kind:'scrolls'});
   expect(headers[2].has('If-None-Match')).toBe(false);
+ });
+ it('discards old validators and late responses when reconnecting with the same token', async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>(resolve => { finish = resolve; });
+  const fetcher = vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(Response.json({scrolls:[]}, {headers: {ETag:'"old"'}}))
+   .mockReturnValueOnce(late)
+   .mockResolvedValueOnce(Response.json({scrolls:[]}, {headers: {ETag:'"new"'}}))
+   .mockResolvedValueOnce(new Response(null, {status:304}));
+  const client = new TownClient(() => 'fixture-token', fetcher);
+  await client.query({kind:'scrolls'});
+  const previous = client.query({kind:'scrolls'});
+  client.clearCache();
+  await client.query({kind:'scrolls'});
+  finish(Response.json({scrolls:[]}, {headers: {ETag:'"stale"'}}));
+  await previous;
+  await client.query({kind:'scrolls'});
+  expect(fetcher.mock.calls.map(([, init]) => new Headers(init?.headers).get('If-None-Match')))
+   .toEqual([null, '"old"', null, '"new"']);
  });
  it('reuses recent catalogs across navigation, refreshes changes and retains data after failure',async()=>{
   let fail=false;let title='first';

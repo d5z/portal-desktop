@@ -1757,11 +1757,12 @@ it.each(['live', 'replay'])('projects the same reasoning, tool and reply sequenc
   const f = await fixture();
   try {
     const events = [
-      {event: 'reasoning', data: {text: 'check '}},
-      {event: 'thinking', data: {delta: {text: 'file'}}},
+      {event: 'reasoning', data: {text: 'check [rs'}},
+      {event: 'thinking', data: {delta: {text: '1:Ab_-9='}}},
+      {event: 'reasoning', data: {delta: '] and [rs1:other] file'}},
       {event: 'tool_use', data: {id: 'read-1', name: 'read'}},
-      {event: 'tool_result', data: {tool_use_id: 'read-1', content: 'ok'}},
-      {event: 'content_block_delta', data: {delta: {text: 'all '}}},
+      {event: 'tool_result', data: {tool_use_id: 'read-1', content: 'ok [rs1:tool]'}},
+      {event: 'content_block_delta', data: {delta: {text: 'all [rs1:reply] '}}},
       {event: 'content_block_delta', data: {delta: {text: 'done'}}},
       {event: 'message_stop', data: {}},
     ].map(({event, data}, index) => ({seq: index + 1, event, data: {...data, scene_id: 'room'}}));
@@ -1775,10 +1776,10 @@ it.each(['live', 'replay'])('projects the same reasoning, tool and reply sequenc
     }
     await vi.advanceTimersByTimeAsync(20);
     expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being'))
-      .toMatchObject([{text: 'all done', streaming: false}]);
+      .toMatchObject([{text: 'all [rs1:reply] done', streaming: false}]);
     expect(f.state.items.flatMap(i => i.kind === 'run' ? i.entries : [])).toMatchObject([
-      {type: 'think', text: 'check file', done: true},
-      {type: 'tool', name: 'read', done: true},
+      {type: 'think', text: 'check [rs1:Ab_-9=] and [rs1:other] file', preview: 'check … and … file', done: true},
+      {type: 'tool', name: 'read', resultDetail: 'ok [rs1:tool]', done: true},
     ]);
   } finally { f.runtime.dispose(); }
 });

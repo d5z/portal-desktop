@@ -31,6 +31,7 @@ export async function loadDesktopConfiguration(
   } catch (error) {
     startupNotice = errorLog.report('settings-load', error, t('connectionLoadFailed'));
   }
+  const initialConnection = startupNotice === undefined ? store.savedConnection : undefined;
   let configCandidates: string[] = [];
   const reusePreviousConfig = async () => {
     await store.reusePortalConfig(configCandidates);
@@ -71,5 +72,13 @@ export async function loadDesktopConfiguration(
   } catch (error) {
     startupNotice = errorLog.report('portal-config-import', error, t('portalConfigReadFailed'));
   }
-  return { directory, binary, secretStorage, store, startupNotice, reusePreviousConfig };
+  return {
+    directory,
+    binary,
+    secretStorage,
+    store,
+    initialConnection,
+    startupNotice,
+    reusePreviousConfig,
+  };
 }

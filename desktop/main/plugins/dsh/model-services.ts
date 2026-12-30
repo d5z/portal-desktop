@@ -140,6 +140,7 @@ export async function installModelServices(
           redirect: 'error',
           headers: {
             ...(current.apiKey ? { authorization: `Bearer ${current.apiKey}` } : {}),
+            ...(current.heartEnv && { 'X-Env': current.heartEnv }),
             'content-type': 'application/json',
           },
           signal: options.signal,

@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { HomeClient } from '../../desktop/main/home/client';
 import { version } from '../../package.json';
 import { desktopDefines } from '../../scripts/home-environment.mjs';
 
@@ -51,7 +52,8 @@ it.each([
       '/native/client-config/being-desktop',
       '/oidc/.well-known/openid-configuration',
       '/native/oauth/token',
-      '/v1/me/heart/chat/api/history',
+      '/v1/me/heart',
+      '/v1/me/initial-letter',
       '/grove/v1/kits',
     ])
       expect(homeURL(route).href).toBe(home + route);
@@ -67,6 +69,124 @@ it.each([
   },
 );
 
+it.each([
+  ['cn', 'cn'],
+  ['pre', 'pre'],
+  ['dev', 'pre'],
+])('authenticates both subagent proxy routes with the current %s Heart', async (env, expected) => {
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
+  const { HEART_ORIGIN } = await import('../../desktop/shared/environment');
+  const { parseConnection } = await import('../../desktop/main/chat/connection');
+  const { SubagentModelNetwork } = await import('../../desktop/main/subagent/network');
+  const { gatewayModel } = await import('../../desktop/main/subagent/profiles');
+  const { probeSubagentModel } = await import('../../desktop/main/subagent/probe');
+  const connection = parseConnection(`${HEART_ORIGIN}/A_${env}/?token=fixture-${env}&secret=relay`);
+  const upstream = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'test-model' }] }))
+    .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
+  expect(await network.workModelIds()).toEqual(['test-model']);
+  await probeSubagentModel({ ...gatewayModel(connection, 'medium', 'test-model'), self_hosted: true }, upstream);
+  const base = `https://101.132.86.87/llm/A_${env}/v1`;
+  for (const [method, path] of [['GET', '/models'], ['POST', '/chat/completions']]) {
+    expect(upstream).toHaveBeenCalledWith(base + path, expect.objectContaining({
+      method, redirect: 'error',
+      headers: expect.objectContaining({ authorization: `Bearer fixture-${env}`, 'X-Env': expected }),
+    }));
+  }
+});
+
+it.each(['cn', 'pre', 'dev'])('gates Home chat preflight and dispatch in %s', async (env) => {
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
+  const { createLocalRequestHandler } = await import('../../desktop/main/app/protocol');
+  const { ChatProxy } = await import('../../desktop/main/chat/proxy');
+  const { HomeChat } = await import('../../desktop/main/home/chat');
+  const { homeChatMethods } = await import('../../desktop/shared/home/onboarding');
+  const request = vi.fn();
+  const client = { sessionVersion: 1, request } as unknown as HomeClient;
+  const chat = new HomeChat(
+    client,
+    vi.fn(),
+    () => true,
+    () => 'profile',
+  );
+  const handle = createLocalRequestHandler('', new ChatProxy(() => null, vi.fn()), {
+    homeChat: () => chat,
+  });
+  expect(homeChatMethods['/api/history']).toBe('GET');
+  expect(homeChatMethods['/api/chat/stream']).toBe('POST');
+  expect(homeChatMethods['/api/stop']).toBe('POST');
+  for (const [path, method] of Object.entries(homeChatMethods)) {
+    const url = 'beings://chat/v1/me/heart/chat' + path;
+    const message = new Request(url, {
+      method,
+      headers: { 'X-Home-Session': '1' },
+      body: method === 'POST' ? JSON.stringify({ message: 'fixture' }) : undefined,
+    });
+    const expected = env === 'cn' ? 404 : 204;
+    expect((await handle(new Request(url, { method: 'OPTIONS' }))).status).toBe(expected);
+    expect((await handle(message)).status).toBe(expected);
+    if (env === 'cn') expect((await chat.handle(message)).status).toBe(404);
+  }
+  expect(request).toHaveBeenCalledTimes(env === 'cn' ? 0 : Object.keys(homeChatMethods).length);
+});
+
+it('keeps CN onboarding available and requires a verified direct connection for chat', async () => {
+  build();
+  const { HomeService } = await import('../../desktop/main/home/service');
+  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const heart = { configured: true, origin: 'https://api.beings.global', heart_being_id: 'A_b9' };
+  const first = { being_id: 'being', version: '1', requires_read: true };
+  const responses: Record<string, unknown> = {
+    '/v1/me': { user: { id: 'owner' }, being: { id: 'profile', being_id: 'being' } },
+    '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/onboarding': { status: 'linked', being_id: 'being' },
+    '/v1/me/first-use': first,
+    '/v1/me/heart': heart,
+  };
+  const client = {
+    sessionVersion: 1,
+    accountId: 'owner',
+    authenticated: true,
+    request: async (path: string) => responses[path],
+    cancelRequests: vi.fn(),
+    refreshBeingConnection: vi.fn(async () => {}),
+  } as unknown as HomeClient;
+  let connection: ReturnType<typeof homeConnection>;
+  const home = new HomeService(
+    client,
+    { open: vi.fn(), close: vi.fn() },
+    () => connection ?? null,
+    vi.fn(),
+  );
+  home.setAutomaticConnection(1, 'unavailable');
+  expect((await home.refresh()).access?.stage).toBe('letter');
+  first.requires_read = false;
+  expect(await home.refresh()).toMatchObject({
+    access: { stage: 'ready' },
+    desktopAccess: 'locked',
+    beingConnection: 'unavailable',
+    chatBeingId: undefined,
+  });
+  connection = homeConnection(
+    {
+      ...heart,
+      endpoint: heart.origin + '/A_b9/',
+      auth_mode: 'relay_header',
+      credential: 'fixture',
+    },
+    'owner',
+  );
+  home.setAutomaticConnection(1, 'ready', true, true);
+  expect(await home.refresh()).toMatchObject({ desktopAccess: 'linked', chatBeingId: 'being' });
+  heart.heart_being_id = 'other';
+  expect(await home.refresh()).toMatchObject({
+    desktopAccess: 'locked',
+    beingConnection: 'unavailable',
+    chatBeingId: undefined,
+  });
+});
+
 it('accepts only the CN instance directory and sends its credential only to Heart', async () => {
   build();
   const { homeConnection, supportsSkydive, parseConnection } =
@@ -81,6 +201,7 @@ it('accepts only the CN instance directory and sends its credential only to Hear
   };
   for (const change of [
     { endpoint: 'https://echo.beings.town/A_b9/' },
+    { endpoint: 'https://api.meetbeing.cn/A_b9/' },
     { endpoint: endpoint.slice(0, -1) },
     { heart_being_id: 'a_b9' },
     { auth_mode: 'loom_token' },
@@ -90,9 +211,18 @@ it('accepts only the CN instance directory and sends its credential only to Hear
   expect(connection).toMatchObject({ endpoint, link: endpoint, token: '' });
   expect(supportsSkydive(connection)).toBe(false);
   expect(supportsSkydive(parseConnection(endpoint + '?token=fixture-valid-loom-token'))).toBe(true);
-  const request = upstreamRequest(new Request('beings://chat/api/history?limit=30'), connection);
-  expect(request.url).toBe(endpoint + 'api/history?limit=30');
-  expect(request.headers.get('X-Relay-Secret')).toBe('fixture');
+  for (const [method, route] of [
+    ['GET', 'api/status'],
+    ['POST', 'api/chat/stream'],
+    ['GET', 'api/stream/active'],
+    ['GET', 'api/history?limit=30&after=12&history_epoch=epoch1'],
+    ['POST', 'api/stop'],
+  ]) {
+    const request = upstreamRequest(new Request('beings://chat/' + route, { method }), connection);
+    expect(request.url).toBe(endpoint + route);
+    expect(request.headers.get('X-Relay-Secret')).toBe('fixture');
+    expect(request.headers.has('Authorization')).toBe(false);
+  }
   const { verifyBeingConnection } = await import('../../desktop/main/chat/ready');
   await verifyBeingConnection(connection, async () => Response.json({ being_id: 'A_b9' }));
   await expect(

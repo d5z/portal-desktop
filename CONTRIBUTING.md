@@ -97,7 +97,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Home cloud data / Home 云端数据 | `pnpm test tests/home/privacy.test.ts`, `node tests/home/privacy-electron.mjs` (isolated Home fixture / 使用隔离的模拟服务) |
 | Languages / 语言切换 | `pnpm test tests/i18n.test.ts`, `pnpm run test:web-styles`, `node tests/plugins/dsh-lifecycle.mjs`, `node tests/work/work-electron.mjs --work-i18n`. After packaging / 桌面打包后运行 `node tests/app/language-electron.mjs`, `node tests/chat/desktop-stream-electron.mjs`, `node tests/home/home-viewer-electron.mjs --packaged` |
 | Client cache / 客户端缓存 | `node tests/app/logs-electron.mjs`, `pnpm test tests/updates/installer-cache.test.ts tests/updates/macos-installer.test.ts tests/app/main-startup.test.ts` |
-| Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs --windowed-en` checks English with legacy records. Run `node tests/updates/update-recovery-electron.mjs` on an unlocked Mac for native fullscreen. 英文窗口模式验证历史记录兼容性，原生全屏测试需要解锁 Mac。 |
+| Update recovery / 升级恢复 | `node tests/updates/update-recovery-electron.mjs` checks rollback, concurrent downloads and installer handoff in a window. Add `--windowed-en` for English with legacy Chinese records. 窗口模式验证回滚、并发下载和安装器交接。加 `--windowed-en` 验证英文界面兼容旧版中文记录。 |
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
 | Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs`, `node tests/connectors/feishu-tools.mjs` |
 | Lint and format / 代码和样式规范 | `pnpm run lint`, `pnpm run format:check` |

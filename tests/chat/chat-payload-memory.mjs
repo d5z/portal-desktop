@@ -111,7 +111,8 @@ try {
     await first.getByText('end-1', { exact: false }).first().waitFor();
   }
   await scrollToFirst();
-  await page.evaluate(() => {
+  const reasoning = 'thinking-[rs1:Ab_-9=] ' + 'z'.repeat(14000) + ' [rs1:second]';
+  await page.evaluate((reasoning) => {
     const { state } = window.session;
     state.items.splice(1, 0, {
       kind: 'run',
@@ -134,11 +135,11 @@ try {
           inputDetail: 'input-' + 'i'.repeat(12000),
           resultDetail: 'result-' + 'r'.repeat(19000),
         },
-        { type: 'think', done: true, preview: 'reasoning', text: 'thinking-' + 'z'.repeat(14000) },
+        { type: 'think', done: true, preview: 'thinking-[rs1:Ab_-9=]', text: reasoning },
       ],
     });
     state.changed();
-  });
+  }, reasoning);
   await page.waitForFunction(() =>
     window.session.state.items
       .find((item) => item.id === 'memory-run')
@@ -188,6 +189,12 @@ try {
   await tool.locator('summary').click();
   await tool.locator('pre').last().waitFor();
   assert.equal(await page.evaluate(() => window.stepReads), 2);
+  const thought = run.locator('.run-entry:not([data-tool])');
+  assert.equal(await thought.locator('.run-entry-chip').innerText(), 'thinking-…');
+  await thought.locator('summary').click();
+  const displayed = 'thinking-… ' + 'z'.repeat(14000) + ' …';
+  await thought.locator('.run-entry-detail').getByText(displayed, { exact: true }).waitFor();
+  await thought.locator('summary').click();
   await page.evaluate(() => {
     navigator.clipboard.writeText = async (text) => {
       window.copied = JSON.parse(text);
@@ -200,7 +207,7 @@ try {
   const exported = await page.evaluate(() => window.copied.timeline);
   const steps = exported.find((item) => item.kind === 'run').entries;
   assert.equal(steps[0].resultDetail, 'result-' + 'r'.repeat(19000));
-  assert.equal(steps[1].text, 'thinking-' + 'z'.repeat(14000));
+  assert.equal(steps[1].text, reasoning);
   assert.equal(exported[0].text, rows[0].content);
   async function backToLatest() {
     await page.locator('#chat-jump-latest').click();
@@ -246,7 +253,7 @@ try {
     const entry = runs[0].entries[1];
     return (await entry.readDetail()).text;
   });
-  assert.equal(restored, 'thinking-' + 'z'.repeat(14000));
+  assert.equal(restored, reasoning);
   // Abort the actual write transaction. The pending payload must survive unchanged.
   const kept = await page.evaluate(async () => {
     const { state } = window.session;

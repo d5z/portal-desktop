@@ -132,6 +132,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     event(response, 'thinking', { text: '检查 React 状态与协议' });
+    if (input.message === 'activity summary layout') {
+      event(response, 'reasoning', { text: ' [rs1:test-' });
+      event(response, 'reasoning', { delta: 'fragment] 完成' });
+    }
     if (input.message === 'hold') { heldResponse = response; return; }
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
     const continuation = input.message === 'continuation';
@@ -1026,6 +1030,10 @@ try {
   assert.match(await activitySummary.innerText(), /^用时 .+秒$/);
 
   await activitySummary.click();
+  const thought = failedRun.locator('.run-entry:not([data-tool])');
+  assert.equal(await thought.locator('.run-entry-chip').innerText(), '检查 React 状态与协议 … 完成');
+  await thought.locator('summary').click();
+  assert.equal(await thought.locator('.run-entry-detail p').innerText(), '检查 React 状态与协议 … 完成');
   assert.equal(await failedRun.locator('.run-metrics').innerText(), '3 次工具调用');
   assert.doesNotMatch(await failedRun.innerText(), /调用失败|次失败/);
   assert.equal(await failedRun.getByText('结果未确认').count(), 0);
@@ -1044,14 +1052,15 @@ try {
 
   await post({type:'beings:reasoning-display',show:false});
   await failedRun.locator('.run-entry-title').getByText('read_file', {exact:true}).waitFor();
-  await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
+  const permissionHint = '无法读取文档。请向文档所有者申请查看权限，再发送链接。';
+  await failedRun.locator('.run-tool-details pre').getByText(permissionHint, {exact:true}).waitFor();
   assert.equal(await failedRun.locator('.run-entry').count(), 1);
   assert.equal(await failedRun.locator('.run-tool-details h5').last().innerText(), '返回结果');
   await input.fill('follow up after failed tool');
   await frame.locator('#send-btn').click();
   await waitUntil(() => history.some(row => row.content === 'follow up after failed tool' && history.some(reply => reply.seq === row.seq + 1 && reply.role === 'being')), 'Follow-up reply is persisted');
   await frame.locator('.message.being').filter({hasText:'React 回复完成'}).last().waitFor();
-  await failedRun.locator('.run-tool-details pre').getByText('fixture permission denied', {exact:true}).waitFor();
+  await failedRun.locator('.run-tool-details pre').getByText(permissionHint, {exact:true}).waitFor();
 
   await child().evaluate(() => {
     navigator.clipboard.writeText = async text => { window.copiedConversation = text; };
@@ -1063,13 +1072,15 @@ try {
   await selectedMessage.getByRole('button', {name:'更多消息操作', exact:true}).click();
   await frame.getByRole('menuitem', {name:'复制对话流 JSON', exact:true}).press('Enter');
   await child().waitForFunction(() => !!window.copiedConversation);
-  const exported = await child().evaluate(() => JSON.parse(window.copiedConversation));
+  const copied = await child().evaluate(() => window.copiedConversation);
+  assert.ok(copied.includes('[rs1:test-fragment]'));
+  const exported = JSON.parse(copied);
   assert.equal(exported.version, 1);
   assert.deepEqual(exported.timeline.filter(item => item.role === 'user').map(item => item.text), ['activity summary layout']);
   assert(exported.timeline.some(item => item.role === 'being' && item.text.includes('React 回复完成')));
   const trace = exported.timeline.find(item => item.kind === 'run').entries;
-  assert(trace.some(entry => entry.type === 'think' && entry.text.includes('检查 React 状态与协议')));
-  assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === 'fixture permission denied'));
+  assert.equal(trace.find(entry => entry.type === 'think').text, '检查 React 状态与协议 [rs1:test-fragment] 完成');
+  assert(trace.some(entry => entry.error && entry.toolCallId === 'failed-tool' && entry.resultDetail === permissionHint));
   assert(trace.some(entry => entry.toolCallId === 'pending-tool' && !entry.done && !entry.error));
 
   await input.fill('保留主对话草稿');

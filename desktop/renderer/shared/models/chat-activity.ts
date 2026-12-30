@@ -5,6 +5,11 @@ export interface MessageScene {
   strict?: boolean;
 }
 
+// A stream can end mid-marker on any frame. Keep the source text intact for replay and export.
+export function displayReasoning(text: string) {
+  return text.replace(/\[rs1:[^\]]*\]?/g, '…');
+}
+
 export interface ActivityEntry {
   type: string;
   id?: string;

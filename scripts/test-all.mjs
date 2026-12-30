@@ -143,6 +143,7 @@ try {
   await step('chat-media-layout', process.execPath, ['tests/attachments/chat-media-layout.mjs']);
   await step('work-card-flow', process.execPath, ['tests/chat/work-card-flow.mjs']);
   await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
+  await step('town-restore', process.execPath, ['tests/town/town-restore-electron.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
   await step('attachment-fallback', process.execPath, ['tests/attachments/attachment-fallback-electron.mjs']);

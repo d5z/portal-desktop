@@ -55,6 +55,8 @@ try {
       const connection=parseConnection(${JSON.stringify(endpoint+'/?token=fixture-token&relay_secret=fixture-secret')});
       const settings={endpoint:connection.endpoint,being:connection.being,workspace:root,portalName:'fixture',allowExec:false,kitsEnabled:false};
       const modelNetwork = new SubagentModelNetwork(()=> 'beings://desktop/', ()=> '配置验证失败', async (_target, init)=> {
+        const gateway = _target.startsWith('https://101.132.86.87/llm/fixture/v1/');
+        if (new Headers(init.headers).get('X-Env') !== (gateway ? 'pre' : null)) throw Error('wrong proxy environment');
         if (init.method==='GET') {
           if (_target!=='https://101.132.86.87/llm/fixture/v1/models' || init.headers.authorization!=='Bearer fixture-token' || init.body)
             throw Error('invalid catalog request');

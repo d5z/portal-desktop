@@ -1,6 +1,7 @@
 import { t } from '../locales/subagent';
 import { randomUUID } from 'node:crypto';
 import type { SaveSettings, Snapshot } from '../../shared/types';
+import { HEART_PROXY_ENV } from '../../shared/environment';
 import { SubagentProbeError } from './probe';
 import type { Connection } from '../chat/connection';
 import {
@@ -44,7 +45,7 @@ export class SubagentModelNetwork {
     try {
       const response = await this.fetchUpstream(target, {
         method: 'GET',
-        headers: { authorization: 'Bearer ' + connection.token },
+        headers: { authorization: 'Bearer ' + connection.token, 'X-Env': HEART_PROXY_ENV },
         credentials: 'omit',
         redirect: 'error',
         cache: 'no-store',

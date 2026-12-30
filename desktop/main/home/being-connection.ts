@@ -15,7 +15,7 @@ export function installHomeBeingConnection(
     fetch: typeof fetch;
     startPortal?(connection: Connection): Promise<void>;
     stopPortal?(logoutConnection?: Connection): Promise<void>;
-    clearTown?(): Promise<void>;
+    logoutTown?(accountId: string, connection: Connection | null): Promise<void>;
   },
 ) {
   let epoch = 0;
@@ -26,9 +26,16 @@ export function installHomeBeingConnection(
     portalReady = false;
     const forgotten = store.forgetConnection();
     home.contextChanged();
-    await Promise.all([forgotten, options.stopPortal?.(logoutConnection), options.clearTown?.()]);
+    await Promise.all([forgotten, options.stopPortal?.(logoutConnection)]);
   };
-  home.clearDesktopConnection = () => clearConnection(store.savedConnection ?? undefined);
+  // Switching bindings and refreshing the Heart credential only suspend Town.
+  home.clearDesktopConnection = async (accountId) => {
+    const connection = store.savedConnection;
+    await Promise.all([
+      clearConnection(connection ?? undefined),
+      options.logoutTown?.(accountId, connection),
+    ]);
+  };
   home.cancelAutomaticConnection = () => {
     epoch++;
   };
@@ -53,15 +60,24 @@ export function installHomeBeingConnection(
     const canStartPortal =
       candidate?.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(candidate.token);
     const retained = active?.homeAccountId === account;
-    if (candidate && !retained) home.setAutomaticConnection(session, 'checking');
+    const same =
+      candidate &&
+      active?.homeAccountId === account &&
+      active.endpoint === candidate.endpoint &&
+      active.authMode === candidate.authMode &&
+      active.token === candidate.token &&
+      active.relaySecret === candidate.relaySecret;
+    const droppingBinding =
+      !candidate &&
+      !!store.savedConnection?.homeAccountId &&
+      (!account || status !== 'unavailable' || !retained);
+    // Stop using the old identity immediately, even while a settings write is pending.
+    if (candidate ? !same : droppingBinding || status === 'not_bound')
+      home.setAutomaticConnection(session, 'checking');
     const apply = async () => {
       if (!current()) return;
       if (!candidate) {
-        if (
-          store.savedConnection?.homeAccountId &&
-          (!account || status !== 'unavailable' || !retained)
-        )
-          await clearConnection();
+        if (droppingBinding && store.savedConnection?.homeAccountId) await clearConnection();
         if (current()) {
           home.setAutomaticConnection(
             session,
@@ -73,21 +89,20 @@ export function installHomeBeingConnection(
         }
         return;
       }
-      const same =
-        active?.homeAccountId === account &&
-        active.endpoint === candidate.endpoint &&
-        active.authMode === candidate.authMode &&
-        active.token === candidate.token &&
-        active.relaySecret === candidate.relaySecret;
       if (!same) {
         const previous = store.savedConnection;
         if (
           previous &&
-          (previous.homeAccountId !== account ||
-            previous.endpoint !== candidate.endpoint ||
-            !!active)
+          (previous.homeAccountId !== account || previous.endpoint !== candidate.endpoint)
         )
           await clearConnection();
+        else if (active) {
+          // The old link is locked. Keep its ownership on disk until the
+          // verified replacement can be committed, even if the app restarts.
+          active = undefined;
+          portalReady = false;
+          await options.stopPortal?.();
+        }
         if (!current()) return;
         await verifyBeingConnection(candidate, options.fetch);
         if (!current()) return;

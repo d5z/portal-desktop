@@ -102,6 +102,8 @@ try {
     return chatScene.scene_id;
   }
   let launches = 0;
+  const { channel } = await page.evaluate(() => window.beings.updateState());
+  const heartEnv = channel === 'stable' ? 'cn' : 'pre';
   const theme = { preset: 'light', ink: '#191919', surface: '#FAFAFA', accent: '#656AD9' };
   await page.evaluate(() => window.beings.appearance('light'));
   async function launch(being) {
@@ -114,7 +116,7 @@ try {
     }, index), 65_000);
     await visibility(false);
     // Qt validates the scope itself. Check the frame length without intercepting the pipe.
-    const login = { being, token: token(being), controlScope: '0'.repeat(64), theme };
+    const login = { being, token: token(being), heartEnv, controlScope: '0'.repeat(64), theme };
     assert.equal(run.bytes, Buffer.byteLength(JSON.stringify(login) + '\n'));
     const command = execFileSync('/bin/ps', ['-wwE', '-p', String(run.pid), '-o', 'command='], { encoding: 'utf8' });
     assert.ok(command.includes('/MacOS/beingdive --town-session') && command.includes('HOME='));

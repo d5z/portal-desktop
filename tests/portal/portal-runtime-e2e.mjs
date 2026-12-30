@@ -249,13 +249,20 @@ try {
   for (const enabled of [true, false]) {
     await openPortal();
     await page.getByRole('button',{name:'本机配置',exact:true}).click();
+    await page.locator('#portal-config-content #settings-form').waitFor();
     assert.equal(await page.locator('#screenshot-input').count(), 0);
-    assert.equal(await page.locator('#exec-input').isEnabled(), true);
-    assert.equal(await page.locator('#kits-input').isEnabled(), true);
-    await page.locator('#exec-input').setChecked(enabled);
-    await page.locator('#kits-input').setChecked(enabled);
-    await page.locator('#save-settings').click();
-    await page.waitForFunction(async enabled => (await window.beings.snapshot()).settings.allowExec === enabled && !document.querySelector('#save-settings').disabled, enabled);
+    await page.locator('#settings-tab-permissions').click();
+    const panel = page.locator('#settings-panel-permissions');
+    await panel.waitFor();
+    assert.equal(await page.locator('#screenshot-input').count(), 0);
+    // Each switch saves independently and disables both controls while saving.
+    for (const [selector, key] of [['#exec-input', 'allowExec'], ['#kits-input', 'kitsEnabled']]) {
+      const toggle = panel.locator(selector);
+      assert.equal(await toggle.isChecked(), !enabled);
+      await toggle.click();
+      await until(async () => await toggle.isEnabled() && (await toggle.isChecked()) === enabled);
+      assert.equal((await page.evaluate(() => window.beings.snapshot())).settings[key], enabled);
+    }
     await page.locator('#close-client-settings').click();
     await page.locator('#client-settings-dialog').waitFor({ state: 'hidden' });
     await until(async () => (await state()).phase === 'connected');

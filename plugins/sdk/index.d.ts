@@ -4,7 +4,7 @@ export type { PluginWorkAPI, PluginWorkGoal, PluginWorkGoalInput, PluginWorkProj
   PluginWorkLocation, PluginWorkSource, PluginWorkSession, PluginWorkImports, PluginWorkImportSelection } from './work';
 export type TownKind = 'home' | 'bonfire' | 'firesides' | 'fireside' | 'fireside-members' | 'inbox' | 'sent' | 'embers' | 'scrolls' | 'my-scrolls' | 'grove' | 'kit-comments' | 'kit' | 'ember' | 'scroll' | 'seeds' | 'seed' | 'seed-lineage' | 'seed-absorbs' | 'announcements' | 'announcement' | 'contacts';
 export interface TownQuery { kind: TownKind; limit?: number; offset?: number; id?: string; scrollKind?: string; groveStatus?: string; q?: string; domain?: string; tag?: string; kit?: string; lifecycle?: string; category?: string; includeExpired?: boolean }
-export type TownResult = { ok: true; data: Record<string, unknown>; fetchedAt: string; warnings?: string[] } | { ok: false; code: 'auth' | 'forbidden' | 'not-found' | 'http' | 'timeout' | 'format' | 'too-large' | 'network'; message: string; traceId?: string };
+export type TownResult = { ok: true; data: Record<string, unknown>; fetchedAt: string; warnings?: string[] } | { ok: false; code: 'restoring' | 'unpaired' | 'auth' | 'forbidden' | 'not-found' | 'http' | 'timeout' | 'format' | 'too-large' | 'network'; authReason?: 'missing' | 'invalid'; message: string; traceId?: string };
 
 export interface PluginBeingContext { connected: boolean; name: string; sceneId: string; sceneLabel: string }
 export type PluginResourceKind = 'seeds' | 'scrolls' | 'embers' | 'kits' | 'announcements' | 'contacts' | 'mail' | 'bonfire' | 'firesides';

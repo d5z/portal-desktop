@@ -54,7 +54,7 @@ CN 首版与 RC 共用基础版本 `0.1.22`。GitLab 从 GitHub 读取 `cn-v0.1.
 
 - [服务能力](../desktop/shared/environment.ts)决定是否组装小镇、注册协议和展示入口。CN 不加载小镇凭据、不启动长连接，也不允许插件、旧链接或通知打开小镇。Home 应用目录、连接器和本地 Kit 仍可使用。渠道附件和媒体任务关闭，聊天文件沿用内联发送路径。
 - CN 正式包在创建主窗口、插件窗口、悬浮输入框、内置浏览器、云电脑视图和后台聊天窗口时禁用 Electron DevTools。应用菜单和快捷键列表不提供入口，F12 不打开开发者工具。RC、Beta 和开发模式保留调试功能。
-- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
+- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
 - 上海 CN 的本机档案和登录会话按 API 主机名隔离，默认使用 `portal-desktop-api.meetbeing.cn` 档案和 `~/portal-desktop-api.meetbeing.cn Workspace`。首次切换需登录，原有档案和工作目录保留。PRE 继续使用已有档案。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
 
 ### 模块和依赖方向
@@ -124,7 +124,11 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 [Markdown 输入框](../desktop/renderer/shared/components/markdown-editor.tsx)区分用户主动删除和外部清空草稿。后者重置 ProseMirror 的编辑历史，并把可编辑根节点短暂移出后放回原位，释放 Chromium 原生撤销记录对旧文本和换行元素的引用。沿用编辑器实例并恢复原有焦点。当前草稿中的删除仍可撤销。
 
-运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、工具摘要恢复、单步展开和写入失败恢复。
+[轮次活动](../desktop/renderer/chat/models/run-activity.ts)原样拼接 `thinking` 和 `reasoning` 片段。思考摘要、详情和悬浮输入框把 `[rs1:…]` 显示为 `…`，包括尚未收到右括号的流式片段。此替换不应用于正文、进度消息和工具内容。会话临时库和复制对话流 JSON 中，已保留步骤的 `entries[].text` 包含完整标记，`preview` 只供显示。主对话向 Heart [提交本轮输入](../desktop/renderer/chat/runtime/send.ts)和会话信息，由 Heart 组装模型历史和 system。内置子代理由 Portal 和 Pi 管理模型会话。
+
+运行 `node tests/chat/chat-payload-memory.mjs` 验证索引释放、双向回读、思考标记导出、工具摘要恢复、单步展开和写入失败恢复。运行 `pnpm run test:subagent-runtime` 验证 Pi 重开同一模型的会话后仍原样回传思考标记。
+
+排查[主对话模型名](../desktop/renderer/chat/models/being-model.ts)时，先看 Heart 的 `/api/llm/routes` 中的 `current.name`。缺少 `current` 时回读 `/api/llm/config`，显式 `null` 会清空选择。名称缺失时可复用同一实例的目录或同一模型的上次名称。已有名称时，详情栏刷新会跳过目录请求。[设置页](../desktop/renderer/chat/hooks/use-model-catalog.ts)另读 `/api/llm/models?route=<provider>`，按 ID 匹配 `models[].name`，没有名称才显示 ID。核对时应区分这两份响应和内置子代理使用的网关目录。
 
 [流解码](../desktop/renderer/chat/runtime/sse.ts)为每个响应创建独立的 `eventsource-parser`，处理跨分块的 UTF-8 与换行符。[读取器](../desktop/renderer/chat/runtime/stream-reader.ts)负责游标和重放。主进程的 [Portal 后台服务](../desktop/main/portal/background.ts)管理启停与回滚，[注册记录](../desktop/main/portal/service-record.ts)、[状态读取](../desktop/main/portal/service-status.ts)、[历史清理](../desktop/main/portal/service-history.ts)和 [Windows 服务命令](../desktop/main/portal/windows-service.ts)各自独立。
 
@@ -150,6 +154,8 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
   桌面端[查找和安装 CLI](../desktop/main/home/feishu-cli-install.ts)时优先尊重 `FEISHU_CLI_BIN`。未指定路径且常用目录及应用私有目录中都没有 CLI 时，用户发起本机接入或修复才会触发本机 `install`。主进程按平台校验官方发行包的 SHA-256，解压到临时目录后原子替换可执行文件。查询状态、云端接入和 Web 不安装。目录写操作必须匹配 Home 领取回执中的原始操作、连接和期限，回执只消费一次。本机通过系统对话框选择文件，云端交互复用[文件确认框](../desktop/renderer/connectors/components/feishu-review.tsx)。用 `node scripts/sync-feishu-cli-catalog.mjs <Beings-Town> [--check]` 同步或核对命令目录。
 - **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。Web 按 Being 端点使用同一把 Web Lock，首次初始化、新建和删除对话都在锁内读取并写回目录。运行 `node tests/web-scenes-tabs.mjs` 验证双标签并发新建和刷新恢复。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
+- **Town 配对与恢复**　[桌面主进程](../desktop/main/town/desktop.ts)按环境、Home 账号和 Being 端点选择[加密凭据文件](../desktop/main/town/credentials.ts)。端点只含来源和 Being ID，更新 Loom 或中继密钥不会改变归属。退出 Home 或主动解除配对只清理当前配对。切换环境、账号或 Being 时，主进程停止旧长连接、清空内存缓存，保留磁盘配对。升级时根据原连接迁移旧 `town-credential.json`。若先启动其他账号，等原账号和端点验证通过后再归入对应环境。若首次升级时密钥库被锁定，解锁重启后只对原连接文件重试迁移。无 Home 账号的旧独立配对沿用历史默认环境 PRE。归属不明或已有新记录时单独备份旧文件。[Web](../web/town-api.ts)按 Town 服务地址、网关及连接端点隔离，Portal 端点已包含账号和 Being。旧版 Web 直连记录如果缺少端点信息，将保留在原处，不能只凭同名 Being 自动迁移。
+- **Town 身份确认**　Home 正在验证绑定或主进程正在读取配对时，私有请求返回 `restoring`，页面等待恢复后重载。未配对时返回 `unpaired`，两者均不发送私有请求。公开书架仍可读取。可在 Town 设置中重试 Being 绑定检查或系统密钥库读取。凭据无法读取时，用户可以主动断开当前配对，其他账号和端点的配对保持不变。身份验证期间禁止解除配对。服务端未收到凭据时提示重试，明确拒绝令牌时提示重新配对。「我的卷轴」依赖长连接确认的 Being ID，重试时先恢复长连接。CN 使用独立用户目录，保持 Town 关闭。用 `node tests/town/town-restore-electron.mjs` 在隔离目录验证 PRE → DEV → CN → DEV → PRE。即使测试强制共用目录，CN 也不会改动配对文件或发起 Town 请求。
 - **Town 状态**　[配对模型](../desktop/renderer/town/models/pairing.ts)管理一次弹窗的凭据和取消操作。配对成功先退出忙碌状态，再刷新列表。[工具库](../desktop/renderer/shared/models/kit-library.ts)持有本机清单、安装票据和删除确认。Town 和连接器共用安装进度，切换账号时释放旧票据，旧请求不能写入当前清单。
 - **DSH 插件**　[宿主协议](../desktop/shared/plugins/dsh.ts)定义进程消息和配置快照。[本地服务](../desktop/main/plugins/dsh/local-services.ts)校验外部参数后再写配置。插件作者使用的接口见 [SDK](../plugins/sdk/dsh.d.ts)，兼容范围和测试命令见[兼容性说明](../plugins/DSH-COMPATIBILITY.md)。
 
@@ -169,7 +175,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [发件箱](../desktop/renderer/chat/runtime/outbox.ts)在打开队列编辑器之前先把草稿写入 IndexedDB。草稿即使为空也暂停发送，刷新、重开或换房间后仍可继续编辑。刷新时若输入还在等待写入，当前标签页在 `pagehide` 时将未提交的草稿暂存于 `sessionStorage`。恢复时核对账号范围、房间、排队记录和版本，只补回仍在暂停的同版草稿。保存后只发送修改稿，Esc 恢复原稿排队，取消排队则删除记录。[队列存储](../desktop/renderer/chat/runtime/queue.ts)在同一个读写事务中核对记录版本并提交变更。多页同时领取时，只有成功写入发送状态的页面会提交请求。
 
-普通排队文本在发送前把单次随机引用（`send_` 加 UUID）、历史版本和游标随 `sending` 一起写入发件箱。普通出队和“现在就看”共用这一步。主进程仅放行格式合规的 `scene_meta.client_ref`，保留已有的事项和附件引用。收到该次 POST 的 2xx 即可清理本地待发记录，无需等到回复结束。丢失响应时，只有同一账号、Being、会话和历史版本内，序号高于发送前游标且回传该次引用的用户行能确认送达。历史气泡的文本归并不参与判定。桌面 Home 的本地对话没有会话 ID。[Home 转发](../desktop/main/home/chat.ts)用当前档案生成发送时的会话 ID，并通过本地历史响应头 `X-Home-Scene-Id` 提供同一标识。只有该会话的回执可以确认这条消息。
+普通排队文本在发送前把单次随机引用（`send_` 加 UUID）、历史版本和游标随 `sending` 一起写入发件箱。普通出队和“现在就看”共用这一步。主进程仅放行格式合规的 `scene_meta.client_ref`，保留已有的事项和附件引用。收到该次 POST 的 2xx 即可清理本地待发记录，无需等到回复结束。丢失响应时，只有同一账号、Being、会话和历史版本内，序号高于发送前游标且回传该次引用的用户行能确认送达。历史气泡的文本归并不参与判定。PRE 和 DEV 桌面端通过 Home 聊天时，本地对话没有会话 ID。[Home 转发](../desktop/main/home/chat.ts)用当前档案生成发送时的会话 ID，并通过本地历史响应头 `X-Home-Scene-Id` 提供同一标识。只有该会话的回执可以确认这条消息。
 
 旧记录或服务缺少引用时，保留原文及“送达未确认”。用户可以重新核对或仅移除本地记录。核对从发送前的游标回读，以便找到已见行中迟到的引用。只有明确被拒绝的普通排队文本才显示重试，重试前先查迟到回执，再通过版本校验写盘。网络错误、超时和 5xx 不触发重新投递。桌面端[聊天 POST](../desktop/main/chat/chat-post.ts) 使用 Electron 流式上传，避免在复用连接断开后由网络层重放缓冲的正文。运行 `node tests/chat/chat-post-electron.mjs` 检查实际接收次数、错误正文、重定向和取消。
 
@@ -301,7 +307,7 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)仅在主进程快照中的 `skydiveAvailable` 为真时显示 beingdive 按钮。生成快照和实际启动时共用同一套登录校验。CN 自动绑定仅提供中继凭据，保留对话的 `deliveryScope`，隐藏此入口。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
-[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
+[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, heartEnv, controlScope, theme}`。旧版消息省略 `heartEnv` 时按 `pre` 处理。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
 
 [内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递启动阶段、`ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
 
@@ -327,7 +333,7 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 主进程用同一组任务和结果生成预览与消息正文。[确认框](../desktop/renderer/shared/components/confirmation-dialog.tsx)固定标题、接收方和操作按钮，任务列表从首项开始独立滚动。其他纯文本确认框沿用原布局。用户确认后由[原对话](../desktop/renderer/app/hooks/use-chat-bridge.ts)校验对话来源及会话 ID，通过已有消息队列发送一条消息，保留输入框草稿和附件。取消、连接失效或对话已切换时不发送。
 
-内置版本只在运行时内存里使用凭据，跳过上游独立版的配置文件和凭据库。执行与规划连接 `wss://101.132.86.87/skydive/{being_id}/cua/ws/cua`，语音转写连接 `wss://101.132.86.87/voice/{being_id}/api/v3/sauc/bigmodel_async`。两条路由均使用 Bearer 鉴权，拒绝重定向。
+内置版本只在运行时内存里使用凭据，跳过上游独立版的配置文件和凭据库。执行与规划连接 `wss://101.132.86.87/skydive/{being_id}/cua/ws/cua`，语音转写连接 `wss://101.132.86.87/voice/{being_id}/api/v3/sauc/bigmodel_async`。两条路由均使用 Bearer 鉴权，拒绝重定向。按[语音代理接入手册](https://d5.feishu.cn/wiki/IAbDwSAMyi2InSkXA6OcoG4AnK5#doxcnuq1F0csSxRbRS128NhRePc)，CN 在两条 WebSocket 地址末尾加 `?env=cn`，PRE 和 DEV 省略查询参数。重连沿用原环境。两个握手均不发送 `X-Env`，令牌只放在鉴权头里。
 
 桌面控制默认关闭。主进程对客户端配置目录、Home 账号 ID（普通链接为空）和包含 Being ID 的服务端点计算 SHA-256，生成 `controlScope`。开启后，悬浮栏在本机创建空文件 `control-<controlScope>.enabled` 作为授权标记，重启或刷新令牌时沿用同一选择。用户可在权限页查看当前 Being ID、修改开关或打开本地任务日志。保存成功后界面和执行器才应用新状态。关闭开关并保存会删除当前范围的标记，保留 Being 的系统权限。
 
@@ -514,6 +520,8 @@ Antigravity 的按需询问参考 Orca 的[模式映射](https://github.com/stab
 
 [直接创建会话](../desktop/main/work/routes/sessions.ts)和事项派发调用同一套[启动逻辑](../desktop/main/work/runs/sessions.ts)。队列恢复时也直接调用执行层，避免在主进程内部重发页面请求。输入上限按 UTF-8 字节计算。[会话历史](../desktop/renderer/work/models/session-history.ts)按 Being 隔离缓存，切换后由事项模型决定是否提交异步结果。
 
+Subagent 内置模型反代按[桌面包环境](../desktop/shared/environment.ts)选择 Heart。CN 发送 `X-Env: cn`，PRE 和 DEV 发送 `X-Env: pre`。代理将缺少该头的历史请求视为 PRE。实例 ID 沿用当前连接的大小写，Bearer token 来自同一连接。模型列表和 Chat Completions 共用这条规则。前台和后台 Portal 通过 `HEART_PORTAL_MODEL_ENV` 接收环境，只向 Pi 的自部署模型配置传递 `heartEnv`。设置验证和 DSH 插件同样检查模型来源，自定义配置即使使用相同地址也不加此头。
+
 [Subagent 配置](../desktop/main/subagent/profiles.ts)按 Being 保存已验证模型。设置页与任务选择器通过当前 Being 的 Loom 凭据请求 `GET /llm/{being_id}/v1/models`。内置执行器用 `self-hosted` 组和 `data[].id` 选择自部署模型。Portal 在单次执行时复用私有网关配置，将 ID 作为 `model` 传给 `POST /llm/{being_id}/v1/chat/completions`。旧任务保留原配置 ID，自定义模型仍须精确匹配配置和模型。设置页通过[模型转接](../desktop/main/subagent/network.ts)验证后写入本机私有配置。Work 和主对话方案只接收模型目录的公开字段。内置执行器的 `run.models` 返回配置组，`modelSelection` 中的 `provider` 是组 ID，`model` 是模型 ID。[派发校验](../desktop/main/work/model-selection.ts)在保存任务和启动执行时核对两者。Portal 在每次执行前解析配置，密钥只交给对应的 Pi 进程。默认或手选的已保存型号若未收录在 Pi 内置目录中，[Pi 执行器](https://github.com/d5z/heart-portal/blob/e5ba0011eaa330d457b54e8d214d9c51ae73375e/portal/src/subagent/pi_task.mjs)会在当前进程内按原 ID 注册。具名服务使用内置地址，忽略本机 `models.json` 的覆盖项。OpenAI 的目录外型号沿用设置页验证时的 Chat Completions 协议。只有 `portal-custom` 使用配置中的自定义地址。续聊或重试时省略选择沿用上一轮，传 `null` 恢复默认。运行 `node tests/work/work-electron.mjs --work-subagent-models` 检查切换和重派。
 
 [聊天任务进度](../desktop/renderer/work/runtime/scene-progress.ts)先显示本地台账，仅使用本轮刷新返回的模型目录。切换 Being 或场景时取消旧查询。同一条消息直接登记多项独立任务时，[进度浮层](../desktop/renderer/chat/models/work-progress.ts)保留本批任务，并显示此后在同一对话新增、没有独立消息回执或目标归属的活动任务。已确认的计划和目标仍只显示本组步骤。方案中指定的内置模型须经当前目录确认后才能保存或提交，也可改回默认模型。[默认模型健康检查](../desktop/main/portal/status.ts)排除本次验证前启动的任务，核对显式选型的提供方和模型 ID，再按结束时间选出最近结果。自部署模型兼容原配置 ID 和 `self-hosted` 分组。
@@ -530,7 +538,7 @@ Antigravity 的按需询问参考 Orca 的[模式映射](https://github.com/stab
 
 GitLab reads the GitHub source tag `cn-vX.Y.Z` for CN releases. The installed version is `X.Y.Z` and the CN update API uses `vX.Y.Z`. The original GitHub tag `v0.1.22` remains the RC 4 migration tag.
 
-The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
+The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. CN uses Home for account access, onboarding, the first letter and binding checks. Chat and history require a verified direct Heart connection. If it is unavailable, the user can retry while staying signed in. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 
@@ -559,6 +567,8 @@ On macOS, the [native window module](../desktop/main/app/macos-window.m) centers
 The [main process](../desktop/main/app/confirmation.ts) queues confirmations per window. The [shell](../desktop/renderer/app/components/desktop-confirmation.tsx) can answer only the current request ID. Closing a plugin session withdraws its own request. Hiding or reloading the main window and quitting the app release all pending confirmations, including those holding the installation queue. In-page actions reuse the [dialog](../desktop/renderer/shared/components/confirmation-dialog.tsx) and check the current account and session before writing.
 
 Start at [bootstrap](../desktop/main/app/bootstrap.ts) to see which services handle [local protocol requests](../desktop/main/app/protocol.ts). For a model change, follow the [shared renderer service](../desktop/renderer/shared/services/being-model.ts) and [shared protocol](../desktop/shared/llm.ts) and verify the original method, response status and body in [Electron Network tests](../tests/app/being-model-network-electron.mjs). Keep credentials in the main process. [Web deployment](../web/README.md) uses a separate [server](../web/server.mjs) and [proxy](../web/proxy.mjs).
+
+Desktop Town pairings are encrypted separately for each environment, Home account and Being endpoint. The CN build keeps Town disabled and leaves these pairings untouched. Switching identities suspends the old stream and clears its in-memory cache. A verified return to the same identity restores the saved pairing, including after a Heart credential refresh. Explicit logout and unpairing remove the current pairing. Legacy Home pairings follow their original account and endpoint. Legacy standalone profiles default to PRE. Protected requests return `restoring` during verification and `unpaired` when no token is saved. The UI retries reads after restoration and only asks for a new pairing when one is missing or the service rejects the token. Town settings can retry a failed Being check or key store read. After a read failure, users can explicitly unpair the verified account and endpoint. Retrying My Scrolls after an authentication interruption reconnects the stream to obtain the Being ID. See the [Electron restoration test](../tests/town/town-restore-electron.mjs).
 
 The main process owns [local Town credentials](../desktop/main/town/credentials.ts). Desktop and Web share the [Town client](../desktop/shared/town/client.ts). Each [chat session](../desktop/renderer/chat/hooks/use-chat-session.ts) creates the scene coordinator and supplies its stream factory. The session releases both the runtime and the bridge on unmount.
 
@@ -647,6 +657,10 @@ The [history cache](../desktop/renderer/chat/history/history-cache.ts) keeps the
 Offer legacy chat import only when the current account cache lacks a message sequence from the same epoch. After ownership confirmation, report inserted and skipped counts from the committed transaction. If sync filled the gaps in the meantime, tell the user no import was needed.
 
 The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, replayed and restored messages. [Stream activity](../desktop/renderer/chat/runtime/stream-activity.ts) publishes reasoning and progress. The [scheduler](../desktop/renderer/chat/runtime/scheduler.ts) releases listeners and timers when the session ends. The chat component and the [background reader](../desktop/main/chat/client-context.ts) for `@context` and `@scenes` use the same [cache scope](../desktop/shared/chat/history.ts) to isolate linked accounts on a shared endpoint.
+
+[Run activity](../desktop/renderer/chat/models/run-activity.ts) concatenates reasoning deltas verbatim. Reasoning previews, details and the floating composer show `…` for each `[rs1:…]` marker, including a marker still streaming. This substitution skips replies, progress messages and tool output. The session's temporary store and copied turn JSON preserve the original markers in `entries[].text` for every retained step. The preview is for display only. Heart assembles the main chat history and system prompt. Portal and Pi manage built-in subagent sessions.
+
+For the [main chat model label](../desktop/renderer/chat/models/being-model.ts), compare Heart's `/api/llm/routes` response (`current.name`) with the matching `models[].name` from `/api/llm/models?route=<provider>`. When a name is omitted, the details panel can reuse a catalog entry or the same model's previous name and skip fetching the catalog. Settings loads the catalog separately. Built-in subagents use the gateway's model IDs. Subagent requests to the built-in model list and Chat Completions endpoints send `X-Env`. CN builds send `cn`. PRE and DEV builds send `pre`, also the default for legacy requests. The beingdive model and transcription WebSockets select CN with `?env=cn` and omit the query for PRE and DEV. They use Bearer authentication without `X-Env`. Custom endpoints receive neither environment selector.
 
 When a tool reports an error flag, the activity view highlights its icon and name in amber. The call still counts toward the total. Expand it to read the original result.
 

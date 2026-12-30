@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'smol-toml';
+import { HEART_PROXY_ENV } from '../../../shared/environment';
 import type { Settings } from '../../../shared/types';
 import {
   modelCompatibility,
@@ -82,8 +83,9 @@ export async function resolveSubagentModel(
   // A saved gateway belongs to the verified Loom binding. A relay grant cannot
   // authorize it, even if the same account returns to the same Being.
   const gateway = subagentGatewayOrigin + subagentGatewayPath(settings.being);
+  const useGateway = sub?.model_source === 'loom' || (!sub?.model_source && baseUrl === gateway);
   if (
-    (sub?.model_source === 'loom' || (!sub?.model_source && baseUrl === gateway)) &&
+    useGateway &&
     (!connection?.token ||
       connection.authMode === 'relay_header' ||
       connection.endpoint !== settings.endpoint ||
@@ -95,6 +97,12 @@ export async function resolveSubagentModel(
   if (!apiKey && provider !== 'portal-custom') return unavailable({ key: 'subagentKeyMissing' });
   return {
     compatibility: modelCompatibility({ key: 'subagentModel', modelId }),
-    services: { provider: 'openai-compatible', model: modelId, baseUrl, apiKey },
+    services: {
+      provider: 'openai-compatible',
+      model: modelId,
+      baseUrl,
+      apiKey,
+      ...(useGateway && { heartEnv: HEART_PROXY_ENV }),
+    },
   };
 }

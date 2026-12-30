@@ -10,7 +10,7 @@ import { unixRunner, windowsRunner } from '../portal/runner';
 import type { Connection } from '../chat/connection';
 import type { Settings } from '../../shared/types';
 import { readPortalJson } from '../portal/read-json';
-import { legacyTaskRuntimeHint, portalConfig } from '../portal/config';
+import { legacyTaskRuntimeHint, portalClientEnvironment, portalConfig } from '../portal/config';
 import {
   ensurePortalRuntime,
   installedPortalRuntime,
@@ -276,7 +276,7 @@ export class RuntimeUpdater {
     if (generatedConfig) config = path.join(root, 'portal.toml');
     const environment: Record<string, string> = {
       ...previous.environment,
-      HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
+      ...portalClientEnvironment(this.directory),
       ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
     };
     if (!runtime) delete environment.HEART_PORTAL_RUNTIME_DIR;

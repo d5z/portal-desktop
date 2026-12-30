@@ -13,6 +13,9 @@ export interface SeedFilters {
   lifecycle: string;
 }
 export type TownChannel = 'bonfire' | 'mail' | 'firesides';
+export type TownAuthReason = NonNullable<Extract<TownResult, { ok: false }>['authReason']>;
+export type TownLiveAuthReason =
+  TownAuthReason | 'permissionDenied' | 'sseIdentityMismatch' | 'sseInvalidClient';
 export type TownLiveFailure =
   | 'networkError'
   | 'sseMissing'
@@ -21,11 +24,12 @@ export type TownLiveFailure =
   | 'sseMissingHello'
   | number;
 export type TownLiveIssue =
-  | { kind: 'auth-error'; traceId?: string }
+  | { kind: 'auth-error'; traceId?: string; authReason?: TownLiveAuthReason }
   | { kind: 'reconnecting'; traceId: string; failure: TownLiveFailure };
 
 export interface TownLiveState {
-  phase: 'unpaired' | 'connecting' | 'connected' | 'reconnecting' | 'auth-error';
+  phase: 'unpaired' | 'restoring' | 'connecting' | 'connected' | 'reconnecting' | 'auth-error';
+  waitingFor?: 'identity' | 'being' | 'storage';
   generation: number;
   revision: number;
   sync: number;
@@ -52,6 +56,7 @@ export interface TownAPI {
   sendTown(input: TownPost): Promise<TownResult>;
   townAuth(): Promise<{
     configured: boolean;
+    restoring?: boolean;
     beingId?: string;
     pairedBeingId?: string;
     display?: string;

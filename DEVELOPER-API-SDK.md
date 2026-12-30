@@ -461,6 +461,8 @@ await window.grove.updateData({ searchText: '协作' });
 
 ### Town 查询参考
 
+需要配对的查询返回 `ok: false` 时，`code` 为 `restoring` 表示正在确认身份，可在收到 `town.changed` 后重试。返回 `unpaired` 表示当前身份尚未配对。这两种情况都不会向 Town 发送私有请求。服务端返回 401 时，`code` 为 `auth`。可选字段 `authReason` 中的 `missing` 表示服务端没有收到凭据，`invalid` 表示服务端拒绝了令牌。
+
 `town.query({ kind, ...参数 })` 使用客户端连接，只开放以下读取操作：
 
 | `kind` | 可用参数 | 能力 |

@@ -117,6 +117,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
   assert.equal(await page.locator('#town-body').getByText(/居民/).count(), 0);
   await page.getByRole('tab', { name: '最近更新' }).click(); await page.getByText('New tools').waitFor();
   await nav('mail'); await page.getByRole('heading', { name: '连接 Town，继续阅读' }).waitFor();
+  await page.locator('#town-body').getByText('尚未配对 Town', { exact: true }).waitFor();
+  assert.equal(await app.evaluate(() => globalThis.townRequests.some(request => request.path === '/api/messages')), false);
   await page.getByRole('button', { name: '配置 Town 连接' }).click();
   await page.locator('.town-advanced-auth summary').click();
   await page.locator('#town-token').fill('town-fixture-token'); await page.getByRole('button', { name: '保存已有凭据' }).click();

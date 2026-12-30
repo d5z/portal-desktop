@@ -110,6 +110,7 @@ it.skipIf(process.platform === 'win32')('installs an independent runtime with re
   expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).not.toContain(f.connection.token);
   expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).toContain('HEART_PORTAL_CLIENT_FILE=');
   expect(metadata.environment.HEART_PORTAL_CLIENT_FILE).toMatch(/\.portal-client\.json$/);
+  expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).toContain("HEART_PORTAL_MODEL_ENV='pre'");
   expect(JSON.stringify(f.calls)).not.toContain(f.connection.token);
   const reopened = new BackgroundPortal(path.join(f.root, 'profile'), f.run, 'darwin', f.root);
   await reopened.discover(f.settings, f.connection); await reopened.enable(f.settings, f.connection);

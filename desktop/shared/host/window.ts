@@ -42,6 +42,7 @@ export interface BrowserBounds {
 }
 
 export interface WindowAPI {
+  revealRunningApp?(): Promise<void>;
   onWindowFullscreen(callback: (fullscreen: boolean) => void): () => void;
   confirmationPending?(): Promise<(ConfirmationPrompt & { id: string }) | null>;
   answerConfirmation?(id: string, answer: ConfirmationAnswer): Promise<void>;
