@@ -1,4 +1,6 @@
 import { t } from '../../locales/chat';
+import { Icon } from '../../shared/icons/icon';
+import styles from './about-being.module.scss';
 import { LegalLinks } from '../../shared/components/legal-links';
 import { Dialog } from '../../shared/components/dialog';
 import { t as commonText } from '../../shared/locales/common';
@@ -31,6 +33,13 @@ export function ChatInfoPanels({
   close: () => void;
 }) {
   const soul = state.soul;
+  const web = !state.desktop;
+  const connectionLabels: Record<string, string> = {
+    online: t('aboutOnline'),
+    offline: t('aboutOffline'),
+    reconnecting: t('aboutReconnecting'),
+    degraded: t('aboutUnstable'),
+  };
   const stats = [
     [t('model'), first(soul, ['substrate', 'model_name', 'model', 'llm'])],
     [commonText('tools'), first(soul, ['tools', 'tool_count', 'available_tools'])],
@@ -38,7 +47,13 @@ export function ChatInfoPanels({
   ].filter(([, value]) => value != null);
   return (
     <>
-      <Dialog id="soul-card" open={panel === 'being'} onClose={close} aria-label={t('beingInfo')}>
+      <Dialog
+        id="soul-card"
+        className={web ? styles.card : undefined}
+        open={panel === 'being'}
+        onClose={close}
+        aria-label={t(web ? 'aboutBeingWeb' : 'beingInfo')}
+      >
         <button
           className="btn-close"
           type="button"
@@ -47,9 +62,24 @@ export function ChatInfoPanels({
         >
           ✕
         </button>
+        {web && (
+          <header className={styles.brand}>
+            <span aria-hidden="true" />
+            <h2>{t('aboutBeingWeb')}</h2>
+          </header>
+        )}
         <div id="soul-name">{state.displayName || soul.name || state.name}</div>
-        <div id="soul-role">{soul.role || 'BEING'}</div>
-        <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
+        {web && (
+          <div className={styles.status} data-state={state.connection} role="status">
+            {connectionLabels[state.connection] ?? commonText('connecting')}
+          </div>
+        )}
+        {(!web || (soul.role && soul.role !== 'BEING')) && (
+          <div id="soul-role">{soul.role || 'BEING'}</div>
+        )}
+        {(!web || soul.quote) && (
+          <div id="soul-quote">{soul.quote ? `"${soul.quote}"` : ''}</div>
+        )}
         <div id="soul-stats" hidden={!stats.length}>
           {stats.map(([label, value]) => (
             <div key={String(label)} className="soul-stat">
@@ -60,8 +90,22 @@ export function ChatInfoPanels({
             </div>
           ))}
         </div>
-        <div id="soul-born">⟡ {soul.born || '—'}</div>
-        <div id="soul-status">● {soul.status || state.connection}</div>
+        {(!web || (soul.born && soul.born !== '—')) && (
+          <div id="soul-born">⟡ {soul.born || '—'}</div>
+        )}
+        {web ? (
+          <a
+            className={styles.download}
+            href="https://www.meetbeing.cn/?view=download"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('aboutDownload')}
+            <Icon name="arrow-up-right-16" />
+          </a>
+        ) : (
+          <div id="soul-status">● {soul.status || state.connection}</div>
+        )}
         <LegalLinks />
       </Dialog>
       <aside

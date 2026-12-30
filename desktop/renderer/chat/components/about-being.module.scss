@@ -1,0 +1,75 @@
+.card:global(#soul-card) {
+  padding: 24px 24px 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 26px 24px 0;
+
+  span {
+    width: 30px;
+    height: 30px;
+    background: currentcolor;
+    mask: url('../../../../resources/branding/logo.png') center / contain no-repeat;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 20px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  background: var(--surface-tint);
+  color: var(--text-dim);
+
+  &::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentcolor;
+  }
+
+  &[data-state='online']::before {
+    background: var(--green);
+  }
+}
+
+.card .download {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--text);
+  color: var(--bg-soft);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &:hover {
+    opacity: 0.9;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
