@@ -522,8 +522,8 @@ export const messages = {
     zh: '恢复电脑会重建运行环境并中断当前任务，工作区文件会保留。',
   },
   signOutConfirm: {
-    en: 'Sign out on this device. The cloud computer will keep running.',
-    zh: '退出此设备上的登录，云端电脑继续运行。',
+    en: 'Signing out on this device won’t wake or stop the cloud computer.',
+    zh: '仅退出本设备上的登录，不会唤醒或停止云电脑。',
   },
   link: { en: 'Link', zh: '关联' },
   stop: { en: 'Stop', zh: '停止' },
