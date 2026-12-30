@@ -103,6 +103,12 @@ testRun: {
 try {
   browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({reducedMotion:'reduce',viewport:{width:1440,height:960}});
+  // Exercise the pinned Town destinations without changing the user's default rail.
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const key = 'beings:pinned-navigation';
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(['bonfire','firesides','mail']));
+  });
   page.setDefaultTimeout(30000);
   const errors=[]; page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
   await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -137,7 +143,7 @@ try {
   // Tab contents may differ in length; the shell and close target stay still.
   for (const viewport of [{width:1440,height:960},{width:760,height:500},{width:435,height:746}]) {
     await page.setViewportSize(viewport);
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     const settings = page.locator('#client-settings-dialog');
     await settings.waitFor({state:'visible'});
     const bounds = await settings.boundingBox();
@@ -163,7 +169,7 @@ try {
   }
   await page.setViewportSize({width:1440,height:960});
   if (museOnly) {
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     const settings = page.locator('#client-settings-dialog');
     await page.screenshot({path:'test-results/muse-connections.png'});
     // All categories expose controls directly; longer sections expand in place.
@@ -264,7 +270,7 @@ try {
     await settings.getByRole('tab',{name:'模型',exact:true}).click();
     await settings.getByRole('tab',{name:'Being 模型',exact:true}).press('Escape');
     await settings.waitFor({state:'hidden'});
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
     await settings.locator('#reading-size').fill('19');
     assert.equal(await settings.locator('.reading-sample p').evaluate(el=>getComputedStyle(el).fontSize),'19px');
@@ -329,7 +335,7 @@ try {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     }
     await page.evaluate(()=>{const app=window.fixtureApp;app.theme='dark';app.changed();});
-    await page.keyboard.press('Meta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await settings.getByRole('tab',{name:'Portal',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureApp.view),'firesides');
     await page.screenshot({path:'test-results/unified-settings-portal-dark.png'});
@@ -576,13 +582,17 @@ try {
   const sbsIdentity = page.getByRole('button',{name:'SBS 状态与显示设置'});
   assert.equal(await sbsIdentity.getByRole('status').count(), 0, 'Standby does not add a second row');
   await page.evaluate(()=>{const app=window.fixtureApp;app.chatSbsOrigin='sbs';app.chatSbsPhase='working';app.changed();});
+  assert.equal(await sbsIdentity.getByRole('status').count(), 0, 'The open profile owns the status');
+  await info.locator('.being-info-close').click();
   await sbsIdentity.getByText('正在执行工具').waitFor();
+  await sbsIdentity.locator('[role=status][data-visible=true]').waitFor();
   const nameBounds = await page.locator('#conversation-name').boundingBox();
   const statusBounds = await page.getByRole('button',{name:'SBS 状态与显示设置'}).getByRole('status').boundingBox();
   assert.ok(statusBounds.y >= nameBounds.y + nameBounds.height, 'SBS activity sits beneath the name');
   assert.equal(await page.locator('#chat-view > .topbar').evaluate(node=>getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'drag', 'Header space remains a native window drag region');
   assert.equal(await sbsIdentity.evaluate(node=>getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'no-drag', 'Identity remains clickable inside the drag region');
   await page.evaluate(()=>{const app=window.fixtureApp;app.chatSbsOrigin=undefined;app.chatSbsPhase=undefined;app.changed();});
+  await openSidebar.click();
   await page.waitForFunction(()=>Number.parseFloat(getComputedStyle(document.querySelector('#chat-frame').querySelector('#messages')).paddingTop) >= 88);
   const retainedFrame = await page.locator('#chat-frame').elementHandle();
   const composer = page.locator('#chat-frame').locator('#input');
@@ -613,22 +623,32 @@ try {
   await page.waitForFunction(() => { const frame = document.getElementById('chat-frame'); return !frame.src || Math.abs(frame.contentWindow.innerHeight - frame.clientHeight) < 1; });
   await page.screenshot({animations:'disabled',path:'test-results/workspace-split.png'});
   assert.ok(await page.locator('#chat-frame').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  await page.getByRole('button',{name:'收起对话',exact:true}).click();
+  await page.locator('#chat-view').waitFor({state:'hidden'});
   await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'Willow · 返回主对话',exact:true}).click();
   assert.equal(await page.locator('#place-panel').count(),1,'Returning to the main scene keeps the right page open');
   assert.equal(await page.locator('#chat-view').isVisible(),true);
   await page.getByRole('button',{name:'回到对话',exact:true}).click();
   assert.equal(await page.locator('#chat-frame').locator('#messages').evaluate(node=>getComputedStyle(node).scrollbarWidth),'none');
-  assert.equal(await page.locator('#chat-frame').locator('#input').evaluate(node=>getComputedStyle(node).scrollbarWidth),'thin');
+  assert.deepEqual(await page.locator('#chat-frame #input').evaluate(node => [
+    getComputedStyle(node).scrollbarWidth, getComputedStyle(node, '::-webkit-scrollbar').width,
+  ]), ['auto', '8px'], 'Chromium uses the custom narrow Markdown scrollbar');
   const searchTrigger = page.getByRole('button',{name:'查找对话',exact:true});
   await searchTrigger.click();
   await page.locator('#chat-search-input').press('Escape');
   assert.equal(await searchTrigger.getAttribute('aria-expanded'),'false');
   assert.ok(await searchTrigger.evaluate(node=>node===document.activeElement),'Closing search returns focus to its navigation entry');
   const profileWidth = (await page.locator('#being-info').boundingBox()).width;
-  await page.getByRole('button',{name:'隐私说明',exact:true}).click();
+  await page.evaluate(() => {
+    const app = window.fixtureApp;
+    const state = async () => ({revision:1, authenticated:false, viewer:'closed'});
+    app.api.home = {connectorResources:{}, subscribe:()=>()=>{}, bounds:async()=>{}, state, refreshComputer:state};
+    app.changed();
+  });
+  await page.getByRole('button',{name:'云端数据管理',exact:true}).click();
   assert.equal((await page.locator('#being-info').boundingBox()).width,profileWidth);
   await page.getByRole('button',{name:'返回资料页',exact:true}).click();
-  await page.evaluate(()=>window.fixtureApp.openModelSettings());
+  await page.evaluate(()=>{delete window.fixtureApp.api.home; window.fixtureApp.openModelSettings();});
   await page.getByRole('heading',{name:'GLM 5.3',exact:true}).waitFor();
   const beforeSettingsFrame = await page.locator('#chat-frame').elementHandle();
   assert.equal(await page.locator('dialog[open]').count(),1);
@@ -663,7 +683,11 @@ try {
   await page.setViewportSize({width:1440,height:960});
   for (const [name,title] of [['篝火','篝火'],['围炉','围炉'],['私信','私信'],['种子花园','种子花园'],['书架','书架'],['卷轴','卷轴'],['工具库','工具库'],['公告','公告'],['通讯录','通讯录'],['小镇广场','小镇广场']]) {
     const pinned = rail.getByRole('button',{name,exact:true});
-    if (await pinned.count()) await pinned.click();
+    if (name === '公告') {
+      assert.equal(await pinned.count(), 0, 'Announcements are a direct-link destination');
+      await page.evaluate(() => window.fixtureApp.navigate('announcements'));
+      await page.locator('#view-title').filter({hasText:title}).waitFor();
+    } else if (await pinned.count()) await pinned.click();
     else {
       await rail.getByRole('button',{name:'更多功能',exact:true}).click();
       await more.getByRole('button',{name,exact:true}).click();
