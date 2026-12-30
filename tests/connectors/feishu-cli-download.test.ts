@@ -10,7 +10,7 @@ vi.mock('../../desktop/shared/environment', async (original) => ({
 vi.mock('../../desktop/main/kits/download-fetch', () => ({ downloadFetch: download }));
 
 const origin = 'https://d5-town-tokyo.oss-ap-northeast-1.aliyuncs.com';
-const prefix = '/dev/tools/lark-cli/1.0.102/';
+const prefix = '/dev/desktop/tools/lark-cli/1.0.102/';
 const install = () => installFeishuCli('unused', new AbortController().signal, () => {});
 const redirect = (target: string) =>
   download.mockImplementationOnce((url: string) =>
@@ -31,7 +31,7 @@ it('uses DEV then the matching Tokyo object and validates its digest', async () 
   );
 });
 
-it.each(['https://github.com' + prefix, origin + '/prod/tools/', origin + '/dev/desktop/'])(
+it.each(['https://github.com' + prefix, origin + '/prod/tools/', origin + '/dev/tools/lark-cli/1.0.102/'])(
   'rejects unexpected redirect %s before fetching',
   async (target) => {
     redirect(target);

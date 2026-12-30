@@ -88,7 +88,7 @@ export async function installFeishuCli(directory: string, signal: AbortSignal, c
       ? source.href === url
       : hop === 1 &&
         source.hostname === 'd5-town-tokyo.oss-ap-northeast-1.aliyuncs.com' &&
-        source.pathname === `/dev/tools/lark-cli/${version}/${name}`;
+        source.pathname === `/dev/desktop/tools/lark-cli/${version}/${name}`;
   const { downloadBundle } = await import('../kits/install');
   const { downloadFetch } = await import('../kits/download-fetch');
   check();
