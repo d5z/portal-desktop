@@ -18,7 +18,7 @@
       background: var(--surface-tint);
     }
 
-    :global(.soul-stat) {
+    :global([class~='soul-stat']) {
       display: flex;
       flex-direction: row-reverse;
       align-items: baseline;
@@ -29,7 +29,7 @@
       border-radius: 0;
       background: transparent;
 
-      & + :global(.soul-stat) {
+      & + :global([class~='soul-stat']) {
         border-top: 1px solid var(--border);
       }
 
