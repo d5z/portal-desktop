@@ -133,6 +133,10 @@
     --syntax-muted: color-mix(in srgb, var(--syntax-text) 75%, var(--chat-secondary));
   }
 
+  #messages .message.being .content .code-block > .markdown-code-toolbar {
+    position: static;
+  }
+
   .message.user .content .code-block {
     .markdown-preview {
       background: transparent;
