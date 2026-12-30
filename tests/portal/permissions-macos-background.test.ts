@@ -36,9 +36,12 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
   try{
     await background.enable(settings,connection);
     await vi.waitFor(()=>expect(generation).toBe(1),{timeout:20000});
-    expect((await call('portal_file_write',{path:'initial.txt',content:'full'})).result?.isError).not.toBe(true);
-    expect(await readFile(path.join(workspace,'initial.txt'),'utf8')).toBe('full');
     const oldRoot=background.installedService!.root;
+    expect(await readFile(path.join(oldRoot,'run.sh'),'utf8')).toContain("'--permission-mode' 'full-access'");
+    // No desktop approval channel is present, even before the launch mode changes.
+    const initial=await call('portal_file_write',{path:'initial.txt',content:'full'});
+    expect(initial.result).toMatchObject({isError:true,error:{error:'approval_unavailable'}});
+    await expect(readFile(path.join(workspace,'initial.txt'))).rejects.toMatchObject({code:'ENOENT'});
     await background.disable();
     await background.enable({...settings,permissionMode:'supervised'},connection);
     await vi.waitFor(()=>expect(generation).toBe(2),{timeout:20000});
@@ -47,7 +50,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
     expect(background.installedService!.root).not.toBe(oldRoot);
     expect(runner).toContain("'--permission-mode' 'supervised'");
     await expect(readFile(path.join(workspace,'after-downgrade.txt'))).rejects.toMatchObject({code:'ENOENT'});
-    expect(result.result?.isError).toBe(true);
+    expect(result.result).toMatchObject({isError:true,error:{error:'approval_unavailable'}});
   }finally{
     await background.disable();
     if(background.installedService)await rm(background.installedService.file,{force:true});

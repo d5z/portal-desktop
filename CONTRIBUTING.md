@@ -122,6 +122,10 @@ Run a single Vitest file with `pnpm test <path>`. For standalone Node tests, fol
 
 单个 Vitest 用例文件用 `pnpm test <路径>`。单独运行 Node 测试时，按[桌面测试流程](scripts/test-all.mjs)准备构建产物，再用 `node <路径.mjs>` 传入对应参数。
 
+On a logged-in Mac, the packaged smoke test verifies that the background Portal can still read a workspace file after the client quits. Writes require live approval and must leave no file when approval is unavailable. After building Portal, run `PORTAL_DESKTOP_NATIVE_PERMISSION_TESTS=1 pnpm test tests/portal/permissions-macos-background.test.ts` to check both launch modes without a running approval channel.
+
+在已登录的 Mac 上，打包客户端测试会验证退出客户端后，后台 Portal 仍可读取工作区文件。写入需要在线审批，审批不可用时不得创建文件。构建 Portal 后，运行 `PORTAL_DESKTOP_NATIVE_PERMISSION_TESTS=1 pnpm test tests/portal/permissions-macos-background.test.ts` 可验证两种启动权限模式下没有审批通道时的行为。
+
 ### Plugin tests / 插件测试
 
 The quickstart tests import the [SDK guide](DEVELOPER-API-SDK.md) example directly. For the optional multi-window suite, download the [Starmap test fixture](https://github.com/chunqing-liu/starmap/tree/43b1ab438921cc1445d98975807b638f023118d2) separately. Run the commands below from the client checkout with your local Starmap source path. The `--packaged` option uses production renderer assets.
