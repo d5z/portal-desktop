@@ -1,3 +1,5 @@
+import { TOWN_ENABLED } from '../../shared/environment';
+import { navigationViews } from './workspace';
 import { t } from '../locales/plugins';
 import { historyText } from '../../shared/chat/content';
 import type {
@@ -37,7 +39,11 @@ export function eventCapability(topic: unknown): PluginCapability {
     'agent.changed': 'agent.read',
     'work.changed': 'work.read',
   } as const;
-  if (typeof topic !== 'string' || !Object.hasOwn(topics, topic))
+  if (
+    typeof topic !== 'string' ||
+    !Object.hasOwn(topics, topic) ||
+    (!TOWN_ENABLED && topic === 'town.changed')
+  )
     throw new Error(t('topicUnavailable'));
   return topics[topic as PluginEventTopic];
 }
@@ -57,7 +63,7 @@ export function capabilityFor(method: string, value?: unknown): PluginCapability
     ['storage.load', 'storage.save', 'storage.patch'].includes(method)
   )
     return 'storage';
-  if (method === 'town.query') {
+  if (TOWN_ENABLED && method === 'town.query') {
     const query = value as TownQuery;
     // Validate with a placeholder identity; the real client still owns authentication.
     return townRoute(query, 'plugin-reader').private ? 'town.private.read' : 'town.public.read';
@@ -105,7 +111,7 @@ export function createPluginServices(options: {
   contextKey: () => string;
   being: () => PluginBeingContext;
   endpoint: () => string;
-  town: (query: TownQuery, signal: AbortSignal) => Promise<TownResult>;
+  town?: (query: TownQuery, signal: AbortSignal) => Promise<TownResult>;
   proxy: Pick<ChatProxy, 'handle'>;
   confirmChat: (
     name: string,
@@ -125,7 +131,10 @@ export function createPluginServices(options: {
     sceneId: () => options.being().sceneId,
     async call(method, value, context) {
       context.check();
-      if (method === 'town.query') return options.town(value as TownQuery, context.signal);
+      if (method === 'town.query') {
+        if (!options.town) throw new Error(t('operationUnavailable'));
+        return options.town(value as TownQuery, context.signal);
+      }
       if (method === 'being.context') return options.being();
       if (method === 'workspace.context') {
         if (!options.workspace) throw new Error(t('workspaceUnavailable'));
@@ -205,19 +214,7 @@ export function createPluginServices(options: {
         const target = value as { view?: string; id?: string };
         if (
           !target ||
-          ![
-            'chat',
-            'town',
-            'bonfire',
-            'firesides',
-            'mail',
-            'seeds',
-            'embers',
-            'scrolls',
-            'kits',
-            'announcements',
-            'contacts',
-          ].includes(target.view || '') ||
+          !navigationViews.includes(target.view || '') ||
           (target.id !== undefined &&
             (typeof target.id !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(target.id)))
         )

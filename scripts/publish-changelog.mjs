@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 const [tag] = process.argv.slice(2);
 const releaseTag = parseReleaseTag(tag);
 const isMigration = releaseTag.version === migration.releaseVersion;
-if (!isMigration && (releaseTag.channel !== 'stable' || releaseTag.version === migration.base))
-  throw new Error('Only stable releases or the exact migration RC publish a GitHub changelog');
+if (!isMigration && (tag.startsWith('cn-') || releaseTag.channel !== 'stable' || releaseTag.version === migration.base))
+  throw new Error('Only stable releases from the legacy GitHub feed or the exact migration RC publish a GitHub changelog');
 const githubTag = isMigration ? 'v' + migration.base : tag;
 
 const { GH_REPO, CHANGELOG_KEY } = process.env;

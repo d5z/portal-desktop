@@ -21,12 +21,14 @@ export default function ReadOnlyPreview({
   user,
   computer,
   disabled,
+  error,
   open,
 }: {
   portal: Portal;
   user: string;
   computer: HomeComputer;
   disabled: boolean;
+  error: string;
   open: () => void;
 }) {
   const screen = useRef<HTMLDivElement>(null);
@@ -163,15 +165,21 @@ export default function ReadOnlyPreview({
             onToggle={() => setLayout(layout === 'wide' ? 'split' : 'wide')}
           />
           <h2>{homeText('computerForBeing', { name: 'Being' })}</h2>
+          <div className={styles.bar}>
+            <span>{homeText('readOnly')}</span>
+            <button type="button" disabled={disabled} onClick={open} title={t('controlWindow')}>
+              {t('takeOverComputer')}
+              <Icon name="arrow-up-right-16" />
+            </button>
+          </div>
           <button
+            className="icon-button close"
             type="button"
             ref={closeButton}
             aria-label={t('collapsePreview')}
             title={t('collapsePreview')}
             onClick={collapse}
-          >
-            <Icon name="chat-close" />
-          </button>
+          />
         </header>
       )}
       <div ref={screen} className={styles.viewport} />
@@ -180,15 +188,12 @@ export default function ReadOnlyPreview({
           {phase === 'ended' ? t('previewStopped') : homeText('preparingDisplay')}
         </span>
       )}
-      {expanded ? (
-        <div className={styles.bar}>
-          <span>{homeText('readOnly')}</span>
-          <button type="button" disabled={disabled} onClick={open} title={t('controlWindow')}>
-            {t('takeOverComputer')}
-            <Icon name="arrow-up-right-16" />
-          </button>
+      {expanded && error && (
+        <div className={styles.error} role="alert">
+          {error}
         </div>
-      ) : (
+      )}
+      {!expanded && (
         <button
           type="button"
           ref={expandButton}

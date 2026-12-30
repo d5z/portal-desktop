@@ -1,8 +1,14 @@
 import { translator } from '../../../shared/i18n';
 
 export const messages = {
+  userAgreement: { zh: '用户协议', en: 'Terms of Service' },
+  privacyPolicy: { zh: '隐私政策', en: 'Privacy Policy' },
   feedback: { zh: '问题反馈', en: 'Send feedback' },
   beingBrand: { en: 'Being', zh: 'Being' },
+  sourceUnavailableOnDevice: {
+    en: 'The source conversation is unavailable on this device.',
+    zh: '来源对话在本机暂不可用。',
+  },
   rereadLetter: { en: 'Read letter again', zh: '重读来信' },
   deliveryRoot: { en: 'Workspace root', zh: '工作区根目录' },
   deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },
@@ -13,6 +19,19 @@ export const messages = {
   deliveryExpand: { en: 'Expand', zh: '展开' },
   deliveryGenerating: { en: 'Being is creating this file…', zh: 'Being 正在生成这个文件…' },
   deliveryFailed: { en: 'Preview unavailable', zh: '暂时无法预览' },
+  deliveryChanged: { en: 'Source file changed', zh: '源文件已变更' },
+  deliveryCurrent: { en: 'View current', zh: '查看现稿' },
+  downloadCurrent: { en: 'Download current file', zh: '下载当前文件' },
+  downloadCurrentVersion: { en: 'Download current version', zh: '下载当前版本' },
+  deliveryVersion: { en: 'Delivered version · {hash}', zh: '交付版本 · {hash}' },
+  deliveryNoDigest: {
+    en: 'No delivery checksum. Showing the current file.',
+    zh: '交付时未提供摘要，当前显示的是现稿。',
+  },
+  deliveryShowingCurrent: {
+    en: 'The source file has changed. Showing the current file ({actual}). The delivered version was {expected}.',
+    zh: '源文件已变更。当前显示的是现稿（{actual}），交付版本为 {expected}。',
+  },
   deliveryReveal: { en: 'Save and show in folder', zh: '保存并在文件夹中显示' },
   deliverySave: { en: 'Download and open with a local app', zh: '下载后用本机应用打开' },
   galleryKeys: {
@@ -530,9 +549,10 @@ export const messages = {
     zh: 'Being 和跟随它的执行器可直接读写工作区内外的文件、运行命令、访问网络、读取窗口、截图和操作应用，无需逐次确认。',
   },
   askEveryTime: { en: 'Ask every time', zh: '每次询问' },
+  standardAccess: { en: 'Standard access', zh: '标准访问' },
   askEveryTimeDetail: {
-    en: 'Ask before each command, file change, external tool call, window read, screenshot or app action. Executors without per-tool approval can only sync and view sessions.',
-    zh: '执行命令、修改文件、调用外部工具、读取窗口、截图或操作应用前，Being 和子代理会逐次询问。不支持逐条审批的执行器仅可同步和查看会话。',
+    en: 'Read and write in the workspace. Ask before accessing a new location, increasing access or using another app.',
+    zh: '工作目录默认可读写。扩大访问范围、提升权限或访问新应用时询问。',
   },
   excerptLimit: {
     en: '\n[First 2,000 characters quoted. See source for full text.]',

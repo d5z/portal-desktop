@@ -27,7 +27,7 @@ import {
 } from './executable';
 import os from 'node:os';
 import path from 'node:path';
-import { portalConfig } from './config';
+import { portalClientEnvironment, portalConfig } from './config';
 import { portalMessage, readPortalSample, readPortalReady } from './status';
 import type { BackgroundState, PortalState } from '../../shared/host/portal';
 import type { Settings } from '../../shared/types';
@@ -441,7 +441,7 @@ export class BackgroundPortal {
       runtimeId,
       ...(await this.macRegistration(previous, sourceBytes)),
       environment: {
-        HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
+        ...portalClientEnvironment(this.directory),
         ...(runtime ? { HEART_PORTAL_RUNTIME_DIR: runtime } : {}),
       },
       file:

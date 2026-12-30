@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { parse } from 'smol-toml';
 import type { PortalState } from '../../shared/host/portal';
+import { hasSubagentModel } from '../../shared/subagent/model';
 import {
   isActiveTaskStatus,
   type SubagentConfig,
@@ -39,7 +40,7 @@ export function subagentHealth(
       );
     })
     .sort((a, b) => (b.endedAt || b.createdAt) - (a.endedAt || a.createdAt))[0];
-  const configured = Boolean(config.provider && config.model);
+  const configured = hasSubagentModel(config);
   const ready = snapshot.subagentReady === true;
   let health: SubagentStatus['health'] = 'ok';
   let message = t('runtimeReady');

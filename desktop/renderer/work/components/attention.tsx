@@ -293,7 +293,7 @@ export function WorkAttention({
               drafts={work.items.answerDrafts}
               readOnly={offline}
               submit={async (answers) => {
-                await work.answerInput(input.id, answers);
+                await work.answerInput(input, answers, reload);
                 await afterReply(input.id);
               }}
             />

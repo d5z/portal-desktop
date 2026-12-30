@@ -94,6 +94,7 @@ export async function prepareAttachments(input: {
   key: string;
   text: string;
   files: Attachment[];
+  imageCount?: number;
   localFallback?: boolean;
   sceneId: string;
   sceneLabel?: string;
@@ -104,7 +105,7 @@ export async function prepareAttachments(input: {
   show: (view: AttachmentMessage) => void;
   progress?: (file: Attachment, value: UploadProgress) => void;
 }): Promise<AttachmentContext> {
-  const { files, request, signal, transfer, save, show } = input;
+  const { files, imageCount = 0, request, signal, transfer, save, show } = input;
   const views = new AttachmentMessages(request);
   // Only desktop can resolve an original without a gateway record. Cancellation
   // and failed outbox checkpoints must still stop dispatch.
@@ -305,7 +306,7 @@ export async function prepareAttachments(input: {
     });
     if (parsed) {
       // i18n-ignore: Serialized attachment context must match the history parser.
-      const heading = `附件：${JSON.stringify(file.name)}${files.length > 1 ? `（第 ${index + 1} 个附件）` : ''}`;
+      const heading = `附件：${JSON.stringify(file.name)}${imageCount + files.length > 1 ? `（第 ${imageCount + index + 1} 个附件）` : ''}`;
       // i18n-ignore: Cloud excerpts must be distinguished from the complete original.
       contexts.push(
         `${heading}\n${parsed.truncated ? '以下为节选，非全文；完整内容可在附件详情下载。' : '以下为完整解析内容。'}\n${parsed.text}`,

@@ -10,13 +10,21 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../shared/components/dialog';
 import { PermissionIcon } from '../../shared/icons/permission';
+import { PermissionRecovery } from '../../shared/components/permission-picker';
 import { permissionChoices } from '../../shared/lib/permissions';
 import type { AppModel } from '../models/app';
-import type { PermissionMode, ToolApprovalView } from '../../../shared/security';
+import {
+  computerTool,
+  workTool,
+  type AccessDuration,
+  type PermissionMode,
+  type ToolApprovalView,
+} from '../../../shared/security';
 
 export function PermissionSettings({
   app,
@@ -31,8 +39,7 @@ export function PermissionSettings({
 }) {
   const open = Boolean(approval) || app.permissionSettingsOpen;
   const menu = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const busy = app.permissionBusy;
   const mode = app.permissionMode;
   useLayoutEffect(() => {
     const element = menu.current!;
@@ -40,7 +47,6 @@ export function PermissionSettings({
       if (element.matches(':popover-open')) element.hidePopover();
       return;
     }
-    setError('');
     element.showPopover();
     const position = () => {
       const anchor = menuAnchor ?? { left: 80, top: innerHeight - 100, bottom: innerHeight - 68 };
@@ -66,30 +72,11 @@ export function PermissionSettings({
     };
   }, [open, menuAnchor, close]);
   const apply = async (nextMode: PermissionMode) => {
-    if (!app.snapshot || busy) return;
-    if (nextMode === mode) {
-      close();
+    if (approval && !approval.livePermissionMode) {
+      app.toastError(t('permissionsUnavailable'));
       return;
     }
-    setBusy(true);
-    setError('');
-    try {
-      if (approval) {
-        if (!approval.livePermissionMode || !app.api.setToolApprovalMode)
-          throw new Error(t('permissionsUnavailable'));
-        await app.api.setToolApprovalMode(approval.id, nextMode);
-        app.applySnapshot(await app.api.snapshot());
-      } else {
-        app.applySnapshot(
-          await app.api.save({ ...app.snapshot.settings, permissionMode: nextMode }),
-        );
-      }
-      close();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('couldntApplyPermissions'));
-    } finally {
-      setBusy(false);
-    }
+    if (await app.changePermissionMode(nextMode, approval?.id)) close();
   };
   return (
     <div
@@ -133,7 +120,7 @@ export function PermissionSettings({
           aria-checked={choice.value === mode}
           tabIndex={choice.value === mode ? 0 : -1}
           data-mode={choice.value}
-          disabled={busy || !app.snapshot?.settings.hasToken}
+          disabled={busy || app.permissionFailure?.unverified || !app.hasToken}
           onClick={() => void apply(choice.value)}
         >
           <PermissionIcon mode={choice.value} />
@@ -144,40 +131,50 @@ export function PermissionSettings({
         </button>
       ))}
       <div className={styles.menuNote} role="status">
-        {busy
-          ? t('switching')
-          : approval
-            ? approval.allowOnFullAccess && mode === 'supervised'
-              ? t('fullAccessAllowsCurrent')
-              : t('theNewSettingAppliesToQueued')
-            : t('restartInterruptsTasks')}
+        {busy ? t('switching') : t('modeChangeNote')}
       </div>
-      {error && (
-        <p role="alert" className={styles.menuError}>
-          {error}
-        </p>
-      )}
+      {open &&
+        (!approval ||
+          app.permissionFailure?.unverified ||
+          app.permissionFailure?.requestId === approval.id) && (
+          <PermissionRecovery message={app.permissionMessage} failure={app.permissionFailure} />
+        )}
     </div>
   );
 }
 
-type ApprovalAction = 'allow' | 'allow-turn' | 'deny';
+type ApprovalAction = AccessDuration | 'allow' | 'allow-turn' | 'deny';
 
 function logApproval(entry: object) {
   console.info(`[approval-ui] ${JSON.stringify(entry)}`);
 }
 
-export function ToolApprovalDialog({
-  app,
-  slot,
-  request,
-  setRequest,
-}: {
+type ApprovalProps = {
   app: AppModel;
   slot: HTMLDivElement | null;
   request: ToolApprovalView | null;
   setRequest: React.Dispatch<React.SetStateAction<ToolApprovalView | null>>;
-}) {
+};
+
+export function ToolApprovalDialog({ toast, ...props }: ApprovalProps & { toast?: ReactNode }) {
+  const [modalBody, setModalBody] = useState<HTMLDivElement | null>(null);
+  // Mount the existing notice after showModal(), inside the modal's interactive subtree.
+  // Replacing or minimizing a card must not start another toast timer.
+  return (
+    <>
+      <ToolApproval {...props} modalBodyRef={setModalBody} />
+      {modalBody && props.app.hasPermissionToast ? createPortal(toast, modalBody) : toast}
+    </>
+  );
+}
+
+function ToolApproval({
+  app,
+  slot,
+  request,
+  setRequest,
+  modalBodyRef,
+}: ApprovalProps & { modalBodyRef: (body: HTMLDivElement | null) => void }) {
   const target = request?.conversation;
   const inConversation =
     target &&
@@ -205,12 +202,9 @@ export function ToolApprovalDialog({
     [focusDialog, inline],
   );
   const [display, setDisplay] = useState<{ id: string; minimized: boolean }>();
+  const [selection, setSelection] = useState<{ id: string; value: AccessDuration }>();
   const id = request?.id;
-  const turnChoice = request?.canAllowTurn &&
-    request.scope !== 'turn' && {
-      label: t(request.taskId ? 'allowComputerTask' : 'allowComputerTurn'),
-      description: t(request.taskId ? 'computerTaskScope' : 'computerTurnScope'),
-    };
+  const turnChoice = request?.canAllowTurn && request.scope !== 'turn';
   // While chat loads, keep the request reachable without opening a transient modal.
   const minimized = display && display.id === id ? display.minimized : mounting;
   const closeMenu = useCallback(() => {
@@ -235,6 +229,7 @@ export function ToolApprovalDialog({
       changed = false;
     const receive = (value: ToolApprovalView | null, source: 'push' | 'pending') => {
       requestId.current = value?.id ?? null;
+      app.syncPermissionApproval(value?.id);
       if (value) logApproval({ event: 'received', id: value.id, source });
       setRequest(value);
       setBusy(false);
@@ -270,8 +265,12 @@ export function ToolApprovalDialog({
     logApproval({ event: 'submitting', id, action, input, allowed });
     try {
       if (!app.api.answerToolApproval) throw new Error(t('theApprovalChannelIsUnavailable'));
-      await app.api.answerToolApproval(id, action === 'allow-turn' ? action : allowed);
+      await app.api.answerToolApproval(
+        id,
+        action === 'allow' || action === 'deny' ? allowed : action,
+      );
       logApproval({ event: 'answer-acknowledged', id });
+      if (requestId.current === id) app.syncPermissionApproval();
       setRequest((current) => (current?.id === id ? null : current));
     } catch (e) {
       logApproval({ event: 'answer-failed', id });
@@ -302,30 +301,38 @@ export function ToolApprovalDialog({
       </button>
     );
   // Native buttons activate on Space keyup. A new request needs fresh button press state.
-  const deviceSettings = Boolean(
-    (inline || turnChoice) && request?.livePermissionMode && app.api.setToolApprovalMode,
-  );
+  const duration = selection?.id === id ? selection.value : 'task';
+  const durations = {
+    task: turnChoice && !request.taskId ? t('allowComputerTurn') : t('allowTask'),
+    request: t('askRequest'),
+    ...(request?.location && { always: t('allowAlways') }),
+  };
+  const allowAction = request?.location
+    ? duration
+    : turnChoice && duration === 'task'
+      ? 'allow-turn'
+      : 'allow';
+  const chooseDuration = request?.location || turnChoice;
+  const isComputer = request?.tool === computerTool;
+  const isWork = request?.tool === workTool;
+  const taskLabel =
+    request?.taskTitle || (!isComputer && !isWork && (request?.taskId || request?.sceneId));
+  const mode = permissionChoices.find((choice) => choice.value === app.permissionMode);
   const allowButton = (
     <button
       type="button"
       ref={attachAllowButton}
       className="primary"
       aria-disabled={busy}
-      data-approval-action="allow"
-      onClick={(event) => void answer('allow', event)}
+      data-approval-action={allowAction === 'allow-turn' ? allowAction : 'allow'}
+      aria-describedby={turnChoice ? 'tool-approval-scope' : undefined}
+      onClick={(event) => void answer(allowAction, event)}
     >
-      {request?.scope === 'turn' ? commonText('allowThisTurn') : commonText('allowOnce')}
-    </button>
-  );
-  const turnButton = turnChoice && (
-    <button
-      type="button"
-      aria-disabled={busy}
-      aria-describedby="tool-approval-scope"
-      data-approval-action="allow-turn"
-      onClick={(event) => void answer('allow-turn', event)}
-    >
-      {turnChoice.label}
+      {chooseDuration
+        ? durations[duration]
+        : request?.scope === 'turn'
+          ? commonText('allowThisTurn')
+          : commonText('allowOnce')}
     </button>
   );
   const card = (
@@ -333,10 +340,18 @@ export function ToolApprovalDialog({
       <header className={styles.header}>
         <span className={styles.headerIcon}>{!inline && <PermissionIcon />}</span>
         <div>
-          <h2 id="tool-approval-title">{t('thisActionNeedsYourPermission')}</h2>
+          <h2 id="tool-approval-title">{request?.message || t('thisActionNeedsYourPermission')}</h2>
           <p>
-            {request?.title}
-            {!turnChoice && (
+            {isWork ? commonText('work') : request?.title}
+            {request?.location?.temporaryScope && duration !== 'always' && (
+              <>
+                {' · '}
+                {request.location.temporaryScope === 'turn'
+                  ? t('chatRequestDuration')
+                  : t('unboundRequestDuration')}
+              </>
+            )}
+            {!request?.location && !turnChoice && (
               <>
                 {' · '}
                 {request?.scope === 'turn'
@@ -363,25 +378,32 @@ export function ToolApprovalDialog({
           </button>
         )}
       </header>
-      <div className={styles.body}>
+      <div className={styles.body} ref={inline ? undefined : modalBodyRef}>
         {request?.scopeChanged && <p role="alert">{commonText('approvalChanged')}</p>}
-        {(request?.taskId || request?.sceneId) && (
+        {taskLabel && !(isWork && request?.preview) && (
           <p className={styles.note}>
-            {t('approvalTask')} · {request.taskTitle || request.taskId || request.sceneId}
+            {t('approvalTask')} · {taskLabel}
           </p>
         )}
-        {!inline && <strong className={styles.action}>{request?.message}</strong>}
+        {request?.location?.level === 'execute' && <p className={styles.note}>{t('runScope')}</p>}
+        {request?.location?.folder && request.location.level !== 'execute' && (
+          <p className={styles.note}>{t('appliesToChildren')}</p>
+        )}
         {request?.preview ? (
           <div className={styles.preview}>
-            <pre dir="ltr" className={styles.request}>
-              {request.preview}
-            </pre>
+            {isWork ? (
+              <div className={styles.workSummary}>{request.preview}</div>
+            ) : (
+              <pre dir="ltr" className={styles.request}>
+                {request.preview}
+              </pre>
+            )}
             <details key={id}>
               <summary>{t('approvalParameters')}</summary>
               <pre className={styles.request}>{request.detail}</pre>
             </details>
           </div>
-        ) : inline && request?.command ? (
+        ) : request?.command ? (
           <div className={styles.command}>
             <div>
               {request.isolation
@@ -391,7 +413,7 @@ export function ToolApprovalDialog({
                   <small key={label}>{label}</small>
                 ))}
             </div>
-            <pre dir="ltr">{request.command}</pre>
+
             {(request.workspace || request.timeoutSeconds != null) && (
               <p>
                 {[
@@ -403,29 +425,42 @@ export function ToolApprovalDialog({
                   .join(' · ')}
               </p>
             )}
-            <details>
+            <details key={id}>
               <summary>{t('approvalParameters')}</summary>
+              <pre dir="ltr">{request.command}</pre>
               <pre className={styles.request}>{request.detail}</pre>
             </details>
           </div>
+        ) : request?.location || isComputer || isWork ? (
+          <details key={id} className={styles.preview}>
+            <summary>{t('approvalParameters')}</summary>
+            <pre className={styles.request}>{request.detail}</pre>
+          </details>
         ) : (
           <pre className={styles.request}>{request?.detail}</pre>
         )}
-        {!inline && !turnChoice && <p className={styles.note}>{t('approvalWaitForever')}</p>}
         {error && (
           <p role="alert" className="form-error">
             {error}
           </p>
         )}
+        {id && settings?.id !== id && app.permissionFailure?.requestId === id && (
+          <PermissionRecovery
+            message={app.permissionMessage}
+            failure={app.permissionFailure}
+            disabled={busy}
+          />
+        )}
       </div>
       <footer className={styles.footer}>
         {turnChoice && (
           <p className={styles.turnScope} id="tool-approval-scope">
-            {turnChoice.description}
+            {duration === 'request'
+              ? commonText('onlyAppliesToThisCall')
+              : t(request.taskId ? 'computerTaskScope' : 'computerTurnScope')}
           </p>
         )}
-        {inline && allowButton}
-        {inline && turnButton}
+
         {request?.livePermissionMode && (
           <button
             type="button"
@@ -439,20 +474,45 @@ export function ToolApprovalDialog({
               setSettings({ id, anchor: event.currentTarget.getBoundingClientRect() });
             }}
           >
-            {deviceSettings ? t('devicePermissions') : t('changePermissions')}
+            <PermissionIcon mode={app.permissionMode} />
+            {mode?.title}
+            <span aria-hidden="true">⌄</span>
           </button>
         )}
-        <button
-          type="button"
-          aria-disabled={busy}
-          data-approval-action="deny"
-          onClick={(event) => void answer('deny', event)}
-        >
-          {commonText('deny')}
-        </button>
-        {!inline && turnButton}
-        {!inline && allowButton}
-        {inline && !turnChoice && <p className={styles.note}>{t('approvalWaitForever')}</p>}
+        <div className={isComputer ? styles.computerActions : styles.actions}>
+          <button
+            type="button"
+            aria-disabled={busy}
+            data-approval-action="deny"
+            onClick={(event) => void answer('deny', event)}
+          >
+            {commonText('deny')}
+          </button>
+          {chooseDuration ? (
+            <div className={styles.split}>
+              {allowButton}
+              <label>
+                <span aria-hidden="true">⌄</span>
+                <select
+                  aria-label={t('durationLabel')}
+                  disabled={busy}
+                  value={duration}
+                  onChange={(event) =>
+                    setSelection({ id, value: event.target.value as AccessDuration })
+                  }
+                >
+                  {Object.entries(durations).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : (
+            allowButton
+          )}
+        </div>
       </footer>
       {settings && settings.id === id && request && (
         <PermissionSettings
@@ -475,7 +535,6 @@ export function ToolApprovalDialog({
         aria-busy={busy}
         onKeyDownCapture={guardActivation}
       >
-        {request?.message && <p className={styles.approvalIntro}>{request.message}</p>}
         <div className={styles.approvalCard}>{card}</div>
       </section>,
       inline,

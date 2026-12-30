@@ -12,7 +12,7 @@ function fixture(shell = 'beings://desktop/') {
   const report = vi.fn(() => '安全错误信息');
   const upstream = vi.fn<typeof fetch>().mockImplementation(async () => new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } }));
   const network = new SubagentModelNetwork(() => shell, report, upstream);
-  const save = vi.fn(async (_input: SaveSettings, request: typeof fetch) => { await probeSubagentModel(model, request); return snapshot; });
+  const save = vi.fn(async (_input: SaveSettings, request: typeof fetch) => { await probeSubagentModel({ ...model, self_hosted: true }, request); return snapshot; });
   network.save = save;
   const prepared = network.prepare(input, snapshot.settings);
   const request = (options: RequestInit = {}, url = endpoint) => new Request(url, {
@@ -30,11 +30,11 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
   expect(body).not.toHaveProperty('tools');
   expect(body).not.toHaveProperty('tool_choice');
   expect(prepared.body).not.toMatch(/workspace|allowExec|portalBinary|private-token/);
-  const response = await network.handle(request());
+  const response = await network.handle(request({ headers: { 'X-Env': 'cn' } }));
   expect(response.status).toBe(200);
   expect(await response.text()).toBe(sse);
   expect(save).toHaveBeenCalledExactlyOnceWith(input, expect.any(Function), snapshot.settings.endpoint);
-  expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/chat/completions', expect.objectContaining({ body: prepared.body, headers: expect.objectContaining({ authorization: 'Bearer private-token' }) }));
+  expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/chat/completions', expect.objectContaining({ body: prepared.body, headers: expect.objectContaining({ authorization: 'Bearer private-token', 'X-Env': 'pre' }) }));
   expect(response.headers.get('Access-Control-Allow-Origin')).toBe(shell.slice(0, -1));
   expect(response.headers.get('Cache-Control')).toBe('no-store');
   expect(response.headers.get('X-Upstream-URL')).toBe(model.base_url + '/chat/completions');
@@ -167,12 +167,17 @@ it('limits catalog reads to the active Loom connection and the gateway models pa
   }));
   const response = await network.handle(request());
   expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/models', {
-    method: 'GET', headers: { authorization: 'Bearer private-token' },
+    method: 'GET', headers: { authorization: 'Bearer private-token', 'X-Env': 'pre' },
     credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
   });
   expect(response.status).toBe(429);
   expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
   expect(await response.text()).toBe('raw rejection [redacted]');
+  expect(network.useGatewayDefault()).toBe(true);
+  upstream.mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'live' }] }));
+  const recovered = await network.handle(request());
+  expect(await recovered.json()).toEqual({ object: 'list', data: [{ id: 'live' }] });
+  expect(network.useGatewayDefault()).toBe(false);
 
   upstream.mockImplementationOnce(async () => {
     active.mockReturnValue({ ...connection, token: 'changed' });
@@ -181,16 +186,44 @@ it('limits catalog reads to the active Loom connection and the gateway models pa
   expect((await network.handle(request())).status).toBe(409);
 });
 
-it('retries a failed Work catalog read on reopen and shares successful reads for dispatch', async () => {
+it('times out a stalled settings catalog even with a renderer cancellation signal', async () => {
+  const { being, endpoint } = snapshot.settings;
+  const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  try {
+    const upstream: typeof fetch = (_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+    });
+    const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
+    const pending = network.handle(new Request('beings://desktop/llm/alice/v1/models', {
+      headers: { 'X-Portal-Being-Endpoint': endpoint },
+    }));
+    expect(timeout).toHaveBeenCalledWith(5000);
+    deadline.abort();
+    expect((await pending).status).toBe(502);
+    expect(network.useGatewayDefault()).toBe(true);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it.each(['failed', 'empty'])('retries the Work catalog when the last read was %s and shares usable IDs for dispatch', async (state) => {
   const { being, endpoint } = snapshot.settings;
   const connection = { being, endpoint, token: 'private-token', relaySecret: 'relay', link: '' };
   const upstream = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(state === 'empty' ? Response.json({ object: 'list', data: [] }) : new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'saved' }, { id: 'live' }] }));
-  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
-  expect(await network.workModelIds()).toEqual([]);
+  const active = vi.fn(() => connection);
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, active);
+  expect(network.useGatewayDefault()).toBe(false);
+  expect(await network.workModelIds()).toEqual(state === 'empty' ? [] : null);
+  expect(network.useGatewayDefault()).toBe(true);
+  active.mockReturnValueOnce({ ...connection, token: 'rotated' });
+  expect(network.useGatewayDefault()).toBe(false);
   const reads = await Promise.all([network.workModelIds(), network.workModelIds()]);
   expect(reads).toEqual([['saved', 'live'], ['saved', 'live']]);
+  expect(network.useGatewayDefault()).toBe(false);
   expect(await network.workModelIds()).toEqual(['saved', 'live']);
   expect(upstream).toHaveBeenCalledTimes(2);
 });

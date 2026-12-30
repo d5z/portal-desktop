@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useEffectEvent, useCallback } from 'react';
 import {
+  initialLetterEnabled,
   invitation,
   letterContent,
   checkRead,
@@ -80,7 +81,7 @@ export function useLetterPrompt(
   home: string,
 ) {
   const key =
-    account && access?.stage === 'ready'
+    initialLetterEnabled && account && access?.stage === 'ready'
       ? 'beings:initial-letter:' + JSON.stringify([home, account, access.being, access.version])
       : '';
   const [record, setRecord] = useState<{ key: string; at: number }>();
@@ -256,8 +257,6 @@ export function HomeAccess({
           refresh();
         }}
         close={close}
-        manage={manage}
-        logout={logout}
         confirm={async () => {
           if (access.readAt !== null) return;
           const receipt = await request('/v1/me/initial-letter/read', {

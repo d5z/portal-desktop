@@ -63,7 +63,6 @@ export const messages = {
     zh: '配对请求未完成，请检查网络；若配对码已失效，请获取新码。',
   },
   pairRequestFailed: { en: 'The pairing request failed.', zh: '配对请求失败。' },
-  pairFirst: { en: 'Pair with Town first.', zh: '请先配对 Town。' },
   emptyMessage: { en: 'Enter a message to send.', zh: '请输入要发送的内容。' },
   messageTooLong: { en: 'Use up to {limit} characters.', zh: '内容不能超过 {limit} 字。' },
   invalidReply: {
@@ -84,10 +83,6 @@ export const messages = {
     en: 'No delivery confirmation received. Your message may have arrived. Refresh and check before resending.',
     zh: '未收到发送确认。消息可能已送达，请刷新内容核对后再决定是否重发。',
   },
-  connectToViewScrolls: {
-    en: 'Connect to Town with your Being’s name and pairing code to view My Scrolls.',
-    zh: '请先用 Being 名和配对码连接 Town，再查看我的卷轴。',
-  },
   readTimeout: {
     en: 'Town did not respond within 20 seconds. Try again later.',
     zh: '读取 Town 超时（20 秒），请稍后重试。',
@@ -107,8 +102,16 @@ export const messages = {
   candidates: { en: 'Matches: {matches}', zh: '候选：{matches}' },
   redacted: { en: '[credentials redacted]', zh: '[凭据已隐藏]' },
   invalidCredentials: {
-    en: 'Your Town credentials are invalid or expired. Pair again.',
-    zh: 'Town 凭据无效或已失效，请重新配对。',
+    en: 'Your Town credentials are no longer valid or have been revoked. Pair again.',
+    zh: 'Town 凭据已失效或被撤销，请重新配对。',
+  },
+  missingCredentials: {
+    en: 'Town did not receive your credentials. Try again.',
+    zh: 'Town 未收到凭据，请重试。',
+  },
+  authenticationFailed: {
+    en: 'Town authentication failed. Try again.',
+    zh: 'Town 身份验证失败，请重试。',
   },
   permissionDenied: {
     en: 'This Being cannot access this content or perform this action.',
@@ -120,11 +123,12 @@ export const messages = {
   },
   httpError: { en: 'Town request failed (HTTP {status}).', zh: 'Town 请求失败（HTTP {status}）。' },
   unpaired: { en: 'Town is not paired', zh: '尚未配对 Town' },
-  confirmingIdentity: { en: 'Verifying your Town identity', zh: '正在确认 Town 身份' },
-  authExpired: {
-    en: 'Your Town credentials are invalid or expired. You can still read loaded content. Pair again and refresh.{trace}',
-    zh: 'Town 凭据无效或已失效；已加载内容仍可阅读，请重新配对后刷新。{trace}',
+  restoringConnection: { en: 'Restoring your Town connection…', zh: '正在恢复 Town 连接…' },
+  waitingForBeing: {
+    en: 'Check your Being connection. Town will reconnect once the Being is available.',
+    zh: '请检查 Being 连接。连接成功后，Town 会自动恢复。',
   },
+  confirmingIdentity: { en: 'Verifying your Town identity', zh: '正在确认 Town 身份' },
   networkError: { en: 'Network connection failed', zh: '网络连接失败' },
   sseHttpError: { en: 'SSE request returned HTTP {status}', zh: 'SSE 请求返回 HTTP {status}' },
   sseMissing: { en: 'The server did not return an SSE stream', zh: '服务器未返回 SSE 流' },
@@ -182,8 +186,8 @@ export const messages = {
     zh: '请帮我完成 Town 配对：请现在执行 POST https://beings.town/api/client/pair（不需要任何鉴权 header），把返回 JSON 里的 code 字段（6 位大写字母和数字）原样回复给我。只回复这 6 位 code 本身，不要解释、不要多余文字。',
   },
   decryptFailed: {
-    en: 'Could not decrypt Town credentials. Save them again in Town settings.',
-    zh: 'Town 凭据无法解密，请在 Town 设置中重新保存。',
+    en: 'Could not read the saved Town credentials. Check your system key store and retry.',
+    zh: '无法读取已保存的 Town 凭据，请检查系统密钥库后重试。',
   },
   enterCredentials: { en: 'Enter valid Town credentials.', zh: '请输入有效的 Town 专用凭据。' },
   keyStoreUnavailable: { en: 'The system key store is unavailable.', zh: '系统密钥库不可用。' },

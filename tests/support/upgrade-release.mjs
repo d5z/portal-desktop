@@ -10,12 +10,12 @@ export function interceptRelease({ session, dialog }, input) {
   session.defaultSession.protocol.handle('https', ({ url }) => {
     // All HTTPS requests stay local. Count only release traffic and never log raw URLs.
     const record = step => fs.appendFileSync(input.requests, step + '\n');
-    const desktop = 'https://beings.town/api/v1/desktop';
+    const desktop = (input.channel === 'stable' ? 'https://api.meetbeing.cn' : 'https://beings.town') + '/api/v1/desktop';
     const entry = desktop + '/releases/v' + input.version + '/assets/fixture/download';
     if (url.startsWith(desktop + '/updates?')) {
       record('updates');
       return Response.json({ update_available: true, release: {
-        tag: 'v' + input.version, version: input.version, channel: input.version.split('-')[1]?.split('.')[0] ?? 'stable',
+        tag: 'v' + input.version, version: input.version, channel: input.channel,
         artifact: { asset_id: 'fixture', platform: process.platform, arch: process.arch, kind: process.platform === 'darwin' ? 'archive' : 'installer', name: input.asset,
           download_url: entry, size: fs.statSync(input.file).size, sha256: input.sums.slice(0, 64) },
       } });

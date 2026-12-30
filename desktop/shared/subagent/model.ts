@@ -1,4 +1,4 @@
-import type { SubagentSetup } from './tasks';
+import type { SubagentConfig, SubagentSetup } from './tasks';
 
 export const defaultThinkingLevels = ['off', 'low', 'medium', 'high'] as const;
 export type DefaultThinking = (typeof defaultThinkingLevels)[number];
@@ -13,6 +13,13 @@ export function subagentGatewayPath(being: string) {
 
 export function validSelfHostedModel(id: unknown): id is string {
   return typeof id === 'string' && !!id && id.length <= 256 && !/[\s\p{Cc}]/u.test(id);
+}
+
+export function hasSubagentModel(config: SubagentConfig) {
+  return Boolean(
+    config.provider &&
+    (config.model || config.profiles?.some((p) => p.isDefault && p.selfHosted && p.model === '')),
+  );
 }
 
 export async function readSelfHostedCatalog(response: Response) {
@@ -77,6 +84,10 @@ export function subagentModelRequest(
   const [baseUrl, api] =
     model.provider === 'portal-custom' ? [model.base_url!, model.api!] : providers[model.provider];
   const base = baseUrl.replace(/\/+$/, '');
+  const gateway =
+    api === 'openai-completions' &&
+    base.startsWith(subagentGatewayOrigin) &&
+    /^\/llm\/[\w-]{1,128}\/v1$/.test(base.slice(subagentGatewayOrigin.length));
   const route =
     api === 'anthropic-messages'
       ? '/v1/messages'
@@ -107,9 +118,6 @@ export function subagentModelRequest(
     default: {
       // Ask for text only: some gateways return tool calls whenever tools are
       // advertised, even with tool_choice set to 'none'.
-      const gateway =
-        base.startsWith(subagentGatewayOrigin) &&
-        /^\/llm\/[\w-]{1,128}\/v1$/.test(base.slice(subagentGatewayOrigin.length));
       body = {
         model: model.model,
         messages: [{ role: 'user', content: prompt }],
@@ -128,5 +136,5 @@ export function subagentModelRequest(
       };
     }
   }
-  return { api, url: base + route, body: JSON.stringify(body) };
+  return { api, gateway, url: base + route, body: JSON.stringify(body) };
 }

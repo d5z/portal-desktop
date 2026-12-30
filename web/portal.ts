@@ -187,7 +187,10 @@ export async function inspectPortal(
     const response = portalRequest(portal, path, signal, user, body);
     if (linked || path !== '/v1/me/onboarding') return response;
     return response.catch((cause) => {
-      if (signal.aborted || (cause instanceof PortalError && [401, 403, 409].includes(cause.status)))
+      if (
+        signal.aborted ||
+        (cause instanceof PortalError && [401, 403, 409].includes(cause.status))
+      )
         throw cause;
       throw new ProgressUnavailable('Onboarding progress unavailable', { cause });
     });
@@ -202,7 +205,9 @@ function attachmentRead(route: string) {
   const prefix = '/api/attachment-messages/';
   return (
     (route.startsWith(prefix) && attachmentMessageId.test(route.slice(prefix.length))) ||
-    /^\/api\/attachments\/[\w-]{1,160}\/(?:parsed|(?:artifacts\/[\w-]{1,160}\/)?content)$/.test(route)
+    /^\/api\/attachments\/[\w-]{1,160}\/(?:parsed|(?:artifacts\/[\w-]{1,160}\/)?content)$/.test(
+      route,
+    )
   );
 }
 

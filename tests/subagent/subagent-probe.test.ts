@@ -6,10 +6,10 @@ const stream = (content = 'OK', end = true) => new Response('data: ' + JSON.stri
 const model = { provider: 'portal-custom', model: 'glm5.3flash', base_url: 'https://101.132.86.87/llm/test-being/v1', api: 'openai-completions', api_key: 'private-test-token' };
 it('verifies real generation using Bearer auth and the complete gateway path', async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(stream());
-  await probeSubagentModel(model, request);
+  await probeSubagentModel({ ...model, self_hosted: true }, request);
   const [url, init] = request.mock.calls[0];
   expect(url).toBe(model.base_url + '/chat/completions');
-  expect(init?.headers).toMatchObject({ authorization: 'Bearer private-test-token' });
+  expect(init?.headers).toMatchObject({ authorization: 'Bearer private-test-token', 'X-Env': 'pre' });
   expect(Buffer.byteLength(String(init?.body))).toBeLessThan(4096);
   expect(init?.redirect).toBe('error');
   const body = JSON.parse(String(init?.body));
@@ -38,6 +38,7 @@ it.each([
 it('keeps a custom path on the gateway host on the ordinary completions protocol', async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(stream());
   await probeSubagentModel({ ...model, base_url: model.base_url + '/custom', thinking: 'medium' }, request);
+  expect(new Headers(request.mock.calls[0][1]?.headers).has('X-Env')).toBe(false);
   const body = JSON.parse(String(request.mock.calls[0][1]?.body));
   expect(body).not.toHaveProperty('reasoning_effort');
   expect(body.max_tokens).toBe(64);
@@ -64,6 +65,7 @@ it.each([
 ] as const)('verifies the retained %s custom protocol', async (provider, api, route, response) => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
   await probeSubagentModel({ ...model, provider, api }, request);
+  expect(new Headers(request.mock.calls[0][1]?.headers).has('X-Env')).toBe(false);
   expect(String(request.mock.calls[0][0])).toMatch(new RegExp(route + '$'));
 });
 it.each([

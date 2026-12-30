@@ -6,7 +6,6 @@ import { t as commonText } from '../../shared/locales/common';
 import { Icon } from '../../shared/icons/icon';
 import { CollapsibleMotion } from '../../shared/components/animate-ui/collapsible-motion';
 import { ConfirmationDialog } from '../../shared/components/confirmation-dialog';
-import { PermissionPicker } from '../../shared/components/permission-picker';
 import { SettingsItem, SettingsField } from '../../shared/components/settings-surface';
 import type { AppModel } from '../models/app';
 
@@ -162,45 +161,6 @@ const PortalConfiguration = memo(function PortalConfiguration({ model: app }: { 
                 onChange={(event) => app.editForm('backgroundEnabled', event.target.checked)}
               />
             </SettingsItem>
-            <SettingsItem
-              label={t('allowCommandExecution')}
-              description={t('permissionScope')}
-              htmlFor="exec-input"
-            >
-              <input
-                id="exec-input"
-                type="checkbox"
-                role="switch"
-                checked={Boolean(form?.allowExec)}
-                onChange={(event) => app.editForm('allowExec', event.target.checked)}
-              />
-            </SettingsItem>
-            <SettingsItem
-              label={t('enableKitsAndCustomTools')}
-              description={t('allowInstalledExtensionsAndTools')}
-              htmlFor="kits-input"
-            >
-              <input
-                id="kits-input"
-                type="checkbox"
-                role="switch"
-                checked={Boolean(form?.kitsEnabled)}
-                onChange={(event) => app.editForm('kitsEnabled', event.target.checked)}
-              />
-            </SettingsItem>
-          </section>
-          <section
-            className="permission-settings-section"
-            aria-labelledby="portal-permissions-heading"
-          >
-            <h3 id="portal-permissions-heading" className="permission-section-heading">
-              {t('permissions')}
-            </h3>
-            <PermissionPicker
-              value={form?.permissionMode ?? app.permissionMode}
-              onChange={(mode) => app.editForm('permissionMode', mode)}
-            />
-            <p className="permission-note">{t('theMainAssistantSubagentsAndRoutine')}</p>
           </section>
           <p ref={error} tabIndex={-1} className="form-error" id="settings-error" role="alert">
             {app.formError}

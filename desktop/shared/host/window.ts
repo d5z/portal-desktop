@@ -23,8 +23,7 @@ export type FloatingComposerPlacement = { growUp: boolean; growLeft: boolean; gl
 
 export interface BrowserState {
   download?:
-    | { status: 'progressing' | 'cancelled' | 'interrupted' }
-    | { status: 'completed'; path: string };
+    { status: 'progressing' | 'cancelled' | 'interrupted' } | { status: 'completed'; path: string };
   open: boolean;
   address: string;
   title: string;
@@ -45,6 +44,7 @@ export interface BrowserBounds {
 }
 
 export interface WindowAPI {
+  revealRunningApp?(): Promise<void>;
   onWindowFullscreen(callback: (fullscreen: boolean) => void): () => void;
   confirmationPending?(): Promise<(ConfirmationPrompt & { id: string }) | null>;
   answerConfirmation?(id: string, answer: ConfirmationAnswer): Promise<void>;

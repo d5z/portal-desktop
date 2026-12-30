@@ -1,8 +1,11 @@
 /** DSH package identity stays separate from the existing Town HTML Plugin SDK. */
 import type { HostLocale } from '../i18n';
 import { t } from '../locales/dsh';
-import type { DshServiceConfig } from '../../../plugins/sdk/dsh';
-export type { DshServiceConfig } from '../../../plugins/sdk/dsh';
+import type { DshServiceConfig as SdkServiceConfig } from '../../../plugins/sdk/dsh';
+import type { HEART_PROXY_ENV } from '../environment';
+export interface DshServiceConfig extends SdkServiceConfig {
+  heartEnv?: typeof HEART_PROXY_ENV;
+}
 export interface DshMissingClient {
   kind: 'module' | 'service';
   ids: string[];
@@ -124,6 +127,10 @@ export interface DshModelCompatibility {
   being?: DshModelReason;
 }
 
+export function subagentModelName(modelId: string) {
+  return modelId || t('gatewayDefault');
+}
+
 function reasonText(reason: DshModelReason) {
   switch (reason.key) {
     case 'modelReadFailed':
@@ -131,9 +138,9 @@ function reasonText(reason: DshModelReason) {
     case 'modelChatOnly':
       return t('modelChatOnly', reason);
     case 'subagentProtocol':
-      return t('subagentProtocol', reason);
+      return t('subagentProtocol', { ...reason, modelId: subagentModelName(reason.modelId) });
     case 'subagentModel':
-      return t('subagentModel', reason);
+      return t('subagentModel', { modelId: subagentModelName(reason.modelId) });
     default:
       return t(reason.key);
   }

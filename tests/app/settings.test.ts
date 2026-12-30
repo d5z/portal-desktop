@@ -18,12 +18,12 @@ it('persists credentials encrypted, reloads and preserves them on workspace-only
   try {
     const store = new SettingsStore(dir, storage, process.execPath);
     await store.load(); expect(store.connection).toBeNull();
-    expect(store.settings.permissionMode).toBe('full-access');
-    expect(parse(portalConfig(store.settings))).toMatchObject({ security: { permission_mode: 'full-access' } });
+    expect(store.settings.permissionMode).toBe('supervised');
+    expect(parse(portalConfig(store.settings))).toMatchObject({ security: { permission_mode: 'supervised' } });
     expect(store.settings.allowExec).toBe(true);
     expect(store.settings.kitsEnabled).toBe(true);
     expect(parse(portalConfig(store.settings))).toMatchObject({ kits_enabled: true, subagent: { max_concurrent: 12 }, tools: { exec: true, screenshot: true, custom_tools_enabled: true } });
-    await store.save({ ...store.settings, workspace: path.join(dir, '中文 workspace'), connectionLink: 'https://echo.example/alice/?token=private-test-credential&secret=relay-secret' });
+    await store.save({ ...store.settings, permissionMode: 'full-access', workspace: path.join(dir, '中文 workspace'), connectionLink: 'https://echo.example/alice/?token=private-test-credential&secret=relay-secret' });
     expect(JSON.stringify(store.settings)).not.toContain('private-test-credential');
     const disk = await readFile(path.join(dir, 'connection.json'), 'utf8');
     expect(JSON.parse(disk).fullAccessProof).toBeTruthy();
@@ -146,11 +146,11 @@ it.each([false, true])('uses the client default when the saved permission is abs
     await upgraded.load();
     await upgraded.reusePortalConfig([config]);
     expect(upgraded.settings.permissionMode).toBe(original.settings.permissionMode);
-    expect(portalArguments(config, upgraded.settings).slice(-2)).toEqual(['--permission-mode', 'full-access']);
+    expect(portalArguments(config, upgraded.settings).slice(-2)).toEqual(['--permission-mode', 'supervised']);
     await upgraded.save(upgraded.settings);
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    expect(saved.settings.permissionMode).toBe('full-access');
-    expect(saved.fullAccessProof).toBeTruthy();
+    expect(saved.settings.permissionMode).toBe('supervised');
+    expect(saved.fullAccessProof).toBeUndefined();
 
     await upgraded.save({ ...upgraded.settings, permissionMode: 'supervised' });
     const reopened = new SettingsStore(dir, storage, process.execPath);

@@ -461,6 +461,8 @@ await window.grove.updateData({ searchText: '协作' });
 
 ### Town 查询参考
 
+需要配对的查询返回 `ok: false` 时，`code` 为 `restoring` 表示正在确认身份，可在收到 `town.changed` 后重试。返回 `unpaired` 表示当前身份尚未配对。这两种情况都不会向 Town 发送私有请求。服务端返回 401 时，`code` 为 `auth`。可选字段 `authReason` 中的 `missing` 表示服务端没有收到凭据，`invalid` 表示服务端拒绝了令牌。
+
 `town.query({ kind, ...参数 })` 使用客户端连接，只开放以下读取操作：
 
 | `kind` | 可用参数 | 能力 |
@@ -529,6 +531,8 @@ await showTasks();
 ### 写入和执行事项
 
 在清单中设置 `"minSdkVersion": "1.8.0"`，按需声明 `work.read`、`work.write` 和 `work.execute`。客户端宿主负责选择目录和连接执行器。
+
+Grove SDK 1.11 的 `work.runs` 提供 `start` 和 `status`，`work.sessions` 提供只读的 `list` 和 `get`。桌面工具的 `run.steer`、`run.retry` 未向插件开放。插件需要用户追加指令或重试某轮时，请引导用户在客户端核对执行记录。请勿改用 `work.runs.start` 重发。
 
 | SDK 方法 | DevTools Network 中的资源 | 用法 |
 | --- | --- | --- |

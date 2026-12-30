@@ -17,6 +17,28 @@ export const messages = {
   },
   taskSubfolder: { en: 'A new task folder under {root}', zh: '在 {root} 下为任务创建独立目录' },
   taskPlanEditor: { en: 'Task orchestration', zh: '任务编排' },
+  savePlan: { en: 'Save plan', zh: '保存编排' },
+  planView: { en: 'Plan view', zh: '编排视图' },
+  planHierarchy: { en: 'Task hierarchy', zh: '任务层级' },
+  planRoot: { en: 'Current task', zh: '当前任务' },
+  planReference: { en: 'Reference', zh: '引用' },
+  planHierarchyHelp: {
+    en: 'Lines connect parents to subtasks. Set prerequisites in Run order to control when steps can start.',
+    zh: '连线表示父子关系。要控制启动顺序，请在「执行顺序」中指定前置任务。',
+  },
+  planUnavailable: {
+    en: 'This task or goal was closed or moved. Reopen the plan from its details.',
+    zh: '任务或目标已结束或移动，请从详情页重新打开编排。',
+  },
+  planMissingParent: {
+    en: 'A parent task is no longer available. Choose another parent for the new step.',
+    zh: '原父任务已不可用，请为新步骤重新选择父任务。',
+  },
+  planParentUnavailable: { en: 'Parent unavailable', zh: '原父任务不可用' },
+  planApplyWarning: {
+    en: 'Saving applies cancellations and may start automatic work immediately.',
+    zh: '保存后，取消操作立即生效，符合条件的自动任务可能立即启动。',
+  },
   planTemplates: { en: 'Templates', zh: '编排模板' },
   templateName: { en: 'Template name', zh: '模板名称' },
   templateError: {
@@ -59,6 +81,9 @@ export const messages = {
     zh: '请填写任务标题。自动启动还需指定执行器和执行指令。',
   },
   stepAdd: { en: 'Add step', zh: '添加步骤' },
+  stepNext: { en: 'Add next', zh: '添加后续' },
+  stepParallel: { en: 'Add parallel', zh: '添加并行' },
+  stepChild: { en: 'Add subtask', zh: '添加子任务' },
   stepInclude: { en: 'Show another task', zh: '显示同项目任务' },
   stepHelp: {
     en: 'Drag a prerequisite onto a later step or select prerequisites in the form. Independent steps can run in parallel.',
@@ -67,12 +92,20 @@ export const messages = {
   stepEmpty: { en: 'Add a step to start planning.', zh: '添加步骤，开始编排任务。' },
   stepUndo: { en: 'Undo cancellation of “{title}”', zh: '撤销取消「{title}」' },
   stepLocked: {
-    en: 'Only unstarted tasks in this goal can be edited here.',
-    zh: '这里只能修改本目标下尚未派发的任务。',
+    en: 'This step is read-only. Only unstarted tasks can be edited here.',
+    zh: '此步骤只读。这里只能修改尚未派发的待办或待规划任务。',
+  },
+  stepReference: {
+    en: 'This task is outside the plan. You can use it as a prerequisite.',
+    zh: '此任务不在本次编排范围内，可用作前置任务。',
   },
   stepInUse: {
     en: 'Unlink dependent tasks and subtasks first.',
     zh: '请先移除下游依赖或移走子任务。',
+  },
+  planCancelledChild: {
+    en: 'Subtask “{child}” was cancelled. Reopen it or change the start condition for “{parent}”.',
+    zh: '子任务「{child}」已取消。请重开该子任务，或调整「{parent}」的启动条件。',
   },
   stepRemove: { en: 'Remove step', zh: '移除步骤' },
   stepDiscard: { en: 'Discard all unsaved changes?', zh: '放弃所有未保存的修改？' },
@@ -681,6 +714,10 @@ export const messages = {
   retryThisTask: { en: 'Retry this task', zh: '重试这项任务' },
   provideDetailsAndContinue: { en: 'Provide details and continue', zh: '补充信息并继续' },
   replyToExecutor: { en: 'Reply to the executor', zh: '答复执行器' },
+  answerInProgress: {
+    en: 'An answer is already being sent for this question.',
+    zh: '正在提交这道问题的答复。',
+  },
   progressOnly: { en: 'Progress report', zh: '进度汇报' },
   continueOriginalRun: { en: 'Continue in the same session', zh: '在原会话继续' },
   noFinalOutput: { en: 'No final answer', zh: '未返回最终回复' },
@@ -1428,6 +1465,15 @@ export const messages = {
   standaloneSession: { en: 'Standalone session', zh: '独立会话' },
   waitingForStopConfirmation: { en: 'Waiting for stop confirmation', zh: '等待停止回执' },
   checkAgain: { en: 'Check again', zh: '重新核对' },
+  confirmCurrentTurn: { en: 'Confirm current turn', zh: '确认当前轮次' },
+  draftTurnChanged: {
+    en: 'The turn changed. Your draft is saved. Review the current turn before sending.',
+    zh: '轮次已变化，草稿已保留。请核对当前轮次后再发送。',
+  },
+  retryNeedsCheck: {
+    en: 'Check the session and draft before retrying.',
+    zh: '请先核对会话状态和草稿，再重试。',
+  },
   sessionDetails: { en: 'Session details', zh: '会话信息' },
   workingFolder: { en: 'Working folder', zh: '工作目录' },
   runHistoryList: { en: 'Run history', zh: '运行历史' },
@@ -1438,6 +1484,11 @@ export const messages = {
     zh: '显示更早的对话（还有 {historyStart} 轮）',
   },
   backToLatestTurn: { en: 'Back to latest turn', zh: '返回最近轮次' },
+  earlierTurn: { en: 'Earlier turn', zh: '历史轮次' },
+  earlierTurnHint: {
+    en: 'You’re viewing an earlier turn. Go back to the latest turn to take action.',
+    zh: '正在查看历史轮次。请先点「返回最近轮次」，再操作当前任务。',
+  },
   sending: { en: 'Sending…', zh: '正在发送…' },
   startANewConversation: { en: 'Start a new conversation', zh: '开始新对话' },
   sessionProject: { en: 'Session project', zh: '会话项目' },
@@ -1447,6 +1498,14 @@ export const messages = {
   sendAMessageToStart: { en: 'Send a message to start', zh: '发送消息开始工作' },
   continueWithTheSubagent: { en: 'Continue with the Subagent', zh: '继续与子智能体对话' },
   sendAfterThisTurnEnds: { en: 'Send after this turn ends…', zh: '本轮结束后可发送…' },
+  reviewAfterThisTurn: {
+    en: 'This executor cannot target a running turn. Review the conversation after this turn ends, then send your draft.',
+    zh: '此执行器无法指定运行中的轮次。请等本轮结束，核对会话后再发送草稿。',
+  },
+  retryUnavailable: {
+    en: 'This executor cannot retry a specific turn here. Open its app or review the conversation and send a new message.',
+    zh: '此处无法指定轮次重试。请在执行器原生客户端处理，或核对会话后发送新消息。',
+  },
   addInstructionsToThisTurn: { en: 'Add instructions to this turn', zh: '向本轮追加要求' },
   taskPlaceholder: {
     en: 'Ask a question or describe a task…',
@@ -1471,6 +1530,10 @@ export const messages = {
   syncingRun: {
     en: 'Syncing run status. You can keep editing your draft.',
     zh: '正在同步运行状态，草稿可继续编辑。',
+  },
+  runEndedDraft: {
+    en: 'This run has ended. Send your draft to start a new turn.',
+    zh: '本轮已结束。发送草稿将开始新一轮对话。',
   },
   executorIsNotReady: { en: 'Executor is not ready.', zh: '执行器尚未就绪。' },
   viewSettings: { en: 'View settings', zh: '查看配置' },
@@ -1686,10 +1749,6 @@ export const messages = {
     zh: '会话已创建，首轮发送未得到成功回执。草稿已保留，请核对执行记录。',
   },
   standaloneRunSession: { en: 'Standalone run session', zh: '独立执行会话' },
-  draftOrExecutorChanged: {
-    en: 'The task draft or executor state changed. Return to Work to check.',
-    zh: '任务草稿或执行器状态已变化，请返回事项检查。',
-  },
   runStatusChanged: {
     en: 'Run status changed. Check the current session.',
     zh: '运行状态已经变化，请核对当前会话。',
@@ -1697,10 +1756,6 @@ export const messages = {
   attachmentDraftSaved: {
     en: 'Attachments are currently unavailable for this session. Your draft is saved.',
     zh: '此会话暂时无法发送附件，草稿已保留。',
-  },
-  draftOrSessionChanged: {
-    en: 'The session or draft changed. Return to Work to check.',
-    zh: '会话或草稿已变化，请返回事项检查。',
   },
 } as const;
 

@@ -35,7 +35,7 @@
 
 在「添加资料」中输入相对路径时，Work 从显示的工作目录查找文件。点「核对来源」，核对完整路径后再点「确认添加」。若工作目录和项目目录不同，界面会同时显示两个目录。项目中的同名文件不会替代工作目录中的文件。点「取消」可返回编辑，不会归档。HTTPS 链接可以直接添加。
 
-成果优先打开原件，原件丢失时可以选择归档快照。事项状态和历史版本由客户端单独保管，具体路径见[事项存储规则](work-storage.md)。
+成果优先打开原件。验收后，预览会标明原件与验收快照是否一致。事项状态和历史版本由客户端单独保管，具体路径见[事项存储规则](work-storage.md)。
 
 ## 设置智能体
 
@@ -121,23 +121,28 @@
 
 | 想做什么 | 入口 |
 | --- | --- |
-| 定义整体成果、验收条件、分工与执行顺序 | 事项 → ＋ → 新建目标，或打开已有目标后点「编辑目标」 |
+| 定义整体成果和验收条件 | 事项 → ＋ → 新建目标，或打开已有目标后点「编辑目标」 |
+| 拆分步骤、安排并行任务或设置前置条件 | 任务详情或目标详情 → 任务编排 |
 | 选择单个任务的模型和工作区，设置完成通知、自动启动与审核 | 任务详情 → 执行设置 |
 | 设置项目默认执行器、指令、审核方式及审核后的合并通知 | 项目概览 → 项目设置操作 → 项目执行设置，也可从侧栏项目菜单打开 |
 | 管理默认智能体、权限、安装和更新 | 设置 → 智能体，或更多事项操作 → 智能体 |
 | 和 Being 讨论方案 | 对话中确认方案卡，或在任务里点「起草办理方案」准备对话草稿 |
 
-### 编排目标下的任务
+### 编排任务和目标
 
-在「新建目标」或「编辑目标」中点「任务编排」。点「完成编排」回到目标表单，还可以再次打开调整。点「创建目标」或「保存修改」后，目标和步骤一起生效。取消目标编辑会一并放弃草稿。只创建目标时，填好名称即可。已结项目标需要先从标题旁的状态菜单重新打开，才能调整编排。
+在任务标题旁或目标详情的「关联工作」工具栏点「任务编排」。从详情页进入时，点「保存编排」一次提交所有改动。已完成或已取消的任务、已结项的目标需要先重开。
+
+- 从任务进入时，「添加步骤」会在当前任务下建子任务，沿用所在项目。选择一个步骤，点「添加子任务」可以继续拆分。新步骤可在「父任务」中调整归属。已有任务的归属请在任务详情中调整。
+- 从目标进入时，每次编辑一个项目，也可选「无项目」。新增步骤直接关联当前目标。如果从「新建目标」或「编辑目标」进入，点「完成编排」只更新草稿。再点「创建目标」或「保存修改」让目标和步骤一起生效，取消则一起放弃。
+- 「任务层级」显示归属。「执行顺序」显示需要等待哪些任务。子任务之间默认可以并行。要等所有直接子任务完成后再汇总，可以为父任务选择「全部子任务完成」作为启动条件。
 
 例如，把「设计页面」和「整理文案」分别拖到「核验并交付」上。也可以选中「核验并交付」，在表单里勾选两项前置任务。前两项可以并行，第三项会等两份交付全部验收。选择「前置任务全部验收后」可让它届时自动启动。选「手动启动」时，仍需等前置任务通过，再由你启动。
 
-- 一次编辑一个项目下的步骤，也可以选「无项目」。新增步骤直接关联到当前目标。「显示同项目任务」可以引入其他目标的任务作为前置条件，这些任务在图中只读。
-- 选中步骤可填写角色，选择执行器、启动条件和复核人。展开「任务要求」可以补充说明、交付要求和验收条件。执行角色是给执行器的指令，不授予额外权限。「复核后由我验收」会保留最终的人工验收环节。
+- 「添加后续」让新步骤等待所选步骤验收。「添加并行」让新步骤使用与所选步骤相同的前置任务。「显示同项目任务」可以引入其他任务作为前置条件，编排范围外的任务在图中只读。
+- 选中步骤可填写角色，选择执行器、启动条件和复核人。支持模型选择的执行器可以单独指定模型。项目有本地目录时可选择共享目录、任务专属目录或独立 Git 工作树。展开「任务要求」可以补充说明、交付要求和验收条件。执行角色是给执行器的指令，不授予额外权限。「复核后由我验收」会保留最终的人工验收环节。
 - 运行过程中，可修改还未派发的步骤或关闭其「自动启动」。保存后暂停生效，恢复时重新勾选并确认保存。条件已满足时可能马上启动。暂停自动启动仍允许手动派发。「保存后条件满足即启动」的步骤也可以在任务详情的「执行设置」中暂停和重新启用，前置任务仍须全部验收。
 - 排队、执行、审批、验收中和已有运行记录的步骤在图中只读。请在任务详情中重试或验收。若修改期间有步骤启动，放弃冲突修改即可继续编辑其他步骤。
-- 「编排模板」按当前 Being 保存在本机。追加步骤会生成新的任务草稿并保留分工、要求和依赖。默认手动启动、人工验收，不沿用旧任务的定时规则、审批和成果。保存前可继续调整。
+- 「编排模板」内置「并行调研与汇总」和「开发、独立评审与交付」。也可以把自己的步骤保存在本机，按 Being 区分。任务编排只复制子步骤，外部引用不会带入模板。套用后保留分工、要求、内部层级和依赖，默认手动启动、人工验收。模型、工作区、自动启动规则、审批及历史交付不会复制。
 
 ### 直接安排执行
 
@@ -165,6 +170,18 @@
 
 任务由对话创建后，点「查看原消息」可定位首次委托。后续修改另有「查看最近补充」。如果无法唯一核对来源，仍可点「打开来源对话」，客户端不会根据任务名猜测消息。
 
+### 后台任务失败提醒
+
+在「设置 → 通知设置」中开启「桌面通知」和「对话完成与任务失败」。客户端在后台时，任务因执行失败、中断、超时或预算耗尽而需要你处理，每个失败轮次会请求一次系统提醒。点击提醒可打开对应的执行轮次，查看原因并决定是否重试。回执重试或重开客户端不会重复提醒。
+
+如果已配置备用执行器，主执行器因限流等原因自动切换时，客户端保留这次失败记录，不弹出处理请求。备用执行器也执行失败、需要你处理时，提醒会指向备用执行器的失败轮次。
+
+如果备用执行器明确拒绝派发，点击提醒可打开原事项，查看这次派发失败的原因。若已经重试，旧提醒不会弹出新派发的操作。派发结果仍待确认时，客户端会继续核对。
+
+后台任务失败时，客户端不会自动抢占焦点。系统是否展示提醒取决于通知权限和系统设置。如果「通知设置」提示 macOS 拒绝了通知（UNErrorDomain 1），可在「系统设置 → 通知 → Being」核对权限。即使系统拒绝或关闭了桌面通知，也可从「事项 → 待你处理」查看原因，选择重试、放弃或稍后处理。
+
+点击旧提醒仍会定位到原轮。若任务已经续跑，请先点「返回最近轮次」，再操作新一轮。桌面提醒与下方的「执行完成后通知 Being」分开设置。
+
 ### 执行完成后通知 Being
 
 在任务详情展开「执行设置」，可勾选或取消「执行完成后通知 Being」。新建任务时也可以设置。编排新增的任务采用默认值。默认开启，每个任务独立设置。排队中的任务在实际启动时读取设置。已启动的轮次保持原设置，下次启动、续跑或重试时使用新设置。
@@ -177,10 +194,10 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 
 ## 为并行任务选择模型
 
-1. 打开「设置 → 模型 → subagent」，点「更换」或「配置」。在「默认模型」中选择当前 Being 的自部署模型或已导入的自定义模型，验证并应用。自部署列表实时获取，无需逐个添加。读取失败时仍可验证已保存的模型或网关默认模型。
+1. 打开「设置 → 模型 → subagent」，点「更换」或「配置」。在「默认模型」中选择当前 Being 的自部署模型或已导入的自定义模型，验证并应用。自部署列表实时获取，无需逐个添加。列表为空或读取失败时，设置和任务选择器会隐藏「自部署模型」分组。使用自部署默认模型的任务由网关选型，已指定型号的任务保留原选择。启动时自动回退的型号会在后续同步时尝试恢复。手动保存「网关默认模型」后，即使列表恢复也会继续由网关选型。
 2. 要导入自定义模型，在「自定义模型」点「添加模型」，填写接口地址、协议、模型 ID 和所需的密钥，点「验证并保存」。同一接口的其他模型可以复用已保存的密钥。每个 Being 的配置独立。
 3. 在主对话方案卡编辑初始任务，或在「事项 → ＋ → 新建任务」选择「内置 Subagent」，展开「更多属性」选择模型。例如让一个任务用自部署模型整理资料，另一个任务用自定义模型检查格式。Codex 和 DeepSeek Harness 仍从各自的列表选模型。
-4. 已启动的执行会话可以预选下一轮模型。追加指令仍由本轮模型处理，续聊和重试时使用新选择。选择默认模型可取消指定。要修改已有任务，打开「任务操作 → 高级执行设置 → 配置执行器与环境」。选择「内置 Subagent」后，可在「模型」中选当前 Being 的任一自部署模型或已导入的自定义模型。保存修改后从下次派发生效，其他任务的默认模型不变。网关读取失败时仍可选择已保存的模型，重新打开弹窗即可重试。
+4. 已启动的执行会话可以预选下一轮模型。追加指令仍由本轮模型处理，续聊和重试时使用新选择。选择默认模型可取消指定。要修改已有任务，打开「任务操作 → 高级执行设置 → 配置执行器与环境」。选择「内置 Subagent」后，可在「模型」中选当前 Being 的任一自部署模型或已导入的自定义模型。保存修改后从下次派发生效，其他任务的默认模型不变。读取自部署列表失败时，重新打开弹窗即可重试。
 5. 已选配置被移除或更换了接口、模型 ID 时，重新选择后再派发。旧执行记录保留原选择。
 
 自部署模型的思考强度「低」「中等」「高」分别对应网关的 `low`（50）、`high`（75）和 `max`（100）。`glm5.4` 和 `minimaxm4` 不支持关闭思考，旧配置中的「关闭」会使用最低档。自定义接口沿用各自的协议。
@@ -188,7 +205,7 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 ## 跟进执行
 
 - **内置 Subagent 排队。** 运行名额已满时，事项会保存排队顺序。Portal 重连期间，排队任务继续等待。内置执行器就绪或有任务结束时，客户端会按顺序尝试启动符合条件的任务。再次遇到满载会保留原位置。无需重复点击启动。
-- **长任务和上下文压缩。** 事项派发的执行指令上限为 16,000 字节。长材料请放入附件或工作目录，在指令中标明关键文件、行号和验收条件。内置 Pi 会缩短过长的工具输出，并在上下文不足时生成历史摘要。若摘要为空、被截断或生成失败，本次执行会停止并保留原会话。重试前先核对已写入的文件和执行记录。
+- **长任务和上下文压缩。** 事项派发的执行指令上限为 16,000 个 UTF-8 字节，包含已保存的答复和交付目录提示。超限时不会开工，请按提示缩短任务描述或附加指令后重试。执行器预检期间保存的答复会纳入本轮。如果提示本轮指令已确定，新的答复尚未保存，请在启动完成后重试。长材料请放入附件或工作目录，在指令中标明关键文件、行号和验收条件。内置 Pi 会缩短过长的工具输出，并在上下文不足时生成历史摘要。若摘要为空、被截断或生成失败，本次执行会停止并保留原会话。重试前先核对已写入的文件和执行记录。
 - **工作目录。** 首次执行时，项目任务可选项目文件夹、隔离工作树或任务工作目录。无项目或项目未绑定文件夹时，Work 为任务创建独立目录。要处理已有文件，请指定目录或附上文件。内置 Subagent 使用本机 Portal，在设置里检查模型、工具权限和连接状态。如果旧版 Portal 不支持单独设置子代理权限，设置为「每次询问」的内置子代理无法启动、续跑、重试或追加指令。已有任务仍可取消、核对派发状态和发送回执。更新并重启 Portal 后，请在阻塞提示中手动重试。使用 Codex 或 DeepSeek 前，先确认对应执行器已配置。
 - **执行器与模型。** 任务指定的执行器优先于项目默认设置。执行器支持选择模型时，可以在任务中指定模型。手动启动和自动启动使用该执行器时，都会沿用任务指定的模型。交付后的独立审核按审核设置执行。
 - **统一权限。** Portal 工具、客户端功能和事项操作共用「设置 → 智能体」里的权限，按当前全局设置和智能体的单独限制决定是否询问。无需逐个工具或接口设置。跟随「完全访问」时，读写和编辑文件、列目录、搜索、复制、移动、新建目录和移到回收站都无需逐次确认，工作区外也一样。读取公开网页和执行命令也遵循这一规则。新命令可以在工作区外运行并使用本机网络。
@@ -202,9 +219,14 @@ Being 接手本版审核后，15 分钟仍没有结论时，任务重新出现�
 - **任务分工。** 无依赖的步骤可以并行。为并行任务指定不同的输出文件。选择「创建并开工」后，标有「等待前置」的任务会在前置交付验收通过后自动启动。点开任务，再点「查看前置任务」即可检查交付。在任务的「执行设置 → 自动启动 → 前置任务」中勾选同项目任务，点击「保存前置任务」即可单独保存。一个任务可以同时为多项工作提供交付，父子层级和项目进度不受影响。新保存的前置关系在移除自动启动规则后依然有效，取消勾选并保存才能解除。旧版单任务和全部子任务规则仍按原条件执行。
 - **在对话里追问。** 可以问 Being「上次那几件事怎么样了」。查询覆盖当前对话中的待办、排队、执行、等待前置和待验收任务。遇到「核对原派发」时，先查原请求是否已被接收。需要补充要求时，引用具体任务。通过对话更新后，任务详情保留最初来源，并可跳到最近一条已关联的补充消息。
 - **进度。** 点击事项小窗打开任务进度。小窗默认在对话右上角，可以拖动，或在获得焦点后用方向键移动。同一客户端的所有会话共用最后一次设置的位置，重启后也会保留。在「事项」中可切换列表和看板。点开任务查看要求、执行记录、产物和来源对话。执行会话里可以查看工具调用及追加指令。
+- **核对后追加指令。** 从任务的「执行设置 → 查看会话」进入。查询超时或执行记录与列表不一致时，点「重新核对」。核对期间可继续编辑，发送按钮、快捷键和提交被拒弹窗中的重试都会暂停。也可直接在弹窗里点「重新核对」，恢复后仍需手动重试。若已换轮，草稿会保留。请先查看新一轮的要求，再点「确认当前轮次」。确认只更新草稿的目标，仍要手动点「追加指令」才会发送。若本轮已结束，点「发送」将开始新一轮对话。
+- **答复和重试。** 请先核对执行记录。答复发送你填写的新内容，重试会再次执行所选失败轮次的指令，并使用原附件。若 Codex 在接收答复前已换轮，阻塞卡会保留。可稍后重新打开核对，在切换 Being 或退出客户端前请另存未提交的答案。
+- **无法指定轮次时。** DeepSeek Harness 运行中不能追加指令。它和从外部导入的 Gemini 会话也无法按指定轮次重试或答复。请在原生客户端处理，或等本轮结束后核对会话，把需要的内容和附件作为新消息发送。原稿不会自动发出。
 - **展开和收起分组。** 在「全部任务」或项目任务列表中，点分组名前的箭头，或将焦点移到箭头上按回车。开启系统的「减少动态效果」后，分组会立即展开或收起。
-- **查看成果。** 全部成果和项目成果都可以切换列表或缩略图。列表会随窗口宽度调整列宽，缩略图会自动增减每行数量。同名文件可按来源、版本号和结果时间区分。缩略图视图中，点图标、标题或下方的来源都可打开预览。点标题下的「待验收」可直接查看该轮交付。打开交付记录不会启动执行。加载较早的记录后，新结果到达时，已加载的记录仍可查看。切换 Being 后只展示该 Being 的记录。
-- **打开交付文件。** 当前交付的预览和「打开所在文件夹」优先指向本轮交付目录或工作目录中的原件，所以 HTML 可以加载同级 `assets/` 里的图片。原件可能已有修改。原件缺失时，确认「使用快照」才会打开归档，取消后保持原状。要核对交付当时的内容，在成果的文件菜单选「预览归档快照」。历史版本、版本对比和「另存此版到原件目录」都使用归档，快照可能缺少同目录资源。
+- **查看成果。** 全部成果和项目成果都可以切换列表或缩略图。列表会随窗口宽度调整列宽，缩略图会自动增减每行数量。同名文件可按来源、版本号和结果时间区分。有交付清单时，列表只展示清单中的文件。正文里的参考资料仍可单独打开。缩略图视图中，点图标、标题或下方的来源都可打开预览。点标题下的「待验收」可直接查看该轮交付。打开交付记录不会启动执行。加载较早的记录后，新结果到达时，已加载的记录仍可查看。切换 Being 后只展示该 Being 的记录。
+- **打开交付文件。** 当前交付的预览和「打开所在文件夹」优先指向本轮交付目录或工作目录中的原件，所以 HTML 可以加载同级 `assets/` 里的图片。验收后，从文件卡或成果正文打开同一份原件，都会核对它与验收快照是否一致。旧记录没有摘要时会提示无法核对。从文件卡打开时，即使原件改了文件名大小写或换成符号链接，也会用实际打开的内容对照所选验收稿。通过正文中的别名打开时，按实际指向的文件核对。从 Markdown 原件打开同一版交付的其他文件，也能查看差异提示并切换到验收快照。HTML 预览中，指向主文件的别名仍显示本次核对的内容。跳到其他页面时，原来的验收提示会消失。点「刷新」重新读取主文件并核对。图片和样式等相邻资源不参与核对。点「查看验收快照」可核对验收稿，不会覆盖原件。原件缺失时，确认「使用快照」才会打开归档，取消后保持原状。要核对交付当时的内容，在成果的文件菜单选「预览归档快照」。历史版本、版本对比和「另存此版到原件目录」都使用归档，快照可能缺少同目录资源。
+- **预览本地文件。** 聊天和事项中的本地文件不受原先的预览大小上限限制。HTML 和图片逐块加载，PDF 随页面读取。读取失败时，预览区会用红字显示原因。解决问题后，点「重试读取」即可重新打开。预览期间文件如有改写，请点「刷新」读取新版。交付归档仍有单独的容量限制。
+- **查看文本原文。** 源码、配置、日志、补丁、`Dockerfile`、`.gitignore` 等文件可以直接查看。自定义后缀和无后缀文件也可通过明确的文件链接打开，例如 `[说明](./README)`。支持 UTF-8 和带字节顺序标记（BOM）的 UTF-16。大文本可翻页或输入页码跳转。Markdown 按页排版，较大的 JSON 和 CSV 按原文分页。二进制文件和已识别的凭据文件不会作为纯文本打开。
 - **核对缺件。** 执行完成后，文件缺失、无法读取或超限时，任务显示「交付归档失败」。在「成果」查看具体原因。原路径的文件恢复后点「重试归档」，成功后同一轮进入待验收。重试不重跑任务，已发送的完成通知不会重发。若原链接越界、清单有误或漏报必交文件，请通过返工提供正确的清单。每次最多 20 个文件，每个文件最多 32 MiB。任务明确写了「必须交 A/report.txt」时，只返回完成说明无法进入验收。纯文字任务仍可直接交付正文。
 - **补交文件。** 待验收时补交新文件或更新同一路径的内容会生成新版，请按新版重新核对。验收后添加的任务资料不会进入原版。要让下游使用补件，请重新交付并验收新版。自动审核和下游使用同一版的归档快照。
 - **执行受阻。** 在弹窗里点「让 Being 排查阻塞」，任务、受阻原因和已填备注会加入对话草稿。检查内容后再发送。打开草稿不会重试或放弃任务。
@@ -285,11 +307,31 @@ Select an agent to install, sign in or connect. Complete sign-in in the terminal
 - **Program path → Choose file** lets you select an executable. Windows requires a local `.exe`. **Choose only a trusted program.** The client runs it to verify its version and checks the protocol for Codex and Antigravity. Cancellation or a failed check preserves the previous choice. If the file moves, select it again, choose **Restore default command**, or switch to a managed copy.
 - **Agent updates** are manual by default. Update preferences appear when you use a managed copy and stay visible when notifications or automatic updates are on. The client automatically updates only idle, enabled managed agents. Starting sign-in pauses automatic updates for that agent until the client restarts. A managed copy leaves the system installation and `PATH` intact.
 
+### Plan tasks and goals
+
+Open **Task orchestration** beside a task title or under **Linked work** on a goal. **Add step** creates a subtask of the current task or links a new task to the goal. You can edit one project at a time. Tasks that have started and references from outside the plan stay read-only.
+
+Use **Task hierarchy** to check parent links and **Run order** to set prerequisites. **Add next** waits for the selected step. **Add parallel** copies its prerequisites. To combine two deliveries, drag both steps onto the same downstream task or select both prerequisites in its form. Choose when to launch, who reviews the delivery and whether to require human acceptance. Set a model and working folder where supported.
+
+**Save plan** applies all changes together. Automatic steps can start immediately if their conditions are met. When planning inside a goal form, **Done planning** returns to the draft and changes take effect when you save the goal. **Templates** creates fresh steps with manual launch and human acceptance.
+
+### Replies and retries
+
+Enable **Desktop notifications** and **Chat completion and task failures** in notification settings. While the client is in the background, it requests one alert for each failed, interrupted, timed-out or over-budget run that needs your attention. Click the alert to open that turn and review the cause before retrying. Work keeps blocked tasks available when desktop notifications are off. Delivery to Being has its own setting.
+
+During an automatic switch to a backup executor, the primary failure stays in the history without triggering an alert. If the backup rejects the dispatch, the alert opens the original task. An old alert cannot trigger actions for a later retry. Work continues checking dispatches that have no definitive receipt.
+
+A reply sends the answers you entered. A retry repeats the selected failed turn with its original attachments. If Codex has moved on, review the conversation before taking another action. Save unsent answers separately before switching Being or quitting.
+
+DeepSeek Harness cannot accept instructions for a specific running turn here. Turn-specific retries and replies are also unavailable for Harness and imported Gemini sessions. Use the native app or review the conversation after the turn ends and explicitly send a new message. Work keeps your draft and never redirects it automatically.
+
 ### Working folders and task materials
 
 If you assign a standalone task to a project before its first run, it uses the project folder by default. If the task has already run, Work shows its original folder before you save the assignment. Follow-ups and reruns keep using that folder. Files stay in place.
 
 Work assigns a separate delivery folder for new task runs and follow-ups. Use absolute Markdown links for files in this folder. You can still deliver project files from the working folder. The executor keeps its existing permissions.
+
+Use explicit file links such as `[Notes](./README)` to open text files with custom extensions or no extension. The desktop client reads UTF-8 and UTF-16 with a byte order mark (BOM). Large text files support direct page jumps. Recognized credentials and binaries are excluded from plain text preview. If a local file cannot be read, the preview shows the reason in red. After resolving the issue, choose **Retry** to reopen it.
 
 If the run finishes but archiving fails, open **Results**, restore the files at their original paths, and choose **Retry archiving**. Work keeps the same result ID and sends the delivery to review only after archiving succeeds. Ask for a revision when the file list or paths need to change.
 

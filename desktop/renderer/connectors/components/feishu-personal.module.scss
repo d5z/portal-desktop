@@ -1,4 +1,4 @@
-.tabs:global(.ui-segments) {
+.tabs[role='tablist'] {
   width: 100%;
   margin-bottom: 20px;
 
@@ -116,7 +116,7 @@
 }
 
 @container (max-width: 520px) {
-  .tabs:global(.ui-segments) > button {
+  .tabs[role='tablist'] > button {
     flex: 1 0 auto;
     padding-inline: 6px;
     font-size: var(--font-sm);
@@ -134,14 +134,14 @@
   }
 }
 @container (max-width: 360px) {
-  .tabs:global(.ui-segments) > button {
+  .tabs[role='tablist'] > button {
     white-space: normal;
-    svg {
-      display: none;
-    }
     min-width: 0;
     overflow-wrap: anywhere;
     flex-shrink: 1;
+    svg {
+      display: none;
+    }
   }
   .modes > div {
     width: 100%;
@@ -158,7 +158,7 @@
   }
 }
 @media (pointer: coarse) {
-  .tabs:global(.ui-segments) > button,
+  .tabs[role='tablist'] > button,
   .modes > div > button,
   .panel > div button {
     min-height: 44px;

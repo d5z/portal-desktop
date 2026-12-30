@@ -87,7 +87,9 @@ type ModelProps = {
 
 function BeingModelSettings({ connection, close, onDetailChange, onBusy }: ModelProps) {
   const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState<'denied' | 'model' | 'home'>();
+  const [error, setError] = useState<
+    'modelAccessDenied' | 'modelCatalogUnsupported' | 'modelUnavailable' | 'homeUnavailable'
+  >();
   const [model, setModel] = useState<{
     state: ChatState;
     runtime: Pick<ChatRuntime, 'request' | 'loadLlmConfig' | 'applyConfigChange'>;
@@ -103,7 +105,7 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
         if (signal.aborted) return;
         const state = new ChatState();
         const scheduler = createStreamScheduler(signal);
-        const transport = createChatTransport(state, { connection: resolved }, signal, scheduler);
+        const transport = createChatTransport(state, { connection: resolved }, signal);
         let initial: Response | undefined;
         if (resolved.portalAccount) {
           await appIdentity(resolved, signal);
@@ -112,18 +114,27 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
             signal: AbortSignal.timeout(15000),
           });
           if (signal.aborted) return;
-          const config = initial.ok
-            ? await initial
-                .clone()
-                .json()
-                .catch(() => null)
-            : null;
-          if (!config || typeof config !== 'object' || Array.isArray(config) || config.error) {
-            if (!signal.aborted) setError(initial.status === 403 ? 'denied' : 'model');
+          const config = await initial
+            .clone()
+            .json()
+            .catch(() => null);
+          if (signal.aborted) return;
+          if (initial.status === 404 && config?.error === 'heart_catalog_unsupported') {
+            setError('modelCatalogUnsupported');
+            return;
+          }
+          if (
+            !initial.ok ||
+            !config ||
+            typeof config !== 'object' ||
+            Array.isArray(config) ||
+            config.error
+          ) {
+            setError(initial.status === 403 ? 'modelAccessDenied' : 'modelUnavailable');
             return;
           }
         } else if (!resolved.token) {
-          setError('model');
+          setError('modelUnavailable');
           return;
         }
         if (signal.aborted) return;
@@ -169,7 +180,7 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
         });
       })
       .catch(() => {
-        if (!signal.aborted) setError(checkingIdentity ? 'home' : 'model');
+        if (!signal.aborted) setError(checkingIdentity ? 'homeUnavailable' : 'modelUnavailable');
       });
     return () => controller.abort();
   }, [connection, attempt]);
@@ -178,13 +189,15 @@ function BeingModelSettings({ connection, close, onDetailChange, onBusy }: Model
       <div className="settings-section-card home-model-access">
         <SettingsItem
           label={portalText('modelSettingsUnavailable')}
-          description={webText(
-            error === 'denied'
-              ? 'modelAccessDenied'
-              : error === 'home'
-                ? 'homeUnavailable'
-                : 'modelUnavailable',
-          )}
+          description={
+            error === 'modelAccessDenied'
+              ? webText('modelAccessDenied')
+              : error === 'modelCatalogUnsupported'
+                ? webText('modelCatalogUnsupported')
+                : error === 'modelUnavailable'
+                  ? webText('modelUnavailable')
+                  : webText('homeUnavailable')
+          }
         >
           <button
             type="button"

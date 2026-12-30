@@ -43,9 +43,12 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
         : undefined,
     social = Boolean(channel),
     writeLabel = town.view === 'mail' ? t('writeMessage') : t('writeAPost'),
+    retryable = town.canRetryRestore,
     connectionIssue =
+      (!town.waitingForConnection || town.live?.phase === 'reconnecting') &&
+      !town.error?.auth &&
       !['seeds', 'announcements', 'contacts'].includes(town.view) &&
-      Boolean(town.live && ['reconnecting', 'auth-error'].includes(town.live.phase)),
+      Boolean(town.live && ['restoring', 'reconnecting', 'auth-error'].includes(town.live.phase)),
     hasUpdates = Boolean(channel && town.unread(channel)),
     paginated =
       !town.directId &&
@@ -276,6 +279,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
                 <button
                   hidden={pluginLibrary}
                   id="town-refresh"
+                  disabled={town.waitingForConnection}
                   className="icon-button"
                   title={hasUpdates ? t('newContentClickToRefresh') : t('refreshContent')}
                   aria-label={t('refreshContent')}
@@ -308,8 +312,8 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
               <button
                 id="town-live-retry"
                 className="text-button"
-                hidden={!connectionIssue}
-                onClick={() => void town.run(() => town.api.reconnectTown())}
+                hidden={!connectionIssue || (town.live?.phase === 'restoring' && !retryable)}
+                onClick={() => void town.reconnect()}
               >
                 {t('reconnect')}
               </button>
@@ -330,7 +334,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
               !town.directId && definition?.tabs.length ? `town-tab-${town.tab}` : undefined
             }
             className={town.view === 'firesides' && !town.directId ? 'fireside-body' : undefined}
-            aria-busy={town.loading ? true : undefined}
+            aria-busy={town.loading || (town.waitingForConnection && !retryable) || undefined}
           >
             {refreshing && (
               <div
@@ -345,7 +349,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
                 </span>
               </div>
             )}
-            {definition && <TownBody town={town} />}
+            {definition && <TownBody town={town} retryable={retryable} />}
           </div>
           <div id="town-pagination" className="pagination">
             {definition && !pluginLibrary && <Pagination town={town} />}
@@ -355,8 +359,19 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
     </CodeClipboard.Provider>
   );
 }
-function TownBody({ town }: { town: TownModel }) {
+function TownBody({ town, retryable }: { town: TownModel; retryable: boolean }) {
   if (town.view === 'kits' && !town.directId) return <ToolsLibrary town={town} />;
+  if (town.waitingForConnection)
+    return (
+      <div className="loading-block" role="status">
+        {town.status}
+        {retryable && (
+          <button className="text-button" onClick={() => void town.reconnect()}>
+            {commonText('retry')}
+          </button>
+        )}
+      </div>
+    );
   if (town.error)
     return (
       <div className="empty-state">
@@ -365,13 +380,7 @@ function TownBody({ town }: { town: TownModel }) {
         </div>
         <h2>{town.error.auth ? t('connectTownToKeepReading') : t('contentUnavailable')}</h2>
         <p>{town.error.message}</p>
-        <button
-          className="primary"
-          onClick={() => {
-            if (town.error?.auth) void town.pairing.show();
-            else void town.load();
-          }}
-        >
+        <button className="primary" onClick={() => void town.retry()}>
           {town.error.auth ? t('configureTownConnection') : commonText('retry')}
         </button>
         {town.error.auth && (

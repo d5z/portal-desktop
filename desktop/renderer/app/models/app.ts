@@ -1,9 +1,12 @@
-import { HOME_DEV } from '../../../shared/home/api';
-import { defaultPermissionMode } from '../../../shared/security';
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
+import { canOpenView } from '../../shared/lib/navigation';
+import { defaultPermissionMode, type PermissionMode } from '../../../shared/security';
 import { resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
+import { portalStatus } from '../../portal/status';
+import { permissionChoices } from '../../shared/lib/permissions';
 import { DesktopThemes } from './desktop-themes';
 import { ChatSessions } from './chat-sessions';
 import { t } from '../../locales/app';
@@ -35,11 +38,13 @@ import { PluginsModel } from '../../plugins/model';
 import { hostPluginContext } from '../../plugins/context';
 import { WorkspaceModel } from './workspace';
 import { TownModel } from '../../town/models/town';
+import { ToolLibrary } from '../../shared/models/kit-library';
 import type { HistoryScope } from '../../chat/models/scenes';
 import {
   CHAT_HISTORY_LIMIT_KEY,
   DEFAULT_CHAT_HISTORY_LIMIT,
   chatCacheScope,
+  historyEnvironment,
   chatHistoryLimit,
   validChatHistoryLimit,
 } from '../../../shared/chat/history';
@@ -57,6 +62,9 @@ type SettingsRoute =
   | 'plugins'
   | 'apps'
   | 'work-agents';
+
+type ToastAction = { label: string; run(): void };
+type PermissionChange = { mode: PermissionMode; requestId?: string; approvalExpired?: boolean };
 
 export type ChatReauthorizationTarget = {
   action: ChatConnectorReauthorization;
@@ -80,6 +88,134 @@ export class AppModel extends Store {
     this.permissionSettingsOpen = false;
     this.changed();
   };
+  private permissionChange?: PermissionChange;
+  permissionFailure?: PermissionChange & {
+    reason: string;
+    unverified: boolean;
+    action: ToastAction;
+  };
+  get permissionBusy() {
+    return !!this.permissionChange;
+  }
+  get permissionMessage() {
+    return this.permissionFailure
+      ? this.permissionFailureText(this.permissionFailure.unverified)
+      : '';
+  }
+  private permissionFailureText(unverified: boolean) {
+    if (unverified) return t('permissionUnverified');
+    return t('permissionUnchanged', {
+      mode: permissionChoices.find((choice) => choice.value === this.permissionMode)!.title,
+      status: portalStatus(this.snapshot).label,
+    });
+  }
+  private clearPermissionFailure() {
+    if (this.permissionToastMode) {
+      clearTimeout(this.toastTimer);
+      this.toastMessage = '';
+      this.permissionToastMode = undefined;
+    }
+    this.permissionFailure = undefined;
+  }
+  private resetPermissionContext() {
+    this.permissionChange = undefined;
+    this.clearPermissionFailure();
+    this.permissionSettingsOpen = false;
+  }
+  syncPermissionApproval(id?: string) {
+    const change = this.permissionChange ?? this.permissionFailure;
+    if (!change?.requestId || change.requestId === id) return;
+    // The approval can end before the write replies. Still verify the mode, never replay the ID.
+    change.approvalExpired = true;
+    if (this.permissionFailure && !this.permissionFailure.unverified) {
+      this.permissionFailure = undefined;
+      this.changed();
+    }
+  }
+  private rememberPermissionFailure(change: PermissionChange, reason: string, unverified: boolean) {
+    // An expired approval can still be verified, but never retried.
+    if (change.approvalExpired && !unverified) {
+      this.permissionFailure = undefined;
+      return;
+    }
+    const action: ToastAction = {
+      label: unverified ? commonText('refresh') : commonText('retry'),
+      run: () => {
+        const failure = this.permissionFailure;
+        if (failure?.action === action)
+          void this.changePermissionMode(failure.mode, failure.requestId);
+      },
+    };
+    this.permissionFailure = { ...change, reason, unverified, action };
+  }
+  async changePermissionMode(mode: PermissionMode, requestId?: string) {
+    if (this.permissionBusy || !this.hasToken) return false;
+    const refresh = this.permissionFailure?.unverified ? this.permissionFailure : undefined;
+    if (!refresh && this.permissionMode === mode) return true;
+    const change: PermissionChange = refresh ?? { mode, requestId };
+    this.permissionChange = change;
+    this.clearPermissionFailure();
+    this.changed();
+    try {
+      let reason = refresh?.reason;
+      if (!refresh && this.api.setToolApprovalMode) {
+        let committed: PermissionMode | null | undefined;
+        try {
+          committed = await this.api.setToolApprovalMode(
+            requestId,
+            mode,
+            this.snapshot?.deliveryScope,
+          );
+        } catch (error) {
+          reason = errorText(error);
+        }
+        if (this.permissionChange !== change || !this.snapshot || committed === null) return false;
+        if (committed) {
+          // Only merge the committed mode. Chat and Portal events can arrive during confirmation.
+          this.snapshot = {
+            ...this.snapshot,
+            settings: { ...this.snapshot.settings, permissionMode: committed },
+          };
+          this.connectionDraft.syncPermissions();
+          return true;
+        }
+      }
+      // A rejected IPC may follow a completed write. Verify before offering another write.
+      const beforeRead = this.snapshot;
+      const next = await this.api.snapshot().catch(() => undefined);
+      if (this.permissionChange !== change || !this.snapshot) return false;
+      if (next) {
+        if (!this.samePermissionScope(next)) return false;
+        if (!next.settings.hasToken) {
+          this.applySnapshot(next);
+          return false;
+        }
+        // A verification read must not restore an older conversation or overwrite a newer Portal event.
+        this.snapshot = {
+          ...this.snapshot,
+          settings: { ...this.snapshot.settings, permissionMode: next.settings.permissionMode },
+          portal: this.snapshot === beforeRead ? next.portal : this.snapshot.portal,
+        };
+        this.connectionDraft.syncPermissions();
+        if (this.permissionMode === mode) return true;
+      }
+      this.rememberPermissionFailure(change, reason ?? t('couldntApplyPermissions'), !next);
+      this.toast(this.permissionFailureText(!next), false, 'error', change.mode);
+      return false;
+    } finally {
+      if (this.permissionChange === change) {
+        this.permissionChange = undefined;
+        this.changed();
+      }
+    }
+  }
+  private samePermissionScope(next: Snapshot) {
+    return (
+      this.snapshot?.deliveryScope === next.deliveryScope &&
+      this.snapshot?.settings.endpoint === next.settings.endpoint &&
+      this.snapshot?.settings.being === next.settings.being
+    );
+  }
   snapshot?: Snapshot;
   homeState?: HomeState;
   // Keep only display metadata across settings mounts, never the authorization URL.
@@ -111,7 +247,7 @@ export class AppModel extends Store {
   private get homeChatScope() {
     const state = this.homeState;
     if (state?.desktopAccess !== 'home' || !state.chatBeingId || !state.accountId) return '';
-    return `home:${HOME_DEV ? 'dev:' : ''}${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
+    return `home:${historyEnvironment}${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
   }
   get homeOnly() {
     return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home';
@@ -152,7 +288,7 @@ export class AppModel extends Store {
       homeOnly: this.homeOnly,
       id: this.homeOnly ? this.homeState?.chatBeingId : this.snapshot?.settings.being,
       chatName: this.homeOnly ? this.homeHeartName : this.chatBeingName,
-      townName: this.town.displayName,
+      townName: this.town?.displayName,
       profileName: this.homeState?.beingName,
     });
   }
@@ -187,10 +323,12 @@ export class AppModel extends Store {
       this.toastError(notice);
     else if (!notice && previousNotice && this.toastMessage === previousNotice) this.toast('');
     if (identityChanged) {
+      this.resetPermissionContext();
       this.homeHeartName = undefined;
       this.chatBeingName = undefined;
       this.rereading = false;
-      this.town.pairing.dispose();
+      if (this.town) this.town.pairing.dispose();
+      else this.kits.reset();
       this.chatConnectorTarget = undefined;
       this.chatReauthorizationIntents.clear();
     }
@@ -236,7 +374,7 @@ export class AppModel extends Store {
   }
   refreshBeingModel = () => {
     const settings = this.snapshot?.settings;
-    if (settings && this.hasToken) {
+    if (HEART_MODELS_ENABLED && settings && this.hasToken) {
       void this.beingModel.refresh((path, init) =>
         beingModelRequest(settings.endpoint, path, init),
       );
@@ -258,11 +396,18 @@ export class AppModel extends Store {
     this.sendWorkChoice(sceneId, text, guide),
   );
   workLocation: PluginWorkLocation = { page: 'goals' };
-  openWork = (taskId?: string, alongsideChat = false, resultId?: string) => {
+  openWork = (
+    taskId?: string,
+    alongsideChat = false,
+    resultId?: string,
+    dispatchFailure?: WorkModel['dispatchFailure'],
+  ) => {
     if (
       (taskId || resultId) &&
       this.view === 'work' &&
-      this.work.views.deferNavigation(() => this.openWork(taskId, alongsideChat, resultId))
+      this.work.views.deferNavigation(() =>
+        this.openWork(taskId, alongsideChat, resultId, dispatchFailure),
+      )
     )
       return;
     if (alongsideChat) this.chatSplitOpen = true;
@@ -270,6 +415,8 @@ export class AppModel extends Store {
     if (taskId || resultId || (alongsideChat && this.view !== 'work')) {
       this.workLocation = workLocation(taskId, resultId, alongsideChat);
       if (!this.plugins.workProvider) this.restoreWorkLocation();
+      this.work.dispatchFailure = dispatchFailure;
+      if (dispatchFailure) this.work.blockerItemId = '';
     }
     this.closeSubagentTasks();
     this.navigate('work');
@@ -374,10 +521,14 @@ export class AppModel extends Store {
     activity: Record<string, ChatSceneActivity>,
     outbox?: unknown,
     failedTasks?: unknown,
+    sends?: Record<string, string>,
   ) {
     this.chatSceneStatuses.observe(activity, outbox, failedTasks);
     const endpoint = this.snapshot?.settings.endpoint;
-    if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
+    if (endpoint)
+      void this.api
+        .notifySceneActivity?.(endpoint, activity, ...(sends ? [sends] : []))
+        .catch(() => {});
     for (const id of this.readSceneReplies)
       if (activity[id] !== 'done') this.readSceneReplies.delete(id);
     const current = this.snapshot?.chatScene?.scene_id;
@@ -400,6 +551,14 @@ export class AppModel extends Store {
   toastMessage = '';
   toastCopied = false;
   toastTone?: 'error';
+  // A visible permission result can outlive its approval and retry action.
+  private permissionToastMode?: PermissionMode;
+  get hasPermissionToast() {
+    return !!this.permissionToastMode;
+  }
+  get toastAction() {
+    return this.hasPermissionToast ? this.permissionFailure?.action : undefined;
+  }
   settingsOpen = false;
   subagentSettingsOpen = false;
   subagentTaskIds: string[] = [];
@@ -458,6 +617,9 @@ export class AppModel extends Store {
   chatTopInset = 0;
   showReasoning = false;
   sceneCreationEnabled = false;
+  hasChatSession(sceneId: string) {
+    return !!this.snapshot?.chatSessions?.some((session) => session.scene_id === sceneId);
+  }
   // IPC snapshots contain strings in the language that was active when they were sent.
   chatSceneTitle(id: string | undefined) {
     if (!id || !this.snapshot) return;
@@ -560,7 +722,8 @@ export class AppModel extends Store {
     (data) => this.post(data),
     () => Boolean(this.chatSource),
   );
-  readonly town: TownModel;
+  readonly town?: TownModel;
+  readonly kits: ToolLibrary;
   readonly plugins: PluginsModel;
   constructor(readonly api: DesktopAPI) {
     super();
@@ -578,23 +741,26 @@ export class AppModel extends Store {
         }
       },
     });
-    this.town = new TownModel(
-      api,
-      this.toast,
-      this.navigate,
-      this.workspace.scenes,
-      () => {
-        this.navigate('chat');
-        this.workspace.toggle(true);
-      },
-      (data) => this.post(data),
-      () => this.changed(),
-      () => Boolean(this.chatSource && !this.chatLoading),
-      () => {
-        if (this.settingsRoute !== 'town') this.beginSettingsRoute('town');
-      },
-    );
-    this.town.plugins = this.plugins;
+    if (TOWN_ENABLED) {
+      this.town = new TownModel(
+        api,
+        this.toast,
+        this.navigate,
+        this.workspace.scenes,
+        () => {
+          this.navigate('chat');
+          this.workspace.toggle(true);
+        },
+        (data) => this.post(data),
+        () => this.changed(),
+        () => Boolean(this.chatSource && !this.chatLoading),
+        () => {
+          if (this.settingsRoute !== 'town') this.beginSettingsRoute('town');
+        },
+      );
+      this.town.plugins = this.plugins;
+    }
+    this.kits = this.town?.tools ?? new ToolLibrary(api, this.toast);
   }
   start() {
     void this.plugins.refresh();
@@ -625,10 +791,12 @@ export class AppModel extends Store {
       this.plugins.start(),
       this.subscribe(syncPluginContext),
       this.workspace.subscribe(syncPluginContext),
-      this.town.subscribe(syncPluginContext),
       cleanupWorkspace,
       () => stopHome?.(),
-      this.town.start(),
+      // Connectors also use the local Kit installer when Town is unavailable.
+      ...(this.town
+        ? [this.town.subscribe(syncPluginContext), this.town.start()]
+        : [() => this.kits.reset()]),
       this.api.onNotificationOpen(() => {
         if (this.startup === 'ready') void this.openNotification();
       }),
@@ -639,6 +807,7 @@ export class AppModel extends Store {
     void this.initialize();
     return () => {
       ++this.initializeRevision;
+      this.resetPermissionContext();
       this.connectionDraft.cancelDefaults();
       clearTimeout(this.toastTimer);
       cleanups.forEach((cleanup) => cleanup());
@@ -673,7 +842,8 @@ export class AppModel extends Store {
     }
     this.changed();
   }
-  toast = (error: unknown, copied = false, tone?: 'error') => {
+  toast = (error: unknown, copied = false, tone?: 'error', permissionMode?: PermissionMode) => {
+    this.permissionToastMode = permissionMode;
     this.toastCopied = copied;
     this.toastTone = tone;
     this.toastMessage = error === '' ? '' : errorText(error);
@@ -682,6 +852,7 @@ export class AppModel extends Store {
     if (!this.toastMessage) return;
     this.toastTimer = setTimeout(() => {
       this.toastMessage = '';
+      this.permissionToastMode = undefined;
       this.changed();
     }, 6000);
   };
@@ -694,6 +865,8 @@ export class AppModel extends Store {
     }
   };
   navigate = (view: string, id?: string) => {
+    if (!this.town && view === 'plugin-library') return this.openPluginSettings();
+    if (!canOpenView(view)) return;
     if (
       this.view === 'work' &&
       view !== 'work' &&
@@ -706,7 +879,7 @@ export class AppModel extends Store {
       this.openPortalSettings();
       return;
     }
-    if (view === 'plugin-library') {
+    if (view === 'plugin-library' && this.town) {
       view = 'kits';
       this.town.groveKind = 'plugin';
       this.town.pluginKind = 'town';
@@ -719,30 +892,17 @@ export class AppModel extends Store {
     }
     this.view = view;
     this.workspace.enter(view);
-    this.town.show(view, id);
+    this.town?.show(view, id);
     this.changed();
   };
+  chatRefresh?: { id: string; sceneId?: string };
   refreshChat = () => {
     if (!this.snapshot || !this.chatSource || this.chatLoading) return;
-    // Remounting loses live readers and local failure receipts for every room.
-    if (
-      Object.values(this.chatSceneActivity).some((status) =>
-        [
-          'thinking',
-          'working',
-          'replying',
-          'queued',
-          'waiting',
-          'reconnecting',
-          'error',
-          'timeout',
-        ].includes(status),
-      )
-    ) {
-      this.post({ type: 'beings:chat-refresh', id: crypto.randomUUID() });
-      return;
-    }
-    this.applySnapshot(this.snapshot, true);
+    // A completed reply can still be waiting for its history row. Keep its reader mounted.
+    this.chatRefresh = { id: crypto.randomUUID(), sceneId: this.snapshot.chatScene?.scene_id };
+    this.post({ type: 'beings:chat-refresh', id: this.chatRefresh.id });
+    this.setSbsEnabled();
+    this.post({ type: 'beings:sbs-request' });
   };
   applySnapshot(next: Snapshot, reload = false, origin: 'refresh' | 'selection' = 'refresh') {
     const hasToken = !this.homeOnly && next.settings.hasToken;
@@ -757,21 +917,28 @@ export class AppModel extends Store {
       };
     const homeScope = this.homeChatScope;
     this.work.configure(next.settings.endpoint);
-    const sameBeing = Boolean(
-      this.chatSource &&
-      this.snapshot?.deliveryScope === next.deliveryScope &&
-      this.snapshot?.settings.endpoint === next.settings.endpoint &&
-      this.snapshot?.settings.being === next.settings.being,
-    );
+    const sameConnection = this.samePermissionScope(next);
+    const sameBeing = Boolean(this.chatSource && sameConnection);
     // Portal refreshes carry the endpoint's active scene, which can lag a window selection.
     // Explicit selections publish to the live runtime through ChatSessions instead.
     const selectedId = this.snapshot?.chatScene?.scene_id;
-    if (sameBeing && hasToken && origin === 'refresh' && selectedId !== next.chatScene?.scene_id) {
+    if (
+      sameBeing &&
+      hasToken &&
+      origin === 'refresh' &&
+      next.chatSessions &&
+      selectedId !== next.chatScene?.scene_id
+    ) {
       const selected = next.chatSessions?.find((scene) => scene.scene_id === selectedId);
       if (selected) next = { ...next, chatScene: selected };
       else reload = true;
     }
-    const sameChat = sameBeing && this.snapshot?.chatScene?.scene_id === next.chatScene?.scene_id;
+    const sceneChanged = this.snapshot?.chatScene?.scene_id !== next.chatScene?.scene_id;
+    const sameChat = sameBeing && !sceneChanged;
+    const cachedReload = reload && next === this.snapshot;
+    if (!hasToken || !sameConnection) this.resetPermissionContext();
+    else if (sceneChanged) this.syncPermissionApproval();
+    if (reload || sceneChanged) this.permissionSettingsOpen = false;
     if (!sameChat && this.feedback && this.feedback.kind !== 'client') this.feedback = undefined;
     if (!sameChat || reload) this.subagentTaskIds = [];
     if (reload || !hasToken || !sameBeing) this.portal.reset();
@@ -786,10 +953,21 @@ export class AppModel extends Store {
     }
     this.snapshot = next;
     this.connectionDraft.syncPermissions();
+    const failure = this.permissionFailure;
+    if (!cachedReload) {
+      if ((failure?.mode ?? this.permissionToastMode) === this.permissionMode) {
+        this.clearPermissionFailure();
+      } else if (failure?.unverified) {
+        // Replace only our visible toast, keeping its original expiry and any newer notification.
+        this.rememberPermissionFailure(failure, failure.reason, false);
+        if (this.permissionToastMode) this.toastMessage = this.permissionFailureText(false);
+      }
+    }
     this.workspace.snapshot(next);
     const hasChat = Boolean(hasToken || homeScope);
     const replaceConversation = !hasChat || !this.chatSource || reload;
     if (replaceConversation) {
+      this.chatRefresh = undefined;
       this.sessions.reset();
       this.localHistory.clear();
       this.chatSceneStatuses = new ChatSceneStatuses();
@@ -809,7 +987,9 @@ export class AppModel extends Store {
       const mainSceneId = next.chatSessions?.[0]?.scene_id;
       if (!sameChat)
         this.chatHistoryScope =
-          next.chatScene && next.chatScene.scene_id !== mainSceneId ? 'current' : 'all';
+          mainSceneId && next.chatScene && next.chatScene.scene_id !== mainSceneId
+            ? 'current'
+            : 'all';
       this.connection = 'connecting';
       this.chatSource = `beings://chat/?name=${encodeURIComponent(next.settings.being)}&history_scope=${encodeURIComponent(next.settings.endpoint)}&history_limit=${this.chatHistoryLimit}&scene_scope=${this.chatHistoryScope}&scene_strict=1&theme=${this.colorScheme}&revision=${crypto.randomUUID()}`;
       if (homeScope && !hasToken) {
@@ -850,7 +1030,7 @@ export class AppModel extends Store {
       this.post({ type: 'beings:scene-sbs-request', revision });
       this.post({ type: 'beings:history-scope-request', revision });
     }
-    this.town.updateLive();
+    this.town?.updateLive();
     this.post({ type: 'beings:search-request', query: this.searchOpen ? this.search : '' });
     this.changed();
   }
@@ -964,7 +1144,16 @@ export class AppModel extends Store {
   openSearch() {
     if (!this.chatSource) return;
     this.searchOpen = true;
-    this.post({ type: 'beings:search-request', query: this.searchOpen ? this.search : '' });
+    this.changed();
+  }
+  closeSearch() {
+    if (!this.searchOpen) return;
+    this.searchOpen = false;
+    this.searchEntries = [];
+    this.searchLoading = false;
+    this.searchError = '';
+    // Cancel the scan but keep the query for reopening and the chat-side index for jumps.
+    this.post({ type: 'beings:search-request', query: '' });
     this.changed();
   }
   chatAction(action: string) {
@@ -990,6 +1179,7 @@ export class AppModel extends Store {
     this.connectionDraft.showSettings();
   }
   openTownSettings() {
+    if (!this.town) return;
     this.beginSettingsRoute('town');
     void this.town.pairing.show();
   }
@@ -1129,15 +1319,15 @@ export class AppModel extends Store {
     this.settingsForwardRoute = '';
     this.view = 'chat';
     this.workspace.enter('chat');
-    this.town.show('chat');
+    this.town?.show('chat');
     this.revealChat();
   }
   returnFromPlace = () => {
     if (this.settingsRoute === 'portal') this.returnToClientSettings();
-    else this.town.returnToSource();
+    else this.town?.returnToSource();
   };
   forwardFromPlace = () => {
-    this.town.forwardToDestination();
+    this.town?.forwardToDestination();
   };
   async openClientSettings(preserveHistory = false) {
     this.settingsRoute = '';
@@ -1152,20 +1342,29 @@ export class AppModel extends Store {
     await this.run(async () => {
       const target = await this.api.takeNotificationTarget();
       if (!target || revision !== this.initializeRevision) return;
+      if (target.channel !== 'scenes') {
+        if (!this.town) return;
+        if (target.channel === 'mail') this.town.tabs.mail = 'inbox';
+        if (target.channel === 'firesides') {
+          if (target.firesideId) this.town.selectedRing = target.firesideId;
+          this.town.ringSearch = '';
+        }
+      }
       this.closeClientSettings();
       this.closeSettings();
       this.diagnosticsOpen = false;
-      this.searchOpen = false;
+      this.closeSearch();
       if (target.channel === 'scenes') {
         if (target.endpoint !== this.snapshot?.settings.endpoint) return;
+        const failure = target.failedRun;
+        if (failure) {
+          if ('itemId' in failure) this.openWork(failure.itemId, false, undefined, failure);
+          else this.openWork(failure.taskId, false, failure.resultId);
+          return;
+        }
         await this.changeChatSession('select', target.sceneId);
         this.navigate('chat');
         return;
-      }
-      if (target.channel === 'mail') this.town.tabs.mail = 'inbox';
-      if (target.channel === 'firesides') {
-        if (target.firesideId) this.town.selectedRing = target.firesideId;
-        this.town.ringSearch = '';
       }
       // Open the normal group page, with its room list and selected group.
       // directId is reserved for content links and bypasses that page.

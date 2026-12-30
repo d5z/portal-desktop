@@ -51,6 +51,32 @@ try {
   await page.evaluate(() => window.finishStartup());
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
   assert.equal(await settings.isVisible(), false, 'Finishing startup must not replay startup shortcuts');
+  await page.locator('#chat-frame #input').waitFor();
+  const searchTrigger = page.getByRole('button',{name:'查找对话',exact:true});
+  const searchInput = page.locator('#chat-search-input');
+  const searchResult = page.locator('.chat-search-result');
+  await searchTrigger.click();
+  await searchInput.fill('阅读场景');
+  await searchResult.waitFor();
+  await searchInput.press('ArrowDown');
+  assert.ok(await searchResult.evaluate(node=>node===document.activeElement));
+  const lastEntries = await page.evaluate(()=>window.fixtureApp.searchEntries);
+  await searchResult.press('Escape');
+  assert.equal(await searchTrigger.getAttribute('aria-expanded'),'false');
+  assert.ok(await searchTrigger.evaluate(node=>node===document.activeElement),'Closing search returns focus to its navigation entry');
+  assert.equal(await searchResult.count(),0,'Closed search must release result rows');
+  assert.deepEqual(await page.evaluate(entries=>{
+    const app=window.fixtureApp;
+    app.chatHost.notify({type:'beings:search-index',query:'阅读场景',entries,loading:true});
+    app.changed();
+    return [app.searchEntries.length,app.searchLoading];
+  },lastEntries),[0,false],'Late results cannot repopulate a closed search');
+  await searchTrigger.click();
+  assert.equal(await searchInput.inputValue(),'阅读场景');
+  await searchResult.waitFor();
+  await searchInput.press('Enter');
+  await page.locator('#chat-frame [data-history-seq="4"]').waitFor();
+  assert.equal(await searchResult.count(),0,'Jumping to a matching message releases the results');
   for (const [button, route] of [['模型设置', 'connection'], ['检查本机连接', 'portal'], ['管理应用连接', 'apps']]) {
     await page.locator('#options-trigger').click();
     await page.locator('#options-help').click();
@@ -104,7 +130,65 @@ try {
   assert(await filteredTab.evaluate(el => el === document.activeElement));
   assert.equal(await filteredTab.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
   await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    window.computerAccess = { available: true, accessibility: false, screenRecording: false, screenLocked: false };
+    window.permissionCalls = [];
+    window.appReveals = 0;
+    fixtureApp.api.revealRunningApp = async () => { appReveals++; };
+    window.hostChecks = 0;
+    fixtureApp.api.computerHostAccess = async () => {
+      hostChecks++;
+      const { accessibility, screenRecording } = computerAccess;
+      return { accessibility, screenRecording };
+    };
+    fixtureApp.api.computerPermissionStatus = async () => {
+      permissionCalls.push('check');
+      return {...computerAccess};
+    };
+    fixtureApp.api.requestComputerPermission = async permission => {
+      permissionCalls.push(permission);
+      const previous = {...computerAccess};
+      await new Promise(resolve => { window.finishRequest = resolve; });
+      return previous;
+    };
+  });
+  await settings.getByRole('tab', {name: '权限', exact: true}).click();
+  const computer = settings.locator('[aria-labelledby="portal-computer-permissions-heading"]');
+  const permissionStatus = name => computer.getByRole('status', { name });
+  const revealApp = computer.getByRole('button', { name: '在访达中显示' });
+  await revealApp.click();
+  assert.equal(await page.evaluate(() => appReveals), 1);
+  assert.deepEqual(await page.evaluate(() => permissionCalls), ['check']);
+  for (const [key, label] of [['accessibility', '辅助功能'], ['screenRecording', '屏幕录制']]) {
+    const state = permissionStatus(label);
+    const request = computer.getByRole('button', { name: '申请' + label });
+    await state.filter({ hasText: /^尚不可用$/ }).waitFor();
+    await request.click();
+    await page.evaluate(() => {
+      // Multiple focus events during the request should only queue a single read.
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+      finishRequest();
+    });
+    await computer.getByRole('button', { name: '重新检查' }).waitFor();
+    assert.equal(await state.innerText(), '尚不可用');
+    // Grant in System Settings without another focus event.
+    await page.evaluate(key => { computerAccess[key] = true; }, key);
+    await state.filter({ hasText: /^可用$/ }).waitFor();
+    assert.equal(await request.count(), 0);
+  }
+  assert.equal(await revealApp.count(), 0);
+  await page.evaluate(() => { computerAccess.screenRecording = false; });
+  await permissionStatus('屏幕录制').filter({ hasText: /^尚不可用$/ }).waitFor();
+  await revealApp.waitFor();
+  assert.equal(await permissionStatus('辅助功能').innerText(), '可用');
+  const calls = await page.evaluate(() => permissionCalls);
+  assert.deepEqual(calls, ['check', 'accessibility', 'check', 'check', 'screenRecording', 'check', 'check', 'check']);
   await settings.getByRole('tab', { name: 'Portal', exact: true }).click();
+  await computer.waitFor({ state: 'detached' });
+  const reads = await page.evaluate(() => hostChecks);
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  assert.deepEqual(await page.evaluate(() => permissionCalls), calls);
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   const pickWorkspace = settings.locator('[data-pick="workspace"]');
   assert(await pickWorkspace.isEnabled());
@@ -142,6 +226,7 @@ try {
   assert.equal(await directory.inputValue(),'/fixture/retained-draft');
   await settings.getByRole('tab',{name:'外观与阅读',exact:true}).click();
   await assertAlignedPage();
+  assert.equal(await page.evaluate(() => hostChecks), reads, 'Leaving Permissions stops host checks');
   const sceneCreation = settings.getByRole('switch',{name:'启用对话创建',exact:true});
   const sceneName = settings.getByRole('textbox',{name:'对话名称'});
   const scenePicker = page.locator('#client-main button[aria-label="查看历史对话"]');
@@ -150,16 +235,15 @@ try {
   const createSceneOption = historyGroup.locator('button').filter({hasText:'新建对话'});
   assert.equal(await sceneCreation.isChecked(),false);
   assert.equal(await sceneName.count(),0);
-  assert.equal(await createSceneOption.count(),0);
+  assert.equal(await scenePicker.count(),0);
   await sceneCreation.check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'true');
-  await createSceneOption.waitFor({state:'attached'});
-  assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建对话');
   assert.equal(await scenePicker.innerText(),'主对话');
+  assert.equal(await sceneMenu.locator('button').count(),0,'Closed conversation menu has no rows');
   assert.equal(await sceneName.count(),0);
   await sceneCreation.uncheck();
   assert.equal(await page.evaluate(()=>localStorage.getItem('beings:scene-creation')),'false');
-  await createSceneOption.waitFor({state:'detached'});
+  await scenePicker.waitFor({state:'detached'});
   await settings.getByRole('tab',{name:'Portal',exact:true}).click();
   await settings.getByRole('button',{name:'本机配置',exact:true}).click();
   assert.equal(await settings.locator('#workspace-input').inputValue(),'/fixture/retained-draft');
@@ -235,12 +319,16 @@ try {
   await createScene.getByRole('button',{name:'新建对话',exact:true}).click();
   await createScene.waitFor({state:'detached'});
   assert.equal(await scenePicker.innerText(),'发布讨论');
+  await scenePicker.click();
   assert.equal((await historyGroup.locator('button').first().textContent()).trim(),'新建对话');
   assert.equal(await createSceneOption.locator('svg').count(),1);
   assert.notEqual(await createSceneOption.evaluate(button=>getComputedStyle(button).backgroundColor),
     await historyGroup.locator('[data-scene-id="new-scene"]').evaluate(button=>getComputedStyle(button).backgroundColor));
   await page.evaluate(()=>fixtureApp.setSceneCreationEnabled(false));
   await createSceneOption.waitFor({state:'detached'});
+  await historyGroup.locator('[data-scene-id="new-scene"]').press('Escape');
+  await sceneMenu.locator('button').first().waitFor({state:'detached'});
+  assert.equal(await scenePicker.evaluate(button => button === document.activeElement), true);
   assert.equal(await scenePicker.innerText(),'发布讨论');
   // Each destination replaces only the right-hand page of the same native modal.
   await page.evaluate(()=>fixtureApp.openClientSettings());
@@ -340,6 +428,7 @@ try {
   let formerMode='custom';
   for(const mode of ['inherit','custom']) {
     await change();
+    await source.locator('option[value="hosted:glm5.3flash"]').waitFor({state:'attached'});
     assert.equal(await source.inputValue(),formerMode==='inherit'?'hosted:fixture':formerMode);
     await source.selectOption(mode==='inherit'?'hosted:glm5.3flash':mode);
     if(mode==='custom') {

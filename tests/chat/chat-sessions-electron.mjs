@@ -8,7 +8,9 @@ import { _electron as electron } from 'playwright';
 import { waitForChatReady } from '../support/desktop.mjs';
 
 const budgetReview = process.argv.includes('--budget-review');
+const deliveryVersions = process.argv.includes('--delivery-versions');
 const dockSpacing = process.argv.includes('--work-dock-spacing');
+const historyRefresh = process.argv.includes('--history-refresh');
 const nativeReport = budgetReview
   ? JSON.parse(await readFile('test-results/subagent/native-results.json', 'utf8'))
   : null;
@@ -22,16 +24,20 @@ review: try {
     import React, {useRef, useEffect, useState, useSyncExternalStore} from 'react';
     import {createRoot} from 'react-dom/client';
     import {AppModel} from './desktop/renderer/app/models/app';
+    import {Toast} from './desktop/renderer/shared/components/toast';
+    import {Topbar} from './desktop/renderer/app/components/topbar';
     import {ChatSearch} from './desktop/renderer/app/components/search';
     import {EditContextMenu} from './desktop/renderer/shared/components/context-menu';
     import {ChatHistoryPicker} from './desktop/renderer/shared/components/chat-history-picker';
     import topbarStyles from './desktop/renderer/app/components/topbar.module.scss';
     import {SbsControl} from './desktop/renderer/shared/components/sbs-control';
     import {DesktopConversation} from './desktop/renderer/chat/desktop-conversation';
+    import {HomeFileViewer} from './desktop/renderer/home/components/home-file-viewer';
     import {createChatHost,useChatBridge} from './desktop/renderer/app/hooks/use-chat-bridge';
     import {SubagentTaskPanel} from './desktop/renderer/subagent/components/tasks';
     import './desktop/renderer/app/styles.scss';
     const app = new AppModel(window.beings); app.showReasoning = true; (window as any).fixtureApp = app;
+    if (${historyRefresh}) app.startup = 'ready';
     function Shell() {
       useSyncExternalStore(app.subscribe, app.getVersion);
       const frame = useRef(null);
@@ -47,7 +53,7 @@ review: try {
           endpoint:app.snapshot.settings.endpoint,subagentReady:true,tasks:next});
       }
       useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
-      return <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}><header className="topbar">
+      const stage = <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}>{!${historyRefresh} && <header className="topbar">
         <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
           current={app.snapshot?.chatScene?.scene_id || ''} activity={app.chatSceneStatuses.current}
           select={id=>app.changeChatSession('select',id)}
@@ -56,23 +62,34 @@ review: try {
           showContent={app.chatShowSbsMessages} allScenes={app.chatHistoryScope==='all'}
           visibilityReady={!app.chatLoading && app.chatSbsSceneId===app.snapshot?.chatScene?.scene_id}
           onVisibility={show=>app.changeChatSbsVisibility(show)} onToggle={()=>app.toggleSbs()} />
-        <span>${budgetReview ? 'Subagent 预算界面测试' : '同一个 Being · 会话测试'}</span></header>
+        <span>${budgetReview ? 'Subagent 预算界面测试' : '同一个 Being · 会话测试'}</span></header>}
         {${budgetReview} && <div style={{display:'flex',gap:16,padding:12,zIndex:2}}>
           {[['运行中','running'],['任务完成','done'],['任务超时','timeout'],['任务取消','cancelled'],['历史预算用尽','budget_exhausted']].map(([label,status])=>
             <button key={status} onClick={()=>showTask(status)}>{label}</button>)}
         </div>}
-        <section id="chat-view" className="view"><div id="chat-frame" data-chat-host="desktop" ref={frame}>{host && <DesktopConversation key={app.chatSource} host={host} />}</div></section>
+        <section id="chat-view" className="view">
+          {${historyRefresh} && <Topbar model={app} beingStatus={{phase:'idle'}} />}
+          <div id="chat-frame" data-chat-host="desktop" ref={frame}>{host && <DesktopConversation key={app.chatSource} host={host} />}</div></section>
         <ChatSearch model={app} />
+        {${historyRefresh} && <Toast message={app.toastMessage} tone={app.toastTone} />}
         <EditContextMenu edit={async () => true} rootSelector="#client-main, dialog[open]" selectionSelector=".reading-text, .dialog-body, #town-body" />
         {${budgetReview} && app.subagentTaskIds.length > 0 && <SubagentTaskPanel tasks={tasks} details={[]} error="" onRetry={()=>{}} onClose={app.closeSubagentTasks} />}
       </div>;
+      return ${deliveryVersions} ? <HomeFileViewer api={window.beings.home} scope={app.chatSource}>
+        <div className="workspace-body">{stage}</div>
+      </HomeFileViewer> : stage;
     }
     createRoot(document.getElementById('root')).render(<Shell />);
   ` }, bundle: true, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' }, outfile: path.join(directory, 'shell.js') });
   await build({ stdin: { loader: 'ts', resolveDir: process.cwd(), contents: `
     const {contextBridge, ipcRenderer} = require('electron');
     contextBridge.exposeInMainWorld('beings', {
+      ...(${deliveryVersions} && {home:{
+        state:async()=>({authenticated:true, username:'fixture', binding:'matched'}),
+        subscribe:()=>()=>{}, files:{preview:path=>ipcRenderer.invoke('fixture-preview',path)}
+      }}),
       platform: process.platform, snapshot: () => ipcRenderer.invoke('beings:snapshot'),
+      notifySceneActivity: (endpoint, activity, sends) => ipcRenderer.invoke('beings:scene-notification', endpoint, activity, sends),
       sceneTasks: () => Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
       onWorkChanged: callback => { const listener = (_, endpoint) => callback(endpoint); ipcRenderer.on('work-changed', listener); return () => ipcRenderer.removeListener('work-changed', listener); },
       changeChatSession: (operation,value,endpoint) => ipcRenderer.invoke('beings:chat-session',operation,value,endpoint),
@@ -84,6 +101,7 @@ review: try {
     import {createDesktopChat} from './desktop/main/chat/desktop';
     import {MutationQueue} from './desktop/main/app/mutations';
     import {ChatProxy} from './desktop/main/chat/proxy';
+    import {HomeFiles} from './desktop/main/home/files';
     import {registerLocalProtocol, configureLocalSession} from './desktop/main/app/protocol';
     import {WorkNetwork} from './desktop/main/work/network';
     app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
@@ -109,17 +127,53 @@ review: try {
         {seq:5,role:'user',scene_id:'feishu-shared',content:'升级前另一条请求'},
         {seq:6,role:'system',type:'marker',scene_id:'feishu-shared',content:'[breath interrupted]'},
       ]; globalThis.fixture = {requests, history, streams: new Map()};
+      // Observe the shell IPC without creating an OS notification service.
+      ipcMain.handle('beings:scene-notification', (_, endpoint, activity, sends) => {
+        globalThis.fixture.lastActivity = {endpoint, activity, sends};
+      });
+      if (${historyRefresh}) {
+        history.length = 0;
+        globalThis.fixture.epoch = 'initial';
+      }
+      if (${deliveryVersions}) {
+        history.length = 0;
+        globalThis.fixture.reads = [];
+        const files = new HomeFiles({request:async (route,init,read)=>{
+          if (route !== '/v1/me/files/content?path=north%2Fnote.txt') throw Error('Unexpected file route');
+          const bytes = await require('node:fs/promises').readFile(require('node:path').join(__dirname,'north/note.txt'));
+          globalThis.fixture.reads.push({route,sha256:require('node:crypto').createHash('sha256').update(bytes).digest('hex')});
+          return read(new Response(bytes),()=>{});
+        }},{fileAccess:async()=>()=>{}},{});
+        ipcMain.handle('fixture-preview', (_,path)=>files.preview(path));
+      }
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
-        if (route.endsWith('/api/history')) return Response.json({messages:history});
+        if (route.endsWith('/api/stop') && globalThis.fixture.onStop)
+          return globalThis.fixture.onStop(init);
+        if (route.endsWith('/api/history')) {
+          const {epoch, hold, historyError} = globalThis.fixture;
+          if (historyError) return Response.json({error:'fixture unavailable'}, {status:503});
+          const response = Response.json({messages:history, history_epoch:epoch});
+          if (hold) await hold();
+          return response;
+        }
         if (route.endsWith('/api/stream/active')) return globalThis.fixture.activeStream
           ? Response.json(globalThis.fixture.activeStream) : new Response(null,{status:204});
         if (route.endsWith('/api/chat/stream')) {
           const body = JSON.parse(init.body); requests.push(body);
           const content = body.message;
+          if (globalThis.fixture.nextPost) {
+            const respond = globalThis.fixture.nextPost;
+            delete globalThis.fixture.nextPost;
+            return respond(init.signal);
+          }
           if (content === 'fixture-timeout') throw new DOMException('private-url', 'TimeoutError');
           if (content === 'fixture-network') throw new Error('net::ERR_CONNECTION_REFUSED private-url');
-          if (/^fixture-(401|403|502)$/.test(content))
+          if (content === 'fixture-tunnel') throw new Error('net::ERR_TUNNEL_CONNECTION_FAILED private-url');
+          if (content === 'fixture-502') return Response.json({error:'private-upstream-body'}, {
+            status:502, headers:{'X-Portal-Chat-Error':'network','X-Portal-Chat-Network-Code':'ERR_TUNNEL_CONNECTION_FAILED'},
+          });
+          if (/^fixture-(401|403)$/.test(content))
             return Response.json({error:'private-upstream-body'}, {status:Number(content.slice(8))});
           if (content.startsWith('并发')) {
             return new Response(new ReadableStream({start(controller) {
@@ -144,7 +198,7 @@ review: try {
           }
           if (content === '等待其他窗口打断')
             return new Response('', {headers:{'content-type':'text/event-stream'}});
-          let reply = '回复：'+content;
+          let reply = globalThis.fixture.reply ?? '回复：'+content;
           if (content.startsWith('/work 帮我做产品官网')) {
             const proposal={kind:'goal',title:'产品官网交付',summary:'交付可预览的官网',criteria:['可离线预览'],questions:[{question:'页面范围',options:['单页','多页']}],steps:[
               {title:'制作首页',instruction:'交付静态首页',executor:'internal',after:0},
@@ -211,6 +265,7 @@ review: try {
       globalThis.fixture.work = work;
       work.confirmCommand = async (_title, _detail, _signal, followsPortal) => followsPortal;
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
+      globalThis.fixture.proxy = proxy;
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
       registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work });
       configureLocalSession();
@@ -222,6 +277,11 @@ review: try {
       await window.loadURL('beings://desktop/');
     });
   ` }, bundle: true, platform: 'node', external: ['electron'], outfile: path.join(directory, 'main.cjs') });
+  if (deliveryVersions) {
+    const { testDeliveryVersions } = await import('./delivery-versions.mjs');
+    await testDeliveryVersions(directory);
+    break review;
+  }
   application = await electron.launch({ args: [path.join(directory,'main.cjs')], env: {...process.env} });
   const page = await application.firstWindow();
   // Keep animated menu bounds out of the native pointer-readiness checks.
@@ -233,35 +293,71 @@ review: try {
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (process.argv.includes('--history-stop')) {
+    const { checkHistoryStop } = await import('./history-stop.mjs');
+    await checkHistoryStop(application, page);
+    assert.deepEqual(errors, []);
+    break review;
+  }
+  if (historyRefresh) {
+    const { checkHistoryRefresh } = await import('./history-refresh.mjs');
+    await checkHistoryRefresh(application, page);
+    assert.deepEqual(errors, []);
+    break review;
+  }
   if (process.argv.includes('--send-errors')) {
     const traces = [];
     page.on('console', entry => {
       if (entry.text().includes('[chat-network]')) traces.push(entry.text());
     });
-    for (const [name, hint, failure, attempts] of [
-      ['timeout', '发送请求超时', 'timeout', 2],
-      ['network', '网络连接失败', 'network', 2],
-      ['401', '连接凭据无效', 'credentials', 1],
-      ['403', '访问被拒绝', 'forbidden', 1],
-      ['502', 'HTTP 502', 'http', 2],
+    for (const [name, hint, failure] of [
+      ['timeout', '发送请求超时', 'timeout'],
+      ['network', '连接被拒绝', 'network'],
+      ['tunnel', '代理连接失败', 'network'],
+      ['401', '连接凭据无效', 'credentials'],
+      ['403', '访问被拒绝', 'forbidden'],
+      ['502', 'HTTP 502', 'http'],
     ]) {
+      await page.evaluate(() => window.fixtureApp.setShowReasoning(false));
+      const start = traces.length;
       const input = 'fixture-' + name;
       await chat.locator('#input').fill(input);
       await chat.locator('#send-btn').click();
-      const indicator = chat.locator('.chat-error-indicator').filter({hasText:hint}).last();
+      const title = chat.locator('.chat-run .chat-status-copy strong').filter({hasText:hint});
+      await title.waitFor();
+      assert.doesNotMatch(await title.innerText(), /执行异常|运行中断|private-|\{"error"/);
+      if (name === 'tunnel') {
+        await chat.evaluate(frame => { frame.style.width = '320px'; });
+        const row = chat.locator('.chat-run').filter({hasText:hint});
+        await row.screenshot({path:'test-results/chat/proxy-failure.png',animations:'disabled'});
+        assert(await title.evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+      const indicator = chat.locator('.message.user').filter({hasText:input}).locator('.chat-error-indicator');
       await indicator.locator('button').first().hover();
       const tooltip = indicator.getByRole('tooltip');
       await tooltip.waitFor();
       assert.ok((await tooltip.innerText()).includes(hint));
       assert.doesNotMatch(await tooltip.innerText(), /private-|\{"error"/);
-      assert.equal(await application.evaluate((_, input) =>
-        globalThis.fixture.requests.filter(r => r.message === input).length, input), attempts);
-      assert.equal(traces.filter(line => line.includes('"/api/chat/stream"') && line.includes('"failure":"' + failure + '"')).length, attempts);
       await page.keyboard.press('Escape');
+      await page.evaluate(() => window.fixtureApp.setShowReasoning(true));
+      const label = chat.locator('.chat-run .run-label').filter({hasText:hint});
+      await label.waitFor();
+      assert.doesNotMatch(await label.innerText(), /执行异常|运行中断|private-|\{"error"/);
+      if (name === 'tunnel') {
+        assert(await label.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await chat.evaluate(frame => { frame.style.removeProperty('width'); });
+      }
+      assert.equal(await application.evaluate((_, input) =>
+        globalThis.fixture.requests.filter(r => r.message === input).length, input), 1);
+      assert.equal(traces.slice(start).filter(line => line.includes('"/api/chat/stream"') && line.includes('"failure":"' + failure + '"')).length, 1);
     }
+    await chat.locator('#input').fill('恢复连接');
+    await chat.locator('#send-btn').click();
+    await chat.getByText('回复：恢复连接',{exact:true}).waitFor();
+    assert.equal(await chat.locator('.chat-run .run-label').filter({hasText:'HTTP 502'}).count(), 0);
     assert.doesNotMatch(traces.join(''), /private-|fixture-|token=/);
     assert.deepEqual(errors, []);
-    console.log('PASS Desktop send error tooltips, HTTP distinctions, retry counts and redacted diagnostics');
+    console.log('PASS Desktop send error summaries, tooltips, HTTP distinctions, one POST per action, recovery and redacted diagnostics');
     break review;
   }
   if (process.argv.includes('--no-reply')) {
@@ -842,7 +938,7 @@ review: try {
     const endpoint = 'https://fixture.test/being';
     const key = endpoint + ':' + homeTask.id;
     // A restart loses the live owner while the persisted dispatch still says "starting".
-    if (state === 'starting') work.state.startingItems.set(key, 'check-launch');
+    if (state === 'starting') work.state.startingItems.set(key, { id: 'check-launch', answersLocked: true });
     else work.state.startingItems.delete(key);
     await work.state.items.update(endpoint, data => {
       const item=data.items.find(row=>row.id===homeTask.id);

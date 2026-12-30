@@ -1,7 +1,8 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/app';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ChatSceneActivity } from '../../shared/chat/activity';
+import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../shared/chat/activity';
 import type {
   NotificationPreferences,
   NotificationSettings,
@@ -16,7 +17,8 @@ const defaults: NotificationPreferences = {
   scenes: false,
 };
 export interface NativeNotification {
-  on(event: 'click' | 'close' | 'failed', callback: () => void): unknown;
+  on(event: 'click' | 'close', callback: () => void): unknown;
+  on(event: 'failed', callback: (event: unknown, error: string) => void): unknown;
   show(): void;
   close(): void;
 }
@@ -60,7 +62,8 @@ export class DesktopNotifications {
       if (!Object.hasOwn(defaults, key) || typeof value !== 'boolean')
         throw new Error(t('invalidNotificationSwitch'));
     }
-    return { ...this.preferences, ...patch };
+    const next = { ...this.preferences, ...patch };
+    return TOWN_ENABLED ? next : { ...defaults, enabled: next.enabled, scenes: next.scenes };
   }
   get state(): NotificationSettings {
     const supported = this.options.supported();
@@ -68,7 +71,10 @@ export class DesktopNotifications {
       preferences: { ...this.preferences },
       supported,
       message:
-        this.warning || (supported ? t('backgroundAlertsHelp') : t('notificationsUnsupported')),
+        this.warning ||
+        (supported
+          ? t(TOWN_ENABLED ? 'backgroundAlertsHelp' : 'chatAlertsHelp')
+          : t('notificationsUnsupported')),
     };
   }
   async save(patch: unknown) {
@@ -128,7 +134,7 @@ export class DesktopNotifications {
     )
       return;
     const now = (this.options.now || Date.now)();
-    // Town channels throttle bursts; scene completion is deduplicated by its state transition.
+    // Town channels throttle bursts; scene and Work events are deduplicated at their source.
     const key =
       target.channel === 'scenes'
         ? JSON.stringify([target.channel, target.endpoint, target.sceneId])
@@ -138,7 +144,10 @@ export class DesktopNotifications {
     this.recent.set(key, now);
     if (this.recent.size > 500) this.recent.delete(this.recent.keys().next().value!);
     if (target.channel === 'scenes') {
-      this.show({ title: t('chatComplete'), body: t('chatReplyReady') }, target);
+      const content = target.failedRun
+        ? { title: CHAT_SCENE_ACTIVITY_LABELS['task-failed'], body: t('viewTaskFailure') }
+        : { title: t('chatComplete'), body: t('chatReplyReady') };
+      this.show(content, target);
       return;
     }
     const label = { mail: t('directMessages'), firesides: t('fireside'), bonfire: t('bonfire') }[
@@ -150,7 +159,10 @@ export class DesktopNotifications {
     if (!this.preferences.enabled) throw new Error(t('enableDesktopNotificationsFirst'));
     if (!this.options.supported()) throw new Error(t('notificationsUnsupported'));
     if (
-      !this.show({ title: t('testNotification'), body: t('desktopNotificationsAreWorkingYouCan') })
+      !this.show({
+        title: t('testNotification'),
+        body: t(TOWN_ENABLED ? 'desktopNotificationsAreWorkingYouCan' : 'chatAlertTest'),
+      })
     )
       throw new Error(this.warning);
   }
@@ -170,9 +182,12 @@ export class DesktopNotifications {
         if (valid && target && this.preferences[target.channel]) this.options.open(target);
       });
       notification.on('close', () => this.active.delete(notification));
-      notification.on('failed', () => {
+      notification.on('failed', (_, error) => {
         this.active.delete(notification);
-        this.warning = t('couldntShowTheNotificationCheckSystem');
+        // Only expose the known denial code. Native error text can contain local details.
+        this.warning = /\bUNErrorDomain(?:\s+(?:Code=|error\s+)?|\s*错误\s*)1\b/i.test(error)
+          ? t('notificationsNotAllowed')
+          : t('couldntShowTheNotificationCheckSystem');
       });
       notification.show();
       return true;

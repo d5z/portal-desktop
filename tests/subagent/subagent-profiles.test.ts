@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'smol-toml';
+import { subagentHealth } from '../../desktop/main/portal/status';
 import { subagentModelGroups } from '../../desktop/main/work/model-selection';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import {
@@ -34,11 +35,12 @@ const custom = {
   thinking: 'medium',
 };
 const add = { action: 'add', endpoint: alice.endpoint } as const;
-const probe = vi.fn<typeof fetch>(
-  async () =>
-    new Response(
-      'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-    ),
+const probe = vi.fn<typeof fetch>(async (_, init) =>
+  init?.method === 'GET'
+    ? Response.json({ object: 'list', data: [{ id: 'glm5.3flash' }, { id: 'hosted-a' }] })
+    : new Response(
+        'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      ),
 );
 let directory: string;
 let file: string;
@@ -53,6 +55,72 @@ beforeEach(async () => {
   });
 });
 afterEach(() => rm(directory, { recursive: true, force: true }));
+
+it.each(['empty', 'rejected', 'offline', 'malformed'])(
+  'uses the empty gateway default when the catalog is %s',
+  async (state) => {
+    probe.mockClear();
+    if (state === 'offline') probe.mockRejectedValueOnce(new Error('offline'));
+    else if (state === 'rejected') probe.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    else if (state === 'malformed') probe.mockResolvedValueOnce(new Response('not JSON'));
+    else probe.mockResolvedValueOnce(Response.json({ object: 'list', data: [] }));
+    expect(await syncSubagentModel(directory, settings, alice, probe)).toBe(true);
+    expect(probe.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+    expect(probe.mock.calls[0][0]).toBe('https://101.132.86.87/llm/alice/v1/models');
+    expect(JSON.parse(String(probe.mock.calls[1][1]?.body))).toMatchObject({
+      model: '',
+      reasoning_effort: 'max',
+    });
+    const saved = await config();
+    expect(saved).toMatchObject({ model: '', inherit_model: true, api_key_configured: true });
+    expect(
+      subagentHealth(
+        saved,
+        { endpoint: alice.endpoint, tasks: [], subagentReady: true },
+        'connected',
+      ),
+    ).toMatchObject({ configured: true, health: 'ok' });
+    expect(subagentModelGroups(saved, [])).toEqual([]);
+    expect(subagentModelGroups(saved, ['new'])[0].models.map((row) => row.id)).toEqual([
+      'new',
+      'hosted-a',
+    ]);
+    probe.mockRejectedValueOnce(new Error('still offline'));
+    expect(await syncSubagentModel(directory, settings, alice, probe)).toBe(false);
+    expect(probe).toHaveBeenCalledTimes(3);
+    expect(await config()).toEqual(saved);
+    expect(await syncSubagentModel(directory, settings, alice, probe)).toBe(true);
+    expect(probe.mock.calls.slice(-2).map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+    expect(JSON.parse(String(probe.mock.lastCall?.[1]?.body)).model).toBe('hosted-a');
+    expect(await config()).toMatchObject({ model: 'hosted-a', default_thinking: 'high' });
+  },
+);
+
+it('keeps an explicitly saved gateway default when the catalog recovers', async () => {
+  probe.mockRejectedValueOnce(new Error('offline'));
+  await syncSubagentModel(directory, settings, alice, probe);
+  await saveSubagentPreferences(directory, settings, undefined, alice, probe, {
+    selfHostedModel: '',
+  });
+  probe.mockClear();
+  expect(await syncSubagentModel(directory, settings, alice, probe)).toBe(false);
+  expect(probe).not.toHaveBeenCalled();
+  expect(await config()).toMatchObject({ model: '', enabled: true });
+});
+
+it('keeps a verified model on a failed fallback only while the same credentials are active', async () => {
+  const before = await contents();
+  const offline = () =>
+    probe
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Response('failed', { status: 401 }));
+  expect(await syncSubagentModel(directory, settings, alice, offline())).toBe(false);
+  expect(await contents()).toBe(before);
+  await expect(
+    syncSubagentModel(directory, settings, { ...alice, token: 'rotated' }, offline()),
+  ).rejects.toThrow('401');
+  expect(await contents()).toBe(before);
+});
 
 it('keeps separate credentials on two routes, sharing only within one custom endpoint', async () => {
   await saveSubagentPreferences(directory, settings, custom, alice, probe, { profile: add });
@@ -75,7 +143,7 @@ it('keeps separate credentials on two routes, sharing only within one custom end
   ]);
   expect(new Set(current.profiles?.map((p) => p.id)).size).toBe(4);
   expect(JSON.stringify(current)).not.toContain('private');
-  const groups = subagentModelGroups(current);
+  const groups = subagentModelGroups(current, ['hosted-a']);
   expect(groups[1].models[0].name).not.toEqual(groups[3].models[0].name);
   expect(JSON.stringify(groups)).not.toMatch(/private|https?:|api_key/);
   expect(
@@ -103,6 +171,22 @@ it('keeps separate credentials on two routes, sharing only within one custom end
     ],
   });
   expect(probe).toHaveBeenCalledTimes(5);
+});
+
+it('sends X-Env only for the managed model when a custom profile has the very same URL', async () => {
+  await saveSubagentPreferences(
+    directory,
+    settings,
+    { ...custom, base_url: 'https://101.132.86.87/llm/alice/v1' },
+    alice,
+    probe,
+    { profile: add },
+  );
+  expect(probe.mock.calls[0][0]).toBe(probe.mock.calls[1][0]);
+  expect(probe.mock.calls.map(([, init]) => new Headers(init?.headers).get('X-Env'))).toEqual([
+    'pre',
+    null,
+  ]);
 });
 
 it('restores only the active Being’s catalog and rebuilds hosted routes with its current token', async () => {

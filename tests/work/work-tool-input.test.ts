@@ -103,6 +103,28 @@ it('accepts every /work example at the same boundary used by Portal', () => {
   }
 });
 
+it('documents and preserves the retry target across Portal and command-line inputs', () => {
+  const [retry] = help('run.retry').actions;
+  expect(retry.description).toContain('run.list');
+  for (const action of [retry, help('run.steer').actions[0]]) {
+    expect(action.inputSchema.properties.task_id.description).toContain('run_id');
+    expect(action.description).toContain('run.history');
+  }
+  expect(retry.inputSchema.properties.input_turn_id.description).toContain('turn_id');
+  const cli = workCliCommand('run retry --help');
+  if (!('help' in cli)) throw Error('No help');
+  expect(JSON.parse(cli.help).actions[0].fields).toBe(retry.fields);
+  expect(retry.fields).toBe('task_id, input_turn_id?, modelSelection?');
+  const input = { task_id: 'agent_codex_demo', input_turn_id: 'agent_codex_demo:failed' };
+  const parsed = workCliCommand({ operation: 'run.retry', input }, true);
+  expect(parsed).toEqual({ command: 'retry', operation: 'run.retry', workInput: input });
+  expect(workCliCommand('run retry --input ' + JSON.stringify(input))).toEqual(parsed);
+  expect(() => call('run.retry', { task_id: input.task_id, expected_turn_id: input.input_turn_id }))
+    .toThrow(/"field":"expected_turn_id"/);
+  for (const input_turn_id of [null, 123, '  '])
+    expect(() => call('run.retry', { ...input, input_turn_id })).toThrow(/"field":"input_turn_id"/);
+});
+
 it('explains both missing goal title and misplaced list scope without supplying a write', () => {
   const input = { request_id: 'qa_goal', scope: 'scene' };
   expect.assertions(3);

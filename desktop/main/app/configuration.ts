@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { ENVIRONMENT } from '../../shared/environment';
 import { app, safeStorage } from 'electron';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -30,6 +31,7 @@ export async function loadDesktopConfiguration(
   } catch (error) {
     startupNotice = errorLog.report('settings-load', error, t('connectionLoadFailed'));
   }
+  const initialConnection = startupNotice === undefined ? store.savedConnection : undefined;
   let configCandidates: string[] = [];
   const reusePreviousConfig = async () => {
     await store.reusePortalConfig(configCandidates);
@@ -61,7 +63,7 @@ export async function loadDesktopConfiguration(
     // An explicitly selected profile is independent (including test profiles).
     // Its own saved service can still migrate, but it must not import the user's
     // global Being connection or workspace just because it is initially empty.
-    if (!store.connection && !process.env.PORTAL_DESKTOP_USER_DATA)
+    if (ENVIRONMENT !== 'cn' && !store.connection && !process.env.PORTAL_DESKTOP_USER_DATA)
       configCandidates.push(
         path.join(os.homedir(), '.heart-portal/portal.toml'),
         path.join(os.homedir(), '.heart-portal/runtime/portal.toml'),
@@ -70,5 +72,13 @@ export async function loadDesktopConfiguration(
   } catch (error) {
     startupNotice = errorLog.report('portal-config-import', error, t('portalConfigReadFailed'));
   }
-  return { directory, binary, secretStorage, store, startupNotice, reusePreviousConfig };
+  return {
+    directory,
+    binary,
+    secretStorage,
+    store,
+    initialConnection,
+    startupNotice,
+    reusePreviousConfig,
+  };
 }

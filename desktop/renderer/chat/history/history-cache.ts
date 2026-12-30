@@ -1,6 +1,6 @@
 import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
-import { imageMessageId, userHistoryContent } from '../../../shared/chat/content';
+import { imageMessageId, queuedMessageRef, userHistoryContent } from '../../../shared/chat/content';
 import {
   attachmentMessageId,
   localAttachmentMessageId,
@@ -23,6 +23,8 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  /** Only set from the user row's wire metadata, never a local echo. */
+  queuedRef?: string;
   attachmentRef?: string;
   /** A legacy caption match can be superseded by a later client_ref. */
   imageSource?: 'caption' | 'client_ref';
@@ -155,6 +157,15 @@ export function normalizeHistoryRows(
         !attachmentRef &&
         (Array.isArray(message.content) || (includeLocalRecords && message.missingImage === true)),
     });
+    if (
+      role === 'user' &&
+      typeof ref === 'string' &&
+      queuedMessageRef.test(ref) &&
+      typeof message.scene_id === 'string' &&
+      message.scene_id &&
+      !includeLocalRecords
+    )
+      row.queuedRef = ref;
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
     if (
@@ -177,7 +188,7 @@ export function normalizeHistoryRows(
 
 export function historyCacheDatabaseName(endpoint: string) {
   // Keep the environment segment in the database name and the epoch key.
-  if (/^(?:home|loom):(?:dev:)?[^:]+:[^:]+$/.test(endpoint))
+  if (/^(?:home|loom):(?:(?:dev|cn):)?[^:]+:[^:]+$/.test(endpoint))
     return `loom-history-${encodeURIComponent(endpoint)}`;
   try {
     const url = new URL(endpoint);
@@ -689,7 +700,7 @@ export class HistoryCache {
       const store = tx.objectStore('messages');
       const meta = tx.objectStore('meta');
       const receipts = rows.filter((row) => row.imageSource === 'client_ref');
-      for (const m of rows) {
+      function writeRow(m: HistoryMessage) {
         // Read/merge/write within one transaction; concurrent pages cannot
         // erase scene metadata or any row absent from the incoming page.
         const previous = store.get(m.seq);
@@ -736,6 +747,9 @@ export class HistoryCache {
       }
       const previous = meta.get('state');
       previous.onsuccess = () => {
+        // Queue the row reads in IndexedDB's next task, outside the UI commit.
+        // The cursor and the rows still share this one read/write transaction.
+        for (const row of rows) writeRow(row);
         if (
           Number.isSafeInteger(cursor) &&
           cursor >= 0 &&

@@ -2,6 +2,7 @@ import { t as replyText } from '../../locales/chat-runtime';
 import { streamLimitTitle } from '../models/model-limit';
 import { documentReadNotice } from '../models/document-failure';
 import { letterRowId } from '../models/letter-history';
+import { modelErrorTitle } from '../models/being-reply';
 import { LetterArchive, LetterCard } from './letter-card';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t as activityText } from '../../shared/locales/activity';
@@ -127,6 +128,7 @@ export function SystemStatusRow({
   const networkFailure = item.notice === 'network';
   const timeout = item.notice === 'timeout';
   const stopPending = item.notice === 'stop' && !!item.retry;
+  const modelError = warning && modelErrorTitle(text);
   const limit = item.modelLimit ?? (warning && streamLimitTitle(text));
   const title = limit
     ? t(limit)
@@ -137,12 +139,12 @@ export function SystemStatusRow({
         : timeout
           ? t('noNewReplyYet')
           : stopPending
-            ? t('stopRequestUnconfirmed')
-            : text || t('conversationError');
+            ? replyText('stopRequestUnconfirmed')
+            : modelError || text || t('conversationError');
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
-    : (limit || rejected || networkFailure || timeout) && text !== title
+    : (limit || modelError || rejected || networkFailure || timeout) && text !== title
       ? text
       : undefined;
   const retry = item.retry && {
@@ -171,17 +173,15 @@ export function SystemStatusRow({
 // invalidates settled rows when their data or surrounding controls change.
 const TranscriptRow = memo(function TranscriptRow({
   item,
-  index,
   render,
 }: {
   item: ChatItem;
-  index: number;
-  render: (item: ChatItem, index: number) => ReactNode;
+  render: (item: ChatItem) => ReactNode;
   revision: object;
 }) {
   useLocale();
 
-  return render(item, index);
+  return render(item);
 });
 
 export interface ChatViewProps {
@@ -299,9 +299,12 @@ export function ChatMessages({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.historyRevision]);
   const timeGroups = new Map<string, number>();
+  const visibleErrors = new Set<string>();
   let previousMessageTime: number | undefined;
   let precedingRuns: Run[] = [];
   for (const item of visibleTimeline) {
+    if (item.kind === 'message' && item.statusRunId && item.text.startsWith('⚠'))
+      visibleErrors.add(item.statusRunId);
     if (item.kind === 'run') {
       precedingRuns.push(item);
       continue;
@@ -338,8 +341,7 @@ export function ChatMessages({
       ? (taskIds: string[], selectedId?: string) =>
           bridge.send({ type: 'beings:subagent-tasks-open', taskIds, selectedId })
       : undefined;
-  const renderItem = (item: ChatItem, index: number) => {
-    const previous = visibleTimeline[index - 1];
+  const renderItem = (item: ChatItem) => {
     const connectorEntries = chatConnectorCards?.cards.get(item.id);
     const replySeq =
       connectorEntries && item.kind === 'message' && item.role === 'being' && !item.streaming
@@ -426,12 +428,7 @@ export function ChatMessages({
             showDetails={showReasoning}
             showProgress={progressRuns.has(item.id)}
             superseded={!item.autonomousOrigin && latestRunByScene.get(item.sceneId) !== item.id}
-            errorAlreadyShown={
-              previous?.kind === 'message' &&
-              previous.role === 'system' &&
-              previous.sceneId === item.sceneId &&
-              previous.text.startsWith('⚠')
-            }
+            errorAlreadyShown={visibleErrors.has(item.id)}
             onOpenSubagents={openSubagents}
             sceneLabel={
               state.historyScope === 'all'
@@ -941,7 +938,7 @@ export function ChatMessages({
         runtime={runtime}
         history={history}
       >
-        {(item, index, size) =>
+        {(item, size) =>
           item.id === letterRowId ? (
             archive && <LetterCard {...archive} />
           ) : item.kind === 'message' && item.archived ? (
@@ -958,7 +955,6 @@ export function ChatMessages({
           ) : (
             <TranscriptRow
               item={item}
-              index={index}
               revision={historyRevision}
               render={
                 item.kind === 'separator' ||
@@ -990,7 +986,7 @@ function VirtualTranscript({
   items: ChatItem[];
   history: ReturnType<typeof useHistoryWindow>;
   reader: ReturnType<typeof useMessageScroll>;
-  children: (item: ChatItem, index: number, size: number) => ReactNode;
+  children: (item: ChatItem, size: number) => ReactNode;
 }) {
   const keysCache = useRef<string[]>([]);
   const keys = useMemo(() => {
@@ -1150,9 +1146,21 @@ function VirtualTranscript({
       for (const key of virtual.itemSizeCache.keys())
         if (!current.has(key)) virtual.itemSizeCache.delete(key);
     }
+    // Removing the sending label can clamp scrollTop before the first reply
+    // grows the transcript in the same frame. Record that shorter floor now,
+    // even if the row IDs did not change, before it looks like an upward scroll.
     previousKeys.current = keys;
     commitRange(first?.index ?? 0, (last?.index ?? -1) + 1, beforeShift);
-  }, [first?.index, last?.index, keys, commitRange, beforeShift, archived, virtual]);
+  }, [
+    first?.index,
+    last?.index,
+    keys,
+    commitRange,
+    beforeShift,
+    archived,
+    virtual,
+    state.sendingMessageId,
+  ]);
   return (
     <>
       <div ref={edge} aria-hidden="true" />
@@ -1173,7 +1181,7 @@ function VirtualTranscript({
           ref={virtual.measureElement}
           className="chat-virtual-row"
         >
-          {children(items[row.index], row.index, row.size)}
+          {children(items[row.index], row.size)}
         </div>
       ))}
       {last && last.index < keys.length - 1 && (

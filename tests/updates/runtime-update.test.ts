@@ -311,8 +311,12 @@ for (const platform of ['darwin', 'win32'] as const) {
   }, 30_000);
   it(`updates the ${platform} engine and supervisor together, preserving exact config and credentials`, async () => {
     const f = await fixture(platform); let checked = false;
+    delete f.previous.environment!.HEART_PORTAL_MODEL_ENV;
+    await f.background.setService(f.previous);
     const result = await f.updater(async service => {
       checked = true;
+      const runner = platform === 'darwin' ? 'run.sh' : 'run.ps1';
+      expect(await readFile(path.join(service.root, runner), 'utf8')).toContain("HEART_PORTAL_MODEL_ENV='pre'");
       expect(await readFile(path.join(service.root, platform === 'darwin' ? 'heart-portal' : 'heart-portal.exe'), 'utf8')).toBe('new executable');
       expect(await readFile(service.configPath, 'utf8')).toBe(f.original);
     }).sync(f.binary, f.bundle, f.settings, f.connection);

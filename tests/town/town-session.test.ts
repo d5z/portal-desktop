@@ -21,6 +21,15 @@ const success = (data: Record<string, unknown>): TownResult => ({
   data,
 });
 
+function restoring(generation: number): TownLiveState {
+  return {
+    ...connected(generation),
+    phase: 'restoring',
+    beingId: undefined,
+    message: '正在恢复 Town 连接…',
+  };
+}
+
 function bonfire(api: Partial<TownServices>) {
   const town = new TownModel(
     { townAuth: async () => ({ configured: true, beingId: 't_User2' }), ...api } as TownServices,
@@ -73,6 +82,245 @@ it('keeps searches within the same identity and clears them when the reader chan
   expect(town.ringSearch).toBe('');
   expect(town.view).toBe('mail');
   expect(town.tab).toBe('inbox');
+});
+
+it('pauses private reads and drops old messages and late errors until the next identity is ready', async () => {
+  let finish!: (result: TownResult) => void;
+  const query = vi
+    .fn<TownServices['town']>()
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValue(success({ messages: [{ content: 'restored' }] }));
+  const town = bonfire({ town: query, townAuth: async () => ({ configured: true }) });
+  town.view = 'mail';
+  town.tab = 'inbox';
+  town.data = { messages: [{ content: 'old' }] };
+  const previous = town.load(true);
+  town.receiveLive(restoring(2));
+  finish({ ok: false, code: 'auth', message: 'old error' });
+  await previous;
+  await town.load(true);
+  expect(town.data).toBeNull();
+  expect(town.error).toBeUndefined();
+  expect(town.refreshError).toBe('');
+  expect(town.waitingForConnection).toBe(true);
+  expect(town.status).toContain('正在恢复 Town 连接');
+  expect(query).toHaveBeenCalledTimes(1);
+  town.receiveLive({ ...restoring(3), phase: 'connecting' });
+  town.receiveLive({ ...connected(3), revision: 4 });
+  await vi.waitFor(() => expect(town.data?.messages).toEqual([{ content: 'restored' }]));
+  expect(town.me).toBe('t_User3');
+  expect(town.waitingForConnection).toBe(false);
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it.each(['before', 'after'])(
+  'resumes a paused first read when the initial live snapshot arrives %s the restoring response',
+  async (order) => {
+    const query = vi
+      .fn<TownServices['town']>()
+      .mockResolvedValueOnce({ ok: false, code: 'restoring', message: '正在恢复 Town 连接…' })
+      .mockResolvedValueOnce({ ok: false, code: 'unpaired', message: '尚未配对 Town' });
+    const town = bonfire({ town: query, townAuth: async () => ({ configured: false }) });
+    town.live = undefined;
+    town.view = 'mail';
+    town.tab = 'sent';
+    const loading = town.load();
+    if (order === 'after') {
+      await loading;
+      expect(town.waitingForConnection).toBe(true);
+      expect(town.error).toBeUndefined();
+    }
+    town.receiveLive({ ...restoring(2), phase: 'unpaired', message: '尚未配对 Town' });
+    await loading;
+    await vi.waitFor(() =>
+      expect(town.error).toMatchObject({ auth: true, message: '尚未配对 Town' }),
+    );
+    expect(town.waitingForConnection).toBe(false);
+    expect(query).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('keeps a successful first read when the initial live snapshot arrives mid-request', async () => {
+  const query = vi.fn<TownServices['town']>().mockResolvedValue(success({ messages: [] }));
+  const town = bonfire({ town: query });
+  town.live = undefined;
+  town.view = 'mail';
+  town.tab = 'inbox';
+  const loading = town.load();
+  town.receiveLive(connected(2));
+  await loading;
+  expect(query).toHaveBeenCalledOnce();
+  expect(town.data).toEqual({ messages: [] });
+  expect(town.me).toBe('t_User2');
+});
+
+it('shows a successful inbox read when the live stream was denied while loading', async () => {
+  const messages = [{ content: 'readable' }];
+  const town = bonfire({ town: async () => success({ messages }) });
+  town.live = { ...restoring(2), phase: 'connecting' };
+  town.view = 'mail';
+  town.tab = 'inbox';
+  const loading = town.load();
+  town.receiveLive({
+    ...restoring(2),
+    revision: 3,
+    phase: 'auth-error',
+    issue: { kind: 'auth-error', authReason: 'permissionDenied' },
+  });
+  await loading;
+  expect(town.data?.messages).toEqual(messages);
+  expect(town.error).toBeUndefined();
+  expect(town.live.phase).toBe('auth-error');
+  town.content = 'draft';
+  expect(town.canSend).toBe(false);
+});
+
+it('offers the correct retry for a missing Being connection and a locked key store', async () => {
+  const action = vi.fn();
+  const reconnectTown = vi.fn();
+  const query = vi.fn();
+  const town = bonfire({
+    home: { action } as unknown as TownServices['home'],
+    reconnectTown,
+    town: query,
+  });
+  town.view = 'mail';
+  town.tab = 'inbox';
+  town.receiveLive({ ...restoring(2), waitingFor: 'being' });
+  expect(town.status).toContain('请检查 Being 连接');
+  expect(town.pairing.status).toBe(town.status);
+  await town.reconnect();
+  expect(action).toHaveBeenCalledWith('retry-being');
+  expect(reconnectTown).not.toHaveBeenCalled();
+  town.receiveLive({ ...restoring(3), waitingFor: 'storage' });
+  expect(town.status).toContain('系统密钥库');
+  expect(town.pairing.status).toBe(town.status);
+  await town.reconnect();
+  expect(reconnectTown).toHaveBeenCalledOnce();
+  expect(query).not.toHaveBeenCalled();
+});
+
+it('keeps the public bookshelf available during identity restoration', async () => {
+  const query = vi.fn<TownServices['town']>(async () => success({ scrolls: [{ id: 'story' }] }));
+  const town = bonfire({ town: query });
+  town.live = restoring(2);
+  town.show('embers');
+  await vi.waitFor(() => expect(town.data?.scrolls).toEqual([{ id: 'story' }]));
+  expect(town.waitingForConnection).toBe(false);
+  expect(town.error).toBeUndefined();
+});
+
+it('allows only explicit unpairing when the current credential cannot be read', async () => {
+  const saveTownToken = vi.fn();
+  const pairTown = vi.fn();
+  const town = bonfire({
+    townAuth: async () => ({ configured: false, restoring: true }),
+    saveTownToken,
+    pairTown,
+  });
+  town.view = 'chat';
+  town.live = { ...restoring(2), waitingFor: 'being' };
+  await town.pairing.show();
+  expect(town.pairing.canUnpair).toBe(false);
+  await town.pairing.saveToken(true);
+  town.receiveLive({ ...restoring(3), waitingFor: 'storage' });
+  await vi.waitFor(() => expect(town.pairing.loading).toBe(false));
+  expect(town.pairing.canUnpair).toBe(true);
+  town.pairing.token = 'fixture-new-town-token';
+  await town.pairing.saveToken(false);
+  await town.pairing.saveToken(false, true);
+  expect(saveTownToken).not.toHaveBeenCalled();
+  expect(pairTown).not.toHaveBeenCalled();
+  await town.pairing.saveToken(true);
+  expect(saveTownToken).toHaveBeenCalledExactlyOnceWith('');
+});
+
+it('reloads my scrolls after the live connection confirms the restored Town identity', async () => {
+  const query = vi
+    .fn<TownServices['town']>()
+    .mockResolvedValueOnce({ ok: false, code: 'restoring', message: '正在确认 Town 身份' })
+    .mockResolvedValueOnce(success({ scrolls: [{ id: 'my-scroll' }] }));
+  const town = bonfire({ town: query });
+  town.live = { ...restoring(2), phase: 'connecting' };
+  town.view = 'scrolls';
+  town.tab = 'my-scrolls';
+  await town.load();
+  expect(town.waitingForConnection).toBe(true);
+  expect(town.status).toBe('正在确认 Town 身份');
+  town.receiveLive({ ...connected(2), revision: 3 });
+  await vi.waitFor(() => expect(town.data?.scrolls).toEqual([{ id: 'my-scroll' }]));
+  expect(town.waitingForConnection).toBe(false);
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it.each(['invalid', 'missing', 'permissionDenied'] as const)(
+  'stops waiting for my scrolls when the stream reports %s credentials',
+  async (authReason) => {
+    const reconnectTown = vi.fn();
+    const town = bonfire({
+      reconnectTown,
+      town: async () => ({ ok: false, code: 'restoring', message: '正在确认 Town 身份' }),
+    });
+    town.live = { ...restoring(2), phase: 'connecting' };
+    town.view = 'scrolls';
+    town.tab = 'my-scrolls';
+    await town.load();
+    expect(town.waitingForConnection).toBe(true);
+    town.receiveLive({
+      ...restoring(2),
+      revision: 3,
+      phase: 'auth-error',
+      issue: { kind: 'auth-error', authReason },
+    });
+    expect(town.waitingForConnection).toBe(false);
+    const message = { invalid: '被撤销', missing: '未收到凭据', permissionDenied: '无权访问' }[authReason];
+    expect(town.error?.message).toContain(message);
+    expect(town.error?.auth).toBe(authReason === 'invalid');
+    await town.load(true);
+    expect(town.waitingForConnection).toBe(false);
+    expect(town.error?.message).toContain(message);
+    await town.retry();
+    expect(town.pairing.open).toBe(authReason === 'invalid');
+    expect(reconnectTown).toHaveBeenCalledTimes(authReason === 'invalid' ? 0 : 1);
+  },
+);
+
+it('prevents pairing during recovery and updates the open form when saved credentials return', async () => {
+  const saveTownToken = vi.fn();
+  const pairTown = vi.fn();
+  const autoPairTown = vi.fn();
+  const townAuth = vi
+    .fn<TownServices['townAuth']>()
+    .mockResolvedValueOnce({ configured: false, restoring: true })
+    .mockResolvedValue({ configured: true, pairedBeingId: 't_User3', display: '柳树' });
+  const town = bonfire({ townAuth, saveTownToken, pairTown, autoPairTown });
+  town.view = 'chat';
+  town.live = undefined;
+  await town.pairing.show();
+  expect(town.pairing.status).toContain('正在恢复 Town 连接');
+  await town.pairing.saveToken(true);
+  await town.pairing.saveToken(false, true);
+  await town.pairing.autoPair();
+  expect(saveTownToken).not.toHaveBeenCalled();
+  expect(pairTown).not.toHaveBeenCalled();
+  expect(autoPairTown).not.toHaveBeenCalled();
+  town.receiveLive(connected(3));
+  await vi.waitFor(() => expect(town.pairing.status).toContain('已保存配对：柳树'));
+  expect(town.pairing.status).toContain('Town 已连接');
+  expect(town.pairing.being).toBe('t_User3');
+  town.receiveLive({
+    ...connected(3),
+    revision: 4,
+    phase: 'auth-error',
+    beingId: undefined,
+    message: 'Town 凭据已失效或被撤销，请重新配对。',
+  });
+  expect(town.pairing.status).toContain('撤销');
+  expect(town.pairing.status).not.toContain('已保存配对');
 });
 
 it('resets seed filters and pagination before loading the new identity', async () => {

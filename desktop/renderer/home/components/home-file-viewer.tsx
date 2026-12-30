@@ -1,4 +1,4 @@
-import { deliveryPreview } from '../../shared/services/delivery-preview';
+import { deliveryPreview, type DeliveryVersion } from '../../shared/services/delivery-preview';
 import { OfficeCover } from './home-file-preview';
 import { HomeFilePreview } from '../../shared/components/being-file-cover';
 import { t } from '../../locales/home';
@@ -31,7 +31,7 @@ export function HomeFileViewer({
   children: ReactNode;
   onNotice?: (message: string) => void;
 }) {
-  const [identityKey, setIdentityKey] = useState('');
+  const [identityRevision, setIdentityRevision] = useState(0);
   const store = useMemo(
     () =>
       new HomeLibrary(
@@ -53,14 +53,20 @@ export function HomeFileViewer({
     () =>
       api?.files
         ? {
-            ...deliveryPreview(api.files),
+            ...deliveryPreview({
+              preview: (path) => api.files!.preview(path, true),
+              checkFileAccess: api.checkFileAccess,
+              onInvalidate: () => {
+                if (store.preview) store.closePreview();
+              },
+            }),
             OfficeCover,
             scope,
-            identityKey,
+            identityKey: String(identityRevision),
             showDirectory: (path: string) => store.showDirectory(path),
           }
         : undefined,
-    [api, scope, identityKey, store],
+    [api, scope, identityRevision, store],
   );
   const resources = useMemo(
     () => (api?.connectorResources ? homeConnectorResources(api.connectorResources) : undefined),
@@ -72,25 +78,33 @@ export function HomeFileViewer({
     (
       path: string,
       action: 'preview' | 'download' | 'reveal' = 'preview',
-      sha256?: string,
+      version?: DeliveryVersion,
       port?: MessagePort,
     ) => {
       if (action === 'download' || action === 'reveal') {
         if (store.busy) return;
-        void store.download(path, action === 'reveal', sha256).then(() => {
+        void store.download(path, action === 'reveal', version?.sha256).then(() => {
           const message = store.error || store.notice;
           if (message) onNotice?.(message);
         });
         return;
       }
       setOpenerPort(port);
-      void store.open({ path, name: path.split('/').pop()!, type: 'file', size: 0, sha256 });
+      void store.open({
+        path,
+        name: path.split('/').pop()!,
+        type: 'file',
+        size: 0,
+        sha256: version?.sha256,
+        read: version && previews ? (signal) => previews.open(path, version, signal) : undefined,
+      });
     },
-    [store, onNotice],
+    [store, onNotice, previews],
   );
   useEffect(() => {
     store.reset();
     let identity: string | undefined,
+      canReadFiles: boolean | undefined,
       disposed = false,
       received = false;
     const receive = (state: Awaited<ReturnType<HomeAPI['state']>>) => {
@@ -98,19 +112,26 @@ export function HomeFileViewer({
       homeRecentFiles.setIdentity(state);
       const next = JSON.stringify([
         state.contextVersion,
+        state.sessionVersion,
+        state.accountId,
+        state.chatBeingId,
+        state.fileProfileId,
         state.lifecycle?.filesystem,
         state.authenticated,
         state.authenticating,
         state.username,
         state.binding,
       ]);
-      if (identity === next) return;
-      if (identity !== undefined) {
+      if (identity === next && canReadFiles === state.canReadFiles) return;
+      // A retry can itself restore access. Keep that request when the owner is unchanged.
+      const restored = identity === next && canReadFiles === false && state.canReadFiles === true;
+      if (identity !== undefined && !restored) {
         cancel();
         store.reset();
       }
       identity = next;
-      setIdentityKey(next);
+      canReadFiles = state.canReadFiles;
+      setIdentityRevision((n) => n + 1);
       window.dispatchEvent(new Event(connectorContextChanged));
       const target = frame.current;
       if (target?.src.startsWith('beings://chat/'))
@@ -204,6 +225,9 @@ export function HomeFileViewer({
       } catch {
         return;
       }
+      const { sha256 } = message;
+      if (sha256 !== undefined && (typeof sha256 !== 'string' || !/^[a-f\d]{64}$/i.test(sha256)))
+        return;
       open(
         path,
         message.type === 'beings:home-file-download'
@@ -211,7 +235,7 @@ export function HomeFileViewer({
             ? 'reveal'
             : 'download'
           : 'preview',
-        message.sha256,
+        sha256 ? { sha256 } : undefined,
         event.ports[0],
       );
     };

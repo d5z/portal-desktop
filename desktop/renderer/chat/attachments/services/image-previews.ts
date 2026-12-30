@@ -5,6 +5,11 @@ export function directImage(file: Attachment) {
   return !file.attachmentId && chatImageMime.test(file.type);
 }
 
+// Stable sort keeps the order within each transport, including on queue restore.
+export function imagesFirst(a: Attachment, b: Attachment) {
+  return Number(directImage(b)) - Number(directImage(a));
+}
+
 export function imagePreviews(files: Attachment[]) {
   return files.filter(directImage).map(({ name, blob, type, base64 }) => {
     if (blob) return { name, blob };

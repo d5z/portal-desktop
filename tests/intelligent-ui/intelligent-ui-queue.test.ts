@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { createSceneRuntime } from '../support/scene-runtime';
 import { SceneQueueStore, type SavedSceneSend } from '../../desktop/renderer/chat/runtime/queue';
+import type { StreamRuntime } from '../../desktop/renderer/chat/runtime/stream';
 
 it('freezes UI selection in the outbox and restores it after a restart', async () => {
   vi.useFakeTimers();
@@ -10,7 +11,9 @@ it('freezes UI selection in the outbox and restores it after a restart', async (
     if (typeof row === 'string') rows.delete(row); else rows.set(row.id, structuredClone(row));
   });
   let busy = true;
-  const sent = vi.fn();
+  const sent = vi.fn<StreamRuntime['send']>(async (_text, _files, options) => {
+    options?.queuedDelivery?.('accepted');
+  });
   const create = () => {
     const state: any = {items:[],currentScene:{sceneId:'a'},sceneTasks:[],sceneNames:{},draft:'',changed:vi.fn(),intelligentUIEnabled:false,intelligentUISnapshots:{}};
     const runtime = createSceneRuntime(state, {}, (local: any) => ({
@@ -40,6 +43,8 @@ it('freezes UI selection in the outbox and restores it after a restart', async (
     runtime.updateSceneTasks([]);
     await vi.advanceTimersByTimeAsync(2100);
     expect(sent).toHaveBeenCalledWith('按当前选择调整', [], expect.objectContaining({uiAction:expect.objectContaining({surfaceId:'wardrobe',revision:2,values:{temp:28}})}));
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0][2]?.queuedRef).toBeUndefined();
     expect(rows.size).toBe(0);
   } finally {runtime.dispose();read.mockRestore();write.mockRestore();vi.useRealTimers();}
 });

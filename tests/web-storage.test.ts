@@ -7,7 +7,8 @@ import {
   CONNECTION_KEY,
 } from "../web/connection";
 import { readCredential, writeCredential } from "../web/credential-storage";
-import { createTownAPI } from "../web/town-api";
+import { createTownAPI, savedTownName } from "../web/town-api";
+import { townCredentialKey } from "../web/town-connection";
 
 vi.mock("../web/deployment", () => ({
   loadDeployment: async () => ({ mode: "static", apiBase: "" }),
@@ -118,4 +119,103 @@ it("restores Town pairing after a cold launch and forgets it on disconnect", asy
   } finally {
     town.dispose();
   }
+});
+
+it("keeps direct Town pairings across Being switches and refreshed chat tokens", async () => {
+  setup();
+  const fetcher = vi.fn(async () => new Response("{}", { status: 401 }));
+  vi.stubGlobal("fetch", fetcher);
+  const willow = parseWebConnection("https://being.test/willow?token=fixture-a");
+  const oak = parseWebConnection("https://being.test/oak?token=fixture-b");
+  saveConnection(willow);
+  let town = createTownAPI(willow);
+  try {
+    await town.api.saveTownToken("fixture-willow-town-token");
+    town.dispose();
+    saveConnection(oak);
+    town = createTownAPI(oak);
+    expect((await town.api.townAuth()).configured).toBe(false);
+    expect(await town.api.town({kind:"inbox"})).toMatchObject({ok:false,code:"unpaired"});
+    await town.api.saveTownToken("fixture-oak-town-token");
+    town.dispose();
+    const next = parseWebConnection("https://being.test/willow?token=changed");
+    saveConnection(next);
+    town = createTownAPI(next);
+    expect((await town.api.townAuth()).configured).toBe(true);
+    await town.api.town({kind:"inbox"});
+    expect(fetcher).toHaveBeenLastCalledWith(
+      "https://beings.town/api/messages?with=received",
+      expect.objectContaining({ headers: expect.objectContaining({Authorization: "Bearer fixture-willow-town-token"}) }),
+    );
+  } finally {
+    town.dispose();
+  }
+});
+
+it("never claims an unscoped legacy pairing by name across direct endpoints", async () => {
+  setup();
+  const fetcher = vi.fn(async () => new Response("{}", { status: 401 }));
+  vi.stubGlobal("fetch", fetcher);
+  const target = { townOrigin: "https://beings.town", apiBase: "" };
+  const shared = townCredentialKey(target);
+  const legacy = { token: "fixture-legacy-token", beingId: "willow", display: "Willow" };
+  writeCredential(shared, legacy);
+  saveConnection(parseWebConnection("https://first.test/willow?token=fixture-a"));
+  const other = parseWebConnection("https://second.test/willow?token=fixture-b");
+  const town = createTownAPI(other);
+  try {
+    expect(savedTownName(target, other)).toBe("");
+    expect((await town.api.townAuth()).configured).toBe(false);
+    expect(readCredential(townCredentialKey(target, other.endpoint))).toBeNull();
+    expect(readCredential(shared)).toEqual(legacy);
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    town.dispose();
+  }
+});
+
+it("does not restore a stale shared pairing after an endpoint is explicitly unpaired", async () => {
+  const { local, session } = setup();
+  const fetcher = vi.fn(async () => new Response("{}", { status: 401 }));
+  vi.stubGlobal("fetch", fetcher);
+  const target = { townOrigin: "https://beings.town", apiBase: "" };
+  const willow = parseWebConnection("https://being.test/willow?token=fixture-a");
+  const other = parseWebConnection("https://other.test/willow?token=fixture-b");
+  const current = townCredentialKey(target, willow.endpoint);
+  const shared = townCredentialKey(target);
+  const otherKey = townCredentialKey(target, other.endpoint);
+  const legacy = { token: "fixture-legacy-token", beingId: "willow", display: "Legacy" };
+  const separate = { ...legacy, token: "fixture-other-token", display: "Other" };
+  writeCredential(shared, legacy);
+  writeCredential(otherKey, separate);
+  writeCredential(current, { ...legacy, token: "fixture-current-token", display: "Current" });
+  saveConnection(willow);
+  let town = createTownAPI(willow);
+  try {
+    expect((await town.api.townAuth()).display).toBe("Current");
+    await town.api.saveTownToken("");
+    town.dispose();
+    expect(local.getItem(current)).toBe("null");
+    session.setItem(current, JSON.stringify(legacy));
+    fetcher.mockClear();
+    expect(savedTownName(target, willow)).toBe("");
+    town = createTownAPI(willow);
+    expect((await town.api.townAuth()).configured).toBe(false);
+    expect((await town.api.town({ kind: "inbox" })).ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(readCredential(shared)).toEqual(legacy);
+    expect(readCredential(otherKey)).toEqual(separate);
+  } finally {
+    town.dispose();
+  }
+});
+
+it("does not save a pending manual token after the Town instance is disposed", async () => {
+  setup();
+  const willow = parseWebConnection("https://being.test/willow?token=fixture");
+  const town = createTownAPI(willow);
+  const pending = town.api.saveTownToken("fixture-pending-token");
+  town.dispose();
+  await expect(pending).rejects.toThrow();
+  expect(readCredential("town-web:town")).toBeNull();
 });

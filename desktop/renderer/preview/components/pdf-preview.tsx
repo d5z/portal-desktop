@@ -1,7 +1,9 @@
 import { t } from '../../locales/preview';
 import { useEffect, useRef, useState } from 'react';
-import type { getDocument, PDFDocumentProxy } from 'pdfjs-dist';
+import type { getDocument, PDFDataRangeTransport, PDFDocumentProxy } from 'pdfjs-dist';
 import { loadPdfDocument } from '../../shared/services/pdf-document';
+import { createPdfRange } from '../../shared/services/pdf-range';
+
 function PdfPage({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
   const host = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
@@ -53,30 +55,50 @@ function PdfPage({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
     </div>
   );
 }
-export function PdfPreview({ blob }: { blob: Blob }) {
+type PdfSource =
+  { blob: Blob; local?: never } | { local: { id: string; size: number }; blob?: never };
+
+export function PdfPreview({ blob, local }: PdfSource) {
+  const id = local?.id;
+  const size = local ? local.size : blob.size;
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
     let disposed = false,
+      range: PDFDataRangeTransport | undefined,
       task: ReturnType<typeof getDocument> | undefined;
-    setPdf(null);
-    setError('');
-    void Promise.all([import('pdfjs-dist'), blob.arrayBuffer()])
-      .then(([pdfjs, data]) => {
-        if (disposed) return;
-        task = loadPdfDocument(pdfjs, new Uint8Array(data));
-        return task.promise.then((doc) => {
-          if (!disposed) setPdf(doc);
-        });
-      })
-      .catch(() => {
-        if (!disposed) setError(t('pdfUnavailable'));
-      });
-    return () => {
+    const dispose = () => {
+      if (disposed) return;
       disposed = true;
+      range?.abort();
       void task?.destroy();
     };
-  }, [blob]);
+    const fail = () => {
+      if (disposed) return;
+      setError(t('pdfUnavailable'));
+      dispose();
+    };
+    setPdf(null);
+    setError('');
+    void import('pdfjs-dist')
+      .then(async (pdfjs) => {
+        if (disposed) return;
+        range = createPdfRange(
+          pdfjs,
+          size,
+          blob
+            ? async (offset, length) =>
+                new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer())
+            : (offset, length) => window.beings.readLocalFileChunk!(id!, offset, length),
+          fail,
+        );
+        task = loadPdfDocument(pdfjs, range);
+        const doc = await task.promise;
+        if (!disposed) setPdf(doc);
+      })
+      .catch(fail);
+    return dispose;
+  }, [blob, id, size]);
   return (
     <div className="pdf-pages" aria-label={t('continuousPdfPages')}>
       {error ? (

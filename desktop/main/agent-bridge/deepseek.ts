@@ -13,15 +13,14 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { SceneTask, SubagentTaskDetail } from '../../shared/subagent/tasks';
-import type { WorkModelSelection } from '../../shared/work/domain';
-import { appendWorkOutputDirectory } from '../../shared/work/prompts';
+import { workTurnIdHeader, type WorkModelSelection } from '../../shared/work/domain';
 import {
   deepseekUploadPath,
   type DeepSeekImageRef,
   type WorkAttachment,
 } from '../../shared/work/attachments';
-import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentNativeLifecycle } from './types';
+import { AgentError, agentTaskId, workTurnUnsupported } from './protocol';
+import type { AgentAdapter, AgentNativeLifecycle, AgentTurnTarget } from './types';
 import { installDeepSeekDiscovery } from './deepseek-discovery';
 
 type Workspace = {
@@ -175,6 +174,8 @@ export class DeepSeekAdapter implements AgentAdapter {
   permissionMode: () => PermissionMode = () => 'supervised';
   confirmApproval?: AgentAdapter['confirmApproval'];
   nativeRequests?: AgentAdapter['nativeRequests'];
+  // session/prompt addresses a session. A page read cannot lock out another writer.
+  readonly supportsTurnTarget = false;
   readonly id = 'deepseek';
   readonly name = 'DeepSeek Harness';
   private auth?: { pid: number; origin: string; cookie: string };
@@ -202,8 +203,9 @@ export class DeepSeekAdapter implements AgentAdapter {
       capabilities: {
         attachments: 'file' as const,
         models: true,
-        steer: true,
-        steerAttachments: true,
+        steer: this.supportsTurnTarget,
+        steerAttachments: this.supportsTurnTarget,
+        retry: this.supportsTurnTarget,
         connect: true,
       },
       message: available
@@ -256,6 +258,7 @@ export class DeepSeekAdapter implements AgentAdapter {
   }
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const url = new URL(request.url);
+    if (request.headers.has(workTurnIdHeader)) throw workTurnUnsupported();
     if (url.pathname === deepseekUploadPath) {
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
       const auth = await this.connection();
@@ -305,8 +308,14 @@ export class DeepSeekAdapter implements AgentAdapter {
         !value.requestId)
     )
       throw new AgentError(t('invalidDeepSeekResume'), 400);
-    const submit = async (deliveryDirectory?: string) => {
-      appendWorkOutputDirectory(value.content, deliveryDirectory);
+    // Empty content asks Harness to replay the latest input, including its attachments.
+    if (method === 'session/prompt') {
+      if (value.mode === 'steer' || (Array.isArray(value.content) && !value.content.length))
+        throw workTurnUnsupported();
+      if (value.mode !== 'queue' || !Array.isArray(value.content))
+        throw new AgentError(t('invalidDeepSeekResume'), 400);
+    }
+    const submit = async () => {
       const auth = await this.connection();
       if (!readOnly && method !== 'session/cancel')
         requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
@@ -337,13 +346,13 @@ export class DeepSeekAdapter implements AgentAdapter {
         ? this.withWorkSession(value.sessionId, value.requestId, send)
         : send();
     };
-    return method === 'session/prompt' && value.mode === 'queue' && lifecycle
-      ? lifecycle.turn(value.sessionId, submit)
+    return method === 'session/prompt' && lifecycle
+      ? lifecycle.turn(value.sessionId, value.content, submit)
       : (await submit()).response;
   }
 
   async call<T>(method: string, request?: object): Promise<T> {
-    const auth = await this.connection();
+    const auth = method === 'session/prompt' && this.auth ? this.auth : await this.connection();
     const response = await fetch(`${auth.origin}/api/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: auth.cookie },
@@ -576,6 +585,7 @@ export class DeepSeekAdapter implements AgentAdapter {
     const requests = this.workSessions.get(id) ?? new Map<string, ExecutorPermission>();
     this.workSessions.set(id, requests);
     const choice = this.permission();
+    const auth = this.auth;
     requests.set(requestId, choice);
     try {
       const preset = followsPortal(choice)
@@ -589,7 +599,8 @@ export class DeepSeekAdapter implements AgentAdapter {
       );
       if (permission?.result.kind !== 'success')
         throw new AgentError(permission?.result.text || t('deepSeekSyncFailed'), 409);
-      if (choice !== this.permission()) throw new AgentError(t('syncPermissions'), 409);
+      if (choice !== this.permission() || this.auth !== auth)
+        throw new AgentError(t('syncPermissions'), 409);
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
       return await submit();
     } catch (error) {
@@ -714,36 +725,23 @@ export class DeepSeekAdapter implements AgentAdapter {
     await this.send(sessionId, message);
     return sessionId;
   }
-  async steer(id: string, message: string) {
-    await this.submit(id, message, 'steer');
+  async steer(_id: string, _message: string, _expectedTurnId: string): Promise<void> {
+    throw workTurnUnsupported();
   }
-  send(id: string, message: string, replayTurnId?: string) {
-    return this.submit(id, message, 'queue', replayTurnId);
-  }
-  private async submit(
-    id: string,
-    message: string,
-    mode: 'queue' | 'steer',
-    replayTurnId?: string,
-  ) {
+  async send(id: string, message: string, target?: AgentTurnTarget) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    if (target !== undefined || !message.trim()) throw workTurnUnsupported();
     if (this.starting.has(id)) throw new AgentError(t('submitting'), 409);
     this.starting.add(id);
     try {
-      let content = [{ type: 'text', text: message }];
-      if (replayTurnId) {
-        const last = (await this.read(id)).turns?.at(-1);
-        if (last?.task.id !== replayTurnId) throw new AgentError(t('runChanged'), 409);
-        // Native retry keeps attachments in the session's original input.
-        if (
-          !message ||
-          last.steps.some((step) => step.kind === 'started' && step.attachments?.length)
-        )
-          content = [];
-      }
       const requestId = randomUUID();
       await this.withWorkSession(id, requestId, () =>
-        this.call('session/prompt', { sessionId: id, requestId, mode, content }),
+        this.call('session/prompt', {
+          sessionId: id,
+          requestId,
+          mode: 'queue',
+          content: [{ type: 'text', text: message }],
+        }),
       );
       return { requestId };
     } finally {

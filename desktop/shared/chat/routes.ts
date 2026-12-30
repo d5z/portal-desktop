@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED } from '../environment';
 import { llmMethods } from '../llm';
 
 export const chatRoutes: Record<string, readonly string[]> = {
@@ -7,5 +8,5 @@ export const chatRoutes: Record<string, readonly string[]> = {
   '/api/stream/active': ['GET'],
   '/api/chat/stream': ['POST'],
   '/api/stop': ['POST'],
-  ...llmMethods,
+  ...(HEART_MODELS_ENABLED && llmMethods),
 };

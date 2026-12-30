@@ -1,7 +1,9 @@
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { useEffect, useState } from 'react';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
 import { useConfirmation } from '../../shared/components/confirmation-dialog';
+import { privacyPolicyUrl } from '../../shared/components/legal-links';
 import { SbsControl } from '../../shared/components/sbs-control';
 import type { ChatRuntime, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
@@ -25,6 +27,7 @@ export function ChatHeader({
       <header id="header">
         <SbsControl
           unavailable={homeChat}
+          readOnly={!HEART_MODELS_ENABLED}
           known={state.sbsKnown}
           enabled={state.sbsEnabled}
           origin={state.sbsStreamingOrigin}
@@ -38,37 +41,43 @@ export function ChatHeader({
           {state.displayName ?? state.name}
         </button>
         <span className="header-spacer" />
+        {TOWN_ENABLED && (
+          <a
+            href="https://beings.town"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-icon"
+            title="Beings Town"
+            aria-label="Beings Town"
+          >
+            ⌂
+          </a>
+        )}
         <a
-          href="https://beings.town"
+          className="btn-icon"
+          href={privacyPolicyUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="btn-icon"
-          title="Beings Town"
-          aria-label="Beings Town"
-        >
-          ⌂
-        </a>
-        <button
-          className="btn-icon"
-          type="button"
-          onClick={() => setPanel('privacy')}
-          aria-label={t('privacy')}
+          aria-label={commonText('privacyPolicy')}
+          title={commonText('privacyPolicy')}
         >
           🛡
-        </button>
-        <button
-          id="settings-btn"
-          className="btn-icon"
-          type="button"
-          onClick={() =>
-            state.embedded && state.desktop
-              ? bridge.send({ type: 'beings:model-settings' })
-              : setPanel('model')
-          }
-          aria-label={commonText('modelSettings')}
-        >
-          ⚙
-        </button>
+        </a>
+        {HEART_MODELS_ENABLED && (
+          <button
+            id="settings-btn"
+            className="btn-icon"
+            type="button"
+            onClick={() =>
+              state.embedded && state.desktop
+                ? bridge.send({ type: 'beings:model-settings' })
+                : setPanel('model')
+            }
+            aria-label={commonText('modelSettings')}
+          >
+            ⚙
+          </button>
+        )}
       </header>
       {!state.mainSceneId && !state.embedded && (
         <div className="chat-history-scope">

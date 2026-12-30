@@ -1,10 +1,12 @@
 import { t } from '../locales/work';
-import { randomUUID } from 'node:crypto';
-import { realpath, stat } from 'node:fs/promises';
+import { executionFiles } from './deliveries';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
 import { pathToFileURL } from 'node:url';
 import { workDispatchReply } from '../../shared/work/prompts';
 import {
+  workAcceptedDelivery,
   workLatestDelivery,
   workPlanVersionToken,
   workProjectProgress,
@@ -30,7 +32,12 @@ import { workCommandPayload, workCommands } from './commands';
 import { isChoiceGrant } from './delegation';
 import { subagentModels, workModelSelection } from './model-selection';
 import { AgentError, agentTaskId } from '../agent-bridge/protocol';
-import { workSnapshot, taskDetail } from './queries/snapshot';
+import {
+  assertTurnTargetSupported,
+  requireSteerTurn,
+  workSnapshot,
+  taskDetail,
+} from './queries/snapshot';
 import { rootTaskId, workTaskSummary, openBlockers, withCurrentLaunch } from './queries/tasks';
 import { resultPage } from './queries/results';
 import { runRequestKey, runRequestStatus } from './runs/requests';
@@ -143,26 +150,29 @@ export async function workContext(
         'results [work_id …]',
         'context {snapshot,offset} (legacy)',
         'models {executor}',
-        'share {item_id} (status draft; send via Town only when requested)',
+        ctx.host.contactDirectory
+          ? 'share {item_id} (status draft; send via Town only when requested)'
+          : 'share {item_id} (status draft)',
         'start-with-files {project_id?,executor?,modelSelection?,message?}; user selects attachments in the client',
         'send-with-files {task_id,message?,modelSelection?}',
-        'steer-with-files {task_id,message?}',
+        'steer-with-files {task_id,expected_turn_id? (required for external sessions),message?}',
         'sessions',
         'recent-artifacts',
-        'contacts',
+        ...(ctx.host.contactDirectory ? ['contacts'] : []),
         'open-codex {task_id}',
         'delivery-file {item_id,resultId,source} (preview link)',
         'reveal-file {item_id,resultId,source}',
       ],
     });
   if (id === 'contacts') {
+    if (!ctx.host.contactDirectory) throw new AgentError(t('unknownCommand', { command }), 400);
     const response = await ctx.host.contactDirectory(signal ?? new AbortController().signal);
     if (!response.ok) throw new Error(await response.text());
     return pagedContext(ctx, endpoint, id, await response.text());
   }
   if (['share', 'delivery-file', 'reveal-file'].includes(command)) {
     const input = workInput ?? workCommandPayload(id.slice(separator + 1));
-    const { items } = await ctx.items.read(endpoint);
+    const { items, results } = await ctx.items.read(endpoint);
     const item = items.find((row) => row.id === input.item_id);
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
     if (command === 'share')
@@ -170,9 +180,8 @@ export async function workContext(
         work_url: `beings://work/${item.id}`,
         content: workStatusSummary(withCurrentLaunch(ctx, endpoint, item), items),
       });
-    const file = item.executions
-      ?.find((run) => run.resultId === input.resultId)
-      ?.files?.find((file) => file.source === input.source);
+    const run = item.executions?.find((row) => row.resultId === input.resultId);
+    const file = run && executionFiles(results, run)?.find((file) => file.source === input.source);
     if (!file) throw new AgentError(t('fileVersionNotFound'), 404);
     let target = file.path;
     if (
@@ -186,10 +195,19 @@ export async function workContext(
       if (original) {
         if (!original.isFile() || (await realpath(file.source)) !== file.source)
           throw new AgentError(t('originalFolderMoved'), 409);
-        target = file.source;
-      } else if (
+        const changed =
+          command === 'delivery-file' &&
+          workAcceptedDelivery(item)?.resultId === input.resultId &&
+          (original.size !== file.bytes ||
+            createHash('sha256')
+              .update(await readFile(file.source))
+              .digest('hex') !== file.sha256);
+        if (!changed) target = file.source;
+      }
+      if (
+        target === file.path &&
         !(await ctx.host.confirmCommand(
-          t('useDeliverySnapshot'),
+          t(original ? 'useAcceptedSnapshot' : 'useDeliverySnapshot'),
           file.source,
           signal ?? new AbortController().signal,
           false,
@@ -235,6 +253,9 @@ export async function workContext(
       const groups = await source.models(signal ?? new AbortController().signal);
       return pagedContext(ctx, endpoint, command, JSON.stringify({ groups }));
     }
+    const steering = command === 'steer-with-files';
+    if (!steering && input.expected_turn_id !== undefined)
+      throw new AgentError(t('steerTargetOnly'), 400);
     const snapshot = await workSnapshot(ctx);
     const starting = command === 'start-with-files';
     const task = starting ? undefined : snapshot.tasks.find((row) => row.id === input.task_id);
@@ -251,7 +272,7 @@ export async function workContext(
       : task?.runtimeExecutor || task?.executor || 'internal';
     const agent = snapshot.agents?.find((row) => row.id === executor);
     const mode = agent?.capabilities?.attachments;
-    const steering = command === 'steer-with-files';
+    if (steering && task) assertTurnTargetSupported(ctx, task);
     if (
       !agent?.available ||
       agent.canExecute === false ||
@@ -267,6 +288,11 @@ export async function workContext(
       throw new AgentError(t('invalidAttachmentDescription'), 400);
     if (!sceneId || !ctx.host.sceneIds().includes(sceneId))
       throw new AgentError(t('currentConversationRequired'), 400);
+    // The file picker can stay open across an entire turn.
+    const turnId =
+      steering && task
+        ? await requireSteerTurn(ctx, task, endpoint, input.expected_turn_id)
+        : task?.latestTurnId;
     const files = await ctx.host.chooseFiles(mode, project?.name || task?.brief || executor);
     if (!files.length) return JSON.stringify({ cancelled: true });
     ctx.checkRequest(endpoint, signal);
@@ -311,13 +337,11 @@ export async function workContext(
     if (
       !latest ||
       ['queued', 'unknown'].includes(latest.status) ||
-      (latest.status === 'running') !== steering
+      (latest.status === 'running') !== steering ||
+      (!steering && task?.latestTurnId !== latest.latestTurnId)
     )
       throw new AgentError(t('runStatusChanged'), 409);
-    const turnId =
-      steering && executor === 'codex'
-        ? (await taskDetail(ctx, latest, endpoint)).turns?.at(-1)?.task.id.split(':')[1]
-        : undefined;
+    if (steering) await requireSteerTurn(ctx, latest, endpoint, turnId);
     const owner = !steering && snapshot.items?.find((item) => item.runIds.includes(latest.id));
     const projectGoalId = owner
       ? snapshot.projects.find((row) => row.id === owner.projectId)?.goalId

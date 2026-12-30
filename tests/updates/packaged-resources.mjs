@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'parse5';
 import { portalSource } from '../../scripts/portal-source.mjs';
+import { parseReleaseTag } from '../../scripts/release-tag.mjs';
 import { desktopExecutable } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
@@ -41,6 +42,7 @@ try {
     const input = controlScope => JSON.stringify({ being: 'fixture', token: 'skydive-test-only', controlScope, theme }) + '\n' +
       JSON.stringify({ theme: { preset: 'dark', surface: '#1C1C1C', ink: '#E8E8E8', accent: '#8C8FE2' } }) + '\nfocus\n';
     const scope = randomBytes(32).toString('hex');
+    const startup = 'starting-qt\nstarting-engine\nshowing-window\nready\n';
     const session = controlScope => execFileSync(executable, ['--town-session'], {
       ...options, encoding: 'utf8', input: input(controlScope),
     });
@@ -66,12 +68,12 @@ try {
         });
         child.stdin.end(input(valid ? scope : '../another-profile'));
         assert.equal((await exit)[0], valid ? 0 : 2);
-        assert.equal(output, valid ? 'ready\n' : '');
+        assert.equal(output, valid ? startup : '');
         assert.deepEqual(requests, valid ? [{ id: 1, op: 'check' }] : []);
       }
     } else {
       assert.throws(() => session('../another-profile'), error => error.status === 2 && !error.stdout);
-      assert.equal(session(scope), 'ready\n');
+      assert.equal(session(scope), startup);
     }
   }
   for (const file of ['LICENSE', 'NOTICE']) {
@@ -134,10 +136,14 @@ try {
   const jpeg = Buffer.from(await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(4, 255), { width: 1, height: 1 }).toJPEG(90).toString('base64')), 'base64');
   await app.close(); app = undefined;
   await writeFile(path.join(profile, 'connection.json'), JSON.stringify({ version: 1, settings: { backgroundEnabled: false, autoStart: false, workspace: profile }, credential: connection }));
-  await writeFile(path.join(profile, 'home-session.json'), JSON.stringify({ credential: home }));
+  // Select the fixture from the installed build, independent of the checkout's release tag.
+  const { releaseVersion } = JSON.parse(await readFile(path.join(resources, 'runtime-bundle.json'), 'utf8'));
+  const cn = parseReleaseTag('v' + releaseVersion).channel === 'stable';
+  const host = cn ? 'api.meetbeing.cn' : 'home.beings.town';
+  const sessionFile = cn ? `home-session-${host}.json` : 'home-session.json';
+  await writeFile(path.join(profile, sessionFile), JSON.stringify({ credential: home }));
 
   // Both the Node Home API and the Chromium viewer connect only to this fixture.
-  const host = 'home.beings.town';
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'key.pem', '-out', 'cert.pem', '-days', '1', '-subj', '/CN=' + host], { cwd: profile, stdio: 'ignore' });
   const cert = await readFile(path.join(profile, 'cert.pem'), 'utf8');
   const computer = { id: 'computer', being_profile_id: 'p', generation: 1, status: 'running' };
@@ -239,7 +245,7 @@ try {
   assert(!opened.error, opened.error);
   await page.waitForFunction(() => ['page', 'error', 'expired'].includes(window.viewerPhase), null, { timeout: 20000 });
   assert.equal(await page.evaluate(() => window.viewerPhase), 'page', 'Packaged Home viewer must paint a frame');
-  console.log('PASS packaged Home: production open action, local document, preload and first frame.');
+  console.log(`PASS packaged Home (${releaseVersion}, ${host}): open action, local document, preload and first frame.`);
 } finally {
   if (app) await app.close();
   if (heart) await new Promise(resolve => heart.close(resolve));

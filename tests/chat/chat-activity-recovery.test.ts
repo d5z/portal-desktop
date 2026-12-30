@@ -5,6 +5,10 @@ import {replyBubbles} from '../../desktop/renderer/chat/models/reply-bubbles';
 import {createChatRuntime} from '../support/scene-runtime';
 import {sceneItems} from '../../desktop/renderer/chat/models/scenes';
 import {ChatSceneStatuses} from '../../desktop/renderer/shared/models/chat-scene-statuses';
+import {SceneQueueStore, type SavedSceneSend} from '../../desktop/renderer/chat/runtime/queue';
+import {HomeChat} from '../../desktop/main/home/chat';
+import type {HomeClient} from '../../desktop/main/home/client';
+import {HOME_CHAT_PATH} from '../../desktop/shared/home/api';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -22,7 +26,7 @@ async function fixture(apiPrefix = "", options: any = {}) {
   let active: any = null;
   let readActive: (() => Promise<Response>) | undefined;
   const history: any[] = [], posts: any[] = [];
-  let post: (() => Response) | undefined;
+  let post: (() => Response | Promise<Response>) | undefined;
   let stream!: ReadableStreamDefaultController<Uint8Array>;
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -48,12 +52,127 @@ async function fixture(apiPrefix = "", options: any = {}) {
   return {state,runtime,history,posts,fetcher,
     setActive: (value:any) => {active=value;},
     setActiveRead: (value?:() => Promise<Response>) => {readActive=value;},
-    setPost: (value:()=>Response) => {post=value;},
+    setPost: (value:()=>Response | Promise<Response>) => {post=value;},
     closeStream: () => stream.close(),
     failStream: () => stream.error(new TypeError('Failed to fetch')),
     emit: (event:string, data:object) => stream.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)),
   };
 }
+
+const inventory = '再核对一遍库存';
+it('checks the trusted Home profile and the exact queued reference after response loss', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?home_session=1&history_scope=home-north'));
+  const disk = new Map<string, SavedSceneSend>();
+  vi.spyOn(SceneQueueStore.prototype, 'read').mockImplementation(async () => structuredClone([...disk.values()]));
+  vi.spyOn(SceneQueueStore.prototype, 'write').mockImplementation(async row => {
+    if (typeof row === 'string') disk.delete(row);
+    else disk.set(row.id, structuredClone(row));
+  });
+  const f = await fixture(HOME_CHAT_PATH);
+  const home = new HomeChat({
+    sessionVersion: 1,
+    async request(path:string, init:RequestInit, read:(r:Response)=>Promise<Response>) {
+      return read(await f.fetcher('beings://chat' + path, init));
+    },
+  } as unknown as HomeClient, () => {}, () => true, () => 'north');
+  vi.stubGlobal('fetch', (input:string, init:RequestInit) => home.handle(new Request(input, init)));
+  try {
+    await f.runtime.send(inventory);
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {delta:{text:'已收到'}});
+    await f.runtime.send(inventory);
+    f.setPost(() => new Promise<Response>(() => {}));
+    f.emit('message_stop', {});
+    f.setActive(null);
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(4200);
+    const {scene_id, scene_meta} = f.posts[1];
+    expect(scene_id).toBe('being-home-north');
+    expect(scene_meta.client_ref).toBe([...disk.values()][0].queuedRef);
+    f.history.push(
+      {seq:1, role:'user', content:inventory, scene_id},
+      {seq:2, role:'being', content:'已收到', scene_id},
+      {seq:3, role:'user', content:inventory, scene_id:'being-home-south', scene_meta},
+    );
+  } finally { f.runtime.dispose(); }
+  const state = new ChatState(), resumed = createChatRuntime(state);
+  try {
+    await resumed.start();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(disk.size).toBe(1);
+    const queued = state.items.find(item => item.kind === 'message' && item.queued);
+    if (queued?.kind !== 'message') throw Error('Missing pending Home message');
+    f.history.push({...f.history[2], seq:4, scene_id:'being-home-north'});
+    await queued.reviewQueued!();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(disk.size).toBe(0);
+    expect(state.items.some(item => item.kind === 'message' && item.queued)).toBe(false);
+    expect(f.posts).toHaveLength(2);
+  } finally { resumed.dispose(); }
+});
+
+it.each([
+  { second: inventory, delay: 3000, saved: false, lag: false },
+  { second: inventory + '和单价', delay: 3000, saved: false, lag: false },
+  { second: inventory, delay: 126000, saved: false, lag: false },
+  { second: inventory, delay: 3000, saved: true, lag: false },
+  { second: inventory, delay: 3000, saved: false, lag: true },
+  { second: inventory, delay: 3000, saved: false, lag: 'empty' },
+])('recovers a queued POST after restart ($second, $delay ms, saved=$saved, lag=$lag)', async ({ second, delay, saved, lag }) => {
+  const disk = new Map<string, SavedSceneSend>();
+  vi.spyOn(SceneQueueStore.prototype, 'read').mockImplementation(async () => structuredClone([...disk.values()]));
+  vi.spyOn(SceneQueueStore.prototype, 'write').mockImplementation(async row => {
+    if (typeof row === 'string') disk.delete(row);
+    else disk.set(row.id, structuredClone(row));
+  });
+  const f = await fixture();
+  if (lag) {
+    const fetch = f.fetcher.getMockImplementation()!;
+    f.fetcher.mockImplementation(async (input, init) => {
+      if (new URL(input).pathname === '/api/history' && f.posts.length === 1) {
+        // A successful empty read is distinct from a slow response with the first turn.
+        if (lag === 'empty') return Response.json({messages: []});
+        await new Promise(resolve => setTimeout(resolve, 6500));
+      }
+      return fetch(input, init);
+    });
+  }
+  const user = { seq: 1, scene_id: 'room', role: 'user', content: inventory, at: new Date().toISOString() };
+  const answer = { ...user, seq: 2, role: 'being', content: '已看到，核对中。' };
+  try {
+    await f.runtime.send(inventory);
+    f.history.push(user, answer);
+    f.emit('content_block_delta', { delta: { text: answer.content } });
+    await vi.advanceTimersByTimeAsync(delay);
+    await f.runtime.send(second);
+    expect([...disk.values()]).toMatchObject([{ text: second, phase: 'queued' }]);
+    expect(f.posts).toHaveLength(1);
+    f.setPost(() => new Promise<Response>(() => {}));
+    f.setActive(null);
+    f.emit('message_stop', {});
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(lag === true ? 4000 : 2500);
+    expect(f.posts.map(post => post.message)).toEqual([inventory, second]);
+    expect([...disk.values()]).toMatchObject([{ text: second, phase: 'sending' }]);
+    if (lag === 'empty') expect([...disk.values()][0].historyFloor?.seq).toBe(0);
+    // Even identical server timestamps must not collapse distinct history sequences.
+    if (saved) f.history.push({ ...user, seq: 3, scene_meta: { client_ref: f.posts[1].scene_meta.client_ref } });
+  } finally { f.runtime.dispose(); }
+
+  const state = new ChatState();
+  const restarted = createChatRuntime(state);
+  try {
+    await restarted.start();
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(f.posts).toHaveLength(2);
+    const users = state.items.filter(item => item.kind === 'message').filter(item => item.role === 'user');
+    expect(users.filter(item => item.historySeq).map(item => item.historySeq)).toEqual(saved ? [1, 3] : [1]);
+    expect(users.filter(item => item.queued)).toMatchObject(saved ? [] : [
+      { text: second, queuePhase: 'sending', queueNotice: expect.stringContaining('核对') },
+    ]);
+    expect(disk.size).toBe(saved ? 0 : 1);
+  } finally { restarted.dispose(); }
+});
 
 it.each(['Web', 'Home'])('clears the previous room guide on the first ordinary %s send after reload', async (client) => {
   const home = client === 'Home';
@@ -270,7 +389,7 @@ it.each(['reasoning', 'tool_use', 'content_block_delta'])('confirms an empty rep
   } finally {f.runtime.dispose();}
 });
 
-it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s fails after a completed stream', async failure => {
+it.each(['POST', 'reader before meta'])('keeps a failed %s visible without replaying a possibly accepted question', async failure => {
   const f = await fixture();
   try {
     await f.runtime.send('first');
@@ -284,13 +403,12 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
       if (failure === 'POST') throw new TypeError('Failed to fetch');
       return new Response(new ReadableStream({start(controller) { controller.error(new TypeError('Failed to fetch')); }}));
     });
-    await f.runtime.send('second never delivered');
+    await f.runtime.send('second question');
     await vi.advanceTimersByTimeAsync(10000);
-    const attempts = failure === 'POST' ? 5 : 2;
-    expect(f.posts).toHaveLength(attempts);
-    const notice = f.state.items.find(i=>i.kind==='message' && i.role==='system' && i.retry);
-    expect(notice).toMatchObject({retry:expect.any(Function),retryLabel:'重试'});
-    expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({outcome:'error'});
+    expect(f.posts.map(post => post.message)).toEqual(['first', 'second question']);
+    const hint = failure === 'POST' ? '网络连接失败' : '回复连接中断';
+    expect(f.state.items.some(i=>i.kind==='message' && i.role==='system' && i.text.includes(hint))).toBe(true);
+    expect(f.state.items.some(i=>i.kind==='message' && i.retry)).toBe(false);
     expect(f.state.sendWillQueue).toBe(false);
     vi.stubGlobal('FileReader', class {
       result = 'data:text/plain;base64,cHJpdmF0ZQ==';
@@ -299,15 +417,12 @@ it.each(['POST', 'reader before meta'])('shows a retryable error when a new %s f
     });
     f.state.draft = 'unrelated draft';
     f.runtime.handleFiles([new File(['private'], 'private.txt', { type: 'text/plain' })]);
-    f.setPost(()=>Response.json({queued:true},{status:202}));
-    if (notice?.kind === 'message') await notice.retry!();
+    await f.runtime.refreshHistory();
     await vi.advanceTimersByTimeAsync(20);
-    expect(f.posts).toHaveLength(attempts + 1);
-    expect(f.posts.at(-1)).toEqual(f.posts.at(-2));
+    expect(f.posts).toHaveLength(2);
     expect(f.state.draft).toBe('unrelated draft');
     expect(f.state.files.map(file => file.name)).toEqual(['private.txt']);
-    expect(f.state.items.filter(i=>i.kind==='message' && i.text==='second never delivered')).toHaveLength(1);
-    expect(f.state.items.filter(i=>i.kind==='run').at(-1)).toMatchObject({status:'queued'});
+    expect(f.state.items.filter(i=>i.kind==='message' && i.text==='second question')).toHaveLength(1);
   } finally {f.runtime.dispose();}
 });
 
@@ -325,6 +440,9 @@ it.each(['Web', 'Home'])('ignores desktop proxy headers on a %s authentication f
     expect(f.state.items).toContainEqual(expect.objectContaining({
       kind: 'message', role: 'system', text: expect.stringContaining('连接凭据无效，请重新连接 Being。'),
     }));
+    expect(f.state.items).toContainEqual(expect.objectContaining({
+      kind: 'run', outcome: 'error', label: '连接凭据无效，请重新连接 Being。',
+    }));
   } finally { f.runtime.dispose(); }
 });
 
@@ -341,7 +459,7 @@ it('does not restart the sidebar error interval when another scene changes', () 
   expect(statuses.liveSince.get('room')).toBe(Date.now());
 });
 
-it('recovers a timed-out POST only after history confirms the question and its answer', async () => {
+it('keeps a timed-out POST unconfirmed when another window sends identical text and gets an answer', async () => {
   const f = await fixture();
   try {
     f.setPost(() => new Response('', {status:408}));
@@ -351,7 +469,7 @@ it('recovers a timed-out POST only after history confirms the question and its a
     const hasNotice = () => f.state.items.some(item =>
       item.kind === 'message' && item.text.includes('发送请求超时'));
     expect(f.state.streaming).toBe(false);
-    expect(run).toMatchObject({outcome:'error'});
+    expect(run).toMatchObject({outcome:'error',label:expect.stringContaining('发送请求超时')});
     expect(hasNotice()).toBe(true);
     f.history.push({seq:1,role:'being',scene_id:'room',content:'previous reply'});
     await vi.advanceTimersByTimeAsync(10020);
@@ -359,9 +477,29 @@ it('recovers a timed-out POST only after history confirms the question and its a
     f.history.push({seq:2,role:'user',scene_id:'room',content:'lost receipt'},
       {seq:3,role:'being',from:'final',scene_id:'room',content:'late answer'});
     await vi.advanceTimersByTimeAsync(10020);
-    expect(run).toMatchObject({outcome:'done',replyConfirmed:true});
-    expect(hasNotice()).toBe(false);
+    expect(run).toMatchObject({outcome:'error'});
+    expect(hasNotice()).toBe(true);
+    expect(f.state.items.some(i=>i.kind==='message' && i.historySeq===3 && i.text==='late answer')).toBe(true);
     expect(f.posts).toHaveLength(1);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([
+  [() => new Response('该房间已归档', {status: 409}), '该房间已归档'],
+  [() => Response.json({error: {message: '问题不能为空'}, request: 'private'}, {status: 400}), '问题不能为空'],
+  [() => new Response('<html>private</html>', {status: 422}), 'HTTP 422'],
+  [() => new Response('private', {status: 413}), '消息过大（HTTP 413）'],
+  [() => new Response('private', {status: 429}), '请求过于频繁（HTTP 429）'],
+] as const)('shows the rejection reason and omits raw response data (%s)', async (response, expected) => {
+  const f = await fixture();
+  try {
+    f.setPost(response);
+    await f.runtime.send('question');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.find(item => item.kind === 'run')).toMatchObject({
+      outcome: 'error', label: expect.stringContaining(expected),
+    });
+    expect(JSON.stringify(f.state.items)).not.toContain('private');
   } finally { f.runtime.dispose(); }
 });
 
@@ -680,6 +818,118 @@ it('skips an already rendered reply when its live stream is discovered again for
     await vi.advanceTimersByTimeAsync(2000);
     expect(answers()).toHaveLength(2);
   } finally {f.runtime.dispose();}
+});
+
+it('reports a failed replacement read and never revives retired rows on retry', async () => {
+  const f = await fixture();
+  try {
+    const row = {seq:1, scene_id:'room', role:'being', from:'final', content:'old'};
+    f.history.push(row);
+    await f.runtime.refreshHistory();
+    const replies = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
+    expect(replies()).toMatchObject([{historySeq:1, text:'old'}]);
+    f.fetcher.mockResolvedValueOnce(Response.json(
+      {code:'history_cursor_expired', history_epoch:'new'}, {status:409},
+    )).mockResolvedValueOnce(new Response(null, {status:503}));
+    await f.runtime.refreshHistory();
+    expect(f.state.historyLoadFailed).toBe(true);
+    expect(f.state.historyEpoch).toBe('new');
+    expect(replies()).toEqual([]);
+    f.fetcher.mockResolvedValueOnce(Response.json({
+      history_epoch:'new', messages:[{...row, content:'new', from:'partial'}],
+    }));
+    await f.runtime.refreshHistory();
+    expect(f.state.historyLoadFailed).toBe(false);
+    expect(replies()).toMatchObject([{historySeq:1, text:'new', persistedFrom:'partial'}]);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['before', 'after'])('keeps identical replies in known rooms separate when history arrives %s stop', async order => {
+  const f = await fixture();
+  try {
+    f.state.sceneNames = {room:'A', other:'B'};
+    await f.runtime.send('check');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room', delta:{text:'收到'}});
+    await vi.advanceTimersByTimeAsync(20);
+    const load = async () => {
+      f.history.push({seq:1, scene_id:'other', role:'being', content:'收到', at:new Date().toISOString()});
+      await f.runtime.refreshHistory();
+    };
+    if (order === 'before') await load();
+    f.emit('message_stop', {scene_id:'room'});
+    await vi.advanceTimersByTimeAsync(20);
+    if (order === 'after') await load();
+    const answers = () => f.state.items.filter(i => i.kind === 'message').filter(i => i.role === 'being');
+    expect(answers().map(i => [i.sceneId, i.historySeq])).toEqual([
+      ['room', undefined], ['other', 1],
+    ]);
+    f.history.push({seq:2, scene_id:'room', role:'being', content:'收到', at:new Date().toISOString()});
+    await f.runtime.refreshHistory();
+    expect(answers().map(i => [i.sceneId, i.historySeq])).toEqual([['other', 1], ['room', 2]]);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['cursor', 'overlap', 'reopened'])('refreshes a partial row finalized at the same sequence (%s)', async mode => {
+  const f = await fixture();
+  const text = '会议改到周五下午';
+  try {
+    if (mode !== 'reopened') {
+      await f.runtime.send('会议时间');
+      f.emit('content_block_delta', {scene_id:'room', delta:{text}});
+      f.emit('message_stop', {scene_id:'room'});
+      f.setActive(null);
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(150);
+      await f.runtime.refreshHistory();
+    }
+    const original = f.state.items.find(item => item.kind === 'message' && item.role === 'being');
+    f.history.push({seq:1, scene_id:'room', role:'user', content:'会议时间'},
+      {seq:2, scene_id:'room', role:'being', from:'partial', content:'会议改到'});
+    await f.runtime.refreshHistory();
+    if (original) {
+      const visible = replyBubbles(f.state.items).filter(item => item.kind === 'message' && item.role === 'being');
+      expect(visible).toEqual([original]);
+      expect(original).toMatchObject({text});
+    }
+    Object.assign(f.history[1], {from:'final', content:text});
+    if (mode === 'overlap') f.fetcher.mockImplementationOnce(async () => Response.json({messages:f.history}));
+    await f.runtime.refreshHistory();
+    const answers = f.state.items.filter(item => item.kind === 'message' && item.role === 'being');
+    expect(answers).toMatchObject([{text, historySeq:2, persistedFrom:'final', interim:false}]);
+    if (original) expect(answers[0]).toBe(original);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['before', 'after', 'ahead'])('keeps the final SSE receipt across partial history (order: %s)', async order => {
+  const f = await fixture();
+  try {
+    f.fetcher.mockResolvedValueOnce(Response.json({history_epoch:'current', messages:[]}));
+    await f.runtime.refreshHistory();
+    await f.runtime.send('check');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {scene_id:'room', delta:{text:'周五下午开会'}});
+    await vi.advanceTimersByTimeAsync(20);
+    const load = async () => {
+      f.history.push({seq:2, scene_id:'room', role:'being', from:'partial', content:'周五'});
+      if (order === 'ahead')
+        f.history.push({seq:3, scene_id:'other', role:'being', from:'final', content:'other reply'});
+      await f.runtime.refreshHistory();
+    };
+    if (order !== 'after') await load();
+    f.emit('meta', {scene_id:'room', persisted:{kind:'self', history_epoch:'current', seq:2, from:'final', stream_id:'human-1'}});
+    f.emit('message_stop', {scene_id:'room'});
+    await vi.advanceTimersByTimeAsync(20);
+    if (order === 'after') await load();
+    const answers = () => f.state.items.filter(i => i.kind === 'message' && i.role === 'being' && i.sceneId === 'room');
+    expect(answers()).toMatchObject([{historySeq:2, text:'周五下午开会', persistedFrom:'final', interim:false}]);
+    // An authoritative correction of the same final row must still win.
+    f.fetcher.mockResolvedValueOnce(Response.json({ messages:[
+      {seq:2, scene_id:'room', role:'being', from:'final', content:'周五下午三点开会'},
+    ] }));
+    await f.runtime.refreshHistory();
+    expect(answers()).toMatchObject([{historySeq:2, text:'周五下午三点开会', persistedFrom:'final'}]);
+  } finally { f.runtime.dispose(); }
 });
 
 it.each(['message_stop', 'EOF', 'EOF during the next POST'])('retires an unnumbered reply after %s when history changes', async boundary => {
@@ -1074,6 +1324,170 @@ it('does not insert an old room timestamp after a newer visible SBS reply', asyn
 });
 
 
+it.each(['missing stop', 'normal stop', 'late stop', 'duplicate stop', 'late 202', 'error'])(
+  'keeps a promoted 202 reply separate and drains the third question once (%s)',
+  async order => {
+    const f = await fixture();
+    const { runtime, state } = f;
+    const messages = () => state.items.filter(item => item.kind === 'message');
+    const postTexts = () => f.posts.map(post => post.message);
+    const text = (value: string) => f.emit('content_block_delta', {delta:{text:value}});
+    const stop = () => f.emit('message_stop', {});
+    try {
+      await runtime.send('周一安排');
+      await vi.advanceTimersByTimeAsync(20);
+      text('周一开会');
+      await vi.advanceTimersByTimeAsync(20);
+      const [first, original] = messages();
+      await runtime.send('周二安排');
+      const second = messages().find(item => item.queued)!;
+      let accept!: (response: Response) => void;
+      f.setPost(() => new Promise<Response>(resolve => { accept = resolve; }));
+      await second.interruptQueued!();
+      await vi.advanceTimersByTimeAsync(0);
+      if (order !== 'late 202') accept(new Response(null, {status:202}));
+      await vi.advanceTimersByTimeAsync(20);
+      await runtime.send('周三安排');
+      const third = messages().find(item => item.queued)!;
+      expect(postTexts()).toEqual(['周一安排', '周二安排']);
+
+      // A 202 receipt alone cannot move the last token of the first answer.
+      text('。');
+      if (['normal stop', 'duplicate stop', 'late 202'].includes(order)) stop();
+      if (order === 'duplicate stop') stop();
+      f.emit('meta', {continuation:true, scene_id:'room'});
+      if (order === 'late stop') stop();
+      if (order === 'error') f.emit('error', {message:'fixture failure'});
+      else {
+        text('周二');
+        f.emit('meta', {continuation:true, scene_id:'room'});
+        text('出差');
+        stop();
+        if (order === 'duplicate stop') stop();
+      }
+      await vi.advanceTimersByTimeAsync(20);
+      if (order === 'late 202') accept(new Response(null, {status:202}));
+      await vi.advanceTimersByTimeAsync(20);
+      expect(postTexts()).toHaveLength(2);
+      f.setActive(null);
+      f.setPost(() => new Response('event: content_block_delta\ndata: {"delta":{"text":"周三休息"}}\n\nevent: message_stop\ndata: {}\n\n'));
+      f.closeStream();
+      await vi.advanceTimersByTimeAsync(4200);
+
+      expect.soft(postTexts()).toEqual(['周一安排', '周二安排', '周三安排']);
+      expect.soft(state.sendWillQueue).toBe(false);
+      expect.soft(original).toMatchObject({text:'周一开会。', requestMessageId:first.id, streaming:false});
+      expect.soft(state.items.filter(i => i.kind === 'separator')).toMatchObject([{continuationTurn:second.id}]);
+      if (order === 'error') {
+        expect(state.items.find(i => i.kind === 'run')).toMatchObject({status:'error'});
+        expect(messages().find(i => i.role === 'system')).toMatchObject({text:'⚠ fixture failure', statusMessageId:second.id});
+      } else {
+        expect(messages().filter(i => i.role === 'being')).toMatchObject([
+          {text:'周一开会。', requestMessageId:first.id},
+          {text:'周二出差', requestMessageId:second.id},
+          {text:'周三休息', requestMessageId:third.id},
+        ]);
+        expect(messages()[1]).toBe(original);
+      }
+    } finally { runtime.dispose(); }
+  },
+);
+
+it('does not confirm a 202 with the first answer when its first delta arrives after admission', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('周一安排');
+    await vi.advanceTimersByTimeAsync(20);
+    f.setPost(() => new Response(null, {status:202}));
+    await f.runtime.send('周二安排', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {delta:{text:'周一开会'}});
+    f.emit('message_stop', {});
+    f.emit('meta', {continuation:true});
+    f.closeStream();
+    f.setActive(null);
+    await vi.advanceTimersByTimeAsync(4200);
+    expect(f.state.sendWillQueue).toBe(true);
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'waiting'});
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['room', 'other'])('splits a replay handed to the same scene without a first stop (reader: %s)', async reader => {
+  const f = await fixture();
+  try {
+    f.history.push({seq:1, role:'user', scene_id:'room', content:'周二安排'});
+    await f.runtime.refreshHistory();
+    const question = f.state.items.find(i => i.kind === 'message' && i.role === 'user')!;
+    f.setActive({stream_id:'shared', origin:'human', scene_id:reader, finished:false, next_seq:5, events:[
+      {seq:1, event:'content_block_delta', data:{scene_id:'room', delta:{text:'周一开会'}}},
+      {seq:2, event:'meta', data:{scene_id:'room', continuation:true}},
+      {seq:3, event:'content_block_delta', data:{scene_id:'room', delta:{text:'周二出差'}}},
+      {seq:4, event:'message_stop', data:{scene_id:'room'}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([
+      {text:'周一开会', streaming:false},
+      {text:'周二出差', requestMessageId:question.id, streaming:false},
+    ]);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps the admitted question when another interrupt is rejected before continuation', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('周一安排');
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('content_block_delta', {delta:{text:'周一开会'}});
+    await vi.advanceTimersByTimeAsync(20);
+    f.setPost(() => new Response(null, {status:202}));
+    await f.runtime.send('周二安排', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    const second = f.state.items.find(i => i.kind === 'message' && i.text === '周二安排')!;
+    f.setPost(() => new Response(null, {status:400}));
+    await f.runtime.send('rejected', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    f.emit('meta', {continuation:true});
+    f.emit('content_block_delta', {delta:{text:'周二出差'}});
+    f.emit('message_stop', {});
+    f.closeStream();
+    f.setActive(null);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.find(i => i.kind === 'separator')).toMatchObject({continuationTurn:second.id});
+    expect(f.state.items.find(i => i.kind === 'message' && i.text === '周二出差')).toMatchObject({requestMessageId:second.id});
+    expect(f.state.sendWillQueue).toBe(false);
+  } finally { f.runtime.dispose(); }
+});
+
+it('separates settled replay segments even before the user history arrives', async () => {
+  const f = await fixture();
+  try {
+    const delta = (seq: number, text: string) => ({seq, event:'content_block_delta', data:{delta:{text}}});
+    const next = (seq: number) => ({seq, event:'meta', data:{continuation:true}});
+    f.setActive({stream_id:'shared', origin:'human', scene_id:'room', finished:false, next_seq:7, events:[
+      delta(1, '周一开会'), next(2), delta(3, '周二出差'), next(4), delta(5, '周三休息'),
+      {seq:6, event:'message_stop', data:{}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(f.state.items.filter(i => i.kind === 'message').map(i => i.text)).toEqual(['周一开会', '周二出差', '周三休息']);
+  } finally { f.runtime.dispose(); }
+});
+
+it('never uses a settled replay prefix to confirm the unanswered 202 after it', async () => {
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response(null, {status:202}));
+    f.setActive({stream_id:'shared', origin:'human', scene_id:'room', finished:false, next_seq:4, events:[
+      {seq:1, event:'content_block_delta', data:{delta:{text:'周一开会'}}},
+      {seq:2, event:'meta', data:{continuation:true}},
+      {seq:3, event:'message_stop', data:{}},
+    ]});
+    await f.runtime.send('周二安排');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.state.items.find(i => i.kind === 'message' && i.role === 'being')).toMatchObject({text:'周一开会', streaming:false});
+    expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'waiting'});
+  } finally { f.runtime.dispose(); }
+});
+
 it.each([true, false])('shows an ordinary interrupt only on continuation and reconciles its history marker (scene metadata: %s)', async explicitScene => {
   const f = await fixture();
   try {
@@ -1343,11 +1757,12 @@ it.each(['live', 'replay'])('projects the same reasoning, tool and reply sequenc
   const f = await fixture();
   try {
     const events = [
-      {event: 'reasoning', data: {text: 'check '}},
-      {event: 'thinking', data: {delta: {text: 'file'}}},
+      {event: 'reasoning', data: {text: 'check [rs'}},
+      {event: 'thinking', data: {delta: {text: '1:Ab_-9='}}},
+      {event: 'reasoning', data: {delta: '] and [rs1:other] file'}},
       {event: 'tool_use', data: {id: 'read-1', name: 'read'}},
-      {event: 'tool_result', data: {tool_use_id: 'read-1', content: 'ok'}},
-      {event: 'content_block_delta', data: {delta: {text: 'all '}}},
+      {event: 'tool_result', data: {tool_use_id: 'read-1', content: 'ok [rs1:tool]'}},
+      {event: 'content_block_delta', data: {delta: {text: 'all [rs1:reply] '}}},
       {event: 'content_block_delta', data: {delta: {text: 'done'}}},
       {event: 'message_stop', data: {}},
     ].map(({event, data}, index) => ({seq: index + 1, event, data: {...data, scene_id: 'room'}}));
@@ -1361,10 +1776,10 @@ it.each(['live', 'replay'])('projects the same reasoning, tool and reply sequenc
     }
     await vi.advanceTimersByTimeAsync(20);
     expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being'))
-      .toMatchObject([{text: 'all done', streaming: false}]);
+      .toMatchObject([{text: 'all [rs1:reply] done', streaming: false}]);
     expect(f.state.items.flatMap(i => i.kind === 'run' ? i.entries : [])).toMatchObject([
-      {type: 'think', text: 'check file', done: true},
-      {type: 'tool', name: 'read', done: true},
+      {type: 'think', text: 'check [rs1:Ab_-9=] and [rs1:other] file', preview: 'check … and … file', done: true},
+      {type: 'tool', name: 'read', resultDetail: 'ok [rs1:tool]', done: true},
     ]);
   } finally { f.runtime.dispose(); }
 });
@@ -1596,4 +2011,613 @@ it('keeps older durable answers out of the current question even within the same
     const answer = f.state.items.find(i => i.kind === 'message' && i.historySeq === 3)!;
     expect(f.state.items.find(i => i.kind === 'run')).toMatchObject({status:'done',progressMessageId:answer.id});
   } finally { f.runtime.dispose(); }
+});
+
+async function sharedReader(options: { late?: boolean; early?: boolean } = {}) {
+  const f = await fixture();
+  const advance = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
+  const messages = () => f.state.items.filter(item => item.kind === 'message');
+  const answers = () => messages().filter(item => item.role === 'being');
+  const runs = () => f.state.items.filter(item => item.kind === 'run');
+  const posts = () => f.posts.map(item => item.message);
+  const delta = (text: string) => f.emit('content_block_delta', {scene_id:'room', delta:{text}});
+  const stop = () => f.emit('message_stop', {scene_id:'room', session_id:'session-A'});
+  const next = () => f.emit('meta', {scene_id:'room', continuation:true});
+  await f.runtime.send('周一安排');
+  await advance();
+  if (!options.early) delta('周一开会');
+  await advance();
+  await f.runtime.send('周二安排');
+  const second = messages().find(item => item.queued)!;
+  let accept!: () => void;
+  f.setPost(() => new Promise<Response>(resolve => {
+    accept = () => resolve(new Response(null, {status:202}));
+  }));
+  await second.interruptQueued!();
+  await advance();
+  if (!options.late) accept();
+  await advance();
+  await f.runtime.send('周三安排');
+  const third = messages().find(item => item.queued)!;
+  f.setPost(() => new Response('event: content_block_delta\ndata: {"delta":{"text":"周三休息"}}\n\nevent: message_stop\ndata: {}\n\n'));
+  const close = () => { f.setActive(null); f.closeStream(); };
+  return {...f, advance, messages, answers, runs, posts, delta, stop, next, accept, close, second, third};
+}
+
+it.each(['both admitted', 'late third receipt'])('keeps successive interrupts on their own questions (%s)', async order => {
+  const f = await sharedReader();
+  try {
+    const late = order === 'late third receipt';
+    if (late) {
+      f.next();
+      f.delta('周二出差');
+      await f.advance();
+    }
+    let admit!: () => void;
+    f.setPost(() => new Promise<Response>(resolve => {
+      admit = () => resolve(new Response(null, {status:202}));
+    }));
+    await f.third.interruptQueued!();
+    await f.advance();
+    if (!late) {
+      admit();
+      await f.advance();
+      f.next();
+      f.delta('周二出差');
+    }
+    f.stop();
+    f.next();
+    f.delta('周三休息');
+    f.stop();
+    f.close();
+    await f.advance();
+    if (late) admit();
+    await f.advance(4200);
+    expect(f.answers()).toMatchObject([
+      {text:'周一开会'}, {text:'周二出差', requestMessageId:f.second.id},
+      {text:'周三休息', requestMessageId:f.third.id},
+    ]);
+    expect(f.runs().at(-1)).toMatchObject({replyConfirmed:true, progressMessageId:f.answers()[2].id});
+    expect(f.state.sendWillQueue).toBe(false);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it('advances past a tool-only handoff and dispatches the next queued question once', async () => {
+  const f = await sharedReader();
+  try {
+    f.setPost(() => new Response(null, {status:202}));
+    await f.third.interruptQueued!();
+    await f.advance();
+    await f.runtime.send('周四安排');
+    f.setPost(() => new Response('event: content_block_delta\ndata: {"delta":{"text":"周四开会"}}\n\nevent: message_stop\ndata: {}\n\n'));
+    f.stop();
+    f.next();
+    f.emit('tool_use', {scene_id:'room', name:'lookup', call_id:'test'});
+    f.emit('tool_result', {scene_id:'room', name:'lookup', call_id:'test', result:'done'});
+    f.stop();
+    f.next();
+    f.delta('周三休息');
+    f.stop();
+    f.close();
+    await f.advance(4200);
+    expect(f.answers()[1]).toMatchObject({text:'周三休息', requestMessageId:f.third.id});
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排','周四安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('holds a fourth question on missing handoffs (second already writing: %s)', async writing => {
+  const f = await sharedReader();
+  try {
+    if (writing) {
+      f.next();
+      f.delta('周二出差');
+      await f.advance();
+    }
+    f.setPost(() => new Response(null, {status:202}));
+    await f.third.interruptQueued!();
+    await f.advance();
+    await f.runtime.send('周四安排');
+    f.delta('未标记');
+    f.stop();
+    f.close();
+    await f.advance(4200);
+    expect(f.answers().at(-1)?.text).toBe('未标记');
+    expect(f.answers().at(-1)?.requestMessageId).toBeUndefined();
+    const fourth = f.messages().find(item => item.queued)!;
+    expect(fourth.resumeQueued).toBeTypeOf('function');
+    await fourth.resumeQueued!();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排','周四安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['error', 'rejection'])('retires an old interrupt after the newer 202 and a late %s', async outcome => {
+  const f = await fixture();
+  const tick = (ms=20) => vi.advanceTimersByTimeAsync(ms);
+  try {
+    await f.runtime.send('A');
+    await tick();
+    f.emit('content_block_delta', {delta:{text:'A1'}});
+    await tick();
+    let reply!: (status:number) => void;
+    f.setPost(() => new Promise(resolve => { reply = status => resolve(new Response(null,{status})); }));
+    await f.runtime.send('B', [], {mode:'interrupt'});
+    await tick();
+    f.setPost(() => new Response(null, {status:202}));
+    await f.runtime.send('C', [], {mode:'interrupt'});
+    await tick();
+    await f.runtime.send('D');
+    f.setPost(() => new Response('event: content_block_delta\ndata: {"delta":{"text":"D1"}}\n\nevent: message_stop\ndata: {}\n\n'));
+    if (outcome === 'error') f.emit('error',{message:'end'});
+    else {
+      f.emit('message_stop', {});
+      f.emit('meta', {continuation:true});
+      f.emit('content_block_delta', {delta:{text:'未确认'}});
+      f.emit('message_stop', {});
+    }
+    f.setActive(null);
+    f.closeStream();
+    await tick(4200);
+    reply(outcome === 'error' ? 202 : 400);
+    await tick(4200);
+    if (outcome === 'rejection') {
+      const messages = f.state.items.filter(item => item.kind === 'message');
+      const unknown = messages.find(item => item.text === '未确认')!;
+      expect(unknown.requestMessageId).toBeUndefined();
+      await messages.find(item => item.text === 'D')!.resumeQueued!();
+      await tick(4200);
+    }
+    expect(f.posts.map(post => post.message)).toEqual(['A','B','C','D']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['no-meta','interleaved-stop','first delta after admission','late no-meta','late interleaved-stop','late first delta','duplicate interleaved-stop'])(
+  'preserves ambiguous shared text and holds the next send (%s)', async order => {
+    const early = order.includes('first');
+    const late = order.startsWith('late');
+    const f = await sharedReader({early, late});
+    try {
+      const split = order.endsWith('interleaved-stop');
+      if (split) {
+        if (order.startsWith('duplicate')) f.stop();
+        f.next();
+        f.delta('周二');
+        f.stop();
+        await f.advance();
+        expect.soft(f.runs().some(run => run.replyConfirmed)).toBe(false);
+        f.delta('出差');
+      } else f.delta('周二出差');
+      await f.advance();
+      if (!early) expect.soft(f.answers()[0].text).toBe('周一开会');
+      f.stop();
+      f.close();
+      await f.advance(4200);
+      if (late) f.accept();
+      await f.advance(320000);
+      expect.soft(f.posts()).toEqual(['周一安排','周二安排']);
+      expect.soft(f.third.queued).toBe(true);
+      expect.soft(f.answers().map(item => item.text)).toEqual(
+        early ? ['周二出差'] : split ? ['周一开会','周二','出差'] : ['周一开会','周二出差'],
+      );
+      expect.soft(f.answers().at(-1)?.requestMessageId).toBeUndefined();
+      expect.soft(f.runs().some(run => run.replyConfirmed || run.status === 'timeout')).toBe(false);
+      expect.soft(f.runs().at(-1)?.label).toContain('无法确认');
+      // Only an explicit action can dispatch the unsent question.
+      await f.third.resumeQueued?.();
+      await f.advance(4200);
+      expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+      expect(f.answers().at(-1)?.requestMessageId).toBe(f.third.id);
+    } finally { f.runtime.dispose(); }
+  },
+);
+
+it.each([false, true])('waits for splice admission past EOF without crediting two runs (first token late: %s)', async early => {
+  const f = await sharedReader({early, late:true});
+  try {
+    f.next();
+    f.delta('周二出差');
+    f.stop();
+    f.close();
+    await f.advance(4200);
+    expect.soft(f.posts()).toEqual(['周一安排','周二安排']);
+    const secondAnswer = f.answers().find(item => item.requestMessageId === f.second.id)!;
+    expect.soft(f.runs().some(run => run.replyConfirmed && run.progressMessageId === secondAnswer.id)).toBe(false);
+    f.accept();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+    for (const user of [f.second, f.third]) {
+      const answer = f.answers().find(item => item.requestMessageId === user.id)!;
+      expect(f.runs().filter(run => run.progressMessageId === answer.id && run.replyConfirmed)).toHaveLength(1);
+    }
+  } finally { f.runtime.dispose(); }
+});
+
+it.each(['另一个窗口', '周二安排'])('does not credit a concurrent history segment to a splice (%s)', async content => {
+  const f = await sharedReader();
+  try {
+    f.history.push(
+      {seq:1, scene_id:'room', role:'user', content},
+      {seq:2, scene_id:'room', role:'assistant', content:'周二出差', from:'final'},
+    );
+    await f.runtime.refreshHistory();
+    await f.advance();
+    expect.soft(f.runs().some(run => run.replyConfirmed)).toBe(false);
+    f.next();
+    f.delta('真正接续的答复');
+    f.stop();
+    f.close();
+    await f.advance(4100);
+    expect(f.answers().find(item => item.text === '真正接续的答复')?.requestMessageId).toBe(f.second.id);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('honours a final row boundary without assigning the next delta by history seq (matching stream: %s)', async matching => {
+  const f = await sharedReader();
+  try {
+    f.emit('meta',{scene_id:'room',persisted:{kind:'self',stream_id: matching ? 'human-1' : 'other',seq:72,from:'final'}});
+    f.delta('周二出差');
+    f.stop();
+    f.close();
+    await f.advance(4200);
+    expect(f.answers().map(item => item.text)).toEqual(['周一开会','周二出差']);
+    expect(f.answers()[0].historySeq).toBe(matching ? 72 : undefined);
+    expect(f.answers()[1].historySeq).toBeUndefined();
+    expect(f.answers()[1].requestMessageId).toBeUndefined();
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([true,false])('applies a shared replay once across a disconnect and scene switch (overlap: %s)', async overlap => {
+  const f = await sharedReader();
+  try {
+    f.next();
+    f.delta('周二');
+    await f.advance();
+    await f.runtime.selectScene({sceneId:'other', strict:true});
+    const events = [
+      {seq:3,event:'content_block_delta',data:{scene_id:'room',delta:{text:'周二'}}},
+      {seq:4,event:'content_block_delta',data:{scene_id:'room',delta:{text:'出差'}}},
+      {seq:5,event:'message_stop',data:{scene_id:'room'}},
+      {seq:6,event:'message_stop',data:{scene_id:'room'}},
+    ];
+    f.setActive({stream_id:'human-1',scene_id:'room',finished:true,next_seq:7,events:events.slice(overlap ? 0 : 1)});
+    f.failStream();
+    await f.advance(4200);
+    expect(f.fetcher.mock.calls.some(([url]) => new URL(url).searchParams.get('after') === '3')).toBe(true);
+    expect(f.state.currentScene.sceneId).toBe('other');
+    expect(f.answers()).toMatchObject([
+      {sceneId:'room',text:'周一开会'},
+      {sceneId:'room',text:'周二出差',requestMessageId:f.second.id},
+      {sceneId:'room',text:'周三休息',requestMessageId:f.third.id},
+    ]);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('holds the unsent question through history and idle polling (explicit empty continuation: %s)', async continued => {
+  const f = await sharedReader();
+  try {
+    if (continued) f.next();
+    else f.delta('周二出差');
+    f.stop();
+    f.close();
+    await f.advance(2200);
+    f.history.push(
+      {seq:1,scene_id:'room',role:'user',content:'周一安排'},
+      {seq:2,scene_id:'room',role:'assistant',content:'周一开会'},
+      {seq:3,scene_id:'room',role:'user',content:'周二安排'},
+      {seq:4,scene_id:'room',role:'assistant',content:'周二出差'},
+    );
+    await f.runtime.refreshHistory();
+    await f.advance(320000);
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+    expect(f.answers().map(item => item.text)).toEqual(['周一开会','周二出差']);
+    expect(f.answers()[1].requestMessageId).toBeUndefined();
+    expect(f.runs().at(-1)?.replyConfirmed).toBe(false);
+    expect(f.third.resumeQueued).toBeTypeOf('function');
+    const resume = f.third.resumeQueued!;
+    await Promise.all([resume(), resume()]);
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it('ignores a closed historical exchange in a passive window receiving a continuation', async () => {
+  const f = await fixture();
+  try {
+    f.history.push(
+      {seq:1,scene_id:'room',role:'user',content:'周二安排'},
+      {seq:2,scene_id:'room',role:'assistant',content:'旧回答'},
+    );
+    await f.runtime.refreshHistory();
+    f.setActive({stream_id:'shared', origin:'human', scene_id:'room', finished:false, next_seq:5, events:[
+      {seq:1,event:'content_block_delta',data:{delta:{text:'周一开会'}}},
+      {seq:2,event:'meta',data:{continuation:true}},
+      {seq:3,event:'content_block_delta',data:{delta:{text:'周二出差'}}},
+      {seq:4,event:'message_stop',data:{}},
+    ]});
+    await vi.advanceTimersByTimeAsync(10020);
+    const replies = f.state.items.filter(i => i.kind === 'message' && i.role === 'being');
+    expect(replies).toMatchObject([{text:'旧回答'}, {text:'周一开会'}, {text:'周二出差'}]);
+    expect(replies.at(-1)).not.toHaveProperty('requestMessageId', expect.any(String));
+    expect(f.state.items.some(i => i.kind === 'separator' && i.continuationTurn)).toBe(false);
+    expect(f.posts).toHaveLength(0);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false, true])('keeps the replayed stop between two deltas provisional (persisted final: %s)', async persisted => {
+  const f = await sharedReader();
+  try {
+    f.next();
+    f.delta('周二');
+    if (persisted) f.emit('meta',{scene_id:'room', persisted:{kind:'self',seq:72,from:'final',stream_id:'human-1'}});
+    await f.advance();
+    const after = persisted ? 4 : 3;
+    f.setActive({stream_id:'human-1', scene_id:'room', finished:true, next_seq:after+4, events:[
+      {seq:after+1,event:'message_stop',data:{scene_id:'room'}},
+      {seq:after+2,event:'content_block_delta',data:{scene_id:'room',delta:{text:'出差'}}},
+      {seq:after+3,event:'message_stop',data:{scene_id:'room'}},
+    ]});
+    f.failStream();
+    await f.advance(4200);
+    expect(f.answers()[1]).toMatchObject({text:'周二', requestMessageId:f.second.id});
+    expect(f.answers()[1].historySeq).toBe(persisted ? 72 : undefined);
+    expect(f.answers()[2].requestMessageId).toBeUndefined();
+    expect(f.posts()).toEqual(persisted ? ['周一安排','周二安排','周三安排'] : ['周一安排','周二安排']);
+    expect(f.runs()[0].replyConfirmed).toBe(persisted);
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps a paused question on disk and allows cancellation after restart', async () => {
+  const disk = new Map<string, SavedSceneSend>();
+  vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async () => structuredClone([...disk.values()]));
+  vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row => {
+    if (typeof row === 'string') disk.delete(row);
+    else disk.set(row.id,structuredClone(row));
+  });
+  const f = await sharedReader();
+  try {
+    f.delta('未标记');
+    f.stop();
+    f.close();
+    await f.advance();
+    expect([...disk.values()]).toMatchObject([{text:'周三安排',phase:'queued',pausedForReply:true}]);
+  } finally { f.runtime.dispose(); }
+  const state = new ChatState();
+  const runtime = createChatRuntime(state);
+  try {
+    await runtime.start();
+    await f.advance(320000);
+    const third = state.items.find(i => i.kind === 'message' && i.queued);
+    if (third?.kind !== 'message') throw Error('Expected a held queue entry');
+    expect(third.resumeQueued).toBeTypeOf('function');
+    await third.cancelQueued!();
+    await f.advance();
+    expect(disk.size).toBe(0);
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+  } finally { runtime.dispose(); }
+});
+
+it('restores the old writer if an interrupt is rejected during its tail', async () => {
+  const f = await fixture();
+  try {
+    await f.runtime.send('周一安排');
+    await vi.advanceTimersByTimeAsync(20);
+    const delta = (text:string) => f.emit('content_block_delta',{delta:{text}});
+    delta('周一');
+    await vi.advanceTimersByTimeAsync(20);
+    let reject!: () => void;
+    f.setPost(() => new Promise(resolve => { reject = () => resolve(new Response(null,{status:400})); }));
+    await f.runtime.send('拒绝',[],{mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    delta('开');
+    await vi.advanceTimersByTimeAsync(20);
+    reject();
+    await vi.advanceTimersByTimeAsync(20);
+    delta('会');
+    f.emit('message_stop',{});
+    f.closeStream();
+    await vi.advanceTimersByTimeAsync(4200);
+    expect(f.state.items.filter(i => i.kind === 'message' && i.role === 'being')).toMatchObject([{text:'周一开会'}]);
+    expect(f.posts).toHaveLength(2);
+  } finally { f.runtime.dispose(); }
+});
+
+it('holds the unsent question after a shared reply deadline without content', async () => {
+  const f = await sharedReader();
+  try {
+    f.next();
+    f.stop();
+    f.close();
+    await f.advance(320000);
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+    expect(f.runs().at(-1)?.replyConfirmed).toBe(false);
+    expect(f.third.resumeQueued).toBeTypeOf('function');
+    await f.third.resumeQueued!();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('checks the reader ID before treating a persisted final as an interleaved stop boundary (identified: %s)', async identified => {
+  const f = await fixture();
+  try {
+    let reader!: ReadableStreamDefaultController<Uint8Array>;
+    f.setPost(() => new Response(new ReadableStream({start(c) { reader = c; }})));
+    const event = (type:string, data:object) =>
+      reader.enqueue(new TextEncoder().encode(`event: ${type}\ndata: ${JSON.stringify({scene_id:'room',...data})}\n\n`));
+    await f.runtime.send('周一安排');
+    await vi.advanceTimersByTimeAsync(20);
+    if (identified) event('meta',{stream_id:'shared'});
+    event('content_block_delta',{delta:{text:'周一开会'}});
+    await vi.advanceTimersByTimeAsync(20);
+    f.setPost(() => new Response(null, {status:202}));
+    await f.runtime.send('周二安排', [], {mode:'interrupt'});
+    await vi.advanceTimersByTimeAsync(20);
+    event('meta',{continuation:true});
+    event('content_block_delta',{delta:{text:'周二'}});
+    event('meta',{persisted:{kind:'self',stream_id:'shared',from:'final',seq:72}});
+    event('message_stop',{});
+    event('content_block_delta',{delta:{text:'出差'}});
+    event('message_stop',{});
+    reader.close();
+    await vi.advanceTimersByTimeAsync(4200);
+    const runs = f.state.items.filter(i => i.kind === 'run');
+    expect(runs.some(r => r.replyConfirmed)).toBe(identified);
+    expect(f.posts).toHaveLength(2);
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('keeps the same handoff requirement on replay after a scene switch (continuation: %s)', async continued => {
+  const f = await sharedReader();
+  try {
+    await f.runtime.selectScene({sceneId:'other',strict:true});
+    const events = [
+      ...(continued ? [{event:'meta',data:{continuation:true}}] : []),
+      {event:'content_block_delta',data:{delta:{text:'周二出差'}}},
+      {event:'message_stop',data:{session_id:'session-A'}},
+    ].map(({event,data},i) => ({seq:i+2,event,data:{scene_id:'room',...data}}));
+    f.setActive({stream_id:'human-1',scene_id:'room',finished:true,next_seq:events.length+2,events});
+    f.failStream();
+    await f.advance(4200);
+    expect(f.state.currentScene.sceneId).toBe('other');
+    expect(f.answers()[0]).toMatchObject({sceneId:'room',text:'周一开会'});
+    expect(f.answers()[1]).toMatchObject({sceneId:'room',text:'周二出差'});
+    expect(f.answers()[1].requestMessageId).toBe(continued ? f.second.id : undefined);
+    expect(f.posts()).toEqual(continued ? ['周一安排','周二安排','周三安排'] : ['周一安排','周二安排']);
+    if (!continued) expect(f.third.resumeQueued).toBeTypeOf('function');
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([
+  {late:false, queued:false}, {late:true, queued:false},
+  {late:false, queued:true}, {late:true, queued:true},
+])('routes the handoff to B after C returns 400 (late B receipt: $late, D queued before EOF: $queued)', async ({late, queued}) => {
+  const f = await fixture();
+  const advance = (ms = 20) => vi.advanceTimersByTimeAsync(ms);
+  const messages = () => f.state.items.filter(item => item.kind === 'message');
+  const snapshot = () => ({
+    markers: f.state.items.filter(item => item.kind === 'separator').map(item => item.continuationTurn),
+    answers: messages().filter(item => item.role === 'being').map(item => [item.text, item.requestMessageId]),
+    notices: messages().filter(item => item.role === 'system').map(item => item.statusMessageId),
+    waiting: f.state.items.some(item => item.kind === 'run' && item.waitingForReply),
+    willQueue: f.state.sendWillQueue,
+    queued: messages().filter(item => item.queued).map(item => item.text),
+    posts: f.posts.map(item => item.message),
+  });
+  const delta = (text:string) => f.emit('content_block_delta', {delta:{text}});
+  const stop = () => f.emit('message_stop', {});
+  try {
+    await f.runtime.send('A');
+    await advance();
+    delta('A1');
+    await advance();
+    let acceptB!: () => void;
+    f.setPost(() => new Promise(resolve => {
+      acceptB = () => resolve(new Response(null, {status:202}));
+    }));
+    await f.runtime.send('B', [], {mode:'interrupt'});
+    await advance();
+    if (!late) acceptB();
+    await advance();
+    f.setPost(() => new Response(null, {status:400}));
+    await f.runtime.send('C', [], {mode:'interrupt'});
+    await advance();
+    const [a,b,c] = messages().filter(item => item.role === 'user');
+    expect.soft(snapshot().notices).toEqual([c.id]);
+    stop();
+    f.emit('meta', {continuation:true});
+    delta('B1');
+    await advance();
+    const during = snapshot();
+    expect.soft(during.markers).toEqual([b.id]);
+    expect.soft(f.state.items[f.state.items.indexOf(b)-1]).toMatchObject({kind:'separator', continuationTurn:b.id});
+    expect.soft(during.answers).toEqual([['A1',a.id],['B1',b.id]]);
+    if (late) acceptB();
+    await advance();
+    f.setPost(() => new Response('event: content_block_delta\ndata: {"delta":{"text":"D1"}}\n\nevent: message_stop\ndata: {}\n\n'));
+    if (queued) await f.runtime.send('D');
+    stop();
+    await advance();
+    const beforeEof = snapshot();
+    expect.soft(beforeEof.posts).toEqual(['A','B','C']);
+    expect.soft(beforeEof.queued).toEqual(queued ? ['D'] : []);
+    f.setActive(null);
+    f.closeStream();
+    await advance(20);
+    const afterEof = snapshot();
+    expect.soft(afterEof.waiting).toBe(false);
+    const b1 = messages().find(item => item.text === 'B1')!;
+    expect.soft(f.state.items.filter(item => item.kind === 'run' && item.replyConfirmed && item.progressMessageId === b1.id)).toHaveLength(1);
+    if (!queued) {
+      expect.soft(afterEof.willQueue).toBe(false);
+      await f.runtime.send('D');
+    }
+    await advance(20);
+    if (!queued) expect.soft(snapshot().posts).toEqual(['A','B','C','D']);
+    await advance(4180);
+    const d = messages().find(item => item.role === 'user' && item.text === 'D')!;
+    expect(snapshot()).toEqual({
+      markers:[b.id], answers:[['A1',a.id],['B1',b.id],['D1',d.id]], notices:[c.id],
+      waiting:false, willQueue:false, queued:[], posts:['A','B','C','D'],
+    });
+  } finally { f.runtime.dispose(); }
+});
+
+it.each([false,true])('pauses the next queued question even when the admitted splice cleanup is pending (late: %s)', async late => {
+  const disk = new Map<string, SavedSceneSend>();
+  let release!: () => void;
+  const cleared = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(SceneQueueStore.prototype,'read').mockImplementation(async () => structuredClone([...disk.values()]));
+  vi.spyOn(SceneQueueStore.prototype,'write').mockImplementation(async row => {
+    if (typeof row === 'string') {
+      await cleared;
+      disk.delete(row);
+    } else disk.set(row.id,structuredClone(row));
+  });
+  const f = await sharedReader({ late });
+  try {
+    f.delta('周二出差');
+    f.stop();
+    f.close();
+    await f.advance(4200);
+    if (late) f.accept();
+    await f.advance();
+    release();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+    expect([...disk.values()]).toMatchObject([{text:'周三安排',phase:'queued',pausedForReply:true}]);
+    await f.third.resumeQueued!();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { release(); f.runtime.dispose(); }
+});
+
+it('rechecks the pause after the user promotes a queued message while its checkpoint is pending', async () => {
+  const f = await sharedReader();
+  let release!: () => void;
+  const writing = new Promise<void>(resolve => { release = resolve; });
+  const write = SceneQueueStore.prototype.write;
+  vi.spyOn(SceneQueueStore.prototype, 'write').mockImplementation(async function(this: SceneQueueStore, row) {
+    if (typeof row !== 'string' && row.text === '周三安排' && row.phase === 'sending') await writing;
+    return write.call(this, row);
+  });
+  try {
+    const promotion = f.third.interruptQueued!();
+    await f.advance();
+    f.delta('没有分界');
+    f.stop();
+    f.close();
+    await f.advance();
+    release();
+    await promotion;
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排']);
+    expect(f.third.queuePhase).toBe('queued');
+    await f.third.resumeQueued!();
+    await f.advance(4200);
+    expect(f.posts()).toEqual(['周一安排','周二安排','周三安排']);
+  } finally { release(); f.runtime.dispose(); }
 });

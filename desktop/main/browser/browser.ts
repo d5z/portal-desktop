@@ -1,4 +1,5 @@
 import { t } from '../locales/browser';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { type BrowserWindow, WebContentsView, session, shell } from 'electron';
 import { browserAddress, browserURL } from './url';
 import { redact } from '../chat/connection';
@@ -59,6 +60,7 @@ export class ClientBrowser {
     browserSession.setPermissionCheckHandler(() => false);
     const view = new WebContentsView({
       webPreferences: {
+        devTools: DEVTOOLS_ENABLED,
         session: browserSession,
         sandbox: true,
         contextIsolation: true,

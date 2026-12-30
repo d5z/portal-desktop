@@ -1,8 +1,10 @@
 // i18n-data: Intelligent UI model instructions and envelope syntax used to parse saved messages.
+import { TOWN_ENABLED } from '../../../shared/environment';
 import type { UIInteraction } from './surfaces';
 import { t } from '../locales/intelligent-ui';
 export const intelligentUIContext =
-  '智能 UI 协议 https://beings.town/seeds/UBrsXKLKK2eWILuIz_lGM 。交互内容用 intelligent-ui 围栏，v2 JSONL 从 begin 到 commit。更新沿用 surfaceId，baseRevision 取当前 revision。';
+  (TOWN_ENABLED ? '智能 UI 协议 https://beings.town/seeds/UBrsXKLKK2eWILuIz_lGM 。' : '') +
+  '交互内容用 intelligent-ui 围栏，v2 JSONL 从 begin 到 commit。更新沿用 surfaceId，baseRevision 取当前 revision。';
 export function stripIntelligentUIContext(text: string): string {
   return text
     .replace(

@@ -1,3 +1,4 @@
+import { LegalLinks, legalDocuments } from '../desktop/renderer/shared/components/legal-links';
 import { TOWN_ORIGIN } from '../desktop/shared/town/client';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { t as sharedText } from '../desktop/shared/locales/common';
@@ -64,7 +65,7 @@ export function WebRail({
   search(): void;
   searchOpen: boolean;
   signOut(): void;
-  about?: (action: 'being' | 'privacy') => void;
+  about?: () => void;
 }) {
   const bindings = useShortcutBindings();
   const [pins, setPins] = useState<string[]>(() => {
@@ -220,19 +221,22 @@ export function WebRail({
                 <button
                   popoverTarget="web-settings-menu"
                   popoverTargetAction="hide"
-                  onClick={() => about('being')}
+                  onClick={about}
                 >
                   <Icon name="info" size={18} />
                   {t('aboutBeing')}
                 </button>
-                <button
-                  popoverTarget="web-settings-menu"
-                  popoverTargetAction="hide"
-                  onClick={() => about('privacy')}
-                >
-                  <Glyph name="lucide-shield-check" />
-                  {appText('privacy')}
-                </button>
+                {legalDocuments.map(({ key, url, icon }) => (
+                  <button
+                    key={key}
+                    popoverTarget="web-settings-menu"
+                    popoverTargetAction="hide"
+                    onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+                  >
+                    <Glyph name={icon} />
+                    {commonText(key)}
+                  </button>
+                ))}
               </>
             )}
             {townEnabled && (
@@ -312,7 +316,7 @@ export function MobileNavigation({
   close(): void;
   search(): void;
   refresh?: () => void;
-  about(action: 'being' | 'privacy'): void;
+  about(): void;
   signOut(): void;
   group?: WebScenes | null;
   select(id: string): void;
@@ -420,14 +424,19 @@ export function MobileNavigation({
               <Icon name="refresh" />
               {t('refreshChat')}
             </button>
-            <button onClick={() => run(() => about('being'))}>
+            <button onClick={() => run(about)}>
               <Icon name="info" />
               {t('aboutBeing')}
             </button>
-            <button onClick={() => run(() => about('privacy'))}>
-              <Glyph name="lucide-shield-check" />
-              {appText('privacy')}
-            </button>
+            {legalDocuments.map(({ key, url, icon }) => (
+              <button
+                key={key}
+                onClick={() => run(() => window.open(url, '_blank', 'noopener,noreferrer'))}
+              >
+                <Glyph name={icon} />
+                {commonText(key)}
+              </button>
+            ))}
             <button
               onClick={() => {
                 if (window.confirm(homeText('signOutConfirm'))) run(signOut);
@@ -495,6 +504,7 @@ export function ChatWelcome({
           />
         </span>
       </button>
+      <LegalLinks />
       {notice && (
         <p className={welcome.notice} role="status">
           {notice}

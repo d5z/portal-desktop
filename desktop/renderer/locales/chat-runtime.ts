@@ -203,8 +203,12 @@ export const messages = {
   },
   settingsUpdated: { en: 'Settings updated', zh: '设置已更新' },
   checkHistoryBeforeRemoval: {
-    en: 'Delivery unconfirmed. Check history before removing this queued message.',
-    zh: '发送状态待确认，请核对历史后移除待发记录',
+    en: 'Delivery unconfirmed. Check history before removing the local entry. Checking never resends the message.',
+    zh: '请核对历史后再移除本地待发记录。重新核对不会重发消息。',
+  },
+  queueCheckFailed: {
+    en: 'Could not check history. The message was not resent.',
+    zh: '未能读取历史，消息没有重发。',
   },
   unableToSaveEditsTryAgain: { en: 'Unable to save edits. Try again.', zh: '无法保存编辑，请重试' },
   canceledLocallyServerSyncPending: {
@@ -257,7 +261,15 @@ export const messages = {
   retrySavingQueuedMessage: { en: 'Retry saving queued message', zh: '重试保存待发消息' },
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
-  runInterrupted: { en: 'Run interrupted', zh: '运行中断' },
+  uncertainReply: {
+    en: 'Could not match this reply to a question',
+    zh: '无法确认回复对应哪条提问',
+  },
+  checkReplyHistory: {
+    en: 'Check history before sending the next message.',
+    zh: '请核对历史，再决定是否发送下一条消息。',
+  },
+  queuePausedForReply: { en: 'Paused. Check the previous reply.', zh: '已暂停，请核对上一条回复' },
   noReplyProduced: { en: 'This turn ended without a reply', zh: '这一轮没有产出回复' },
   checkBeforeResending: {
     en: 'You can send the message again. Check the results first. Actions already taken by tools are not undone.',
@@ -298,22 +310,41 @@ export const messages = {
     en: '· Paused to respond to you · {value} ·',
     zh: '· 放下手头的事，转向你 · {value} ·',
   },
-  connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
   sendTimeout: {
-    en: 'Request timed out. Refresh chat history before resending to avoid duplicates.',
-    zh: '发送请求超时。请先刷新聊天记录，确认消息未送达后再重发。',
+    en: 'Request timed out. Delivery is unconfirmed. Check chat history to avoid sending twice.',
+    zh: '发送请求超时，送达未确认。请先核对聊天记录，避免重复发送。',
   },
   sendStorageFull: {
     en: 'There is not enough storage to save the message. Free up space and check the chat before resending.',
     zh: '存储空间不足，无法保存消息。请清理空间并核对聊天记录后再重发。',
   },
   sendUnavailable: {
-    en: 'The service is temporarily unavailable. Check the chat before resending to avoid duplicates.',
-    zh: '服务暂不可用。请先核对聊天记录，确认未送达后再重发。',
+    en: 'The service is temporarily unavailable (HTTP 503). Check the chat before resending to avoid duplicates.',
+    zh: '服务暂不可用（HTTP 503）。请先核对聊天记录，确认未送达后再重发。',
   },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
     zh: '网络连接失败。请检查网络和代理设置，重发前先刷新聊天记录。',
+  },
+  sendProxyFailed: {
+    en: 'Proxy connection failed. Check your proxy settings.',
+    zh: '代理连接失败，请检查代理设置。',
+  },
+  sendDnsFailed: {
+    en: 'Could not resolve the server name. Check your DNS settings.',
+    zh: '无法解析服务器域名。请检查 DNS 设置。',
+  },
+  sendOffline: {
+    en: 'You’re offline. Reconnect to the internet and try again.',
+    zh: '网络已断开。请联网后重试。',
+  },
+  sendConnectionRefused: {
+    en: 'Connection refused. Check that the service is running.',
+    zh: '连接被拒绝。请检查服务是否已启动。',
+  },
+  sendConnectionReset: {
+    en: 'The connection was reset. Refresh chat history before resending.',
+    zh: '连接被重置。重发前请先刷新聊天记录。',
   },
   sendForbidden: {
     en: 'Access denied. Check that you have permission to message this Being.',
@@ -327,9 +358,17 @@ export const messages = {
     en: 'The service returned HTTP {status}. Refresh chat history before resending.',
     zh: '服务返回错误（HTTP {status}），重发前请先刷新聊天记录。',
   },
-  connectionFailed: {
-    en: '⚠ Connection failed. Check your network and try again.',
-    zh: '⚠ 网络连接失败，请检查网络后重试',
+  sendTooLarge: {
+    en: 'Message too large (HTTP 413). Shorten the text or send fewer files.',
+    zh: '消息过大（HTTP 413）。请缩短文字或减少附件。',
+  },
+  sendRateLimited: {
+    en: 'Too many requests (HTTP 429). Try again later.',
+    zh: '请求过于频繁（HTTP 429）。请稍后重试。',
+  },
+  sendRejected: {
+    en: 'The service rejected the message (HTTP {status}).',
+    zh: '服务拒绝了这条消息（HTTP {status}）。',
   },
   retryInOriginalConversation: {
     en: 'Return to the original conversation to retry.',
@@ -373,13 +412,13 @@ export const messages = {
     zh: '回复未完成。请核对对话内容后重试。',
   },
   replyFailed: { en: 'Reply failed', zh: '回复失败' },
+  replyStalled: {
+    en: 'Timed out waiting for the next part of the reply.',
+    zh: '等待后续回复超时。',
+  },
   deliveryUnconfirmedCheckHistory: {
     en: '⚠ Delivery unconfirmed. Check history.',
     zh: '⚠ 发送结果待确认，请核对历史',
-  },
-  serviceUnavailableWarning: {
-    en: '⚠ The service cannot receive messages right now.',
-    zh: '⚠ 服务暂时无法接收消息',
   },
   guideTooLong: {
     en: 'Too much context to send. Shorten your UI input or send fewer references at a time.',
@@ -410,9 +449,10 @@ export const messages = {
     en: 'Stopped waiting before receiving a run ID. Check whether the server received the message.',
     zh: '已取消本次等待；尚未取得执行标识，服务端是否已接收消息仍待核对。',
   },
-  stopUnconfirmedStillReceivingTheReply: {
-    en: 'Stop unconfirmed. Still receiving the reply.',
-    zh: '停止尚未确认，仍在接收回复',
+  stopRequestUnconfirmed: { en: 'Stop request unconfirmed', zh: '停止请求尚未确认' },
+  computerStopUnconfirmed: {
+    en: 'Computer actions may still be running',
+    zh: '电脑操作可能仍在进行',
   },
   stopAgain: { en: 'Stop again', zh: '再次停止' },
   turnAlreadyEnded: {

@@ -20,7 +20,7 @@ export function useConnectorCatalog(
   onLoginChange: () => void,
   resources?: ConnectorResources,
 ) {
-  const town = useModel(model.town);
+  const tools = useModel(model.kits);
   const [authenticated, setAuthenticated] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const [catalogEnabled, setCatalogEnabled] = useState(false);
@@ -35,7 +35,7 @@ export function useConnectorCatalog(
   const [query, setQuery] = useState('');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>('all');
-  const preparingSourceId = town.tools.preparingSourceId ?? town.tools.plan?.sourceId;
+  const preparingSourceId = tools.preparingSourceId ?? tools.plan?.sourceId;
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
   const catalogRequest = useRef(0);
   const page = useRef<HomeConnectorCatalogItem | undefined>(undefined);
@@ -126,16 +126,16 @@ export function useConnectorCatalog(
   });
 
   const previousInstallBusy = useRef(false);
-  const previousLocalKitsRevision = useRef(town.tools.revision);
+  const previousLocalKitsRevision = useRef(tools.catalogRevision);
   useEffect(() => {
     if (
-      (previousInstallBusy.current && !town.tools.installBusy && !town.tools.plan) ||
-      previousLocalKitsRevision.current !== town.tools.revision
+      (previousInstallBusy.current && !tools.installBusy && !tools.plan) ||
+      previousLocalKitsRevision.current !== tools.catalogRevision
     )
       void load();
-    previousInstallBusy.current = town.tools.installBusy;
-    previousLocalKitsRevision.current = town.tools.revision;
-  }, [town.tools.installBusy, town.tools.plan, town.tools.revision, load]);
+    previousInstallBusy.current = tools.installBusy;
+    previousLocalKitsRevision.current = tools.catalogRevision;
+  }, [tools.installBusy, tools.plan, tools.catalogRevision, load]);
 
   const cancelPrompts = useEffectEvent(onLoginChange);
   useEffect(() => {
@@ -169,12 +169,12 @@ export function useConnectorCatalog(
       !catalogEnabled ||
       kit.availability !== 'listed' ||
       !localKitsReady ||
-      town.tools.installPending ||
+      tools.installPending ||
       localKitFor(kit, localKits) ||
       !sourceId
     )
       return;
-    void town.tools.prepare(sourceId, kit.release_id);
+    void tools.prepare(sourceId, kit.release_id);
   };
 
   return {
@@ -193,7 +193,7 @@ export function useConnectorCatalog(
     select,
     load,
     installLocal,
-    prepareBusy: town.tools.installPending,
+    prepareBusy: tools.installPending,
     toolbar: { runtimeFilter, setRuntimeFilter, query, setQuery, load, catalogLoading },
     botEntry,
     list: {
@@ -210,7 +210,7 @@ export function useConnectorCatalog(
       installations,
       localKits,
       localKitsReady,
-      prepareBusy: town.tools.installPending,
+      prepareBusy: tools.installPending,
       preparingSourceId,
       onInstallLocal: installLocal,
     },

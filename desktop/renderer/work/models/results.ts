@@ -1,4 +1,9 @@
-import type { WorkResult, WorkResultPage } from '../../../shared/work/domain';
+import { workResultFileUrl } from '../../../shared/work/location';
+import {
+  workAcceptedDelivery,
+  type WorkResult,
+  type WorkResultPage,
+} from '../../../shared/work/domain';
 import type { WorkModel } from './work';
 
 const emptyArtifactFilters = { task: '', project: '', session: '', extension: '', days: 0 };
@@ -66,6 +71,23 @@ export class WorkResults {
     if (entry) this.earlier.set(result.id, { ...entry, read: true });
     await this.work.refresh({ changed: true });
   }
+
+  // Only a known acceptance can supply the missing context for a digest-less file response.
+  isLegacyAcceptedFile = (url: string) => {
+    const results = new Map(this.entries.map((result) => [result.id, result]));
+    return (
+      this.work.snapshot?.items?.some((item) => {
+        const accepted = workAcceptedDelivery(item);
+        if (!accepted) return false;
+        const files = results.get(accepted.resultId)?.files;
+        if (files)
+          return files.some(
+            (file, index) => !file.sha256 && workResultFileUrl(accepted.resultId, index) === url,
+          );
+        return accepted.files?.some((file) => !file.sha256 && file.snapshotUrl === url);
+      }) ?? false
+    );
+  };
 
   get entries() {
     const entries = new Map(this.earlier);

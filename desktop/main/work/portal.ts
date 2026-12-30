@@ -38,9 +38,11 @@ export async function portalRequest(
     return Response.json({ error: t('workApiMissing') }, { status: 503, headers });
   // Only task submissions require executor policy support. Receipts and recovery
   // still have to reach the Portal that owns an earlier run.
+  const startsTurn =
+    pathname === '/api/subagent/tasks' ||
+    /^\/api\/subagent\/tasks\/[^/]+\/(messages|retry)$/.test(pathname);
   if (
-    (pathname === '/api/subagent/tasks' ||
-      /^\/api\/subagent\/tasks\/[^/]+\/(messages|retry|steer)$/.test(pathname)) &&
+    (startsTurn || /^\/api\/subagent\/tasks\/[^/]+\/steer$/.test(pathname)) &&
     capability.executorPermissions !== true &&
     ctx.host.bridge?.permissionSettings('internal').permission === 'supervised'
   )
@@ -78,6 +80,8 @@ export async function portalRequest(
       'Content-Type': binary ? 'application/octet-stream' : 'application/json',
       Authorization: `Bearer ${capability.token}`,
       ...(launch?.key ? { 'X-Work-Launch': launch.key } : {}),
+      // Portal resolves inherited selections before applying this to a gateway default.
+      ...(startsTurn && ctx.host.useGatewayDefault?.() ? { 'X-Work-Gateway-Default': '1' } : {}),
     },
     signal,
     redirect: 'error',

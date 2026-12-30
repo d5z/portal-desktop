@@ -133,6 +133,11 @@ it('runs independent tasks in separate persistent directories and starts standal
     const projectDir=path.join(directory,'project');
     await mkdir(projectDir);
     const linked=await (await post(restarted,'subagent/projects',{name:'Organize only',directory:projectDir})).json();
+    const child = path.join(projectDir, 'child');
+    await mkdir(child);
+    expect(JSON.parse(await restarted.checkWorkdir(endpoint, JSON.stringify(child)))).toEqual({
+      allowed: true, projectRoot: linked.directory,
+    });
     // Organizing an existing task must not move its files into the project.
     const assigned = await restarted.handle(new Request('beings://desktop/api/work/items/' + independent.id, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
@@ -148,6 +153,7 @@ it('runs independent tasks in separate persistent directories and starts standal
     expect(posts.at(-1)?.workdir).toContain(workspace);
     expect((await post(restarted,'work/items',{title:'Invalid',projectId:linked.id,useWorkDirectory:true,isolated:true})).status).toBe(400);
     endpoint = 'second-being';
+    expect(JSON.parse(await restarted.checkWorkdir(endpoint, JSON.stringify(child)))).toEqual({ allowed: false });
     expect(JSON.parse(await restarted.context('directory ' + JSON.stringify(relocated))).allowed).toBe(false);
     expect((await post(restarted, 'subagent/tasks', { brief: 'Wrong Being', scene_id: scene, workdir: relocated })).status).toBe(403);
     expect((await restarted.snapshot()).tasks).toEqual([]);
@@ -1533,8 +1539,11 @@ it('counts UTF-8 bytes for direct sessions, file references, follow-ups and asse
     expect(oversized.status).toBe(400);
     expect((await oversized.json()).error).toContain('65536');
     expect((await post(start, { scene_id, brief: message + '!', file_receipts: ['file'] })).status).toBe(400);
+    expect((await post(task + '/steer', { message: brief })).status).toBe(409);
+    network.readTasks = async () => ({ endpoint, tasks: [{ ...rootTask, status: 'running' }], subagentReady: true });
     expect((await post(task + '/steer', { message: brief })).status).toBe(201);
     expect((await post(task + '/steer', { message: brief + '!' })).status).toBe(400);
+    network.readTasks = async () => ({ endpoint, tasks: [rootTask], subagentReady: true });
     expect((await post(task + '/messages', { message })).status).toBe(201);
     expect((await post(task + '/messages', { message: message + '!' })).status).toBe(400);
     const item = await (await post('work/items', { title: 'Report', executor: 'internal' })).json();
@@ -1560,7 +1569,9 @@ it('controls existing Pi runs without discovering native executors', async () =>
     const post = (action: string, body: object = {}, id = task.id) => network.handle(new Request(`beings://desktop/api/subagent/tasks/${id}/${action}`, {
       method: 'POST', headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
+    expect((await post('steer', { message: 'Other task', expected_turn_id: 'sub_other' })).status).toBe(409);
     expect((await post('steer', { message: 'One more step' })).ok).toBe(true);
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body))).toEqual({ message: 'One more step' });
     expect((await post('cancel')).ok).toBe(true);
     task.status = 'failed';
     expect((await post('retry')).ok).toBe(true);

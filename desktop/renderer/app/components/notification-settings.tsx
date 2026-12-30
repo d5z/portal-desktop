@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SettingsItem } from '../../shared/components/settings-surface';
@@ -43,25 +44,27 @@ export function NotificationSettings({ app }: { app: AppModel }) {
                 ['bonfire', commonText('bonfire'), t('bonfireNotifications')],
                 ['scenes', t('chatComplete'), t('chatCompletionNotifications')],
               ] as const
-            ).map(([key, title, help]) => (
-              <SettingsItem key={key} label={title} htmlFor={`notification-${key}`}>
-                <input
-                  id={`notification-${key}`}
-                  type="checkbox"
-                  role="switch"
-                  aria-label={help}
-                  checked={Boolean(app.notificationSettings?.preferences[key])}
-                  disabled={
-                    app.notificationsBusy ||
-                    !app.notificationSettings?.supported ||
-                    !app.notificationSettings.preferences.enabled
-                  }
-                  onChange={(event) =>
-                    void app.changeNotifications({ [key]: event.target.checked })
-                  }
-                />
-              </SettingsItem>
-            ))}
+            )
+              .filter(([key]) => TOWN_ENABLED || key === 'scenes')
+              .map(([key, title, help]) => (
+                <SettingsItem key={key} label={title} htmlFor={`notification-${key}`}>
+                  <input
+                    id={`notification-${key}`}
+                    type="checkbox"
+                    role="switch"
+                    aria-label={help}
+                    checked={Boolean(app.notificationSettings?.preferences[key])}
+                    disabled={
+                      app.notificationsBusy ||
+                      !app.notificationSettings?.supported ||
+                      !app.notificationSettings.preferences.enabled
+                    }
+                    onChange={(event) =>
+                      void app.changeNotifications({ [key]: event.target.checked })
+                    }
+                  />
+                </SettingsItem>
+              ))}
           </div>
         </div>
       </section>

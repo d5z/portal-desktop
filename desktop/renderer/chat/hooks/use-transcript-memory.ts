@@ -57,20 +57,24 @@ export function useTranscriptMemory(
     from = Math.max(0, Math.floor((start - 18) / 8) * 8);
     to = Math.min(messages.length, from + 60, Math.ceil((end + 32) / 8) * 8);
   }
-  const empty = firstRow === afterRow;
+  // An empty conversation still receives cache commits for other scenes. Only
+  // defer eviction while a non-empty transcript is waiting for its first layout.
+  const empty = items.length === 0;
+  const awaitingLayout = !empty && firstRow === afterRow;
   const ids = useMemo(
     () =>
-      empty
+      awaitingLayout
         ? null
         : JSON.stringify(messages.slice(from, to).flatMap((m) => m.sourceMessageIds || [m.id])),
-    [empty, messages, from, to],
+    [awaitingLayout, messages, from, to],
   );
   useEffect(() => {
     if (historyLoading || !ids) return;
-    return runtime.observeTranscript(JSON.parse(ids), () => scrollLock.current);
+    return runtime.observeTranscript(JSON.parse(ids), () => empty || scrollLock.current);
   }, [
     runtime,
     ids,
+    empty,
     following,
     scrollLock,
     historyRevision,

@@ -1,5 +1,7 @@
+import { workTool } from '../../shared/security';
 import type { Capability, Effect } from '../capabilities/runtime';
 import { t } from '../locales/work';
+import { describeWorkChange, type LoadApprovalData } from './approval';
 import { workCliCommand, workCommandPayload, workCommands } from './commands';
 import { isChoiceGrant } from './delegation';
 
@@ -11,7 +13,7 @@ type WorkHandler = (
 ) => Promise<string>;
 
 // Commands outside the Work HTTP method table are local domain operations.
-const local: Record<string, { effect: Effect; interactive?: boolean }> = {
+const local: Record<string, { effect: Effect; interactive?: boolean; scheduling?: true }> = {
   '': { effect: 'read' },
   sessions: { effect: 'read' },
   contacts: { effect: 'read' },
@@ -27,7 +29,7 @@ const local: Record<string, { effect: Effect; interactive?: boolean }> = {
   project: { effect: 'read' },
   projects: { effect: 'read' },
   'create-status': { effect: 'read' },
-  'request-status': { effect: 'read' },
+  'request-status': { effect: 'read', scheduling: true },
   models: { effect: 'read' },
   context: { effect: 'read' },
   share: { effect: 'read' },
@@ -42,13 +44,17 @@ const local: Record<string, { effect: Effect; interactive?: boolean }> = {
   'open-codex': { effect: 'execute' },
 };
 
-export function workCapability(run: WorkHandler): Capability {
+export function workCapability(
+  run: WorkHandler,
+  mentionsWorkItem?: (endpoint: string, sceneId: string, itemId: string) => boolean,
+  loadApprovalData?: LoadApprovalData,
+): Capability {
   return {
     name: 'work',
-    tool: 'portal_work',
+    tool: workTool,
     description:
       'Use portal_work {} for goals, projects, tasks, execution and delivery. Reuse the existing task and session for follow-ups.',
-    prepare(call) {
+    prepare(call, context) {
       const raw = call.command?.trim();
       let parsed;
       if (raw === undefined) parsed = workCliCommand(call, true);
@@ -82,9 +88,38 @@ export function workCapability(run: WorkHandler): Capability {
         !!method?.confirm ||
         key === 'attach-directory' ||
         (key === 'add-project' && workInput?.directory !== undefined);
+      let readApproval;
+      if (key === 'read-item' && typeof workInput?.item_id === 'string') {
+        const { item_id, section } = workInput;
+        readApproval = {
+          itemId: item_id,
+          message:
+            section === 'requirements'
+              ? t('allowReadRequirements')
+              : section
+                ? t('allowReadSubtasks')
+                : t('allowReadTaskSummary'),
+          requested:
+            Object.keys(workInput).length === 1 &&
+            context?.caller === 'heart' &&
+            !context.taskId &&
+            !!context.sceneId &&
+            mentionsWorkItem?.(context.endpoint, context.sceneId, item_id),
+        };
+      }
       return {
         operation: parsed.operation ?? (key || 'overview'),
         effect,
+        readApproval,
+        describeChange:
+          workInput && context && (effect === 'write' || effect === 'execute')
+            ? () => describeWorkChange(key, workInput, context.endpoint, loadApprovalData)
+            : undefined,
+        // Only a validated dispatch failure has the source-scene and receipt checks.
+        scheduling:
+          method?.scheduling ||
+          action?.scheduling ||
+          (key === 'decline' && !!workInput?.dispatch_id && !!workInput.error),
         businessConfirmation,
         input: workInput ?? command,
         timeout: method?.confirm || action?.interactive ? 'interactive' : undefined,

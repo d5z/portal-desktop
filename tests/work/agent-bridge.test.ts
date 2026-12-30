@@ -16,7 +16,7 @@ import { ToolApproval } from '../../desktop/main/chat/tool-approval';
 import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge/deepseek';
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
-import { defaultPermissionMode } from '../../desktop/shared/security';
+import { newWorkItem, recordPlanChange, WorkItems } from '../../desktop/main/work/items';
 import { workExecutors, workSessionTransport } from '../../desktop/shared/work/transport';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
@@ -140,7 +140,7 @@ it('follows Being for new and resumed Codex turns and rejects unverified policy'
   let mismatch: 'reviewer' | 'network' | 'sandbox' | 'roots' | undefined;
   const turns: object[] = [];
   const adapter = new CodexAdapter([process.execPath]);
-  adapter.permissionMode = () => defaultPermissionMode;
+  adapter.permissionMode = () => 'full-access';
   const bridge = new AgentBridge([adapter], path.join(cwd, 'connections.json'));
   const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory: cwd, endpoint: 'being' }));
   network.bridge = bridge;
@@ -558,6 +558,8 @@ it('preserves native HTTP failure body and rejects a foreign renderer origin', a
   expect((await network.native(request('https://evil.test'))).status).toBe(403);
   const response = await network.native(request('beings://desktop'));
   expect(response.status).toBe(429); expect(await response.text()).toBe('raw upstream failure'); expect(response.headers.get('content-type')).toBe('text/plain');
+  const options = await network.native(new Request(request('beings://desktop').url, { method: 'OPTIONS', headers: { Origin: 'beings://desktop' } }));
+  expect(options.headers.get('Access-Control-Allow-Headers')).toContain('X-Work-Turn-Id');
 });
 it('reads the DeepSeek catalog and selects the model before submitting the first prompt', async () => {
   const calls: { url: string; body: any }[] = [];
@@ -578,6 +580,58 @@ it('reads the DeepSeek catalog and selects the model before submitting the first
     expect(calls[4].body.payload.args.request).toMatchObject({ sessionId: 's', mode: 'queue', content: [{ type: 'text', text: '创建一个 HTML 页面' }] });
     expect(JSON.stringify(calls)).not.toContain('scene_id');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('binds DeepSeek attachments before opening the file picker and never follows a new turn', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'work-steer-files-'));
+  const endpoint = 'being';
+  const session = {id:'agent_deepseek_s', nativeId:'s', executor:'deepseek', status:'running' as const, sceneId:'scene', createdAt:1};
+  const agent = adapter('deepseek');
+  agent.status = async () => ({id:'deepseek', name:'Harness', available:true, capabilities:{attachments:'file',steerAttachments:true}});
+  agent.list = async () => ({projects:[], tasks:[session]});
+  let turnId = session.id + ':1';
+  agent.read = async () => ({taskId:session.id, steps:[], turns:[{task:{...session, id:turnId}, steps:[]}]});
+  const calls: Request[] = [];
+  agent.native = async request => {
+    calls.push(request);
+    return Response.json(request.url.includes('uploadFileBinary')
+      ? {ok:true, value:{receiptId:'receipt'}}
+      : {result:{ok:true, value:{}}});
+  };
+  const network = new WorkNetwork(() => 'beings://desktop/', () => ({endpoint,directory}));
+  network.bridge = new AgentBridge([agent]);
+  network.sceneIds = () => ['scene'];
+  network.readTasks = async () => ({endpoint,tasks:[]});
+  const file = new File(['fixture'], 'report.txt');
+  const command = (expected_turn_id?: string) => network.context('steer-with-files ' +
+    JSON.stringify({task_id:session.id, message:'Check totals', expected_turn_id}), undefined, 'scene');
+  try {
+    await new WorkItems(path.join(directory, 'work-projects', 'items')).rememberNative(endpoint,session.id);
+    const picker = vi.fn(async () => { turnId = session.id + ':2'; return [file]; });
+    network.chooseFiles = picker;
+    await expect(network.context('send-with-files', undefined, 'scene', {
+      task_id: session.id, message: 'Old message', expected_turn_id: session.id + ':old',
+    })).rejects.toMatchObject({ status: 400 });
+    expect(picker).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    await expect(command()).rejects.toMatchObject({status:409});
+    expect(picker).not.toHaveBeenCalled();
+    await expect(command(turnId)).rejects.toMatchObject({status:409});
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([]);
+    await command(turnId);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].headers.get('X-Work-Turn-Id')).toBe(encodeURIComponent(turnId));
+    expect(calls[1].url).toBe('beings://deepseek/api/session/prompt');
+    expect(calls[1].headers.get('X-Work-Turn-Id')).toBe(encodeURIComponent(turnId));
+    expect((await calls[1].json()).payload.args.request).toEqual({
+      sessionId:'s', requestId:expect.any(String), mode:'steer',
+      content:[{type:'text', text:'Check totals'},{type:'file',receiptId:'receipt'}],
+    });
+  } finally {
+    network.bridge.close();
+    await rm(directory, {recursive:true, force:true});
+  }
 });
 
 it('uploads an internal Subagent file before submitting its receipt with the prompt', async () => {
@@ -849,6 +903,10 @@ it('answers the original DeepSeek approval on its authenticated event stream and
   const presets:string[]=[];
   let toolPath='index.html';
   let prompt: unknown;
+  let turnSeq = 1;
+  const prompts: unknown[] = [];
+  let failed = false;
+  const steering: unknown[] = [];
   const decisions = new Map<string, unknown>();
   const server = createServer(async (req, res) => {
     if (req.url === '/connect') { res.writeHead(303, { 'set-cookie': 'session=fixture' }); res.end(); return; }
@@ -863,10 +921,16 @@ it('answers the original DeepSeek approval on its authenticated event stream and
       presets.push(args.line);
       value = { result: { kind: 'success' } };
     }
-    if (method === 'session/prompt') { requestId = args.request.requestId; prompt = args.request.content; }
+    if (method === 'session/prompt') {
+      requestId = args.request.requestId;
+      prompt = args.request.content;
+      prompts.push([req.headers['x-work-turn-id'], args.request]);
+      if (args.request.mode === 'steer') steering.push([req.headers['x-work-turn-id'], args.request]);
+    }
     if (method === 'session/page') value = { records: [
-      { event: { type: 'user/message', seq: 1, time: 1, data: { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'update homepage' }] } } },
-      { event: { type: 'tool/call', seq: 2, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: toolPath } } } },
+      { event: { type: 'user/message', seq: turnSeq, time: 1, data: { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: 'update homepage' }] } } },
+      { event: { type: 'tool/call', seq: turnSeq + 1, time: 2, data: { callId: 'tool-1', name: 'write', arguments: { path: toolPath } } } },
+      ...(failed ? [{event:{ type:'turn/end', seq:turnSeq + 2, time:3, data:{reason:{kind:'error'}} }}] : []),
     ], hasMore: false };
     if (method === '$events/result') {
       expect(args.clientId).toBe('client-1');
@@ -930,28 +994,71 @@ it('answers the original DeepSeek approval on its authenticated event stream and
     dialogs.answer(dialogs.current()!.id, true);
     await vi.waitFor(() => expect(decisions.get('permission-changed')).toEqual({ kind: 'result', value: 'rejected' }));
     expect(bridge.nativeRequests.waiting('agent_deepseek_website')).toBeUndefined();
-    await adapter.send('website', '', original);
+    await expect(adapter.send('website', '', original)).rejects.toMatchObject({status:409});
+    await adapter.send('website', 'Check the homepage');
     expect(presets).toEqual(['/permission danger-full-access','/permission read-only','/permission workspace-write']);
     ask('workspace');
     await vi.waitFor(() => expect(dialogs.current()?.title).toBe('DeepSeek Harness'));
     dialogs.answer(dialogs.current()!.id, false);
     await vi.waitFor(() => expect(decisions.get('workspace')).toEqual({ kind: 'result', value: 'rejected' }));
-    expect(prompt).toEqual([]);
+    expect(prompt).toEqual([{type:'text',text:'Check the homepage'}]);
     await expect(adapter.send('website', '', original + '-old')).rejects.toMatchObject({status:409});
     const attachment = { type: 'file', receiptId: 'fixture' };
-    const native = (mode: 'queue' | 'steer') => adapter.native(new Request('beings://deepseek/api/session/prompt', {
+    const ledger = path.join(home, 'work-projects', 'items');
+    await new WorkItems(ledger).update('being', data => {
+      const item = newWorkItem('work_site', {
+        title: 'Homepage', description: 'Draft', projectId: '', executor: 'deepseek',
+        stage: 'review', priority: 'none', labels: [], dueDate: '', parentId: '',
+      }, 1, 'user');
+      item.runIds.push('agent_deepseek_website');
+      recordPlanChange(item, { ...item, description: 'Final mobile report' }, 2, 'user');
+      item.description = 'Final mobile report';
+      data.items.push(item);
+    });
+    const work = new WorkNetwork(() => 'beings://desktop/', () => ({directory:home,endpoint:'being'}));
+    work.bridge = bridge;
+    work.sceneIds = () => ['scene'];
+    const native = (mode: 'queue' | 'steer', turnId?: string) => work.native(new Request('beings://deepseek/api/session/prompt', {
       method: 'POST',
+      headers: { 'X-Being-Endpoint': 'being', 'X-Work-Scene': 'scene',
+        ...(turnId && { 'X-Work-Turn-Id': encodeURIComponent(turnId) }) },
       body: JSON.stringify({
         type: 'client-request', method: 'session/prompt',
         payload: { args: { request: { sessionId: 'website', requestId: mode, mode,
           content: [{ type: 'text', text: 'Write a report' }, attachment],
         } } },
       }),
-    }), { created: async () => {}, turn: async (_id, submit) => (await submit(home)).response });
+    }));
     expect((await native('queue')).ok).toBe(true);
-    expect(prompt).toEqual([{ type: 'text', text: 'Write a report' + workOutputDirectoryPrompt(home) }, attachment]);
-    expect((await native('steer')).ok).toBe(true);
-    expect(prompt).toEqual([{ type: 'text', text: 'Write a report' }, attachment]);
+    const saved = await new WorkItems(ledger).read('being');
+    expect(saved.pending[0].planVersion).toBe(2);
+    const revised = (prompt as {text:string}[])[0].text;
+    expect(revised).toMatch(/^Write a report\n\n.*v2.*\nHomepage\nFinal mobile report/);
+    expect(revised.endsWith(workOutputDirectoryPrompt(saved.pending[0].deliveryDirectory!))).toBe(true);
+    expect(prompt).toEqual([{ type: 'text', text: revised }, attachment]);
+    expect((await native('steer')).status).toBe(409);
+    expect((await native('steer', original)).status).toBe(409);
+    expect((await native('queue', original)).status).toBe(409);
+    await expect(adapter.steer('website', '补充说明', original)).rejects.toMatchObject({status:409});
+    turnSeq += 2;
+    expect((await native('steer', original)).status).toBe(409);
+    await expect(adapter.steer('website', 'Old draft', 'agent_deepseek_website:' + turnSeq)).rejects.toMatchObject({status:409});
+    failed = true;
+    const failure = (await adapter.read('website')).turns!.at(-1)!;
+    expect(failure.task.status).toBe('failed');
+    await expect(adapter.send('website', 'Retry', failure.task.id)).rejects.toMatchObject({status:409});
+    await expect(adapter.send('website', 'HTML', {inputTurnId:failure.task.id})).rejects.toMatchObject({status:409});
+    expect(steering).toEqual([]);
+    const expected = (text: string) => [undefined, {
+      sessionId:'website', requestId:expect.any(String), mode:'queue', content:[{type:'text',text}],
+    }];
+    expect(prompts).toEqual([
+      expected('update homepage'), expected('update homepage'), expected('Check the homepage'),
+      [undefined, { mode:'queue', sessionId:'website', requestId:'queue', content:[
+        {type:'text', text:revised}, attachment,
+      ] }],
+    ]);
+    expect(presets).toEqual(['/permission danger-full-access','/permission read-only','/permission workspace-write','/permission workspace-write']);
   } finally {
     bridge.close(); wss.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

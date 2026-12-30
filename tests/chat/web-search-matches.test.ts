@@ -10,6 +10,7 @@ function results(names: string[], generatedMainTitle?: string) {
   const onSelect = vi.fn();
   const buttons = SearchMatches({
     group: { active: 'chat-0', scenes, scope: 'current', generatedMainTitle },
+    query: '开会',
     mainTitle: '主对话',
     entries: ['chat-1', 'chat-0', ''].map((sceneId, index) => ({
       sceneId,
@@ -23,8 +24,9 @@ function results(names: string[], generatedMainTitle?: string) {
 
 it('shows the source of identical excerpts and opens each matching scene and sequence', () => {
   const { buttons, html, onSelect } = results(['产品', '开发']);
-  expect(html[0]).toContain('<small>开发</small>明天开会');
-  expect(html[1]).toContain('<small>产品</small>明天开会');
+  expect(html[0]).toContain('<strong>开发</strong>');
+  expect(html[1]).toContain('<strong>产品</strong>');
+  expect(html[0]).toContain('明天<mark>开会</mark>');
   buttons[0].props.onClick();
   buttons[1].props.onClick();
   expect(onSelect.mock.calls).toEqual([['chat-1', 81], ['chat-0', 80]]);

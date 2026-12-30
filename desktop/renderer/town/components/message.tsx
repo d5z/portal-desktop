@@ -18,7 +18,7 @@ import type { useMessageMenu } from '../../shared/components/message-menu';
 import { messageTimeLabel } from '../../shared/lib/message-time';
 import { CopyMessage } from '../../shared/components/copy-message';
 
-export const TownMessage = memo(function TownMessage({
+export const TownMessage = /* @__PURE__ */ memo(function TownMessage({
   message: m,
   town,
   mail,

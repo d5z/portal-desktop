@@ -1,6 +1,7 @@
 import { t } from '../locales/subagent';
 import { randomUUID } from 'node:crypto';
 import type { SaveSettings, Snapshot } from '../../shared/types';
+import { HEART_PROXY_ENV } from '../../shared/environment';
 import { SubagentProbeError } from './probe';
 import type { Connection } from '../chat/connection';
 import {
@@ -12,6 +13,31 @@ import {
 } from '../../shared/subagent/model';
 
 const catalogPath = /^\/llm\/[\w-]{1,128}\/v1\/models$/;
+
+async function gatewayCatalog(
+  connection: Connection,
+  request: typeof fetch,
+  signal?: AbortSignal,
+  headers: Record<string, string> = {},
+) {
+  const target = subagentGatewayOrigin + subagentGatewayPath(connection.being) + '/models';
+  const timeout = AbortSignal.timeout(5000);
+  const response = await request(target, {
+    method: 'GET',
+    headers: { authorization: 'Bearer ' + connection.token, 'X-Env': HEART_PROXY_ENV },
+    credentials: 'omit',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  return relayResponse(response, headers, target, connection.token);
+}
+
+export function gatewayModelIds(connection: Connection, request: typeof fetch) {
+  return gatewayCatalog(connection, request)
+    .then(readSelfHostedCatalog)
+    .catch(() => null);
+}
 
 /** Renderer-visible configuration requests reuse the validated settings transaction. */
 export class SubagentModelNetwork {
@@ -35,32 +61,35 @@ export class SubagentModelNetwork {
     private connection?: () => Connection | null,
   ) {}
 
-  private async catalog(
+  // Progress polling and parallel task admissions share a short-lived read per connection.
+  private workLists = new WeakMap<
+    Connection,
+    { expires: number; ids: Promise<string[] | null>; unavailable: boolean }
+  >();
+
+  private trackCatalog(
     connection: Connection,
-    signal: AbortSignal,
-    headers: Record<string, string>,
+    ids: Promise<string[] | null>,
+    signal?: AbortSignal,
   ) {
-    const target = subagentGatewayOrigin + subagentGatewayPath(connection.being) + '/models';
-    try {
-      const response = await this.fetchUpstream(target, {
-        method: 'GET',
-        headers: { authorization: 'Bearer ' + connection.token },
-        credentials: 'omit',
-        redirect: 'error',
-        cache: 'no-store',
-        signal,
-      });
-      const result = await relayResponse(response, headers, target, connection.token);
-      return this.connection?.() === connection
-        ? result
-        : new Response(null, { status: 409, headers });
-    } catch (error) {
-      return Response.json({ error: this.report(error) }, { status: 502, headers });
-    }
+    const list = {
+      expires: Date.now() + 30_000,
+      unavailable: this.workLists.get(connection)?.unavailable ?? false,
+      ids: ids.then((models) => {
+        // Retry missing catalogs on reopen, but remember the result for default dispatch.
+        if (!models?.length) list.expires = 0;
+        if (!signal?.aborted) list.unavailable = !models?.length;
+        return models;
+      }),
+    };
+    this.workLists.set(connection, list);
+    return list;
   }
 
-  // Progress polling and parallel task admissions share a short-lived read per connection.
-  private workLists = new WeakMap<Connection, { expires: number; ids: Promise<string[] | null> }>();
+  useGatewayDefault() {
+    const connection = this.connection?.();
+    return !!connection && this.workLists.get(connection)?.unavailable === true;
+  }
 
   async workModelIds() {
     const connection = this.connection?.();
@@ -69,19 +98,12 @@ export class SubagentModelNetwork {
       connection.authMode === 'relay_header' ||
       !/^[\w-]{1,128}$/.test(connection.being)
     )
-      return [];
+      return null;
     let list = this.workLists.get(connection);
-    if (!list || list.expires <= Date.now()) {
-      const ids = this.catalog(connection, AbortSignal.timeout(5000), {})
-        .then(readSelfHostedCatalog)
-        .catch(() => null);
-      list = { expires: Date.now() + 30_000, ids };
-      this.workLists.set(connection, list);
-    }
+    if (!list || list.expires <= Date.now())
+      list = this.trackCatalog(connection, gatewayModelIds(connection, this.fetchUpstream));
     const ids = await list.ids;
-    // A failed lookup must not hide gateway models when the task editor reopens.
-    if (!ids && this.workLists.get(connection) === list) this.workLists.delete(connection);
-    return this.connection?.() === connection ? (ids ?? []) : [];
+    return this.connection?.() === connection ? ids : null;
   }
 
   prepare(
@@ -151,8 +173,21 @@ export class SubagentModelNetwork {
         request.headers.get('X-Portal-Being-Endpoint') !== connection.endpoint
       )
         return new Response(null, { status: 409, headers });
-      this.workLists.delete(connection);
-      return this.catalog(connection, request.signal, headers);
+      const response = gatewayCatalog(
+        connection,
+        this.fetchUpstream,
+        request.signal,
+        headers,
+      ).catch((error) => Response.json({ error: this.report(error) }, { status: 502, headers }));
+      const list = this.trackCatalog(
+        connection,
+        response.then((result) => readSelfHostedCatalog(result.clone())).catch(() => null),
+        request.signal,
+      );
+      const [result] = await Promise.all([response, list.ids]);
+      return this.connection?.() === connection
+        ? result
+        : new Response(null, { status: 409, headers });
     }
     const key = request.headers.get('X-Subagent-Access') || '';
     const pending = this.pending.get(key);

@@ -4,8 +4,9 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
 const release = 'c36bc42a-4ce1-41e1-add7-f86063c33a14';
-const site = 'https://www.meetbeing.com/being-web/';
-const home = 'https://home.beings.town/';
+const site = 'https://www.meetbeing.cn/being-web/';
+const home = 'https://account.meetbeing.cn/';
+const api = 'https://api.meetbeing.cn/';
 const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
@@ -15,7 +16,7 @@ const bundle = await build({
     import {WebConnectorSession, WebConnectorCard} from './web/connector-cards';
     import Model from './web/model-settings';
     import {portalConnection} from './web/portal';
-    const account = portalConnection({base:'${site}',home:'${home}',api:'${home}',clientId:'web-test'},'owner',
+    const account = portalConnection({base:'${site}',home:'${home}',api:'${api}',issuer:'${api}oidc/',clientId:'being-web-cn'},'owner',
       {stage:'ready',being:'b',name:'B'},()=>{});
     const direct = {endpoint:location.origin,api:location.origin,token:'fixture',relaySecret:'fixture',name:'B'};
     const entry={key:'connect:${release}',action:{kind:'connect',releaseId:'${release}',reference:'being-home/${release}'}};
@@ -76,11 +77,21 @@ try {
         });
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
-    if (path.startsWith('/v1/me/heart/chat/api/llm/')) return route.fulfill({ headers, status: 404 });
+    if (path.startsWith('/v1/me/heart/chat/api/llm/'))
+      return route.fulfill({ headers, status: 404 });
     if (path.startsWith('/v1/me')) {
+      assert.equal(url.origin, new URL(api).origin);
       assert.equal(req.headers()['x-being-expected-user'], 'owner');
       if (path.endsWith('/me'))
         return ok({ user: { id: 'owner' }, being: { being_id: mode === 'wrong' ? 'other' : 'b' } });
+      if (path === '/v1/me/feishu-cli')
+        return ok({
+          being_id: 'b',
+          binding: 'a'.repeat(64),
+          state: 'not_connected',
+          enabled: [],
+          pending: [],
+        });
       if (path.endsWith('/app-catalog/' + release)) {
         if (mode === 'blocked') return route.abort();
         return ok({
@@ -91,7 +102,22 @@ try {
             availability: 'listed',
             installation_ids: mode === 'ready' ? ['inst'] : [],
           },
-          connector: { methods: ['oauth2'], accounts: [] },
+          connector: {
+            methods: ['oauth2'],
+            accounts:
+              mode === 'ready'
+                ? [
+                    {
+                      id: 'github',
+                      auth_type: 'oauth2',
+                      status: 'active',
+                      usable: true,
+                      grant_revoked: false,
+                      installation_ids: ['inst'],
+                    },
+                  ]
+                : [],
+          },
         });
       }
       if (path.endsWith('/kit-installations/inst'))

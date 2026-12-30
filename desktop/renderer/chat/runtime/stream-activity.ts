@@ -22,6 +22,13 @@ export function createStreamActivity(
   } = scheduler;
   function anchorRunToMessage(message: Message) {
     if (!turn.run || turn.run.end || turn.run.sceneId !== message.sceneId) return;
+    if (
+      message.role === 'being' &&
+      message.requestMessageId &&
+      turn.pendingReply?.splice &&
+      message.requestMessageId !== turn.pendingReply.requestMessageId
+    )
+      return;
     const { progressMessageId } = turn.run;
     const previous = state.items.find((item) => item.id === progressMessageId);
     if (message.role === 'user' || previous?.kind !== 'message' || previous.role !== 'being')
@@ -77,14 +84,9 @@ export function createStreamActivity(
     run.hint = hint;
     if (finished || (!turn.streaming && !waiting)) {
       run.end = Date.now();
-      run.outcome = turn.stopped ? 'stopped' : turn.status === 'error' ? 'error' : 'done';
-      run.label = turn.stopped
-        ? t('stopped')
-        : turn.status === 'error'
-          ? t('runInterrupted')
-          : finished
-            ? t('processed')
-            : t('ended');
+      const error = typeof turn.status === 'object' ? turn.status.error : undefined;
+      run.outcome = turn.stopped ? 'stopped' : error ? 'error' : 'done';
+      run.label = turn.stopped ? t('stopped') : error || (finished ? t('processed') : t('ended'));
       run.hint = '';
       run.status = run.outcome;
     } else {

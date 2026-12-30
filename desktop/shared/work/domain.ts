@@ -126,6 +126,8 @@ export interface WorkInputQuestion {
 export interface WorkInputRequest {
   id: string;
   questions: WorkInputQuestion[];
+  /** Task and project goal versions at read time. Standalone sessions have no plan. */
+  planVersion?: string;
 }
 
 export interface WorkQuestion {
@@ -1102,13 +1104,15 @@ export function workDirectoryKey(directory: string): string {
 
 export async function workFailure(
   response: Response,
-): Promise<{ reason: string; capacity?: number }> {
+): Promise<{ reason: string; capacity?: number; turnChanged?: true }> {
   const text = (await response.text()).trim();
   let reason = text;
   let detail;
   if (response.headers.get('content-type')?.includes('json') && text) {
     try {
       const data = JSON.parse(text);
+      if (response.status === 409 && data?.code === 'work_turn_changed')
+        return { reason: t('turnChanged'), turnChanged: true };
       detail = data?.structuredContent;
       const message = data?.isError
         ? data.content?.[0]?.text
@@ -1142,6 +1146,8 @@ export async function workFailureReason(response: Response) {
 
 export interface WorkBlocker {
   inputRequest?: WorkInputRequest;
+  /** Native sessions reuse a task ID. Pin the turn that raised this blocker. */
+  inputTurnId?: string;
   id: string;
   title: string;
   executor: string;
@@ -1163,6 +1169,10 @@ export interface WorkBlocker {
 export function shouldPromptWorkBlocker(row: WorkBlocker) {
   return !row.progressOnly && (!row.needsInput || !!row.inputRequest);
 }
+
+// Rejected dispatches have no task or turn. A retry can reuse the launch ID.
+export type WorkDispatchFailure = { itemId: string; launchId: string; blockerId: string };
+export type WorkFailureTarget = { taskId: string; resultId: string } | WorkDispatchFailure;
 
 export interface WorkResult {
   /** Original output folder for this turn, distinct from both cwd and immutable snapshots. */
@@ -1202,6 +1212,8 @@ export interface WorkResult {
   files?: WorkDeliveryFile[];
 }
 
+export const workTurnIdHeader = 'X-Work-Turn-Id';
+export const workPreparationIdHeader = 'X-Work-Preparation-Id';
 export const workPlanVersionHeader = 'X-Work-Plan-Version';
 export function workPlanVersionToken(version: number, goal?: WorkGoal) {
   return goal ? `${version}:${goal.id}:${goal.version}` : String(version);

@@ -4,7 +4,7 @@ import { getShortcutBindings, subscribeShortcutBindings } from '../../shared/sho
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { AppModel } from '../models/app';
 import { validPlaceTarget } from '../../shared/lib/navigation';
-import { isChatSceneActivityMap } from '../../../shared/chat/activity';
+import { isChatSceneActivityMap, isSceneSendMap } from '../../../shared/chat/activity';
 import { dshRuntime } from '../../plugins/dsh/runtime';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { sceneProgressReader } from '../../work/runtime/scene-progress';
@@ -25,17 +25,22 @@ export function createChatHost(app: AppModel, source: string) {
   const { openSkydive } = app.api;
   const scope = new URL(source).searchParams.get('delivery_scope');
   return new ChatHost(source, {
+    hasChatSession: (sceneId) => app.chatSource === source && app.hasChatSession(sceneId),
     workChoiceSent: (id) => app.work.workChoiceSent(id),
     currentSession() {
       const scene = app.snapshot?.chatScene;
       if (app.chatSource !== source || !scene) return;
-      return { id: scene.scene_id, label: scene.scene_meta.scene_label, scope: app.chatHistoryScope };
+      return {
+        id: scene.scene_id,
+        label: scene.scene_meta.scene_label,
+        scope: app.chatHistoryScope,
+      };
     },
     ready() {
       if (app.chatSource === source) app.frameLoaded();
     },
     openSkydive:
-      openSkydive && scope
+      openSkydive && scope && app.snapshot?.skydiveAvailable
         ? async (sceneId) => {
             const current = () =>
               app.chatSource === source && app.snapshot?.chatScene?.scene_id === sceneId;
@@ -287,6 +292,16 @@ export function useChatBridge(
       const message = event.data;
       if (!message || typeof message !== 'object') return;
       if (message.revision !== host.revision) return;
+      if (message.type === 'beings:chat-refreshed') {
+        const pending = app.chatRefresh;
+        if (!pending || message.id !== pending.id || typeof message.ok !== 'boolean') return;
+        app.chatRefresh = undefined;
+        if (pending.sceneId !== app.snapshot?.chatScene?.scene_id) return;
+        const failure = t('refreshChatFailed');
+        if (!message.ok) app.toastError(failure);
+        else if (app.toastMessage === failure) app.toast('');
+        return;
+      }
       if (message.type === 'beings:apply-theme-proposal') {
         const proposal = readBeingThemeProposal(message.proposal);
         if (!proposal) return;
@@ -463,9 +478,15 @@ export function useChatBridge(
         refreshWorkProgress.current?.();
         return;
       }
-      if (message.type === 'beings:work-source' && typeof message.itemId === 'string') {
+      if (
+        message.type === 'beings:work-source' &&
+        typeof message.itemId === 'string' &&
+        typeof message.sceneId === 'string' &&
+        message.sceneId === app.snapshot?.chatScene?.scene_id
+      ) {
         const source = visibleTasks.current.get(message.itemId)?.chatSource;
-        if (source) void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
+        if (source && app.hasChatSession(source.sceneId))
+          void app.run(() => app.changeChatSession('select', source.sceneId, source.seq));
         return;
       }
       if (
@@ -510,6 +531,7 @@ export function useChatBridge(
             !request ||
             task?.stage !== 'blocked' ||
             request.id !== message.requestId ||
+            request.planVersion !== message.planVersion ||
             !Array.isArray(message.answers) ||
             message.answers.length !== request.questions.length ||
             !request.questions.every((_, index) => {
@@ -520,7 +542,7 @@ export function useChatBridge(
             finish(t('theQuestionChangedReviewItAgain'));
             return;
           }
-          void app.work.answerInput(request.id, message.answers).then(() => finish(), fail);
+          void app.work.answerInput(request, message.answers).then(() => finish(), fail);
         } else if (message.kind === 'accept') {
           if (!task?.result || task.result.id !== message.resultId || task.upstreamChanged) {
             finish(t('theDeliveryChangedCheckTheLatest'));
@@ -622,7 +644,7 @@ export function useChatBridge(
           );
         return;
       }
-      if (app.town.receiveContactDraft(message)) return;
+      if (app.town?.receiveContactDraft(message)) return;
       if (app.plugins.receiveDraft(message)) return;
       if (message.type === 'beings:scene-tasks-request') {
         const sceneIds = app.chatSceneStatuses.unobservedSceneIds(app.snapshot?.chatSessions ?? []);
@@ -692,8 +714,16 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:scene-activity') {
-        if (isChatSceneActivityMap(message.activity))
-          app.setChatSceneActivity(message.activity, message.outbox, message.failedTasks);
+        if (
+          isChatSceneActivityMap(message.activity) &&
+          (message.sends === undefined || isSceneSendMap(message.sends))
+        )
+          app.setChatSceneActivity(
+            message.activity,
+            message.outbox,
+            message.failedTasks,
+            message.sends,
+          );
         return;
       }
       if (message.type === 'beings:scene-history-status') {
@@ -841,6 +871,7 @@ export function useChatBridge(
         return;
       }
       if (message.type === 'beings:search-index') {
+        if (!app.searchOpen || message.query !== app.search) return;
         const entries = message.entries;
         if (
           !Array.isArray(entries) ||
@@ -858,7 +889,6 @@ export function useChatBridge(
           )
         )
           return;
-        if (message.query !== app.search) return;
         app.searchLoading = message.loading === true;
         app.searchError = typeof message.error === 'string' ? message.error.slice(0, 200) : '';
         app.searchEntries = entries;

@@ -3,13 +3,14 @@ import { createWriteStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
 import path from 'node:path';
+import { buildRelease } from './release-tag.mjs';
 import { backgroundCoverage } from '../tests/support/desktop.mjs';
 import { portalSource, requirePortalSource } from './portal-source.mjs';
 
 const flags = new Set(process.argv.slice(2));
 if ([...flags].some(flag => !['--reuse-package', '--help'].includes(flag))) throw new Error('支持的参数：--reuse-package、--help');
 if (flags.has('--help')) {
-  console.log('pnpm run test:all [--reuse-package]\n默认验证 TypeScript、JS 单元测试、Rust 测试，构建 Portal/客户端，再执行桌面与 Town E2E。--reuse-package 测试现有客户端包，并为源码测试准备最新资源。');
+  console.log('pnpm run test:all [--reuse-package]\n默认构建 RC 测试包并执行桌面与 Town E2E，同时验证正式包和 RC 包的服务与界面。--reuse-package 复用包含 Town 的测试包。');
   process.exit(0);
 }
 const directory = path.resolve('test-results');
@@ -50,9 +51,9 @@ async function step(name, file, args, cwd = process.cwd(), env = process.env) {
     if (['typecheck', 'prepare-desktop', 'package'].includes(name)) throw new Error(message);
   }
 }
-const pnpm = (name, args = []) => {
+const pnpm = (name, args = [], env = process.env) => {
   if (!process.env.npm_execpath) throw new Error('请通过 pnpm run test:all 启动。');
-  return step(name, process.execPath, [process.env.npm_execpath, ...args]);
+  return step(name, process.execPath, [process.env.npm_execpath, ...args], process.cwd(), env);
 };
 try {
   await persist();
@@ -66,8 +67,19 @@ try {
   await step('chat-hooks', process.execPath, ['tests/chat/chat-hooks.mjs']);
   // Build the bundled Portal and renderer assets once, before native Vitest and browser fixtures.
   if (flags.has('--reuse-package')) await step('prepare-desktop', process.execPath, ['scripts/prepare-desktop.mjs']);
-  else await pnpm('package', ['run', 'package']);
+  else {
+    // Only the test package needs Town. A stable CI tag would override the preview tag.
+    const release = buildRelease();
+    await pnpm('package', ['run', 'package'], {
+      ...process.env,
+      CI_COMMIT_TAG: undefined,
+      PORTAL_DESKTOP_GITHUB_MIGRATION: undefined,
+      PORTAL_DESKTOP_RELEASE_TAG: release.channel === 'stable' ? `v${release.base}-rc.1` : release.tag,
+    });
+  }
+  await step('desktop-environments', process.execPath, ['tests/app/desktop-environments-electron.mjs']);
   if (process.platform === 'win32') {
+    await pnpm('subagent-windows-restart', ['run', 'test:subagent-runtime', '--windows-restart']);
     await step('sandbox-cancellation-native', process.execPath, ['tests/windows/windows-sandbox-cancellation-native.mjs']);
     await step('portal-permissions-native', process.execPath, ['tests/portal/portal-permissions-native.mjs']);
   }
@@ -131,6 +143,7 @@ try {
   await step('chat-media-layout', process.execPath, ['tests/attachments/chat-media-layout.mjs']);
   await step('work-card-flow', process.execPath, ['tests/chat/work-card-flow.mjs']);
   await step('chat-surface-interaction', process.execPath, ['tests/chat/chat-surface-interaction.mjs']);
+  await step('town-restore', process.execPath, ['tests/town/town-restore-electron.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
   await step('attachment-fallback', process.execPath, ['tests/attachments/attachment-fallback-electron.mjs']);
@@ -143,6 +156,13 @@ try {
   await step('intelligent-ui-surfaces', process.execPath, ['tests/intelligent-ui/intelligent-ui-surfaces.mjs']);
   await step('chat-send-queue', process.execPath, ['tests/chat/chat-send-queue.mjs']);
   await step('chat-queue-recovery', process.execPath, ['tests/chat/chat-queue-recovery.mjs']);
+  await step('chat-post', process.execPath, ['tests/chat/chat-post-electron.mjs']);
+  await step('history-stop', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-stop']);
+  await step('send-errors', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--send-errors']);
+  await step('history-refresh', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-refresh']);
+  await step('delivery-versions', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--delivery-versions']);
+  await step('home-history-cold', process.execPath, ['tests/chat/home-history-cold.mjs']);
+  await step('web-chat-recovery', process.execPath, ['tests/web-chat-recovery.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
@@ -170,7 +190,7 @@ try {
       'test', '--locked', '-p', 'heart-portal', 'parallel_profiles_and_model_changes_use_private_pi_workers', '--', '--ignored',
     ], source, { ...process.env, PORTAL_TEST_RUNTIME: path.resolve('resources/portal-runtime') });
     await pnpm('work-queue', ['run', 'test:subagent-runtime', '--work-default-directory']);
-    await pnpm('subagent-compaction', ['run', 'test:subagent-runtime', '--compaction-only']);
+    await pnpm('subagent-runtime', ['run', 'test:subagent-runtime']);
   }
   await step('work-fallback', process.execPath, ['tests/work/work-electron.mjs', '--work-fallback']);
   await step('work-disclosure', process.execPath, ['tests/work/work-disclosure-electron.mjs']);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import type { PluginWorkTaskDetail } from '../../plugins/sdk/work';
+import type { PluginWorkAPI, PluginWorkTaskDetail } from '../../plugins/sdk/work';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -303,6 +303,13 @@ describe('SDK 1.2 workspace, contributions, events and tasks', () => {
     expect(await writer.host.authorizeWorkRequest(new Request(grant.url, { method: 'POST', body: '{}', headers }))).toBeUndefined();
     expect(await writer.host.authorizeWorkRequest(new Request(grant.url, { method: 'POST', body: grant.body, headers }))).toBeUndefined();
     const executor = await registry(fixture().services, ['work.execute']);
+    expectTypeOf<keyof PluginWorkAPI['runs']>().toEqualTypeOf<'start' | 'status'>();
+    expectTypeOf<keyof PluginWorkAPI['sessions']>().toEqualTypeOf<'list' | 'get'>();
+    for (const method of ['work.runs.steer', 'work.runs.retry', 'work.sessions.retry'])
+      await expect(executor.host.call(executor.session.token, method, { id })).rejects.toThrow('尚未开放');
+    await expect(executor.host.call(executor.session.token, 'work.runs.start', {
+      id, body: { request_id: 'once', input_turn_id: 'agent_codex_session:1' },
+    })).rejects.toThrow('字段无效');
     await expect(executor.host.call(executor.session.token, 'work.runs.start', { id, body: { request_id: 'once', scene_id: 'foreign' } })).rejects.toThrow('字段无效');
     const run = await executor.host.call(executor.session.token, 'work.runs.start', { id, body: { request_id: 'once' } }) as PluginWorkRequestGrant;
     expect(JSON.parse(run.body!)).toEqual({ request_id: 'once', scene_id: 'scene-a' });

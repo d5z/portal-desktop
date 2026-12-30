@@ -1,3 +1,4 @@
+import { ENVIRONMENT, HEART_MODELS_ENABLED } from '../../../shared/environment';
 import { chatNetworkFailure, chatResponseFailure } from '../../../shared/chat/network';
 import { messageMarker } from '../attachments/services/messages';
 import {
@@ -7,6 +8,7 @@ import {
   attachmentContextHeading,
 } from '../../../shared/chat/guide';
 import type { createStreamScheduler } from './scheduler';
+import type { StreamTurn } from './stream-turn';
 import { messageScene } from '../models/scenes';
 import type { MessageScene } from '../../shared/models/chat-activity';
 import { t } from '../../locales/chat-runtime';
@@ -17,9 +19,8 @@ export function createChatTransport(
   state: ChatState,
   options: RuntimeOptions,
   lifetime: AbortSignal,
-  scheduler: ReturnType<typeof createStreamScheduler>,
+  turn?: Pick<StreamTurn, 'reader' | 'streamId'>,
 ) {
-  const { sleepAbortable } = scheduler;
   const params = state.params;
   const homeSession = state.desktop ? params.get('home_session') : null;
   const portalFetch = options.connection?.portalFetch;
@@ -39,6 +40,8 @@ export function createChatTransport(
   function apiUrl(path: string) {
     return `${API_URL}${homeSession !== null ? HOME_CHAT_PATH : ''}${path}${LOOM_TOKEN ? (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(LOOM_TOKEN) : ''}`;
   }
+  // A 202 has its own request id but keeps the previous reader.
+  const readerSends = new WeakMap<AbortSignal, string>();
   let chatRequestRevision = 0,
     chatRequestsInFlight = 0;
   function traceNetwork(event: string, details: Record<string, unknown>) {
@@ -100,7 +103,17 @@ export function createChatTransport(
       init = { ...init, headers };
     } else if (state.desktop && params.get('history_scope')) {
       headers.set('X-Portal-Being-Endpoint', params.get('history_scope')!);
-      if (path === '/api/chat/stream' && requestScene)
+      if (chatSend && requestScene) {
+        const id = crypto.randomUUID();
+        state.desktopSends.set(requestScene, id);
+        if (init.signal) readerSends.set(init.signal, id);
+        headers.set('X-Portal-Chat-Send', id);
+      } else if (path === '/api/stream/active' && turn?.reader && !turn.streamId) {
+        // A splice can probe the original reader before its first SSE meta.
+        const sender = readerSends.get(turn.reader.signal);
+        if (sender) headers.set('X-Portal-Chat-Send', sender);
+      }
+      if ((path === '/api/chat/stream' || path === '/api/stop') && requestScene)
         headers.set('X-Portal-Scene-Id', requestScene);
       init = { ...init, headers };
     }
@@ -187,16 +200,18 @@ export function createChatTransport(
     guide = '',
     attachment?: AttachmentContext,
     webImageRef?: string,
+    queuedRef?: string,
   ) {
     const meta = {
       ...(guide && { guide }),
+      ...(queuedRef && { client_ref: queuedRef }),
       ...(!state.desktop && attachment && { client_ref: attachment.client_ref }),
     };
     if (homeChat && !portalFetch) return { scene_meta: meta };
     // Desktop's trusted proxy supplies its persisted scene and client version.
     if (state.desktop) {
       if (attachment) return { scene_meta: { ...attachment, guide } };
-      return guide ? { scene_meta: meta } : {};
+      return guide || queuedRef ? { scene_meta: meta } : {};
     }
     // loom-local b113faa: display names are not identities. Older servers may
     // only return a name; retain that fallback and explicit browser room IDs.
@@ -208,37 +223,18 @@ export function createChatTransport(
       scene_meta: {
         client: 'loom/1.8.2',
         scene_label: scene.sceneLabel || 'Loom',
-        ...(webImageRef && { client_ref: webImageRef }),
         ...meta,
+        ...(webImageRef && { client_ref: webImageRef }),
       },
     };
   }
-  async function sendRequest(
-    init: RequestInit & { signal: AbortSignal },
-    retry: boolean,
-    onRetry: () => void,
-  ) {
-    const url = apiUrl('/api/chat/stream');
-    if (!retry) return fetch(url, init);
-    let networkRetries = 0;
-    let serverRetried = false;
-    while (true) {
-      let delay = 1000;
-      try {
-        const response = await fetch(url, init);
-        if (response.status < 500 || serverRetried) return response;
-        serverRetried = true;
-        await response.text();
-      } catch (error) {
-        if (!(error instanceof TypeError) || networkRetries === 3) throw error;
-        delay *= 2 ** networkRetries++;
-      }
-      onRetry();
-      await sleepAbortable(delay, init.signal);
-    }
+  function sendRequest(init: RequestInit & { signal: AbortSignal }) {
+    // The server can commit a non-idempotent POST even if its response is lost.
+    return fetch(apiUrl('/api/chat/stream'), init);
   }
 
   return {
+    readerSends,
     browserScenePayload,
     sendRequest,
     responseFailure,
@@ -250,7 +246,7 @@ export function createChatTransport(
     configHeaders,
     homeChat,
     // Web Portal supports the model routes. Native Home sessions only expose chat.
-    canConfigureSbs: homeSession === null,
+    canConfigureSbs: HEART_MODELS_ENABLED && homeSession === null,
     cacheEndpoint,
     get revision() {
       return chatRequestRevision;
@@ -283,6 +279,7 @@ export function createConnectionMonitor(
 ) {
   const { setTimeout, clearTimeout, listen, visibilityState } = scheduler;
   const { fetch, apiUrl, browserScenePayload, homeChat } = transport;
+  const probeActiveStream = homeChat || ENVIRONMENT === 'cn';
   let connState = state.connection || 'connecting';
   let healthTimer: ReturnType<typeof setTimeout> = null;
   let healthBackoff = 0;
@@ -321,7 +318,7 @@ export function createConnectionMonitor(
     healthInFlight = true;
     clearTimeout(healthTimer);
     try {
-      const r = await fetch(apiUrl(homeChat ? '/api/stream/active' : '/health'), {
+      const r = await fetch(apiUrl(probeActiveStream ? '/api/stream/active' : '/health'), {
         method: 'GET',
         cache: 'no-store',
         signal: AbortSignal.timeout(6000),
@@ -330,7 +327,7 @@ export function createConnectionMonitor(
 
       let commit = '';
       try {
-        if (homeChat) await r.body?.cancel();
+        if (probeActiveStream) await r.body?.cancel();
         else commit = (await r.text()).trim().split(/\s+/)[1] || '';
       } catch {}
       if (lifetime.aborted) return;

@@ -214,20 +214,24 @@ it.each(['working','error','stopped','timeout'] as const)('keeps the %s status i
   expect(html).toContain(status==='working' ? '在执行' : '当前状态');
 });
 
-it.each(['error','timeout','stopped'] as const)('retires an older %s notice when a newer run takes over', status => {
+it.each(['error','timeout','stopped'] as const)('keeps the previous error beside its message but retires transient %s status', status => {
   const previous:Run = {...run,end:73001,status,outcome:status,label:'旧轮次异常',hint:'旧错误详情',
     entries:[{type:'tool',error:true,done:true,result:'旧工具错误',artifactPath:'/tmp/report.html'}]};
   const detailed = renderToStaticMarkup(createElement(ChatActivity,{run:previous,showDetails:true,superseded:true}));
   expect(detailed).toContain('用时 1 分钟 13 秒');
   expect(detailed).toContain('class="run-icon" aria-hidden="true"');
   expect(detailed).not.toContain('1 次工具调用失败');
-  expect(detailed).not.toContain('旧轮次异常');
+  expect(detailed.includes('旧轮次异常')).toBe(status === 'error');
   expect(detailed).toContain('report.html');
   const quiet = renderToStaticMarkup(createElement(ChatActivity,{run:previous,showDetails:false,superseded:true}));
-  expect(quiet).not.toContain('chat-status-row');
+  expect(quiet.includes('chat-status-row')).toBe(status === 'error');
   expect(quiet).toContain('<details class="run-activity"');
   expect(quiet).not.toContain('1 次工具调用失败');
-  expect(quiet).not.toContain('旧轮次异常');
+  expect(quiet.includes('旧轮次异常')).toBe(status === 'error');
+  if (status === 'error') {
+    const shown = renderToStaticMarkup(createElement(ChatActivity,{run:previous,superseded:true,errorAlreadyShown:true}));
+    expect(shown).not.toContain('旧轮次异常');
+  }
   expect(quiet).toContain('report.html');
   expect(previous.outcome).toBe(status);
   expect(previous.entries[0].result).toBe('旧工具错误');

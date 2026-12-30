@@ -55,13 +55,16 @@ try {
       const connection=parseConnection(${JSON.stringify(endpoint+'/?token=fixture-token&relay_secret=fixture-secret')});
       const settings={endpoint:connection.endpoint,being:connection.being,workspace:root,portalName:'fixture',allowExec:false,kitsEnabled:false};
       const modelNetwork = new SubagentModelNetwork(()=> 'beings://desktop/', ()=> '配置验证失败', async (_target, init)=> {
+        const gateway = _target.startsWith('https://101.132.86.87/llm/fixture/v1/');
+        if (new Headers(init.headers).get('X-Env') !== (gateway ? 'pre' : null)) throw Error('wrong proxy environment');
         if (init.method==='GET') {
           if (_target!=='https://101.132.86.87/llm/fixture/v1/models' || init.headers.authorization!=='Bearer fixture-token' || init.body)
             throw Error('invalid catalog request');
-          return Response.json({object:'list',data:[{id:'glm5.3flash'},{id:'hosted-second'}]});
+          if (globalThis.catalogState==='failed') return new Response('catalog unavailable',{status:503});
+          return Response.json({object:'list',data:globalThis.catalogState==='empty' ? [] : [{id:'glm5.3flash'},{id:'hosted-second'}]});
         }
         const body=JSON.parse(String(init?.body));
-        if (body.model==='hosted-second' && init.headers.authorization!=='Bearer fixture-token') throw new Error('missing gateway authentication');
+        if (gateway && init.headers.authorization!=='Bearer fixture-token') throw new Error('missing gateway authentication');
         if (body.model==='custom-second' && init.headers.authorization!=='Bearer fixture-subagent-key') throw new Error('missing saved endpoint authentication');
         if (body.model==='stream-error') return new Response('data: {"error":{"message":"model queue is full"}}'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
         return body.model==='rejected' ? new Response('raw model unauthorized',{status:401,headers:{'Content-Type':'text/plain'}}) : new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+String.fromCharCode(10,10)+'data: [DONE]'+String.fromCharCode(10,10),{headers:{'Content-Type':'text/event-stream'}});
@@ -69,6 +72,7 @@ try {
       modelNetwork.save=async(input,request)=>{
         await saveSubagentPreferences(root,settings,input.subagentSetup,connection,request,{
           defaultThinking:input.subagentDefaultThinking, selfHostedModel:input.subagentSelfHostedModel, profile:input.subagentProfile,
+          maxConcurrent:input.subagentConcurrency,
         });
         return {settings};
       };
@@ -196,25 +200,76 @@ try {
   await openEditor();
   const picker=page.getByLabel('默认模型',{exact:true});
   const hosted=picker.locator('optgroup[label="自部署模型"] option');
+  const applyGatewayModel=async model=>{
+    const verified=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.request().method()==='POST');
+    await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
+    const response=await verified;
+    assert.equal(response.status(),200);
+    assert.equal(response.request().postDataJSON().model,model);
+    assert.equal(response.request().postDataJSON().max_tokens,2048);
+    await current.getByRole('heading',{name:model || '网关默认模型',exact:true}).waitFor();
+  };
   await picker.selectOption('hosted:hosted-second');
   assert.deepEqual(await hosted.allTextContents(),['glm5.3flash','hosted-second']);
-  const verified=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/chat/completions' && r.request().method()==='POST');
-  await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
-  assert.equal((await verified).status(),200);
-  assert.equal((await verified).request().postDataJSON().model,'hosted-second');
-  assert.equal((await verified).request().postDataJSON().max_tokens,2048);
-  await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
+  await applyGatewayModel('hosted-second');
   await page.reload();
   await page.getByRole('tab',{name:'subagent',exact:true}).click();
   await current.getByRole('heading',{name:'hosted-second',exact:true}).waitFor();
   await row('custom-second').waitFor();
+  const verifyGatewayDefault=async state=>{
+    await app.evaluate((_,state)=>{globalThis.catalogState=state;},state);
+    const listing=page.waitForResponse(r=>r.url()==='beings://desktop/llm/fixture/v1/models' && r.request().method()==='GET');
+    await openEditor();
+    const catalogResponse=await listing;
+    assert.equal(catalogResponse.status(),state==='failed'?503:200);
+    await picker.locator('option[value="hosted:"]:enabled').waitFor({state:'attached'});
+    assert.equal(await picker.locator('optgroup[label="自部署模型"]').count(),0);
+    assert.equal(await page.getByText(/无法读取自部署列表/).count(),0);
+    assert.equal(await picker.locator('option[value="custom"]').count(),1);
+    if(state==='failed'){
+      assert.equal(await picker.inputValue(),'hosted:','A failed lookup clears the previous named gateway selection');
+      const raw=await page.evaluate(async endpoint=>{
+        const response=await fetch('beings://desktop/llm/fixture/v1/models',{
+          credentials:'omit',headers:{'X-Portal-Being-Endpoint':endpoint},
+        });
+        return response.text();
+      },endpoint);
+      assert.equal(raw,'catalog unavailable');
+    }else await picker.selectOption({label:'网关默认模型'});
+    await applyGatewayModel('');
+  };
+  await verifyGatewayDefault('failed');
   await openEditor();
   await picker.selectOption({label:'custom-second'});
   assert.equal(await page.locator('#subagent-custom-key').inputValue(),'');
   await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
   await current.getByRole('heading',{name:'custom-second',exact:true}).waitFor();
-  assert.equal((await page.evaluate(()=>window.beings.subagentConfig())).profiles.length,4);
+  assert.equal((await page.evaluate(()=>window.beings.subagentConfig())).profiles.length,5);
   console.log('PASS: self-hosted list and custom model at a saved endpoint, private credentials, default switch and reload.');
+  await verifyGatewayDefault('empty');
+  await page.reload();
+  await page.getByRole('tab',{name:'subagent',exact:true}).click();
+  await current.getByText('当前使用',{exact:true}).waitFor();
+  assert.equal((await page.evaluate(()=>window.beings.subagentConfig())).model,'');
+  await openEditor();
+  await picker.locator('option[value="hosted:"]:enabled').waitFor({state:'attached'});
+  assert.equal(await picker.inputValue(),'hosted:');
+  assert.equal(await picker.locator('optgroup[label="自部署模型"]').count(),0);
+  console.log('PASS: failed or empty hosted catalog hides the group, keeps custom choices and sends an empty gateway model across reload.');
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  await app.evaluate(()=>{delete globalThis.catalogState;});
+  await openEditor();
+  await picker.locator('option[value="hosted:hosted-second"]').waitFor({state:'attached'});
+  assert.equal(await picker.inputValue(),'hosted:','Restoring the list keeps the saved gateway default');
+  await page.getByLabel('最大并发任务数',{exact:true}).fill('3');
+  await applyGatewayModel('');
+  const updated=await page.evaluate(()=>window.beings.subagentConfig());
+  assert.equal(updated.max_concurrent,3);
+  assert.equal(updated.model,'');
+  await openEditor();
+  await picker.selectOption('hosted:hosted-second');
+  await applyGatewayModel('hosted-second');
+  console.log('PASS: catalog recovery keeps the gateway default across a concurrency edit until a named model is selected.');
   await writeFile('output/playwright/review-model-network.json',JSON.stringify({kind:'Actual Electron and production protocol/preload/UI; isolated model responses',network,raw,failedBody,requests},null,2));
   console.log('PASS: native Electron Network paths/status/raw responses, default/custom models, failed verification rollback, Being/subagent independence. Model responses are fixtures; no production credentials used.');
 } catch(error) { if(app){const pages=app.windows();for(const page of pages){console.error((await page.locator('body').innerText().catch(()=>'' )).slice(-5000));}} throw error;

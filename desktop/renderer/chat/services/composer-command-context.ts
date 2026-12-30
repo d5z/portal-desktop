@@ -1,14 +1,19 @@
 // i18n-data: Stable command instructions shared with Heart and historical conversations.
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/chat';
-import { marked } from 'marked';
 import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/theme';
 import { computerUseGuide, delegatedComputerUseGuide } from '../../../shared/chat/computer-use';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
 import { intelligentUIGuide } from '../../shared/intelligent-ui/context';
-import { workCommandHint, workPageHint, workPromptStages } from '../../../shared/work/prompts';
+import {
+  workCommandHint,
+  workPageHint,
+  workPromptStages,
+  workTurnInstructions,
+} from '../../../shared/work/prompts';
 import { submittedWorkSplits } from '../../../shared/work/split';
 import type { WorkStage } from '../../../shared/work/domain';
-import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
+import { composerWorkReferences } from '../../../shared/work/references';
 import type { ChatSendOptions } from '../models/chat';
 
 // The command carries its response format even on Hearts that ignore scene_meta.guide.
@@ -25,7 +30,9 @@ const workPlanningGuide =
 const workDelegation = '派发只写要做什么、交付什么、怎么验收。';
 const workLaunchInstructions = '开工后报告派发回执；未确认时查 run.status，重试沿用原请求。';
 const workResumeInstructions =
-  '用户明确要求处理阻塞并继续执行时，查 run.list；运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id，并传 question_id 和续跑指令 message。操作后用 task.get 读回状态。';
+  '用户明确要求处理阻塞并继续执行时，查 run.list。运行中用 run.steer，失败重试用 run.retry，补充说明续跑用 run.send。' +
+  workTurnInstructions +
+  '有待答问题时用 task.answer 保存明确答复。pending_resume 表示尚未续跑，需在原对话用原 run_id 作 task_id，并传 question_id 和续跑指令 message。操作后用 task.get 读回状态。';
 const workStageInstructions = {
   backlog: () =>
     '根据当前任务说明梳理目标、规格和可验证的验收标准。列出需要我确认的空白，并给出建议。保持原任务内容和状态，等我确认后再修改。',
@@ -48,21 +55,7 @@ export function stripComposerCommandContext(text: string): string {
     return text.slice(0, -feedbackFormat.length - 2);
   return text.replace(/\n\n\[客户端斜杠功能上下文\]\n[\s\S]*?\n\[\/客户端斜杠功能上下文\]/g, '');
 }
-export function composerWorkReferences(text: string) {
-  const links = new Map<string, string>();
-  if (text.includes('beings://work/')) {
-    for (const block of marked.lexer(text)) {
-      if (block.type !== 'paragraph' || !block.tokens) continue;
-      marked.walkTokens(block.tokens, (token) => {
-        if (token.type === 'link' && token.text.startsWith('@')) links.set(token.href, token.text);
-      });
-    }
-  }
-  return Array.from(links).flatMap(([href, label]) => {
-    const ref = workDraftReference(href);
-    return ref ? [{ ...ref, markdown: workMentionMarkdown(label, href) }] : [];
-  });
-}
+export { composerWorkReferences };
 
 function scopedWorkInstructions(text: string, sceneId?: string) {
   const instructions: string[] = [];
@@ -177,7 +170,9 @@ export function composerGuide(
     );
   if (commands.includes('connector'))
     context.push(
-      'Connect 入口 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9 。本轮先读取，按当前 Home 工具回执逐项确认启用。',
+      TOWN_ENABLED
+        ? 'Connect 入口 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9 。本轮先读取，按当前 Home 工具回执逐项确认启用。'
+        : '连接应用时，按当前 Home 工具回执逐项确认启用。',
     );
   const scopedWork = scopedWorkInstructions(text, sceneId);
   if (scopedWork.length)
@@ -226,13 +221,23 @@ export function composerGuide(
     if (rest.trim())
       context.unshift(commands.includes('subagent') ? delegatedComputerUseGuide : computerUseGuide);
   } else if (commands.includes('cloud')) {
-    context.push('云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
+    context.push(
+      TOWN_ENABLED
+        ? '云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'
+        : '使用云电脑完成本轮请求。',
+    );
   }
   if (commands.includes('doc'))
-    context.push('HTML / Markdown 文档指南 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3');
+    context.push(
+      TOWN_ENABLED
+        ? 'HTML / Markdown 文档指南 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3'
+        : '使用 HTML 或 Markdown 生成文档。',
+    );
   if (commands.includes('image'))
     context.push(
-      '出图指南 https://beings.town/seeds/x9rHgeiSThLjQXCduZ5oY 。以实际图片或工具回执为准。',
+      TOWN_ENABLED
+        ? '出图指南 https://beings.town/seeds/x9rHgeiSThLjQXCduZ5oY 。以实际图片或工具回执为准。'
+        : '生成图片，以实际图片或工具回执为准。',
     );
   if (commands.includes('subagent'))
     context.push('subagent 可并行处理独立任务，限本轮授权范围，按实际回执汇总。');

@@ -115,6 +115,22 @@ it('lists only the active Being’s models without a native bridge and discards 
   expect((await pending).status).toBe(409);
 });
 
+it('keeps legacy Pi retries and strips only the verified local turn before calling Portal', async () => {
+  const { tasks, command, calls } = await fixture();
+  for (const id of ['sub_old', 'sub_next'])
+    tasks.push({ id, sceneId: 'scene', createdAt: 1, status: 'failed' });
+  await expect(command('run retry', { task_id: 'sub_next', input_turn_id: 'sub_old' }))
+    .rejects.toThrow('work_turn_changed');
+  expect(calls).toEqual([]);
+  expect(await command('run retry', { task_id: 'sub_old' })).toEqual({ task_id: 'sub_reply_0' });
+  expect(await command('run retry', { task_id: 'sub_next', input_turn_id: 'sub_next', modelSelection: alternative }))
+    .toEqual({ task_id: 'sub_reply_1' });
+  expect(calls).toEqual([
+    { path: '/api/subagent/tasks/sub_old/retry', taskId: 'sub_reply_0', body: {} },
+    { path: '/api/subagent/tasks/sub_next/retry', taskId: 'sub_reply_1', body: { modelSelection: alternative } },
+  ]);
+});
+
 it('reads local scene progress independently of the model catalog and rejects a late Being switch', async () => {
   const { network, runtime, transport, command } = await fixture();
   const task = await command('task create', { title: 'Local progress' });
@@ -248,9 +264,9 @@ it('lists gateway IDs once and keeps saved and unsaved task selections valid aft
     selfHosted: true,
   };
   const imported = { ...saved, id: 'custom', selfHosted: false, isDefault: false };
-  const live = [primary.model, 'family/new'];
-  network.subagentModels = async () =>
-    subagentModelGroups({ ...config, profiles: [saved, imported] }, live);
+  let live: string[] | null = [primary.model, 'family/new'];
+  network.subagentModels = async (purpose) =>
+    subagentModelGroups({ ...config, profiles: [saved, imported] }, live, purpose);
   const { groups } = await command('run models', { executor: 'internal' });
   expect(groups.map((g: { id: string }) => g.id)).toEqual(['self-hosted', 'custom']);
   expect(groups[0].models).toEqual([
@@ -267,11 +283,18 @@ it('lists gateway IDs once and keeps saved and unsaved task selections valid aft
   expect((await save('custom', 'family/new')).status).toBe(400);
   expect((await save('self-hosted', 'family/new')).ok).toBe(true);
   expect((await save('self-hosted', 'absent')).status).toBe(400);
-  // A catalog outage must not change the route of an already saved gateway model.
-  live.length = 0;
+  // An empty catalog hides the group but old tasks can still resolve a saved ID.
+  live = [];
+  expect((await command('run models', { executor: 'internal' })).groups).toEqual([groups[1]]);
+  expect(await (await request('work/agents/internal/models')).json()).toEqual([groups[1]]);
   expect((await save('self-hosted', primary.model)).ok).toBe(true);
   expect((await save(primary.provider, primary.model)).ok).toBe(true);
   expect((await save('self-hosted', 'family/new')).status).toBe(400);
+  expect((await save('self-hosted', '')).status).toBe(400);
+  live = null;
+  expect((await command('run models', { executor: 'internal' })).groups).toEqual([groups[1]]);
+  expect(await (await request('work/agents/internal/models')).json()).toEqual([groups[1]]);
+  expect((await save(primary.provider, primary.model)).ok).toBe(true);
 });
 
 it.each(['explicit', 'split'])(
@@ -461,7 +484,9 @@ it('keeps the next model per session through steering, failed submissions and sw
   expect(work.runs.sessionModel).toEqual(alternative);
   expect(work.drafts[task.id]).toBe('New turn');
   reject = false;
-  await work.retry(task, 'scene');
+  await expect(work.retry(task, 'scene')).rejects.toThrow();
+  expect(posts).toHaveLength(2);
+  await work.retry(work.selected!.tasks.at(-1)!, 'scene');
   expect(posts[2]).toEqual({ modelSelection: alternative });
   work.runs.selectSessionModel(null);
   await work.send();

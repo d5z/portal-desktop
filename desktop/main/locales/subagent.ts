@@ -76,6 +76,10 @@ export const messages = {
   },
   codexMissing: { en: 'Codex CLI is not installed.', zh: 'Codex CLI 未安装。' },
   invalidCodexRequest: { en: 'Invalid Codex request.', zh: 'Codex 请求无效。' },
+  codexTurnUnconfirmed: {
+    en: 'Codex did not return a turn ID. Check the session before sending again.',
+    zh: 'Codex 未返回轮次 ID，提交结果待确认。请先核对会话，避免重复发送。',
+  },
   codexApprovalUnavailable: {
     en: 'Could not verify Codex approval or sandbox settings. No turn was started.',
     zh: '无法确认 Codex 的审批或沙箱设置，本轮未启动。',
@@ -83,7 +87,14 @@ export const messages = {
   invalidCodexPermissions: { en: 'Invalid Codex permission settings.', zh: 'Codex 权限设置无效。' },
   invalidCodexLaunch: { en: 'Invalid Codex startup parameters.', zh: 'Codex 启动参数无效。' },
   sessionBusy: { en: 'This session is running.', zh: '此会话正在执行。' },
-  turnElsewhere: { en: 'This turn is not running in this client.', zh: '此轮未在当前客户端运行。' },
+  steerTurnChanged: {
+    en: 'The selected turn could not be confirmed. No instructions were sent. Check the current turn before sending again.',
+    zh: '无法确认所选轮次，未追加指令。请重新核对并确认当前轮次后再发送。',
+  },
+  turnTargetUnsupported: {
+    en: 'This executor cannot bind submissions to a specific turn. Nothing was sent. Wait for the turn to finish, review the conversation and send a new message, or use the native client.',
+    zh: '当前执行器无法在提交时锁定指定轮次，本次未发送。请等本轮结束，核对会话后另发新消息，或在原生客户端处理。',
+  },
   stopInCodex: {
     en: 'Stop this task in the Codex client that started it.',
     zh: '请在拥有此运行任务的 Codex 客户端中停止。',

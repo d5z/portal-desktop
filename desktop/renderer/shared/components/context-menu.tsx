@@ -12,7 +12,7 @@ import type { ChatEditCommand } from '../../../shared/host/window';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 type Context = {
-  file?: string;
+  file: HTMLButtonElement | null;
   copyPath?: string;
   x: number;
   y: number;
@@ -84,7 +84,7 @@ export function EditContextMenu({
       const fileTarget = target.closest<HTMLElement>('[data-local-file], [data-copy-local-path]');
       const copyPath =
         allowCopyPath && previewLocalFile ? fileTarget?.dataset.copyLocalPath : undefined;
-      const file = fileTarget?.dataset.localFile;
+      const file = target.closest<HTMLButtonElement>('button[data-local-file]');
       const element = target.closest<HTMLElement>('input, textarea, [contenteditable=true]');
       const field =
         element?.matches('textarea, input') && (element as TextField).selectionStart !== null
@@ -122,7 +122,7 @@ export function EditContextMenu({
       const container = field || element || reading || (target as HTMLElement);
       const portal = target.closest<HTMLElement>('dialog[open]') || ownerDocument.body;
       const restore = () => {
-        const focus = field || element || fileTarget || active;
+        const focus = field || element || file || active;
         if (focus?.isConnected) focus.focus({ preventScroll: true });
         if (field?.isConnected) field.setSelectionRange(start, end, direction);
         else if (range?.commonAncestorContainer.isConnected) {
@@ -283,7 +283,8 @@ export function EditContextMenu({
                 type="button"
                 onClick={() => {
                   context.restore();
-                  previewLocalFile(context.file!);
+                  // Use the same delivery version and fallback as the file's primary action.
+                  context.file?.click();
                   close();
                 }}
               >

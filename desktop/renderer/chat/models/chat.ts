@@ -43,6 +43,8 @@ export interface Message extends MessageScene {
   replyId?: string;
   /** Local question that opened this reply stream. */
   requestMessageId?: string;
+  /** A second segment followed an unverified stop on this shared reader. */
+  uncertainBoundary?: boolean;
   /** Original message IDs represented by a combined display bubble. */
   sourceMessageIds?: string[];
   subagentReceipts?: import('../../../shared/subagent/tasks').SceneTask[];
@@ -97,8 +99,10 @@ export interface Message extends MessageScene {
   queueNoticeTone?: 'neutral' | 'error';
   queueNotice?: string;
   queueHttpStatus?: number;
+  reviewQueued?: () => Promise<void>;
   cancelQueued?: () => void;
   canInterruptQueued?: boolean;
+  resumeQueued?: () => Promise<void>;
   interruptQueued?: () => void | Promise<void>;
   queuedDraft?: string;
   editQueued?: (text: string, mode?: 'draft' | 'save') => Promise<boolean>;
@@ -147,6 +151,7 @@ export class ChatState extends ChatEnvironment {
   // invalidates the settled rows as well, including history reconciliation.
   historyRevision = 0;
   readonly frameChanged = this.changed;
+  readonly desktopSends = new Map<string, string>();
   constructor(
     readonly beingModel = new BeingModel(),
     host?: ChatEnvironment['host'],

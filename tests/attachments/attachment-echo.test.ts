@@ -437,7 +437,7 @@ describe('desktop attachment queue and echo',()=>{
     } finally {runtime.dispose();}
   });
 
-  it('keeps document order when the gateway rejects only one upload and an image is inlined',async()=>{
+  it('keeps image and local-only positions when the gateway rejects one upload',async()=>{
     const original=globalThis.fetch;
     vi.stubGlobal('fetch',async (input:string,init:RequestInit={})=>{
       const url=new URL(input);
@@ -452,14 +452,129 @@ describe('desktop attachment queue and echo',()=>{
       await vi.advanceTimersByTimeAsync(100);
       await vi.waitFor(()=>expect(posts).toHaveLength(1));
       const {content,scene_meta:meta}=posts[0];
-      expect(content[0].text).toContain('disk.dmg');
+      expect(content[0].text).toContain('photo.png, disk.dmg, notes.txt');
       expect(content[1]).toEqual({type:'image',media_type:'image/png',data:'YWJj'});
       expect(meta.client_ref).toBe(id);
       expect(meta.attachment_sources).toEqual([{token:'disk',localOnly:true},{id:'att_one',token:'notes'}]);
-      expect(meta.guide).toContain('第 2 个附件');
+      expect(meta.guide).toContain('附件："notes.txt"（第 3 个附件）');
+      expect(meta.guide).not.toContain('第 2 个附件');
       expect(meta.guide).toContain('解析资料');
       expect(rows.size).toBe(0);
     } finally {runtime.dispose();}
+  });
+
+  it.each(['first', 'last', 'all'])('keeps rejected documents in place in the bubble and cached preview (%s)', async rejected => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input:string, init:RequestInit = {}) => {
+      const url = new URL(input);
+      if (url.pathname === '/api/attachments' && (rejected === 'all' || url.searchParams.get('filename') === 'disk.dmg'))
+        return Response.json({error:{code:'UNSUPPORTED_TYPE'}}, {status:415});
+      return original(input, init);
+    });
+    const save = vi.mocked(HistoryCache.prototype.savePreviews).mockResolvedValue(false);
+    const cache = new HistoryCache(endpoint);
+    const {state, runtime} = await start();
+    try {
+      const docs = [{...file(), sourceToken:'notes'}, {...file(), name:'disk.dmg', sourceToken:'disk'}];
+      if (rejected === 'first') docs.reverse();
+      await runtime.send('原始问题', [...docs, {...file(), name:'photo.png', type:'image/png'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      const message = state.items.find(i => i.kind === 'message' && i.role === 'user');
+      if (message?.kind !== 'message') throw new Error('Missing attachment message');
+      const expected = ['photo.png', ...docs.map(doc => doc.name)];
+      const names = (html:string) => [...new Set(html.match(/photo\.png|notes\.txt|disk\.dmg/g))];
+      // Failed storage keeps the bubble alive from its local uploads.
+      expect(names(renderToStaticMarkup(createElement(AttachmentMessageContent, {message})))).toEqual(expected);
+      await vi.waitFor(() => expect(save).toHaveBeenCalled());
+      const [scene, ref, previews] = save.mock.calls[0];
+      const lookup = vi.spyOn(cache, 'peekPreviews').mockReturnValue(structuredClone(previews));
+      const restored = {...message, attachmentUploads:undefined, localDocumentNames:undefined};
+      expect(names(renderToStaticMarkup(createElement(AttachmentMessageContent, {
+        message:restored, imageCache:cache,
+      })))).toEqual(expected);
+      expect(lookup).toHaveBeenCalledWith(scene, ref);
+    } finally { runtime.dispose(); cache.close(); }
+  });
+
+  it('keeps both parsed documents at their displayed positions after an inline image', async () => {
+    const docs = [
+      {name:'北场.txt', text:'编号 12｜开场 17:00'},
+      {name:'南场.txt', text:'编号 35｜开场 19:30'},
+    ];
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input:string, init:RequestInit = {}) => {
+      const {pathname, searchParams} = new URL(input);
+      if (pathname === '/api/attachments') {
+        const index = docs.findIndex(doc => doc.name === searchParams.get('filename'));
+        return Response.json({attachment_id:'att_' + index, status:'ready'});
+      }
+      if (pathname.startsWith('/api/attachment-messages') && init.method === 'POST') {
+        return Response.json({...view(), parts:docs.map(({name}, i) => ({
+          type:'attachment', name, mime:'text/plain', size:3, parse_status:'ready',
+          attachment_id:'att_' + i, job_id:'job_' + i,
+        }))});
+      }
+      const job = /^\/api\/media-jobs\/job_(\d+)$/.exec(pathname);
+      if (job) return Response.json({job_id:'job_' + job[1], attachment_id:'att_' + job[1],
+        status:'succeeded', result_id:'result_' + job[1]});
+      const parsed = /^\/api\/attachments\/att_(\d+)\/parsed$/.exec(pathname);
+      if (parsed) return Response.json({attachment_id:'att_' + parsed[1], parse_result_id:'result_' + parsed[1],
+        complete:true, total_segments:1, segments:[{text:docs[Number(parsed[1])].text}]});
+      return original(input, init);
+    });
+    const {runtime} = await start();
+    try {
+      await runtime.send('只核对第 2 个附件', [
+        {...file(), name:'标牌.png', type:'image/png'},
+        ...docs.map(({name}) => ({...file(), name})),
+      ]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      const {guide, attachment_sources} = posts[0].scene_meta;
+      expect(attachment_sources).toEqual([{id:'att_0'}, {id:'att_1'}]);
+      expect(guide.split('\n').filter((line:string) => /^(附件：|编号 )/.test(line))).toEqual([
+        '附件："北场.txt"（第 2 个附件）', docs[0].text,
+        '附件："南场.txt"（第 3 个附件）', docs[1].text,
+      ]);
+    } finally { runtime.dispose(); }
+  });
+
+  it.each([1, 2])('numbers a single document after %i inline image(s) across restart and retry', async count => {
+    const images = [
+      {...file(), name:'first.png', type:'image/png'},
+      {...file(), name:'last.jpg', type:'image/jpeg', base64:'ZGVm'},
+    ].slice(0, count);
+    const names = [...images.map(image => image.name), 'notes.txt'];
+    sendStatus = 422;
+    let current = await start();
+    try {
+      await current.runtime.send('notes.txt', [file(), ...images]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(1);
+      const saved = [...rows.values()][0];
+      expect(saved.files.map(f => f.name)).toEqual(names);
+      current.runtime.dispose();
+      // Pre-upgrade queues persisted picker order, with the document first.
+      saved.files.unshift(saved.files.pop()!);
+      current = await start();
+      const item = current.state.items.find(i => i.kind === 'message' && i.retry);
+      if (item?.kind !== 'message') throw new Error('Missing retry');
+      expect(item.attachmentUploads?.map(f => f.name)).toEqual(names);
+      expect(posts).toHaveLength(1);
+      sendStatus = 202;
+      await item.retry!();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toEqual(posts[0]);
+      expect(posts[0].content).toEqual([
+        {type:'text', text:'notes.txt'},
+        ...images.map(image => ({type:'image', media_type:image.type, data:image.base64})),
+      ]);
+      expect(posts[0].scene_meta.guide).toContain(`附件："notes.txt"（第 ${count + 1} 个附件）`);
+      expect(posts[0].scene_meta.attachment_sources).toEqual([{id:'att_one'}]);
+      expect(requests.filter(p => p === '/api/attachments')).toHaveLength(1);
+      expect(rows.size).toBe(0);
+    } finally { current.runtime.dispose(); }
   });
 
   it('reconciles an unconfirmed local document only against its exact submission after restart',async()=>{

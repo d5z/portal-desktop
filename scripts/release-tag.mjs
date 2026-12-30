@@ -4,13 +4,20 @@ import migration from '../desktop/github-migration.json' with { type: 'json' };
 import pkg from '../package.json' with { type: 'json' };
 
 export function parseReleaseTag(tag, expectedBase) {
-  const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(beta|rc)\.(?:0|[1-9]\d*))?$/.exec(tag);
-  if (!match) throw new Error('Expected vX.Y.Z, vX.Y.Z-beta.N or vX.Y.Z-rc.N without leading zeroes');
+  const match = /^(?:cn-)?v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(beta|rc)\.(?:0|[1-9]\d*))?$/.exec(tag);
+  if (!match) throw new Error('Expected vX.Y.Z, cn-vX.Y.Z, vX.Y.Z-beta.N or vX.Y.Z-rc.N without leading zeroes');
   const [, base, channel = 'stable'] = match;
+  const cn = tag.startsWith('cn-');
+  if (cn) {
+    const [major, minor, patch] = base.split('.').map(Number);
+    if (channel !== 'stable' || (major === 0 && (minor === 0 || (minor === 1 && patch < 22)))) {
+      throw new Error('Expected cn-vX.Y.Z for a stable release starting at 0.1.22');
+    }
+  }
   if (expectedBase !== undefined && base !== expectedBase) {
     throw new Error(`Expected base version ${expectedBase} from package.json, received ${tag}`);
   }
-  return { tag, version: tag.slice(1), base, channel };
+  return { tag, version: cn ? base : tag.slice(1), base, channel };
 }
 
 // The final GitHub feed must look numeric to clients through 0.1.21.

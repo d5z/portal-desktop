@@ -1,13 +1,19 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { marked, type Tokens, type Token } from 'marked';
+import { TOWN_ENABLED } from '../../../../shared/environment';
 import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
 import {
+  isChecksumManifest,
   localDirectoryReference,
-  localFileReference,
+  looksLikeLocalFile,
+  previewFileReference,
   resolveLocalFilePath,
 } from '../../../../shared/files/local';
+import type { WorkFileReference } from '../../../../shared/work/domain';
 import {
+  canOpenView,
+  isTownLink,
   placeFromURL,
   placeNames,
   workTaskReferences,
@@ -17,13 +23,15 @@ import {
 import { t } from '../../locales/common';
 import { HomeFileLink } from '../being-files';
 import { requestLocalPathAction } from '../../services/copy-local-file-path';
+import type { SnapshotForSource } from '../local-file-context';
 import { LocalFileDirectory, LocalFileLink } from '../local-file-link';
+import { workFileTarget } from '../work-artifact-file';
 import { HighlightedCode } from './highlight';
 import { safeLink, unescapeText } from './text';
 
 // Match only keys supplied by the delivery. Preserve leading parent references
 // for reports nested below their sibling files.
-function deliveryLinkKey(reference: string) {
+export function deliveryLinkKey(reference: string) {
   const parts: string[] = [];
   const file = reference.replaceAll('\\', '/');
   for (const part of file.split('/')) {
@@ -32,6 +40,34 @@ function deliveryLinkKey(reference: string) {
     else parts.push(part);
   }
   return (file.startsWith('/') ? '/' : '') + parts.join('/');
+}
+
+export const WorkResultFiles = createContext<
+  | {
+      fileForLink: (path: string) => WorkFileReference | undefined;
+      snapshotForSource: SnapshotForSource;
+    }
+  | undefined
+>(undefined);
+
+function MarkdownFileLink({
+  path,
+  ...props
+}: {
+  path: string;
+  children: ReactNode;
+  card?: boolean;
+  inlineCode?: boolean;
+}) {
+  const files = useContext(WorkResultFiles);
+  const directory = useContext(LocalFileDirectory);
+  if (files) {
+    const file = files.fileForLink(deliveryLinkKey(resolveLocalFilePath(path, directory)));
+    if (file) return <LocalFileLink {...workFileTarget(file)} {...props} />;
+  }
+  // Extensionless checksums only become links when the delivery names them.
+  if (isChecksumManifest(path)) return props.children;
+  return <LocalFileLink path={path} snapshotForSource={files?.snapshotForSource} {...props} />;
 }
 
 export const WorkTaskTitles = createContext<(() => Promise<Record<string, string>>) | undefined>(
@@ -201,7 +237,7 @@ export function createMarkdownLinks(
         if (target) linked.add(target.view);
       }
       if (showCards) {
-        const path = localFileReference(unescapeText(href), true);
+        const path = previewFileReference(unescapeText(href), true);
         if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
       }
     });
@@ -247,7 +283,7 @@ export function createMarkdownLinks(
     let end = 0;
     for (const match of text.matchAll(termPattern)) {
       const view = terms[match[0].toLowerCase()];
-      if (linked.has(view)) continue;
+      if (!canOpenView(view) || linked.has(view)) continue;
       linked.add(view);
       parts.push(plain(text.slice(end, match.index)));
       parts.push(
@@ -282,14 +318,16 @@ export function createMarkdownLinks(
     );
   }
   function code(value: string, language?: string): ReactNode {
+    if (!TOWN_ENABLED && !language && isTownLink(value.trim())) return value;
     const local =
-      previewLocalFile && language === undefined ? localFileReference(value) : undefined;
-    if (local && fileLinks) return snapshotLink(fileLinks.get(deliveryLinkKey(local)), value);
-    if (local)
+      previewLocalFile && language === undefined ? previewFileReference(value) : undefined;
+    const snapshot = local && fileLinks?.get(deliveryLinkKey(local));
+    if (snapshot) return snapshotLink(snapshot, value);
+    if (local && !fileLinks && (looksLikeLocalFile(local) || isChecksumManifest(local)))
       return (
-        <LocalFileLink path={local} inlineCode>
+        <MarkdownFileLink path={local} inlineCode>
           {value}
-        </LocalFileLink>
+        </MarkdownFileLink>
       );
     const href = safeLink(value.trim());
     return onPlace && href && /^https?:\/\/[^\s<>"'`]+$/i.test(value.trim()) ? (
@@ -321,14 +359,16 @@ export function createMarkdownLinks(
         </DirectoryReference>
       );
     }
-    const local = previewLocalFile ? localFileReference(destination, true) : undefined;
+    if (!TOWN_ENABLED && isTownLink(destination)) return render(link.tokens, false);
+    const place = placeFromURL(destination);
+    const local = previewLocalFile && !place ? previewFileReference(destination, true) : undefined;
     // A snapshot has no live filesystem fallback, even for an empty manifest.
     if (local && fileLinks)
       return snapshotLink(fileLinks.get(deliveryLinkKey(local)), render(link.tokens, false));
     if (workResultFileResource(destination))
       return snapshotLink(destination, render(link.tokens, false));
     const href = safeLink(destination),
-      target = onPlace ? placeFromURL(link.href) : null;
+      target = onPlace ? place : null;
     const homeFile = homeFileReference(destination);
     return target?.view === 'work' ? (
       <button
@@ -359,9 +399,9 @@ export function createMarkdownLinks(
     ) : homeFile ? (
       <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink>
     ) : local ? (
-      <LocalFileLink path={local} card={firstFileLinks.get(local) === link}>
+      <MarkdownFileLink path={local} card={firstFileLinks.get(local) === link}>
         {render(link.tokens, false)}
-      </LocalFileLink>
+      </MarkdownFileLink>
     ) : (
       <a
         href={href}

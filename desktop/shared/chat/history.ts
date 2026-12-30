@@ -1,4 +1,7 @@
-import { HOME_DEV, type HomeState } from '../home/api';
+import type { HomeState } from '../home/api';
+import { ENVIRONMENT } from '../environment';
+
+export const historyEnvironment = ENVIRONMENT === 'pre' ? '' : ENVIRONMENT + ':';
 
 export const DEFAULT_CHAT_HISTORY_LIMIT = 100;
 export const MAX_CHAT_HISTORY_LIMIT = 1000;
@@ -10,7 +13,7 @@ export function chatCacheScope(
   home?: Pick<HomeState, 'desktopAccess' | 'accountId'>,
 ): string {
   return home?.desktopAccess === 'linked' && home.accountId
-    ? `loom:${HOME_DEV ? 'dev:' : ''}${encodeURIComponent(home.accountId)}:${encodeURIComponent(endpoint)}`
+    ? `loom:${historyEnvironment}${encodeURIComponent(home.accountId)}:${encodeURIComponent(endpoint)}`
     : endpoint;
 }
 

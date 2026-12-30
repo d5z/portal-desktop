@@ -9,7 +9,7 @@ import { type SettingsStore, type SecretStorage } from '../app/settings';
 import { HomeClient } from './client';
 import type { Connection } from '../chat/connection';
 import { installHomeBeingConnection } from './being-connection';
-import { HOME_BASE_URL } from '../../shared/home/api';
+import { HOME_ACCOUNT_URL, type HomeDesktopAccess } from '../../shared/home/api';
 import { HomeFiles } from './files';
 import { registerHomeIpc } from './ipc';
 import { HomeService } from './service';
@@ -21,8 +21,8 @@ import type { DesktopTheme } from '../../shared/theme';
 import { HomeWebTools } from './web-tools';
 export async function createDesktopHome(options: {
   client?: HomeClient;
-  connectionChanged?(): void;
-  clearTown?(): Promise<void>;
+  connectionChanged?(access?: HomeDesktopAccess): void;
+  logoutTown?(accountId: string, connection: Connection | null): Promise<void>;
   logout?: import('../app/mutations').Exclusive;
   startPortal?(connection: Connection): Promise<void>;
   stopPortal?(logoutConnection?: Connection): Promise<void>;
@@ -46,7 +46,8 @@ export async function createDesktopHome(options: {
     () => home.profileId,
   );
   let mode = '';
-  let account = '';
+  let account: string | undefined;
+  let endpoint: string | undefined;
   let chatBeing: string | undefined;
   const webTools = new HomeWebTools(directory, homeClient, () => store.connection);
   const homeViewer = new HomeViewer(
@@ -64,14 +65,16 @@ export async function createDesktopHome(options: {
       if (
         mode !== state.desktopAccess ||
         account !== state.accountId ||
-        chatBeing !== state.chatBeingId
+        chatBeing !== state.chatBeingId ||
+        endpoint !== store.savedConnection?.endpoint
       ) {
+        endpoint = store.savedConnection?.endpoint;
         chatBeing = state.chatBeingId;
         mode = state.desktopAccess || '';
-        account = state.accountId || '';
+        account = state.accountId;
         store.connectionAllowed = mode === 'legacy' || mode === 'linked';
         chat.abortAll();
-        options.connectionChanged?.();
+        options.connectionChanged?.(state.desktopAccess);
       }
       const window = getWindow();
       if (window && !window.isDestroyed())
@@ -108,12 +111,12 @@ export async function createDesktopHome(options: {
     home,
     () => store.connection?.endpoint || '',
   );
-  home.openBinding = () => shell.openExternal(HOME_BASE_URL + '/account/');
+  home.openBinding = () => shell.openExternal(HOME_ACCOUNT_URL + '/account/');
   options.network.account = (request) => home.accountRequest(request);
   home.beforeLogout = () => resources.cancelBeforeLogout();
   const restoreBeingConnection = installHomeBeingConnection(homeClient, home, store, {
     exclusive: options.logout,
-    clearTown: options.clearTown,
+    logoutTown: options.logoutTown,
     startPortal: options.startPortal,
     stopPortal: options.stopPortal,
     fetch: net.fetch.bind(net) as typeof fetch,

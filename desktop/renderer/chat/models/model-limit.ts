@@ -2,7 +2,8 @@ import { replyFailure } from './document-failure';
 
 const prefix = /^LLM API error 429\b(?:\s+Too Many Requests\b)?[:\s]*/i;
 
-export type ModelLimitTitle = 'modelQuotaInsufficient' | 'modelRateLimited' | 'modelRequestRejected';
+export type ModelLimitTitle =
+  'modelQuotaInsufficient' | 'modelRateLimited' | 'modelRequestRejected';
 
 function modelLimitTitle(reason: string, code?: unknown): ModelLimitTitle {
   if (code === 'insufficient_quota' || /\binsufficient_quota\b/i.test(reason))

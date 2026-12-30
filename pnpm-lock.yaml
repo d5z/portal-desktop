@@ -158,6 +158,9 @@ importers:
       marked:
         specifier: ^15.0.12
         version: 15.0.12
+      marked-editor:
+        specifier: npm:marked@17.0.6
+        version: marked@17.0.6
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0(supports-color@10.2.2)

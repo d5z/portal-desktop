@@ -14,7 +14,7 @@ export const permissionChoices: { value: PermissionMode; title: string; detail: 
   {
     value: 'supervised',
     get title() {
-      return t('askEveryTime');
+      return t('standardAccess');
     },
     get detail() {
       return t('askEveryTimeDetail');

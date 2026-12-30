@@ -202,6 +202,21 @@
   overflow: hidden;
   pointer-events: none;
 }
+.changed {
+  place-self: center;
+  color: var(--dialogue-secondary);
+}
+.version {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+  background: var(--surface, var(--neutral-raised));
+  &[role='alert'] {
+    color: var(--error, var(--chat-on-error));
+    font-weight: 500;
+  }
+}
 .paper {
   min-width: 0;
   height: 136px;
@@ -341,6 +356,19 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+// Delivery thumbnails also appear in the smaller gallery navigation buttons.
+button > span.imageChanged {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  background: var(--neutral-inset);
+  color: var(--neutral-text);
+  font: 500 11px/13px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
 .remaining {
   width: min(300px, 100%);
   cursor: pointer;

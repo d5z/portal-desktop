@@ -27,7 +27,7 @@ import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkArtifactFile } from '../../shared/components/work-artifact-file';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import { cleanContent } from '../../shared/lib/clean-content';
-import { workResultRows } from '../components/results';
+import { WorkResultBody, workResultRows } from '../components/results';
 import styles from '../components/item-details.module.scss';
 import workStyles from '../work.module.scss';
 
@@ -215,7 +215,8 @@ export function WorkSessionTaskDocument({
                 </ul>
               )}
               {summary ? (
-                <ChatMessageMarkdown
+                <WorkResultBody
+                  delivery={delivery}
                   content={summary}
                   className={styles.documentText}
                   onPlace={onPlace}

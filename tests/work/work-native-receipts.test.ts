@@ -136,8 +136,72 @@ async function fixture(action: (typeof actions)[number], codex?: CodexAdapter) {
     accepted.mockClear();
     input = { task_id, message: 'Continue the report', request_id };
   }
-  return { ...current, input, open, runtime, accepted, lookup, peerList, root };
+  return { ...current, input, open, runtime, accepted, lookup, peerList, root, tasks };
 }
+
+it('uses run.history to steer and retry a standalone external session without an item ID', async () => {
+  const { run, input, network, tasks, accepted } = await fixture('start-session');
+  const { task_id } = await run('start-session', input);
+  const task = tasks[0];
+  task.status = 'running';
+  const steer = vi.fn();
+  network.bridge!.adapter('codex').steer = steer;
+  const active = await run('history', { task_id });
+  expect(active).toMatchObject({
+    run_id: task_id,
+    turn_id: task_id + ':1',
+    status: 'running',
+    entries: [expect.objectContaining({ text: expect.stringContaining('Start the report') })],
+  });
+  await run('steer', {
+    task_id: active.run_id,
+    expected_turn_id: active.turn_id,
+    message: 'Check totals',
+  });
+  expect(steer).toHaveBeenCalledWith(task.nativeId, 'Check totals', active.turn_id);
+  task.status = 'failed';
+  network.bridge!.invalidate();
+  const failed = await run('history', { task_id, turn_id: active.turn_id });
+  expect(failed).toMatchObject({ status: 'failed', turn_id: active.turn_id });
+  await run('retry', { task_id, input_turn_id: failed.turn_id });
+  expect((await run('history', { task_id })).turn_id).toBe(task_id + ':2');
+  await expect(run('retry', { task_id, input_turn_id: failed.turn_id })).rejects.toThrow(
+    'work_turn_changed',
+  );
+  expect(accepted).toHaveBeenCalledTimes(2);
+});
+
+it('includes the selected turn in the log page byte budget, even when it has no entries', async () => {
+  const { run, input, network, tasks } = await fixture('start-session');
+  const { task_id } = await run('start-session', input);
+  const turn_id = task_id + ':first';
+  const first = { ...tasks[0], id: turn_id, status: 'failed' as const };
+  const latest = { ...tasks[0], id: task_id + ':last', status: 'running' as const };
+  const output = '结果'.repeat(2400);
+  network.bridge!.adapter('codex').read = async () => ({
+    taskId: task_id,
+    steps: [],
+    turns: [
+      { task: first, steps: [{ kind: 'message', at: 1, output }] },
+      { task: latest, steps: [] },
+    ],
+  });
+  expect(await run('history', { task_id })).toMatchObject({
+    turn_id: latest.id,
+    status: 'running',
+    entries: [],
+  });
+  let cursor: string | undefined;
+  let result = '';
+  do {
+    const page = await run('history', { task_id, turn_id, cursor });
+    expect(page).toMatchObject({ run_id: task_id, turn_id, status: 'failed' });
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(8192);
+    result += page.entries.map((entry: { text: string }) => entry.text).join('');
+    cursor = page.next_cursor;
+  } while (cursor);
+  expect(result).toBe(output);
+});
 
 it.each(actions)(
   'joins an accepted run.%s and replays its receipt after collection and restart',
@@ -482,6 +546,14 @@ it.each(['normal', 'busy', 'lost', 'writer-after-start', 'other'] as const)(
       ).rejects.toBe(writer);
       busy = false;
     }
+    if (scenario === 'other') {
+      // A resume failure occurs before admission, so no turn was dispatched.
+      await expect(run('send', input)).rejects.toThrow('internal error');
+      expect(await status()).toMatchObject({ status: 'unknown' });
+      expect(await open().status()).toMatchObject({ status: 'unknown' });
+      expect(starts).toEqual([]);
+      return;
+    }
     const uncertain = scenario !== 'normal' && scenario !== 'busy';
     const check = async (client: ReturnType<typeof open>) => {
       const result = client.run('send', input);
@@ -497,6 +569,6 @@ it.each(['normal', 'busy', 'lost', 'writer-after-start', 'other'] as const)(
     rpc.mockClear();
     await check(open());
     expect(rpc).not.toHaveBeenCalled();
-    expect(starts).toEqual(scenario === 'other' ? [] : [thread.id]);
+    expect(starts).toEqual([thread.id]);
   },
 );

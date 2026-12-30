@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { AppModel } from '../../desktop/renderer/app/models/app';
 import { ChatHost } from '../../desktop/renderer/shared/services/chat-host';
 import type { DesktopAPI, Snapshot } from '../../desktop/shared/types';
@@ -285,6 +285,7 @@ it('discards the Town pairing session when the Home account changes', async () =
     .mockResolvedValueOnce({ configured: false, chatBeing: 'first' })
     .mockResolvedValueOnce({ configured: false, chatBeing: 'second' });
   const app = linkedApp({ townAuth });
+  assert.isDefined(app.town);
   const pairing = app.town.pairing;
   app.openTownSettings();
   await vi.waitFor(() => expect(pairing.chatBeing).toBe('first'));

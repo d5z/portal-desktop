@@ -13,6 +13,11 @@ const modifiers = new Map([
   ['alt', 4],
   ['cmd', 8],
 ]);
+const buttonReleases = new Map([
+  ['down', 'up'],
+  ['right_down', 'right_up'],
+  ['second_down', 'second_up'],
+]);
 const protectedShortcuts = [
   ['cmd', 'q'],
   ['cmd', 'delete'],
@@ -54,7 +59,7 @@ export class SkydiveDesktop {
   private sequence = 0;
   private turn?: { id: number; timer: NodeJS.Timeout; takeover: boolean; capturing: boolean };
   private readonly keys = new Set<string>();
-  private drag?: [number, number];
+  private button?: { up: string; x: number; y: number };
   private pasting = false;
   private closed = false;
 
@@ -173,24 +178,21 @@ export class SkydiveDesktop {
     if (!current.takeover || this.pasting) throw new Denied(t('skydiveBlocked'));
     if (op === 'pointer') {
       const { kind } = message;
-      if (
-        typeof kind !== 'string' ||
-        !(
-          this.drag
-            ? ['drag', 'up']
-            : ['move', 'click', 'double_click', 'right_click', 'scroll', 'down']
-        ).includes(kind)
-      )
-        throw new Denied(t('skydiveBlocked'));
+      if (typeof kind !== 'string') throw new Denied(t('skydiveBlocked'));
       const x = integer(message.x);
       const y = integer(message.y);
+      const up = buttonReleases.get(kind);
+      if (this.button) {
+        if (kind === 'up' && x === this.button.x && y === this.button.y)
+          return this.releaseButton();
+        if (kind !== 'drag' || this.button.up !== 'up') throw new Denied(t('skydiveBlocked'));
+      } else if (!up && kind !== 'move' && kind !== 'scroll') {
+        throw new Denied(t('skydiveBlocked'));
+      }
       const dx = kind === 'scroll' ? integer(message.dx, -30, 30) : 0;
       const dy = kind === 'scroll' ? integer(message.dy, -30, 30) : 0;
-      if (kind === 'up' && (x !== this.drag?.[0] || y !== this.drag[1]))
-        throw new Denied(t('skydiveBlocked'));
       native.skydivePointer(kind, x, y, dx, dy, this.flags());
-      if (kind === 'down' || kind === 'drag') this.drag = [x, y];
-      if (kind === 'up') this.drag = undefined;
+      if (up || kind === 'drag') this.button = { up: up ?? 'up', x, y };
       return;
     }
     if (op === 'key') {
@@ -235,8 +237,8 @@ export class SkydiveDesktop {
   private key(key: string, down: boolean) {
     const native = macWindowModule();
     if (down) {
-      if (this.keys.has(key) || !native.skydiveCanType(this.pid))
-        throw new Denied(t('skydiveFocus'));
+      // Hold renewals and clicks can require another key-down before the single key-up.
+      if (!native.skydiveCanType(this.pid)) throw new Denied(t('skydiveFocus'));
       if (protectedShortcuts.some((combo) => combo.every((k) => k === key || this.keys.has(k))))
         throw new Denied(t('skydiveShortcut'));
       native.skydiveKey(key, true, this.flags() | (modifiers.get(key) ?? 0));
@@ -244,6 +246,13 @@ export class SkydiveDesktop {
     } else if (this.keys.delete(key)) {
       native.skydiveKey(key, false, this.flags());
     }
+  }
+
+  private releaseButton() {
+    if (!this.button) return;
+    const { up, x, y } = this.button;
+    this.button = undefined;
+    macWindowModule().skydivePointer(up, x, y, 0, 0, this.flags());
   }
 
   private restorePasteboard() {
@@ -254,13 +263,10 @@ export class SkydiveDesktop {
 
   private release() {
     // Never let one failed native release prevent the rest, including on pipe loss.
-    const drag = this.drag;
-    this.drag = undefined;
     const actions = Array.from(this.keys)
       .reverse()
       .map((key) => () => this.key(key, false));
-    if (drag)
-      actions.unshift(() => macWindowModule().skydivePointer('up', ...drag, 0, 0, this.flags()));
+    if (this.button) actions.unshift(() => this.releaseButton());
     if (this.pasting) actions.push(() => this.restorePasteboard());
     for (const action of actions) {
       try {

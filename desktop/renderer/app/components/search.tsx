@@ -1,4 +1,4 @@
-import { localeTag } from '../../../shared/i18n';
+import { SearchResultContent } from '../../shared/components/search-result-content';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -7,24 +7,13 @@ import { useEffect, useRef } from 'react';
 import type { AppModel } from '../models/app';
 import { useModel } from '../../shared/hooks/use-model';
 import { Dialog } from '../../shared/components/dialog';
-function MatchText({ text, query }: { text: string; query: string }) {
-  const index = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
-  return index < 0 || !query ? (
-    <>{text}</>
-  ) : (
-    <>
-      {text.slice(0, index)}
-      <mark>{text.slice(index, index + query.length)}</mark>
-      {text.slice(index + query.length)}
-    </>
-  );
-}
+
 export function ChatSearch({ model }: { model: AppModel }) {
   const app = useModel(model),
     input = useRef<HTMLInputElement>(null),
     results = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
-  const query = app.search.trim(),
+  const query = app.searchOpen ? app.search.trim() : '',
     matches = app.searchEntries;
   useEffect(() => {
     if (!app.searchOpen) return;
@@ -34,13 +23,12 @@ export function ChatSearch({ model }: { model: AppModel }) {
     app.changed();
     const timer = setTimeout(
       () => app.post({ type: 'beings:search-request', query: app.search }),
-      200,
+      wasOpen.current ? 200 : 0,
     );
     return () => clearTimeout(timer);
   }, [app, app.search, app.searchOpen]);
   const close = () => {
-    app.searchOpen = false;
-    app.changed();
+    app.closeSearch();
     document.getElementById('toggle-chat-search')?.focus();
   };
   useEffect(() => {
@@ -122,33 +110,18 @@ export function ChatSearch({ model }: { model: AppModel }) {
                 app.post({ type: 'beings:search-jump', id: entry.id });
               }}
             >
-              <span className="search-result-icon" aria-hidden="true">
-                <Icon name="chat-outline" />
-              </span>
-              <span className="search-result-copy">
-                <strong>
-                  {app.chatSceneTitle(entry.sceneId) ||
-                    entry.sceneLabel ||
-                    entry.sceneId ||
-                    t('chatHistory')}
-                </strong>
-                <span>
-                  {entry.role === 'user' ? t('you') : 'Being'} ·{' '}
-                  <MatchText text={entry.text} query={query} />
-                </span>
-                {entry.at && (
-                  <time>
-                    {Number.isNaN(Date.parse(entry.at))
-                      ? ''
-                      : new Date(entry.at).toLocaleString(localeTag, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                  </time>
-                )}
-              </span>
+              <SearchResultContent
+                title={
+                  app.chatSceneTitle(entry.sceneId) ||
+                  entry.sceneLabel ||
+                  entry.sceneId ||
+                  t('chatHistory')
+                }
+                author={entry.role === 'user' ? t('you') : 'Being'}
+                text={entry.text}
+                query={query}
+                at={entry.at}
+              />
             </button>
           </div>
         ))}

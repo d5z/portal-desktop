@@ -1,3 +1,5 @@
+import { TOWN_ENABLED } from '../shared/environment';
+import type { TownAPI } from '../shared/town/types';
 import { t } from './locales';
 import { localeRuntime, locale } from '../shared/i18n';
 import { invoke, subscribe } from './ipc';
@@ -104,7 +106,7 @@ async function connectorRequest(
   return value;
 }
 
-const api: DesktopAPI = {
+const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
   onWindowFullscreen: subscribe('beings:window-fullscreen'),
   locale,
   onLocaleChanged: (callback) =>
@@ -167,9 +169,10 @@ const api: DesktopAPI = {
           request_id: requestId,
         }),
     },
+    checkFileAccess: () => invoke('beings:home-files-access'),
     files: {
       list: (path) => invoke('beings:home-files-list', path),
-      preview: (path) => invoke('beings:home-files-preview', path),
+      preview: (...args) => invoke('beings:home-files-preview', ...args),
       download: (path, reveal, sha256, previewSha256) =>
         invoke('beings:home-files-download', path, reveal, sha256, previewSha256),
     },
@@ -195,8 +198,13 @@ const api: DesktopAPI = {
   openLocalDirectory: (path) => invoke('beings:local-directory-open', path),
   copyLocalFilePath: (path) => invoke('beings:local-file-copy-path', path),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
-  previewLocalFile: (path) => invoke('beings:local-file-preview', path),
+  revealRunningApp: () => invoke('beings:reveal-running-app'),
+  previewLocalFile: (path, withHash) => invoke('beings:local-file-preview', path, withHash),
+  hashLocalFilePreview: (id) => invoke('beings:local-file-hash', id),
+  readLocalFileChunk: (id, offset, length) => invoke('beings:local-file-chunk', id, offset, length),
   releaseLocalFilePreview: (id) => invoke('beings:local-file-release', id),
+  onLocalPreviewFailed: subscribe('beings:local-preview-failed'),
+  onLocalPreviewNavigated: subscribe('beings:local-preview-navigated'),
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
   attachmentFolderName: (file) => {
     const parts = webUtils.getPathForFile(file).split(/[\\/]/);
@@ -220,7 +228,7 @@ const api: DesktopAPI = {
     onHostRequest: subscribe('beings:plugin-host-request'),
     list: () => invoke('beings:plugins-list'),
     importLocal: () => invoke('beings:plugins-import'),
-    installGrove: (id) => invoke('beings:plugins-install', id),
+    ...(TOWN_ENABLED && { installGrove: (id) => invoke('beings:plugins-install', id) }),
     setSidebarSlotVisible: (id, slot, visible) =>
       invoke('beings:plugins-sidebar-slot-visible', id, slot, visible),
     setEnabled: (id, enabled) => invoke('beings:plugins-enable', id, enabled),
@@ -238,8 +246,8 @@ const api: DesktopAPI = {
   clientStartup: (enabled) => invoke('beings:client-startup', enabled),
   notifications: (patch) => invoke('beings:notifications', patch),
   testNotification: () => invoke('beings:notification-test'),
-  notifySceneActivity: (endpoint, activity) =>
-    invoke('beings:scene-notification', endpoint, activity),
+  notifySceneActivity: (endpoint, activity, sends) =>
+    invoke('beings:scene-notification', endpoint, activity, sends),
   takeNotificationTarget: () => invoke('beings:notification-target'),
   onNotificationOpen: subscribe('beings:notification-open'),
   quit: () => invoke('beings:quit'),
@@ -268,21 +276,28 @@ const api: DesktopAPI = {
   appearance: (theme) => invoke('beings:appearance', theme),
   desktopTheme: (change) => invoke('beings:desktop-theme', change),
   exportDesktopTheme: (variant, palette) => invoke('beings:export-desktop-theme', variant, palette),
-  town: (query) => invoke('beings:town', query),
-  townLive: () => invoke('beings:town-live'),
-  reconnectTown: () => invoke('beings:town-reconnect'),
-  sendTown: (input) => invoke('beings:town-send', input),
-  onTownLive: subscribe('beings:town-live'),
-  townAuth: () => invoke('beings:town-auth'),
-  pairTown: (input) => invoke('beings:town-pair', input),
-  autoPairTown: (input) => invoke('beings:town-auto-pair', input),
-  cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
-  saveTownToken: (token) => invoke('beings:town-token', token),
+  ...(TOWN_ENABLED &&
+    ({
+      town: (query) => invoke('beings:town', query),
+      townLive: () => invoke('beings:town-live'),
+      reconnectTown: () => invoke('beings:town-reconnect'),
+      sendTown: (input) => invoke('beings:town-send', input),
+      onTownLive: subscribe('beings:town-live'),
+      townAuth: () => invoke('beings:town-auth'),
+      pairTown: (input) => invoke('beings:town-pair', input),
+      autoPairTown: (input) => invoke('beings:town-auto-pair', input),
+      cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
+      saveTownToken: (token) => invoke('beings:town-token', token),
+      openTownLink: (route) => invoke('beings:town-open', route),
+    } satisfies TownAPI)),
   localKits: () => invoke('beings:kits'),
   deleteKit: (name) => invoke('beings:kit-delete', name),
   importKit: () => invoke('beings:kit-import'),
   prepareKit: async (id, releaseId) => {
-    if (!releaseId) return invoke('beings:kit-prepare', id);
+    if (!releaseId) {
+      if (!TOWN_ENABLED) throw new Error(t('kitInstallerMissing'));
+      return invoke('beings:kit-prepare', id);
+    }
     const detail = await connectorRequest('app-detail', [releaseId]);
     if (
       detail.kind !== 'local_kit' ||
@@ -303,7 +318,6 @@ const api: DesktopAPI = {
   installKit: (input) => invoke('beings:kit-install', input),
   discardKit: (ticket) => invoke('beings:kit-discard', ticket),
   openKits: () => invoke('beings:kits-open'),
-  openTownLink: (route) => invoke('beings:town-open', route),
   snapshot: () => invoke('beings:snapshot'),
   save: async (input) => {
     if (input.subagentInherit === undefined && !input.subagentSetup)
@@ -331,13 +345,15 @@ const api: DesktopAPI = {
     return invoke('beings:subagent-network-result', key);
   },
   toolApprovalPending: () => invoke('beings:tool-approval-pending'),
+  permissionLocations: () => invoke('beings:permission-locations'),
+  editPermissionLocation: (change) => invoke('beings:edit-permission-location', change),
   answerToolApproval: (id, allowed) => invoke('beings:tool-approval-answer', id, allowed),
   prepareWorkSessionDirectory: (endpoint, sceneId, executor, projectId) =>
     invoke('beings:work-session-directory', endpoint, sceneId, executor, projectId),
   onWorkChanged: subscribe('beings:work-changed'),
   onChatSessionsChanged: subscribe('beings:chat-sessions-changed'),
   onWorkBlockersChanged: subscribe('beings:work-blockers-changed'),
-  setToolApprovalMode: (id, mode) => invoke('beings:tool-approval-mode', id, mode),
+  setToolApprovalMode: (id, mode, scope) => invoke('beings:tool-approval-mode', id, mode, scope),
   onToolApproval: subscribe('beings:tool-approval'),
   sceneTasks: () => invoke('beings:scene-tasks'),
   subagentTaskDetails: (endpoint, taskIds) =>
@@ -352,6 +368,7 @@ const api: DesktopAPI = {
   forceStartPortal: () => invoke('beings:portal-force-start'),
   connectionDefaults: (input) => invoke('beings:connection-defaults', input),
   stopPortal: () => invoke('beings:portal-stop'),
+  computerHostAccess: () => invoke('beings:computer-host-access'),
   computerPermissionStatus: () => invoke('beings:computer-permission-status'),
   onComputerPreview: subscribe('beings:computer-preview'),
   controlComputerPreview: (id, action) => invoke('beings:computer-preview-control', id, action),

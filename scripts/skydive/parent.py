@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import threading
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QMetaObject, QObject, QSaveFile, QStandardPaths, Qt, QTimer, Signal, Slot
@@ -21,6 +22,11 @@ from surface import Theme, TownOverlay
 def pipes():
     source, sink = 0, 1
     if sys.platform == "win32":
+        # OpenBLAS inspects stdin during DLL initialization. Load it before the
+        # blocking listener starts, keeping the volume fallback if NumPy is unavailable.
+        with suppress(ImportError, OSError):
+            import numpy
+
         # Windowed PyInstaller may have no Python stdio, even with inherited pipes.
         import _winapi
         import msvcrt
@@ -39,7 +45,10 @@ def read_login(reader):
     if not line.endswith(b"\n"):
         raise ValueError
     data = json.loads(line)
-    if not isinstance(data, dict) or data.keys() != {"being", "token", "controlScope", "theme"}:
+    if not isinstance(data, dict):
+        raise ValueError
+    heart_env = data.pop("heartEnv", "pre")
+    if heart_env not in ("pre", "cn") or data.keys() != {"being", "token", "controlScope", "theme"}:
         raise ValueError
     being, scope = data["being"], data["controlScope"]
     if not isinstance(being, str) or being != being.strip():
@@ -47,15 +56,12 @@ def read_login(reader):
     if not isinstance(scope, str) or not re.fullmatch(r"[0-9a-f]{64}", scope):
         raise ValueError
     token = validate_being_token(data["token"])
-    settings = dict(DEFAULTS, fast_url=being_cua_url(being), fast_key=token,
+    settings = dict(DEFAULTS, heart_env=heart_env, fast_url=being_cua_url(being), fast_key=token,
                     asr_url=being_asr_url(being), asr_key=token)
     return being, scope, settings, Theme(data["theme"])
 
 
-MODELS = {
-    key: tuple(model for model in choices if model != "gpt-6.1-terra")
-    for key, choices in (("model", MODEL_CHOICES), ("plan_model", PLAN_MODEL_CHOICES))
-}
+MODELS = {"model": MODEL_CHOICES, "plan_model": PLAN_MODEL_CHOICES}
 
 
 class DesktopControl:
@@ -238,6 +244,13 @@ def main():
             host = MacHost(socket.socket(fileno=3))
         except OSError:
             return 2
+    if not smoke:
+        try:
+            reader, sink = pipes()
+            being, scope, settings, theme = read_login(reader)
+            os.write(sink, b"starting-qt\n")
+        except (OSError, ValueError, UserError):
+            return 2
     app = QApplication([])
     app.setApplicationName("beingdive")
     app.setQuitOnLastWindowClosed(False)
@@ -249,20 +262,18 @@ def main():
         being, control, settings = "demo", None, DEFAULTS.copy()
         theme = Theme({"preset": "light", "ink": "#191919", "surface": "#fafafa", "accent": "#656ad9"})
     else:
-        try:
-            reader, sink = pipes()
-            being, scope, settings, theme = read_login(reader)
-            # Keep the original profile directory for grants, model choices and diagnostics.
-            preferences = (Path.home() / "Library/Preferences" if host else
-                           Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation)).parent)
-            control = DesktopControl(preferences / "being-skydive", scope, host)
-        except (OSError, ValueError, UserError):
-            return 2
+        os.write(sink, b"starting-engine\n")
+        # Keep the original profile directory for grants, model choices and diagnostics.
+        preferences = (Path.home() / "Library/Preferences" if host else
+                       Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation)).parent)
+        control = DesktopControl(preferences / "being-skydive", scope, host)
 
     bridge = TownBridge(being, control, settings, theme)
     app.aboutToQuit.connect(bridge.shutdown)
     if host:
         app.aboutToQuit.connect(host.close)
+    if not smoke:
+        os.write(sink, b"showing-window\n")
     bridge.panel.show()
     if smoke:
         bridge.panel.show_settings()

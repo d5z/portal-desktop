@@ -4,14 +4,13 @@ import type { createStreamActivity } from './stream-activity';
 import type { ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
 import type { createConnectionMonitor } from './transport';
 import { messageScene } from '../models/scenes';
-import { ChatEventDecoder } from './sse';
+import { ChatEventDecoder, PROGRESS_EVENTS } from '../../../shared/chat/sse';
 import {
   isActiveStream,
   probeStream,
   makeStallTracker,
   STALL_GIVEUP_MS,
   isProgressEvent,
-  PROGRESS_EVENTS,
   type ActiveStream,
   type ReplayCursor,
   type RoutedEvent,

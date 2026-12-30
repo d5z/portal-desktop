@@ -1,3 +1,4 @@
+import type { DeliveryArchive } from './deliveries';
 import { WorkRequests, type WorkAdmission } from './requests';
 import { t } from '../locales/work';
 import { createHash, randomUUID } from 'node:crypto';
@@ -478,8 +479,9 @@ export class WorkItems {
             if (!row.inputRequest) continue;
             const { questions } = row.inputRequest;
             const run = saved.items.find((item) => item.id === row.itemId)?.executions?.at(-1);
+            const turnId = row.inputTurnId ?? run?.resultId;
             const result = saved.results.findLast(
-              (entry) => entry.taskId === row.taskId && (!run || entry.id === run.resultId),
+              (entry) => entry.taskId === row.taskId && (!turnId || entry.id === turnId),
             );
             if (
               (row.executor === 'codex' && !hasWorkChoices(questions)) ||
@@ -571,12 +573,19 @@ export class WorkItems {
     await this.writing;
     return this.read(endpoint);
   }
-  update<T>(endpoint: string, change: (data: WorkData) => T, publish = true) {
+  update<T>(
+    endpoint: string,
+    change: (data: WorkData) => T,
+    publish = true,
+    archive?: DeliveryArchive,
+  ) {
     const write = this.writing.then(async () => {
       const previous = await this.read(endpoint);
       const data = structuredClone(previous);
       const value = await change(data);
-      await writeWorkJson(this.file(endpoint), data);
+      const persist = () => writeWorkJson(this.file(endpoint), data);
+      if (archive) await archive.commit(data.results, persist);
+      else await persist();
       this.loads.set(endpoint, Promise.resolve(data));
       if (publish) this.onSaved?.(endpoint, previous, data);
       return value;

@@ -18,6 +18,7 @@ export type WorkExecutorCapabilities = {
   steerAttachments?: boolean;
   models?: boolean;
   steer?: boolean;
+  retry?: boolean;
   connect?: boolean;
   historyImport?: boolean;
 };

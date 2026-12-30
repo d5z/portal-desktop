@@ -9,17 +9,20 @@ export function Toast({
   copied,
   tone,
   quiet,
+  action,
 }: {
   id?: string;
   message: string;
   copied?: boolean;
   tone?: 'error' | 'sync' | 'warning';
   quiet?: boolean;
+  action?: { label: string; run(): void };
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const toast = ref.current;
-    if (!toast) return;
+    // A closing dialog can detach the portal before its ref moves the toast back to the page.
+    if (!toast?.isConnected) return;
     if (message) {
       if (!toast.matches(':popover-open')) toast.showPopover();
     } else if (toast.matches(':popover-open')) toast.hidePopover();
@@ -42,6 +45,11 @@ export function Toast({
         />
       )}
       {copied && message ? <CopySuccessText>{message}</CopySuccessText> : message}
+      {action && (
+        <button type="button" onClick={action.run}>
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }

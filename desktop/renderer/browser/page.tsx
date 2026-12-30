@@ -261,7 +261,8 @@ export function Browser({ model: app }: { model: AppModel }) {
               )}
             </>
           ) : (
-            state.error || (state.loading ? t('loadingPage') : state.address ? '' : t('browserHint'))
+            state.error ||
+            (state.loading ? t('loadingPage') : state.address ? '' : t('browserHint'))
           )}
         </p>
       </div>

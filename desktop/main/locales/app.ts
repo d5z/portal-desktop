@@ -1,6 +1,15 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  enableFullAccess: { en: 'Enable full access', zh: '开启完全访问' },
+  fullAccessWarning: {
+    en: 'Being and built-in Pi can change files outside your workspace, run commands, use the network and control apps without asking each time.',
+    zh: 'Being 和内置 Pi 将能直接修改工作目录外的文件、运行命令、访问网络和操作应用，无需逐次确认。',
+  },
+  fullAccessPending: {
+    en: 'Pending ordinary requests will continue. Full access stays on until you switch back to standard access.',
+    zh: '等待普通授权的操作也将继续。完全访问会持续生效，直到你切回标准访问。',
+  },
   invalidDisplayLanguage: { en: 'Invalid display language.', zh: '无效的界面语言。' },
   invalidColorScheme: { en: 'Invalid color scheme.', zh: '无效的配色。' },
   invalidAppearanceSettings: { en: 'Invalid appearance settings.', zh: '无效的外观设置。' },
@@ -189,6 +198,10 @@ export const messages = {
     en: "Couldn't open beingdive. Check the client logs for details.",
     zh: '无法打开 beingdive，请查看客户端日志。',
   },
+  skydiveLaunchTimeout: {
+    en: 'beingdive took too long to start. Try opening it again.',
+    zh: 'beingdive 启动时间过长，请重新打开。',
+  },
   skydivePermissions: {
     en: 'Allow Being to use {permissions} in System Settings → Privacy & Security. Then reopen Being.',
     zh: '请在「系统设置 → 隐私与安全性」中为 Being 开启{permissions}，然后重新打开 Being。',
@@ -227,13 +240,13 @@ export const messages = {
     en: 'Select a file. Folders cannot be previewed.',
     zh: '请选择文件，不能预览文件夹。',
   },
-  fileTooLargeThePreviewLimit: {
-    en: 'File too large. The preview limit is {value} MB.',
-    zh: '文件过大，预览上限为 {value} MB。',
-  },
   thisFileIsBeingWrittenRefresh: {
     en: 'This file is being written. Refresh the preview in a moment.',
     zh: '文件正在写入，请稍后刷新预览。',
+  },
+  previewCapacityExceeded: {
+    en: 'Close a preview in another window and try again.',
+    zh: '请先关闭其他窗口中的一个预览，再试一次。',
   },
   invalidLocalPath: { en: 'Invalid local path.', zh: '无效的本地文件路径。' },
   chooseAWorkingDirectoryInSettings: {
@@ -248,10 +261,6 @@ export const messages = {
     en: "The client can't preview this file format yet.",
     zh: '暂不支持此文件格式的客户端预览。',
   },
-  thisFileExceedsThePreviewSize: {
-    en: 'This file exceeds the preview size limit.',
-    zh: '文件过大，超过预览大小限制。',
-  },
   invalidFileCheckRequest: { en: 'Invalid file check request.', zh: '无效的文件检查请求。' },
   couldntReadTheLogFileCheck: {
     en: "Couldn't read the log file. Check the directory permissions and try again.",
@@ -263,6 +272,10 @@ export const messages = {
   },
   invalidNotificationSettings: { en: 'Invalid notification settings.', zh: '无效的通知设置。' },
   invalidNotificationSwitch: { en: 'Invalid notification switch.', zh: '无效的通知开关。' },
+  chatAlertsHelp: {
+    en: 'Allow system notifications to get background alerts without message previews.',
+    zh: '请允许系统通知以接收后台提醒，通知中不显示消息正文。',
+  },
   backgroundAlertsHelp: {
     en: 'Background alerts hide message content. Allow system notifications and pair Town for direct messages, Fireside, and Bonfire.',
     zh: '后台提醒，不展示正文。请允许系统通知；私信、围炉和篝火需配对 Town。',
@@ -272,6 +285,10 @@ export const messages = {
     zh: '当前系统暂不支持桌面通知。',
   },
   chatComplete: { en: 'Chat complete', zh: '对话完成' },
+  viewTaskFailure: {
+    en: 'Click to see what went wrong and what to do next.',
+    zh: '点击查看失败原因和后续操作。',
+  },
   chatReplyReady: {
     en: 'Your reply is ready. Click to read it.',
     zh: '对话已处理完成，点击查看回复。',
@@ -288,6 +305,10 @@ export const messages = {
     zh: '请先开启桌面通知。',
   },
   testNotification: { en: 'Test notification', zh: '测试通知' },
+  chatAlertTest: {
+    en: 'Desktop notifications are working.',
+    zh: '桌面通知已送出。',
+  },
   desktopNotificationsAreWorkingYouCan: {
     en: 'Desktop notifications are working. You can customize alerts for direct messages, Fireside, Bonfire, and completed chats.',
     zh: '桌面通知已送出。你可以分别设置私信、围炉、篝火和对话完成提醒。',
@@ -295,6 +316,10 @@ export const messages = {
   couldntShowTheNotificationCheckSystem: {
     en: "Couldn't show the notification. Check system permissions. On Windows, install the app. On macOS, use a signed build.",
     zh: '系统未能显示通知，请检查系统通知权限；Windows 请使用安装版，macOS 请使用已签名版本。',
+  },
+  notificationsNotAllowed: {
+    en: 'macOS denied a notification (UNErrorDomain 1). Check System Settings → Notifications → Being. Open Work → Needs you to review blocked tasks.',
+    zh: 'macOS 拒绝了通知（UNErrorDomain 1）。请在「系统设置 → 通知 → Being」核对通知权限。在「事项 → 待你处理」可查看受阻任务和原因。',
   },
   notificationFailure: {
     en: "Couldn't show the notification. Check system permissions and your installation.",

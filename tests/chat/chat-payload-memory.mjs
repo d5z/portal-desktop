@@ -111,7 +111,8 @@ try {
     await first.getByText('end-1', { exact: false }).first().waitFor();
   }
   await scrollToFirst();
-  await page.evaluate(() => {
+  const reasoning = 'thinking-[rs1:Ab_-9=] ' + 'z'.repeat(14000) + ' [rs1:second]';
+  await page.evaluate((reasoning) => {
     const { state } = window.session;
     state.items.splice(1, 0, {
       kind: 'run',
@@ -134,11 +135,11 @@ try {
           inputDetail: 'input-' + 'i'.repeat(12000),
           resultDetail: 'result-' + 'r'.repeat(19000),
         },
-        { type: 'think', done: true, preview: 'reasoning', text: 'thinking-' + 'z'.repeat(14000) },
+        { type: 'think', done: true, preview: 'thinking-[rs1:Ab_-9=]', text: reasoning },
       ],
     });
     state.changed();
-  });
+  }, reasoning);
   await page.waitForFunction(() =>
     window.session.state.items
       .find((item) => item.id === 'memory-run')
@@ -188,6 +189,12 @@ try {
   await tool.locator('summary').click();
   await tool.locator('pre').last().waitFor();
   assert.equal(await page.evaluate(() => window.stepReads), 2);
+  const thought = run.locator('.run-entry:not([data-tool])');
+  assert.equal(await thought.locator('.run-entry-chip').innerText(), 'thinking-…');
+  await thought.locator('summary').click();
+  const displayed = 'thinking-… ' + 'z'.repeat(14000) + ' …';
+  await thought.locator('.run-entry-detail').getByText(displayed, { exact: true }).waitFor();
+  await thought.locator('summary').click();
   await page.evaluate(() => {
     navigator.clipboard.writeText = async (text) => {
       window.copied = JSON.parse(text);
@@ -200,7 +207,7 @@ try {
   const exported = await page.evaluate(() => window.copied.timeline);
   const steps = exported.find((item) => item.kind === 'run').entries;
   assert.equal(steps[0].resultDetail, 'result-' + 'r'.repeat(19000));
-  assert.equal(steps[1].text, 'thinking-' + 'z'.repeat(14000));
+  assert.equal(steps[1].text, reasoning);
   assert.equal(exported[0].text, rows[0].content);
   async function backToLatest() {
     await page.locator('#chat-jump-latest').click();
@@ -216,11 +223,25 @@ try {
   const latest = await stats();
   assert.equal(latest.retained, 0);
   assert.equal(latest.resident, 40);
+  const input = page.locator('#input');
+  const blockRules = () =>
+    input.evaluate((el) => el.editor.markdown.instance.defaults.extensions.block.length);
+  const initialRules = await blockRules();
+  await input.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', '**draft**\n\n- [x] complete');
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  });
+  await input.locator('strong').waitFor();
   await page.evaluate(async () => {
     const { runtime } = window.session;
     await runtime.selectScene({ sceneId: 'empty', strict: true });
     await runtime.selectScene({ sceneId: 'memory', strict: true });
   });
+  assert.equal(await input.locator('strong').textContent(), 'draft');
+  assert.equal(await input.locator('input[type="checkbox"]').isChecked(), true);
+  assert.equal(await blockRules(), initialRules, 'Scene changes must not accumulate Markdown rules');
+  await input.fill('');
   await scrollToFirst();
   await page.waitForFunction(() =>
     window.session.state.items.some((item) => item.id === 'memory-run'),
@@ -232,7 +253,7 @@ try {
     const entry = runs[0].entries[1];
     return (await entry.readDetail()).text;
   });
-  assert.equal(restored, 'thinking-' + 'z'.repeat(14000));
+  assert.equal(restored, reasoning);
   // Abort the actual write transaction. The pending payload must survive unchanged.
   const kept = await page.evaluate(async () => {
     const { state } = window.session;
@@ -298,6 +319,7 @@ try {
     IDBObjectStore.prototype.put = function (...args) {
       if (this.name !== 'messages') return put.apply(this, args);
       this.transaction.addEventListener('abort', () => {
+        IDBObjectStore.prototype.put = put;
         window.writeAborted = true;
       });
       this.transaction.abort();
@@ -312,7 +334,52 @@ try {
     ),
     rows.slice(0, 80).map((row) => row.content),
   );
+  // A later successful commit in an empty scene cannot evict the aborted batch.
+  await cold.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  await cold.waitForFunction((seq) => window.session.runtime.historySearchCache().hasStored(seq), count);
+  assert.deepEqual(
+    await cold.evaluate(() => window.session.state.items.slice(0, 80).map((item) => item.text)),
+    rows.slice(0, 80).map((row) => row.content),
+  );
   await cold.close();
+
+  // The selected scene has no rows, but history from other scenes keeps arriving.
+  const empty = await browser.newPage();
+  empty.on('pageerror', (error) => errors.push(error.message));
+  const allRows = rows;
+  rows = allRows.slice(0, 80);
+  await empty.goto(url.href);
+  await empty.locator('[data-history-seq="80"]').waitFor();
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  await empty.locator('[data-history-seq]').first().waitFor({ state: 'detached' });
+  await empty.locator('#input').fill('empty scene draft');
+  for (const size of [180, count]) {
+    // A wheel gesture on the empty pane must not pin the other scene's history.
+    if (size === count) await empty.locator('#messages').dispatchEvent('wheel', { deltaY: -1 });
+    rows = allRows.slice(0, size);
+    await empty.evaluate(() => window.session.runtime.refreshHistory());
+    await empty.waitForFunction((seq) => window.session.runtime.historySearchCache().hasStored(seq), size);
+    const snapshot = await empty.evaluate(async () => {
+      const { state, runtime } = window.session;
+      const saved = await runtime.historySearchCache().read(Infinity, false);
+      return {
+        total: state.items.length,
+        resident: state.items.filter((item) => !item.archived).length,
+        bodies: saved.messages.map((row) => row.content),
+      };
+    });
+    assert.equal(snapshot.total, 80, 'Release committed rows even in an empty conversation');
+    assert.equal(snapshot.resident, 40);
+    assert.deepEqual(snapshot.bodies, rows.map((row) => row.content));
+    assert.equal(await empty.locator('[data-history-seq]').count(), 0);
+  }
+  await empty.route('**/api/history**', (route) => route.fulfill({ json: { messages: [] } }));
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'memory', strict: true }));
+  await empty.locator(`[data-history-seq="${count}"]`).waitFor();
+  await scrollToFirst(empty);
+  await empty.evaluate(() => window.session.runtime.selectScene({ sceneId: 'empty', strict: true }));
+  assert.equal(await empty.locator('#input').innerText(), 'empty scene draft');
+  await empty.close();
 
   // Exercise the desktop coordinator as well as the mounted bubbles. A small
   // DOM alone does not prevent a background fetch for every historical file.

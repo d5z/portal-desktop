@@ -1,7 +1,10 @@
 import { t } from '../../locales/work';
 import type { WorkModel } from '../models/work';
+import { workDirectoryMode } from '../../../shared/work/domain';
 import type { PlanStep } from '../../../shared/work/plan';
 import type { WorkProject } from '../../../shared/work/types';
+import { WorkModelPicker } from '../sessions/model-picker';
+import styles from './step-fields.module.scss';
 
 function localTime(at: number) {
   const date = new Date(at);
@@ -13,6 +16,7 @@ export function StepFields({
   project,
   step,
   others,
+  parentChoices,
   patch,
   link,
 }: {
@@ -20,11 +24,16 @@ export function StepFields({
   project?: WorkProject;
   step: PlanStep;
   others: Pick<PlanStep, 'id' | 'title'>[];
+  parentChoices?: Pick<PlanStep, 'id' | 'title'>[];
   patch: (fields: Partial<PlanStep>) => void;
   link: (from: string) => void;
 }) {
   const { executor, wakeup, handoff } = step;
   const agents = work.executorChoices;
+  const item = work.snapshot?.items?.find((row) => row.id === step.id);
+  const agent = agents.find((row) => row.id === executor);
+  const separateExecutor = item?.wakeup?.executor === executor && item.executor !== executor;
+  const parent = step.parentId && others.find((row) => row.id === step.parentId);
   const reviewer = handoff === 'project' ? 'project' : handoff?.executor || '';
   const choices = (selected: string) => (
     <>
@@ -50,6 +59,31 @@ export function StepFields({
           onChange={(e) => patch({ title: e.target.value })}
         />
       </label>
+      {parentChoices ? (
+        <label>
+          {t('parentTask')}
+          <select
+            aria-label={t('parentTask')}
+            value={step.parentId ?? ''}
+            onChange={(e) => patch({ parentId: e.target.value })}
+          >
+            {step.parentId && !parentChoices.some((row) => row.id === step.parentId) && (
+              <option disabled value={step.parentId}>
+                {t('planParentUnavailable')}
+              </option>
+            )}
+            {parentChoices.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.title || t('newTask')}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : parent ? (
+        <small className={styles.parent}>
+          {t('parentTaskValue', { value: parent.title || t('newTask') })}
+        </small>
+      ) : null}
       <label>
         {t('stepRole')}
         <input
@@ -59,24 +93,64 @@ export function StepFields({
           onChange={(e) => patch({ role: e.target.value })}
         />
       </label>
+      <div className={styles.execution}>
+        <label>
+          {t('chooseExecutor')}
+          <select
+            value={executor}
+            onChange={(e) => {
+              const executor = e.target.value;
+              patch({
+                executor,
+                modelSelection: null,
+                wakeup: wakeup && executor ? { ...wakeup, executor } : null,
+              });
+            }}
+          >
+            <option value="">
+              {t('defaultExecutor')}
+              {project?.rules?.executor && ' · ' + project.rules.executor}
+            </option>
+            {choices(executor)}
+          </select>
+        </label>
+        {agent?.capabilities?.models && !separateExecutor && (
+          <label>
+            {t('model')}
+            <WorkModelPicker
+              key={work.endpoint + ':' + executor}
+              endpoint={work.endpoint}
+              executor={executor}
+              value={step.modelSelection}
+              onChange={(modelSelection) => patch({ modelSelection })}
+            />
+          </label>
+        )}
+      </div>
       <label>
-        {t('chooseExecutor')}
+        {t('workspace')}
         <select
-          value={executor}
-          onChange={(e) => {
-            const executor = e.target.value;
+          aria-label={t('workspace')}
+          value={workDirectoryMode(step, project?.directory, item?.executionDirectory)}
+          disabled={!project?.directory && !step.isolated}
+          onChange={(e) =>
             patch({
-              executor,
-              wakeup: wakeup && executor ? { ...wakeup, executor } : null,
-            });
-          }}
+              isolated: e.target.value === 'isolated',
+              useWorkDirectory: e.target.value === 'managed',
+            })
+          }
         >
-          <option value="">
-            {t('defaultExecutor')}
-            {project?.rules?.executor && ' · ' + project.rules.executor}
+          {project?.directory && <option value="shared">{t('sharedProjectFolder')}</option>}
+          <option value="managed">{t('taskWorkingFolder')}</option>
+          <option value="isolated" disabled={!project?.directory}>
+            {t('separateGitWorktree')}
           </option>
-          {choices(executor)}
         </select>
+        {step.isolated && (
+          <small>
+            {project?.directory ? t('worktreeDescription') : t('worktreeFolderRequired')}
+          </small>
+        )}
       </label>
       <details>
         <summary>{t('taskRequirements')}</summary>

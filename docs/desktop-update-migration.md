@@ -9,12 +9,21 @@
 | 0.1.22 RC 4 及后续 RC | 桌面接口，`channel=rc` | 更高的 RC，使用对应版本的 `Being-…` |
 | 正式版 0.1.22 及以后、Beta | 桌面接口，分别为 `stable`、`beta` | 仅返回同通道更高的版本 |
 
-## 发布
+## 当前发布流程
+
+[桌面发布](../CONTRIBUTING.md#desktop-releases--桌面发布)使用 GitHub 源码标签和 GitLab 的独立构建流水线。新版本通过服务端接口更新。CN 首版在 GitHub 打 `cn-v0.1.22`，在 CN 登记 `v0.1.22`，客户端显示 `0.1.22`。请保留原 `v0.1.22`，不要移动或删除它。
+
+| 渠道 | GitHub 标签 | 更新和下载接口前缀 |
+| --- | --- | --- |
+| CN 正式版 | `cn-vX.Y.Z` | `https://api.meetbeing.cn/api/v1/desktop/` |
+| PRE 候选版和测试版 | `vX.Y.Z-rc.N`、`vX.Y.Z-beta.N` | `https://beings.town/api/v1/desktop/` |
+
+## 仅限历史 RC 4 迁移
 
 1. 使用[发布工作流](../.github/workflows/release.yml)生成三个平台的包。macOS 保留 Developer ID 签名。本次 Windows 使用未签名的原始构建。指定审核账号在标签 `v0.1.22` 上运行[完成发布工作流](../.github/workflows/publish-existing.yml)，填写成功的构建编号，勾选 `unsigned_rc4`，留空 `windows_digest`。工作流复核来源和上传文件摘要后发布 Latest。GitHub 保留数字文件名的兼容下载，正常下载链接使用 Being。后续版本只通过桌面接口发布。
 2. 将工作流产物 `desktop-api-v0.1.22-rc.4` 中的三个兼容文件登记到接口的 RC 4 版本。macOS 使用 `portal-desktop-0.1.22-rc.4-macos-{arm64,x64}.zip`，Windows 使用 `portal-desktop-0.1.22-rc.4-windows-x64-Setup.exe`。大小取对应文件的实际字节数，SHA-256 取该目录的校验清单。工作流只生成接口用的文件，不会修改线上服务。
 3. 在发布后续 RC 前，在服务端按 `current_version` 保留 RC 1 至 RC 3 的过渡规则。旧版只接受旧文件名，不能直接跳过 RC 4。旧 RC 即使请求 `stable` 也应返回 `update_available: false`，避免切换通道。没有符合条件的版本时，同样返回无更新。
-4. 核对 `GET /api/v1/desktop/updates?platform=darwin&arch=arm64&current_version=0.1.22-rc.3&channel=rc`，再分别替换为 Intel Mac 和 Windows x64。检查返回的版本、通道、文件名、大小、校验和和下载地址。用 RC 4 重查应看不到自身。用正式版重查不应收到 RC。客户端下载地址必须为 `https://beings.town/api/v1/desktop/releases/{tag}/assets/{asset_id}/download`。
+4. 核对 `GET /api/v1/desktop/updates?platform=darwin&arch=arm64&current_version=0.1.22-rc.3&channel=rc`，再分别替换为 Intel Mac 和 Windows x64。检查返回的版本、通道、文件名、大小、校验和和下载地址。用 RC 4 重查应看不到自身。用正式版重查不应收到 RC。PRE 客户端下载地址必须为 `https://beings.town/api/v1/desktop/releases/{tag}/assets/{asset_id}/download`。
 
 公开发布成功后，工作流将 GitHub 正文与六个 Being 下载链接写入 [Changelog](https://beings.town/changelog)，版本为 `v0.1.22-rc.4`。如果只上传日志失败，重跑失败的 changelog 作业即可。此操作不登记桌面更新接口的候选版本。
 
@@ -34,6 +43,6 @@ Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统
 
 运行 `pnpm test tests/app/client-profile.test.ts tests/app/main-startup.test.ts tests/updates` 检查目录选择、存储身份和更新流程。用 `node tests/updates/update-recovery-electron.mjs --windowed-en` 检查旧版安装记录的恢复。
 
-## 从 main 重打 RC 测试包
+## 重验历史包
 
-手动运行[发布工作流](../.github/workflows/release.yml)时，`source_run` 填写原标签推送且预检通过的运行编号。默认重建标签指向的提交。要测试最新改动，选择 `main` 并勾选 `build_main_rc`。工作流核对原 RC 标签后，用触发时的 `main` 提交检查、打包和验证，产物名带有 `-main-<提交 SHA>`。此操作不移动标签，不发布 GitHub Release，也不更新线上服务。
+新标签使用 GitLab 的 `MODE=check` 验包。GitHub [历史发布工作流](../.github/workflows/release.yml)仅用于复查旧包，`source_run` 需要填写原标签推送且预检通过的运行编号。默认重建原提交。选择 `main` 并勾选 `build_main_rc` 可以按原 RC 版本测试最新代码，不移动标签或发布更新。

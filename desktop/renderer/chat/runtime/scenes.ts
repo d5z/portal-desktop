@@ -1,4 +1,4 @@
-import { attachmentFetch, hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import { attachmentFetch, usesAttachmentGateway } from '../../shared/services/attachment-transport';
 import { localAttachmentMessageId } from '../../../shared/chat/guide';
 import { isActiveStream } from './recovery';
 import { attachmentRequestSignal } from '../../../shared/files/attachments';
@@ -97,8 +97,7 @@ export function createSceneRuntime(
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
   const attachmentLifetime = new AbortController();
-  const gatewayAttachments =
-    (state.desktop && !params.has('home_session')) || hasBrowserAttachments('write');
+  const gatewayAttachments = usesAttachmentGateway(state.desktop, params);
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
   let attachmentSyncing = false;
   function attachmentRequest(sceneId?: string, signal = attachmentLifetime.signal) {
@@ -472,6 +471,7 @@ export function createSceneRuntime(
     const runtime = createRuntime(proxy, {
       onUserTextChanged,
       ...options,
+      onQueueReceipts: outbox.observeReceipts,
       nextId: () => ++counter,
       resolveDefaultScene(scene) {
         if (local.currentScene.sceneId || !scene.sceneId) return;
@@ -530,6 +530,7 @@ export function createSceneRuntime(
       selectedScene: () => state.currentScene,
       restoredHistory,
       completedReplyCursors,
+      pauseQueue: outbox.pauseQueue,
       onStopMarker(marker) {
         for (const target of sessions.values()) target.runtime.acceptStopMarker(marker);
       },
@@ -545,7 +546,7 @@ export function createSceneRuntime(
           return false;
         const target = sessionFor(scene);
         routed.add(target);
-        target.runtime.acceptSceneEvent(type, data, settled, source, proactive);
+        target.runtime.acceptSceneEvent(type, data, settled, source, proactive, runtime.streamId);
         return true;
       },
       finishRoutes() {

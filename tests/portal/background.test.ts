@@ -110,6 +110,7 @@ it.skipIf(process.platform === 'win32')('installs an independent runtime with re
   expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).not.toContain(f.connection.token);
   expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).toContain('HEART_PORTAL_CLIENT_FILE=');
   expect(metadata.environment.HEART_PORTAL_CLIENT_FILE).toMatch(/\.portal-client\.json$/);
+  expect(await readFile(path.join(metadata.root, 'run.sh'), 'utf8')).toContain("HEART_PORTAL_MODEL_ENV='pre'");
   expect(JSON.stringify(f.calls)).not.toContain(f.connection.token);
   const reopened = new BackgroundPortal(path.join(f.root, 'profile'), f.run, 'darwin', f.root);
   await reopened.discover(f.settings, f.connection); await reopened.enable(f.settings, f.connection);
@@ -311,7 +312,7 @@ it.skipIf(process.platform === 'win32')('shows terminal startup failure and expl
 
 it.skipIf(process.platform === 'win32')('rebuilds background policy on every permission change and reuses equivalent default settings', async () => {
   const f = await fixture();
-  for (const mode of ['supervised', 'full-access'] as const) {
+  for (const mode of ['full-access', 'supervised'] as const) {
     const previousRoot = f.service.installedService?.root;
     await f.service.enable({ ...f.settings, permissionMode: mode }, f.connection);
     const service = f.service.installedService!;

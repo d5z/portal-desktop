@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../environment';
 import { localizedLabels } from '../i18n';
 import { t } from '../locales/plugins';
 import { gt, valid } from 'semver';
@@ -22,7 +23,7 @@ export const PLUGIN_CAPABILITIES = localizedLabels({
   'being.compose': () => t('beingCompose'),
   'being.chat': () => t('beingChat'),
   ui: () => t('ui'),
-  'workspace.read': () => t('workspaceRead'),
+  'workspace.read': () => t(TOWN_ENABLED ? 'workspaceRead' : 'workspacePageRead'),
   'being.tasks.read': () => t('beingTasksRead'),
   'work.read': () => t('workRead'),
   'work.write': () => t('workWrite'),
@@ -180,7 +181,7 @@ export interface DesktopPluginAPI {
   replyHostRequest?(id: string, value?: unknown, error?: string): Promise<void>;
   list(): Promise<PluginLibrary>;
   importLocal(): Promise<string | undefined>;
-  installGrove(id: string): Promise<boolean>;
+  installGrove?(id: string): Promise<boolean>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   remove(id: string): Promise<boolean>;
   open(id: string, view: string, command?: string, slot?: string): Promise<PluginSession>;
@@ -267,7 +268,9 @@ export function parsePluginManifest(raw: unknown): PluginManifest {
   if (
     !Array.isArray(m.capabilities) ||
     new Set(m.capabilities).size !== m.capabilities.length ||
-    m.capabilities.some((c) => !Object.hasOwn(PLUGIN_CAPABILITIES, c))
+    m.capabilities.some(
+      (c) => !Object.hasOwn(PLUGIN_CAPABILITIES, c) || (!TOWN_ENABLED && c.startsWith('town.')),
+    )
   )
     throw new Error(t('unsupportedCapability'));
   if (m.capabilities.some((c) => c.startsWith('agent.')) && sdk < sdkVersions.indexOf('1.4.0'))

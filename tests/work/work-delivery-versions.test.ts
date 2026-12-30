@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -32,6 +33,66 @@ async function report(name = 'report.txt') {
   };
   return { f, item, base, source, extra, downstream };
 }
+
+it('passes only the accepted path when the original is embedded in Chinese prose', async () => {
+  const { f, item, source, downstream } = await report('report.md');
+  await f.run(item);
+  await f.finish(`本轮交付：[报告](report.md)。原件路径是${source}（以报告为准）。\n保留结论。`);
+  await f.accept(item);
+  await writeFile(source, 'TWO');
+  const snapshot = workAcceptedDelivery(await f.get(item))!.files![0].path;
+  expect(await downstream()).toEqual([{ file: snapshot, text: 'ONE' }]);
+  const brief = f.tasks.at(-1)!.brief!;
+  expect(brief).not.toContain(source);
+  expect(brief).toContain('保留结论。');
+});
+
+it('keeps identifiers, domains and inline code in text-only reviews and downstream briefs', async () => {
+  const { f, item, base, downstream } = await report();
+  await f.api(base + '/automation', {
+    scene_id: f.scene,
+    handoff: { executor: 'internal', instruction: '核实结果', requireHumanAcceptance: true },
+  });
+  const summary = '答案为 `Math.PI`。结果取自 example.com。\n通过 `object.value` 读取。';
+  await f.run(item);
+  await f.finish(summary);
+  expect(f.tasks[1].brief).toContain(summary);
+  await f.finish('已核实。');
+  await f.accept(item);
+  expect(await downstream()).toEqual([]);
+  expect(f.tasks.at(-1)!.brief).toContain(summary);
+});
+
+it('offers the accepted snapshot for a changed delivery-file link without redirecting reveal-file', async () => {
+  const { f, item, source } = await report();
+  await f.run(item);
+  await f.finish('[报告](report.txt)');
+  const delivery = workLatestDelivery(await f.get(item))!;
+  const resource = 'work/results/' + delivery.resultId + '/files/0';
+  expect(await f.api(resource)).not.toHaveProperty('acceptedSha256');
+  await f.accept(item);
+  f.reopen();
+  const { resultId, files } = workAcceptedDelivery(await f.get(item))!;
+  const acceptedSha256 = createHash('sha256').update(Buffer.from('ONE', 'utf8')).digest('hex');
+  expect(files![0].sha256).toBe(acceptedSha256);
+  expect(await f.api(resource)).toEqual({ path: files![0].path, acceptedSha256 });
+  const selection = JSON.stringify({ item_id: item.id, resultId, source });
+  const preview = async () => JSON.parse(await f.network.context('delivery-file ' + selection));
+  const confirm = vi.fn(async () => false);
+  f.network.confirmCommand = confirm;
+  expect(await preview()).toMatchObject({ path: source, snapshotPath: files![0].path });
+  await writeFile(source, 'TWO');
+  const reveal = vi.fn(async () => ({ ok: true as const }));
+  f.network.revealFile = reveal;
+  await f.network.context('reveal-file ' + selection);
+  expect(reveal).toHaveBeenCalledWith(source);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await preview()).toEqual({ cancelled: true });
+  expect(confirm.mock.calls[0]).toContain(source);
+  confirm.mockResolvedValue(true);
+  expect(await preview()).toMatchObject({ path: files![0].path });
+  expect(await readFile(source, 'utf8')).toBe('TWO');
+});
 
 it('passes accepted notes alongside snapshots without sending the writable output link', async () => {
   const { f, item, source, downstream } = await report('early hall.txt');

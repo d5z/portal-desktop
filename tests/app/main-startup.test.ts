@@ -76,11 +76,18 @@ it.each([undefined, 'connection.json', 'home-session.json', 'chat-scene.json', '
   },
 );
 
-it.each(['normal', 'manual installer', 'test build update', 'quit after download'] as const)('initializes one usable window and allows it to close during %s shutdown', async shutdown => {
+it.each(['normal', 'manual installer', 'test build update', 'quit after download', 'CN release'] as const)('initializes one usable window and allows it to close during %s shutdown', async shutdown => {
   vi.resetModules();
   vi.clearAllMocks();
   fixture.windows = [];
   fixture.directory = await mkdtemp(path.join(os.tmpdir(), 'portal-window-startup-'));
+  const cn = shutdown === 'CN release';
+  if (cn) vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'cn');
+  const { TownCredentials } = await import('../../desktop/main/town/credentials');
+  const { TownLive } = await import('../../desktop/shared/town/live');
+  const loadTown = vi.spyOn(TownCredentials.prototype, 'load');
+  const clearTown = vi.spyOn(TownCredentials.prototype, 'clear');
+  const restartTown = vi.spyOn(TownLive.prototype, 'restart');
   vi.stubEnv('PORTAL_DESKTOP_USER_DATA', fixture.directory);
   vi.stubEnv('PORTAL_DESKTOP_RELEASE_SUFFIX', shutdown === 'test build update' || shutdown === 'quit after download' ? '-beta.2' : '');
   const { SettingsStore } = await import('../../desktop/main/app/settings');
@@ -154,8 +161,26 @@ it.each(['normal', 'manual installer', 'test build update', 'quit after download
     const request = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
     const handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
     if (process.platform === 'win32') expect(app.setAppUserModelId).toHaveBeenCalledWith('town.beings.portal-desktop.development');
-    const notifications = await handlers.get('beings:notifications')!(request as never, { enabled: true, bonfire: true });
-    expect(notifications.preferences).toMatchObject({ enabled: true, bonfire: true });
+    const notifications = await handlers.get('beings:notifications')!(request as never, { enabled: true, bonfire: true, scenes: true });
+    expect(notifications.preferences).toMatchObject({ enabled: true, bonfire: !cn, scenes: true });
+    expect(handlers.has('beings:kit-prepare-home')).toBe(true);
+    expect(handlers.has('beings:plugins-import')).toBe(true);
+    for (const channel of ['beings:town', 'beings:town-live', 'beings:town-pair', 'beings:kit-prepare', 'beings:plugins-install'])
+      expect(handlers.has(channel)).toBe(!cn);
+    if (cn) {
+      expect(loadTown).not.toHaveBeenCalled();
+      expect(clearTown).not.toHaveBeenCalled();
+      expect(restartTown).not.toHaveBeenCalled();
+      expect([...handlers.keys()].some(key => key.startsWith('beings:town'))).toBe(false);
+      expect(notifications.message).not.toMatch(/私信|围炉|篝火|Town/);
+      const route = vi.mocked(protocol.handle).mock.calls.find(([scheme]) => scheme === 'beings')![1];
+      const response = await route(new Request('beings://desktop/api/contacts'));
+      expect(response.status).toBe(404);
+      expect(vi.mocked(net.fetch).mock.calls.some(([url]) => String(url).startsWith('https://beings.town/'))).toBe(false);
+    } else {
+      expect(loadTown).toHaveBeenCalledOnce();
+      expect(restartTown).toHaveBeenCalled();
+    }
     expect(await handlers.get('beings:notification-target')!(request as never)).toBeNull();
     await expect(handlers.get('beings:notifications')!({ ...request, senderFrame: {} } as never, { enabled: false })).rejects.toThrow('Untrusted');
     const snapshot = await handlers.get('beings:snapshot')!(request as never);

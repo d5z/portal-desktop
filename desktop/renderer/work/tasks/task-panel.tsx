@@ -177,7 +177,9 @@ export function WorkTaskPanel({
         <>
           <p className={styles.taskListCount}>{t('conversationActivity')}</p>
           {runningTasks.length > 0 && (
-            <p className={styles.taskListCount}>{t('runningCount', { count: runningTasks.length })}</p>
+            <p className={styles.taskListCount}>
+              {t('runningCount', { count: runningTasks.length })}
+            </p>
           )}
           <ul className={styles.taskList} aria-label={t('runningTasks')}>
             {runningTasks.map(({ item, run }) => (
@@ -197,11 +199,17 @@ export function WorkTaskPanel({
           </ul>
           {queuedTasks.length > 0 && (
             <>
-              <p className={styles.taskListCount}>{t('queuedCount', { count: queuedTasks.length })}</p>
+              <p className={styles.taskListCount}>
+                {t('queuedCount', { count: queuedTasks.length })}
+              </p>
               <ul className={styles.taskList}>
                 {queuedTasks.map(({ item, reason }) => (
                   <li key={item.id}>
-                    <button type="button" className={styles.queueEntry} onClick={() => openFromList(item)}>
+                    <button
+                      type="button"
+                      className={styles.queueEntry}
+                      onClick={() => openFromList(item)}
+                    >
                       <strong>{item.title}</strong>
                       <span>{reason}</span>
                     </button>

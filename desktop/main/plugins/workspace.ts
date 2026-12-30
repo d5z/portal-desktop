@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/plugins';
 import {
   PLUGIN_RESOURCE_KINDS,
@@ -6,7 +7,11 @@ import {
 } from '../../shared/plugins/manifest';
 import type { PluginWorkspaceContext } from '../../../plugins/sdk';
 
-const views = ['chat', 'town', 'portal', 'plugins', 'work', ...PLUGIN_RESOURCE_KINDS];
+export const navigationViews = [
+  'chat',
+  ...(TOWN_ENABLED ? ['town', ...PLUGIN_RESOURCE_KINDS] : []),
+];
+const views = [...navigationViews, 'portal', 'plugins', 'work'];
 const bounded = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max && !value.includes('\0');
 /** Host observations are ephemeral, scoped to the current connection/scene/Town generation. */

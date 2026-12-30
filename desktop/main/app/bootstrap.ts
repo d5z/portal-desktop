@@ -51,10 +51,7 @@ import { createPortalController } from '../portal/controller';
 import { registerPortalIpc } from '../portal/ipc';
 import { SubagentModelNetwork } from '../subagent/network';
 import { PortalSupervisor } from '../portal/supervisor';
-import { TownCredentials } from '../town/credentials';
-import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
-import { registerTownIpc } from '../town/ipc';
-import { TownLive } from '../../shared/town/live';
+import { createDesktopTown } from '../town/desktop';
 import { clientVersion } from './branding';
 import { pruneCompletedUpdates } from '../updates/installer-cache';
 import { registerDesktopUpdates } from '../updates/desktop';
@@ -73,7 +70,7 @@ import { type SettingsStore } from './settings';
 import { openCodexThread, registerShellIpc } from './shell-ipc';
 import { createSkydiveLauncher } from './skydive';
 import { installWindowsTaskbarIcons } from './taskbar-icons';
-import { bundledPnpmCLI, isPackagedClient, nativeResource } from './resources';
+import { bundledPnpmCLI, isPackagedClient, nativeResource, runningMacApp } from './resources';
 import { createApplicationTray, installApplicationMenu, updateTrayMenu } from './tray';
 import { repairDevelopmentShortcut } from './windows-identity';
 
@@ -101,10 +98,9 @@ export function createDesktopApplication(options: DesktopOptions) {
   let store: SettingsStore;
   let background: BackgroundPortal;
   let kitInstaller: KitInstaller;
-  let townLive: TownLive;
+  let town: Awaited<ReturnType<typeof createDesktopTown>>;
   let notifications: DesktopNotifications;
   let dshPlugins: DshPluginManager | undefined;
-  let cancelTownPairing: (() => void) | undefined;
   let discardPendingUpdate: (() => Promise<void>) | undefined;
   let updatePoll: ReturnType<typeof setInterval> | undefined;
   let stopBackgroundPoll = () => {};
@@ -112,6 +108,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const errorLog = new ClientErrorLog(userData, () => [
     store?.savedConnection?.token || '',
     store?.savedConnection?.relaySecret || '',
+    town?.credentials?.token || '',
   ]);
   fileDiagnostics.report = (context, error, fields) => {
     errorLog.report(context, error, undefined, fields);
@@ -152,7 +149,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     canCleanup: () => Boolean(proxy),
     cleanup: cleanupForQuit,
     resumeAfterFailedShutdown,
-    cancelPairing: () => cancelTownPairing?.(),
+    cancelPairing: () => town?.cancelPairing?.(),
     closePluginSessions: () => closePluginSessions(),
     closeComputerPreview: () => closeComputerPreview(),
     recoverPlugins: () => dshPlugins?.disableAll(),
@@ -161,7 +158,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       stopBackgroundPoll();
       clearInterval(updatePoll);
       stopResourceMonitor();
-      townLive?.dispose();
+      town?.dispose();
       notifications?.clear();
       proxy.abortAll();
     },
@@ -229,14 +226,6 @@ export function createDesktopApplication(options: DesktopOptions) {
       !homeClient.desktopLoginRequired &&
       !homeClient.authenticated &&
       !store.savedConnection?.homeAccountId;
-    const townCredentials = new TownCredentials(directory, secretStorage);
-    let townWarning: string | undefined;
-    try {
-      if (homeClient.desktopRelinkRequired && !restoringHomeBinding) await townCredentials.clear();
-      else await townCredentials.load();
-    } catch (error) {
-      townWarning = errorLog.report('town-credentials', error, t('townCredentialsFailed'));
-    }
     const desktopNotifications = await createDesktopNotifications({
       directory,
       store,
@@ -245,19 +234,22 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
       isQuitting: () => lifecycle.quitting,
       showWindow,
-      townGeneration: () => townLive.state.generation,
+      townGeneration: () => town?.live.state.generation ?? 0,
     });
     notifications = desktopNotifications.service;
-    const reportTownRequest = (event: TownRequestEvent) => {
-      errorLog.info('town-request', JSON.stringify(event));
-      if (event.failure) errorLog.report('town-request', JSON.stringify(event));
-    };
     let publishPluginEvent: (topic: PluginEventTopic) => void = () => {};
     let pluginTownGeneration = 0;
-    townLive = new TownLive(
-      () => (store.connectionAllowed ? townCredentials.token : ''),
-      () => (store.connectionAllowed ? townCredentials.beingId : ''),
-      (state) => {
+    town = await createDesktopTown({
+      directory,
+      store,
+      legacyConnection: configuration.initialConnection,
+      secretStorage,
+      accountId: () => homeClient.accountId,
+      errorLog,
+      fetcher: net.fetch.bind(net) as typeof fetch,
+      notify: (target) => notifications.receive(target),
+      open: (url) => lifecycle.browser?.open(url),
+      publish: (state) => {
         if (state.generation !== pluginTownGeneration) {
           pluginTownGeneration = state.generation;
           closePluginSessions();
@@ -267,20 +259,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         if (lifecycle.window && !lifecycle.window.webContents.isDestroyed())
           sendDesktopEvent(lifecycle.window.webContents, 'beings:town-live', state);
       },
-      net.fetch.bind(net) as typeof fetch,
-      TOWN_ORIGIN,
-      () => townCredentials.display,
-      (target) => notifications.receive(target),
-      reportTownRequest,
-    );
-    const town = new TownClient(
-      () => (store.connectionAllowed ? townCredentials.token : ''),
-      net.fetch.bind(net) as typeof fetch,
-      TOWN_ORIGIN,
-      () => townLive.state.beingId || '',
-      reportTownRequest,
-    );
-    townLive.restart();
+    });
     const node = nativeResource(
       'portal-runtime',
       'node',
@@ -314,8 +293,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       directory,
       store,
       proxy,
-      town,
-      townLive,
+      town: town?.client,
+      townLive: town?.live,
       shellURL,
       window: () => (lifecycle.quitting ? null : lifecycle.window),
       appearance: () => appearance.current,
@@ -397,7 +376,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     } catch (error) {
       startupNotice = errorLog.report('workspace-recovery', error);
     }
-    workNetwork.contactDirectory = (signal) => town.contactDirectory(signal);
+    if (town) workNetwork.contactDirectory = town.client.contactDirectory.bind(town.client);
     workNetwork.openNativeSession = (launch) => openCodexThread(launch.threadId);
     workNetwork.revealFile = (file) =>
       localFiles.reveal(file, (resolved) => shell.showItemInFolder(resolved));
@@ -410,6 +389,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-changed', endpoint);
       publishPluginEvent('work.changed');
     };
+    workNetwork.onRunFailed = desktopNotifications.onRunFailed;
     workNetwork.onBlockersChanged = (endpoint, newRequest) => {
       if (endpoint !== store.connection?.endpoint) return;
       if (newRequest) showWindow();
@@ -441,12 +421,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
     workNetwork.bridge = agentBridge;
-    workNetwork.subagentModels = async () => {
+    workNetwork.useGatewayDefault = () => subagentNetwork.useGatewayDefault();
+    workNetwork.subagentModels = async (purpose) => {
       const [config, ids] = await Promise.all([
         portalController.subagentConfig(),
         subagentNetwork.workModelIds(),
       ]);
-      return subagentModelGroups(config, ids);
+      return subagentModelGroups(config, ids, purpose);
     };
     void agentBridge.checkUpdates();
     const cliUpdates = setInterval(() => void agentBridge.checkUpdates(), 6 * 60 * 60 * 1000);
@@ -464,7 +445,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       localFiles,
       dshPlugins,
       shellURL,
-      town,
+      town: town?.client,
       connectors: connectorNetwork,
       subagent: subagentNetwork,
       work: workNetwork,
@@ -478,11 +459,15 @@ export function createDesktopApplication(options: DesktopOptions) {
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
+      computerInput: (endpoint, sceneId) => proxy.computerInput(endpoint, sceneId),
       computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
+      mentionsWorkItem: (endpoint, sceneId, itemId) =>
+        proxy.mentionsWorkItem(endpoint, sceneId, itemId),
       superviseTask: () => agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
       chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
+      loadWorkApprovalData: (endpoint, projects) => workNetwork.approvalData(endpoint, projects),
       checkWorkdir: (endpoint, args) => workNetwork.checkWorkdir(endpoint, args),
       workContext: (id, signal, sceneId, input) => workNetwork.context(id, signal, sceneId, input),
       homeWeb: (args, signal) => homeWeb(args, signal),
@@ -524,6 +509,9 @@ export function createDesktopApplication(options: DesktopOptions) {
             }),
         ),
       );
+    };
+    workNetwork.onAccessTaskEnded = (endpoint, id) => {
+      if (store.connection?.endpoint === endpoint) commands.resources.endTask(id);
     };
     workNetwork.confirmCommand = (title, detail, signal, followsPortal, sceneId) =>
       commands.confirmOperation(
@@ -617,10 +605,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       store,
       client: homeClient,
       logout: exclusive,
-      clearTown: async () => {
-        cancelTownPairing?.();
-        await townCredentials.clear();
-      },
+      logoutTown: town?.logout,
       startPortal: async (connection) => {
         await portalController.startHomeConnection(connection, 'automatic');
         refreshPluginModel();
@@ -630,14 +615,15 @@ export function createDesktopApplication(options: DesktopOptions) {
         if (background.state.enabled) await background.disable();
         if (logoutConnection) await portalController.clearLogoutFailure(logoutConnection);
       },
-      connectionChanged: () => {
+      connectionChanged: (access) => {
         proxy.abortAll();
         closePluginSessions();
         dshPlugins?.clearModel();
         if (store.connection && !store.connection.homeAccountId) refreshPluginModel();
         commands.invalidateCalls();
         approvalDialogs.cancel('settings-change');
-        townLive.restart();
+        if (town) void town.connectionChanged(access);
+        else notifications.clear();
         if (!store.connectionAllowed) {
           requestFloatingComposer(lifecycle.window, false);
           if (!store.savedConnection?.homeAccountId) {
@@ -663,6 +649,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     registerShellIpc({
       skydive,
       showWindow: lifecycle.showWindow,
+      resources: commands.resources,
       computerModeSaved: commands.computerModeSaved,
       handle,
       exclusive,
@@ -676,8 +663,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
       browser: () => lifecycle.browser,
     });
-    desktopNotifications.registerIpc(handle, exclusive, (endpoint, sceneId) => {
-      proxy.endComputerTurn(endpoint, sceneId);
+    desktopNotifications.registerIpc(handle, exclusive, (endpoint, sceneId, sender) => {
+      proxy.endComputerTurn(endpoint, sceneId, sender);
     });
     desktopHome.home.collectFeedbackLogs = registerDiagnosticsIpc({
       handle,
@@ -685,8 +672,10 @@ export function createDesktopApplication(options: DesktopOptions) {
       store,
       portal,
       background,
-      townLive,
-      townCredentials,
+      townLive: town?.live,
+      get townCredentials() {
+        return town?.credentials;
+      },
       secretStorage,
       errorLog,
       startedAt: options.startedAt,
@@ -734,7 +723,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       },
       isQuitting: () => lifecycle.quitting,
       beforeSave: () => {
-        cancelTownPairing?.();
+        town?.cancelPairing?.();
         commands.invalidateCalls();
         approvalDialogs.cancel('settings-change');
       },
@@ -807,21 +796,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       },
     );
     app.once('will-quit', stopLocale);
-    cancelTownPairing = registerTownIpc({
-      handle,
-      exclusive,
-      town,
-      townLive,
-      townCredentials,
-      store,
-      secretStorage,
-      fetcher: net.fetch.bind(net) as typeof fetch,
-      getWarning: () => townWarning,
-      clearWarning: () => {
-        townWarning = undefined;
-      },
-      open: (url) => lifecycle.browser?.open(url),
-    });
+    town?.registerIpc(handle, exclusive);
     registerKitsIpc({
       handle,
       exclusive,
@@ -848,7 +823,9 @@ export function createDesktopApplication(options: DesktopOptions) {
     });
     workNetwork.readTasks = chatIpc.taskSnapshot;
     workNetwork.approvalWaitSince = (endpoint, taskId) =>
-      approvalDialogs.taskWaitSince(endpoint, taskId);
+      (store.connection?.endpoint === endpoint
+        ? commands.resources.taskWaitSince(taskId)
+        : undefined) ?? approvalDialogs.taskWaitSince(endpoint, taskId);
     workNetwork.readDetails = chatIpc.taskDetails;
     // Also reconcile missed notifications, scheduled rules and native executor results.
     const workResultsTimer = setInterval(collectWork, 4000);
@@ -860,10 +837,8 @@ export function createDesktopApplication(options: DesktopOptions) {
     if (window && isPackagedClient()) {
       window.webContents.once('did-finish-load', () => {
         if (window.webContents.getURL() !== shellURL()) return;
-        const macApp =
-          process.platform === 'darwin' ? path.resolve(process.execPath, '../../..') : undefined;
-        void pruneCompletedUpdates(directory, updates.state.currentVersion, macApp).catch((error) =>
-          errorLog.report('update-cleanup', error),
+        void pruneCompletedUpdates(directory, updates.state.currentVersion, runningMacApp()).catch(
+          (error) => errorLog.report('update-cleanup', error),
         );
       });
     }

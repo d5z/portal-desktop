@@ -13,6 +13,7 @@ import {
   setShortcut,
   shortcutAria,
   shortcutGroups,
+  shortcutIds,
   shortcutKey,
   shortcutKeys,
   shortcutLabel,
@@ -79,7 +80,7 @@ export function ShortcutSettings({ available }: { available?: readonly ShortcutI
         normalize(text).includes(search),
       ),
     );
-  const rows = (Object.keys(shortcuts()) as ShortcutId[]).filter((id) => {
+  const rows = shortcutIds.filter((id) => {
     if (available && !available.includes(id)) return false;
     const { group, label, detail } = shortcuts()[id];
     const keys = shortcutKeys(id, bindings);

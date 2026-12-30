@@ -8,6 +8,8 @@ import type { Exclusive } from '../app/mutations';
 import type { SettingsStore } from '../app/settings';
 import type { BackgroundPortal } from '../portal/background';
 import type { PortalSupervisor } from '../portal/supervisor';
+import { postChatStream } from './chat-post';
+import { supportsSkydive } from './connection';
 import { ChatProxy } from './proxy';
 import { ChatSessions, loadDesktopScene } from './scene';
 import { withScenePortal } from './scene-portal';
@@ -35,8 +37,18 @@ export async function createDesktopChat(options: {
     withScenePortal(scene, portal.state, store.connection?.endpoint);
   const proxy = new ChatProxy(
     () => store.connection,
-    (url, init) =>
-      init?.body instanceof ReadableStream ? fetch(url, init) : net.fetch(url as string, init),
+    (url, init) => {
+      if (
+        typeof url === 'string' &&
+        init?.method === 'POST' &&
+        typeof init.body === 'string' &&
+        new URL(url).pathname.endsWith('/api/chat/stream')
+      )
+        return postChatStream(url, init.body, init);
+      return init?.body instanceof ReadableStream
+        ? fetch(url, init)
+        : net.fetch(url as string, init);
+    },
     () => sceneWithPortal(chatSessions?.current(store.connection?.endpoint) || chatScene),
     (id) =>
       sceneWithPortal(
@@ -59,6 +71,7 @@ export async function createDesktopChat(options: {
       const snapshot = () => ({
         settings: store.snapshotSettings,
         deliveryScope: store.connection ? deliveryScope(store.connection) : undefined,
+        skydiveAvailable: supportsSkydive(store.connection),
         portal: store.connectionAllowed
           ? portal.state
           : { phase: 'stopped' as const, message: '', logs: [] },

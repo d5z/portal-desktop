@@ -4,6 +4,7 @@ import type { MessageScene } from '../../shared/models/chat-activity';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { createChatTransport } from '../runtime/transport';
 import { chatHistoryLimit, MAX_CHAT_HISTORY_LIMIT } from '../../../shared/chat/history';
+import { HOME_CHAT_SCENE_HEADER } from '../../../shared/home/api';
 import { messageScene } from '../models/scenes';
 import {
   HistoryCache,
@@ -14,9 +15,9 @@ import {
 } from './history-cache';
 import {
   createHistoryReconciler,
-  formatHistoryTime,
   historyIdentity,
   isHistoryMarker,
+  type HistoryAppend,
   type HistoryOptions,
   type MarkerScene,
   type RefreshOptions,
@@ -43,8 +44,8 @@ export function createHistorySync(
       role: 'user' | 'being',
       text: string,
       streaming: false,
-      timestamp: string,
-      at: string | undefined,
+      history: ReturnType<typeof historyIdentity>,
+      batch: HistoryAppend,
       scene: MessageScene,
     ): Message | null;
     addBreathMarker(text: string, timestamp: string, scene: MarkerScene): void;
@@ -70,6 +71,9 @@ export function createHistorySync(
     if (owner) return owner.acceptHistoryEpoch(epoch, canSwitch);
     if (epoch === historyEpoch) return true;
     if (!canSwitch || retiredEpochs.has(epoch)) return false;
+    // A first version on an empty cache identifies the pending startup read.
+    // A previous page (including an unversioned one) makes this a real reset.
+    const firstVersion = !epochChecked && !historyCacheSeeded;
     if (historyEpoch) retiredEpochs.add(historyEpoch);
     historyEpoch = epoch;
     state.historyEpoch = epoch;
@@ -86,16 +90,17 @@ export function createHistorySync(
     historyCacheSeeded = false;
     historyCachePending.length = 0;
     recentHistory.clear();
-    // A completed stream may never receive a history sequence. Only keep
-    // unnumbered Being messages that still belong to a live reply.
-    const liveReplies = options.liveReplyIds();
-    state.items = state.items.filter((item) => {
-      if (item.kind === 'run') return true;
-      if (item.historySeq) return false;
-      if (item.kind !== 'message' || item.role !== 'being') return true;
-      return item.replyId && liveReplies.has(item.replyId);
-    });
-    reconciler.resetEpoch();
+    if (!firstVersion) {
+      // On reset, retire even completed replies that never received a sequence.
+      const liveReplies = options.liveReplyIds();
+      state.items = state.items.filter((item) => {
+        if (item.kind === 'run') return true;
+        if (item.historySeq) return false;
+        if (item.kind !== 'message' || item.role !== 'being') return true;
+        return item.replyId && liveReplies.has(item.replyId);
+      });
+      reconciler.resetEpoch();
+    }
     options.onHistoryEpochChanged?.();
     try {
       if (epochKey) localStorage.setItem(epochKey, epoch);
@@ -176,7 +181,10 @@ export function createHistorySync(
     );
     for (const message of messages) recentHistory.set(Number(message.seq), message);
     // Pending acknowledgements are capped at 40 groups in the reconciler.
-    while (recentHistory.size > 40) recentHistory.delete(recentHistory.keys().next().value!);
+    for (const seq of recentHistory.keys()) {
+      if (recentHistory.size <= 40) break;
+      recentHistory.delete(seq);
+    }
     if (lifetime.aborted) return;
     options.onHistoryRows?.(messages);
     if (!historyCacheSeeded) {
@@ -198,29 +206,13 @@ export function createHistorySync(
     cacheHistory,
     changed,
   );
-  const { applyHistoryIdentity, mergePersistedHistory, consumeLocalEcho, insertCachedHistory } =
-    reconciler;
-
-  function addHistoryMessage(message: HistoryMessage) {
-    if (
-      (message.attachmentRef || message.missingImage || message.role !== 'user') &&
-      !message.content.trim()
-    ) {
-      insertCachedHistory([message]);
-      return;
-    }
-    const scene = messageScene(message);
-    const rendered = addMessage(
-      message.role === 'user' ? 'user' : 'being',
-      message.content,
-      false,
-      formatHistoryTime(message.at),
-      message.at,
-      scene,
-    );
-    if (rendered) applyHistoryIdentity(rendered, historyIdentity(message, scene), true);
-    return rendered;
-  }
+  const {
+    applyHistoryIdentity,
+    mergePersistedHistory,
+    consumeLocalEcho,
+    insertCachedHistory,
+    insertHistoryRows,
+  } = reconciler;
 
   async function restoreSceneHistory(scene: MessageScene) {
     if (!scene.sceneId || !historyCacheSeeded || lifetime.aborted) return;
@@ -248,9 +240,9 @@ export function createHistorySync(
     return reconcileInFlight;
   }
 
-  async function refreshHistory(): Promise<void> {
+  async function refreshHistory(receiptAfter?: number): Promise<void> {
     const owner = options.historyOwner?.();
-    if (owner) return owner.refreshHistory();
+    if (owner) return owner.refreshHistory(receiptAfter);
     // Wait for older reads instead of reusing them, so a later call still
     // observes the latest shared cursor. Scope changes filter locally and
     // must not go through this path.
@@ -261,25 +253,57 @@ export function createHistorySync(
     // Manual refresh can discover backfills. Idle cursor polls must not
     // invalidate the page the reader is still scrolling through.
     historyCache.remoteNext = new Map();
-    await reconcileHistory({ preserve: true });
+    // A partial can become final in place without another SSE receipt.
+    // Revisit unfinished rows in the tail without replaying the whole archive.
+    const tail = lastHistorySeq - historyLimit();
+    for (const item of state.items) {
+      if (
+        item.kind === 'message' &&
+        item.persistedFrom === 'partial' &&
+        item.historySeq &&
+        item.historySeq > tail
+      )
+        receiptAfter = Math.min(receiptAfter ?? lastHistorySeq, item.historySeq - 1);
+    }
+    await reconcileHistory({ preserve: true, receiptAfter });
   }
 
-  async function fetchHistory(incremental: boolean, prefetched: Response | null = null) {
+  function networkRows(data: { messages?: unknown; history_epoch?: unknown }, response: Response) {
+    const rows = normalizeHistoryRows(data.messages);
+    // A page without the selected epoch cannot acknowledge an attempt in it.
+    if ((data.history_epoch ?? null) === historyEpoch && !lifetime.aborted) {
+      const scene = state.desktop && homeChat && response.headers.get(HOME_CHAT_SCENE_HEADER);
+      options.onQueueReceipts?.(rows, scene ? decodeURIComponent(scene) : undefined);
+    }
+    return rows;
+  }
+
+  async function fetchHistory(
+    incremental: boolean,
+    prefetched: Response | null = null,
+    receiptAfter?: number,
+  ) {
     incremental = incremental && epochChecked && !needsFullHistory;
-    let cursor = lastHistorySeq;
+    // A receipt can arrive as metadata on a row already passed by the shared cursor.
+    let cursor = Math.min(receiptAfter ?? lastHistorySeq, lastHistorySeq);
     const limit = historyLimit();
     const messages: HistoryMessage[] = [];
     // Keep pages already received, but an incomplete read cannot rule out a final reply.
-    const result = (complete: boolean) => ({
-      rows: normalizeHistoryRows(messages, true),
-      complete,
-    });
+    const result = (complete: boolean) => {
+      // Each page is already normalized. Only overlap or an authoritative image
+      // receipt can require reconciling a row from another page.
+      const overlap = messages.some(
+        (row, i) => row.imageSource === 'client_ref' || (i > 0 && messages[i - 1].seq >= row.seq),
+      );
+      return { rows: overlap ? normalizeHistoryRows(messages, true) : messages, complete };
+    };
     while (!lifetime.aborted) {
       const requestEpoch = historyEpoch;
       const path = `/api/history?limit=${limit}${incremental ? `&after=${cursor}${historyEpochQuery()}` : ''}`;
       let data: { messages?: unknown; history_epoch?: unknown; code?: unknown };
+      let res: Response;
       try {
-        const res =
+        res =
           prefetched ||
           (await fetch(apiUrl(path), { cache: 'no-store', signal: AbortSignal.timeout(8000) }));
         prefetched = null;
@@ -312,7 +336,6 @@ export function createHistorySync(
           messages.length = 0;
           continue;
         }
-        epochChecked = true;
         if (epoch && epoch !== historyEpoch) {
           if (!acceptHistoryEpoch(epoch, true)) return null;
           messages.length = 0;
@@ -333,8 +356,9 @@ export function createHistorySync(
         throw error;
       }
       if (!Array.isArray(data.messages)) return messages.length ? result(false) : null;
+      epochChecked = true;
       const cache = historyCache;
-      const page = await cache.merge(normalizeHistoryRows(data.messages));
+      const page = await cache.merge(networkRows(data, res));
       if (cache !== historyCache) {
         incremental = false;
         messages.length = 0;
@@ -345,7 +369,7 @@ export function createHistorySync(
       // Keep overlap too: a cursor says where to request next, not which rows
       // the local cache contains (old versions may have left holes).
       messages.push(...page);
-      const next = Math.max(cursor, ...page.map((m) => Number(m.seq) || 0));
+      const next = page.at(-1)?.seq ?? cursor;
       // Servers that ignore after= cannot cause an endless pagination loop.
       // The server may cap a page below the requested limit. Continue until
       // the cursor stops advancing so a larger preference cannot skip a gap.
@@ -355,20 +379,31 @@ export function createHistorySync(
     return null;
   }
 
-  async function reconcileHistoryOnce({ full = false, preserve = false } = {}) {
+  async function reconcileHistoryOnce({
+    full = false,
+    preserve = false,
+    receiptAfter,
+  }: RefreshOptions = {}) {
     if (full) historyCache.remoteNext = new Map();
-    preserve = preserve || state.items.some((item) => item.kind === 'message' && !!item.historySeq);
+    // A stream can start and finish while either the cache or the first page is pending.
+    // Check the current transcript at each commit, even after streaming has stopped.
+    const canReset = () =>
+      !preserve &&
+      !state.streaming &&
+      !state.items.some(
+        (item) => item.kind === 'message' && (item.historySeq || item.role === 'being'),
+      );
     try {
       let hydrated = false;
       // The shell can select/refresh a scene before start() finishes reading
       // the outbox. That request uses preserve=true and may own the shared
       // reconciliation. Cache hydration must not depend on which caller wins.
-      if (!historyCacheSeeded || (!preserve && (full || lastHistorySeq === 0))) {
+      if (!historyCacheSeeded || (canReset() && (full || lastHistorySeq === 0))) {
         const cache = historyCache;
         const cached = await cache.read(60);
         if (lifetime.aborted || cache !== historyCache) return 0;
         if (cached) {
-          if (!preserve) resetMessages();
+          if (canReset()) resetMessages();
           insertCachedHistory(cached.messages);
           lastHistorySeq = Math.max(lastHistorySeq, cached.lastSeq);
           historyCacheSeeded = true;
@@ -393,24 +428,24 @@ export function createHistorySync(
           const data = await recent.json().catch(() => null);
           if (data && (data.history_epoch || null) === historyEpoch && cache === historyCache) {
             const older = await cache.merge(
-              normalizeHistoryRows(data.messages).filter((row) => row.seq <= lastHistorySeq),
+              networkRows(data, recent).filter((row) => row.seq <= lastHistorySeq),
             );
             if (cache === historyCache && !lifetime.aborted) {
               cache.rememberPage(older);
+              insertHistoryRows(older);
               void cache.write(older, lastHistorySeq);
-              insertCachedHistory(older);
             }
           }
         } else await recent.body?.cancel();
         recent = null;
       }
-      let page = await fetchHistory(incremental, recent);
+      let page = await fetchHistory(incremental, recent, receiptAfter);
       if (page && probe && !historyEpoch && incremental) {
         // The probe can repair holes behind the cursor even if the next
         // request fails. Only the incremental read may advance the cursor.
         const older = page.rows.filter((row) => row.seq <= lastHistorySeq);
         if (older.length && startingCache === historyCache && !lifetime.aborted) {
-          insertCachedHistory(older);
+          insertHistoryRows(older);
           cacheHistory(older, lastHistorySeq);
         }
         page = await fetchHistory(true);
@@ -426,17 +461,17 @@ export function createHistorySync(
       let added = 0;
       if (lifetime.aborted) return 0;
 
-      if (!incremental && !preserve && startingCache === historyCache && !state.streaming) {
-        resetMessages();
-        insertCachedHistory(msgs);
+      // A delayed first page can predate local sends. Merge it in timeline
+      // order, just like a late cache read, even if those sends have finished.
+      if (!incremental && !historyCacheSeeded) {
+        if (startingCache === historyCache && canReset()) resetMessages();
+        insertHistoryRows(msgs);
         added = msgs.length;
       } else {
         added = appendHistoryRows(msgs);
       }
 
-      if (msgs.length) {
-        lastHistorySeq = Math.max(lastHistorySeq, ...msgs.map((m) => Number(m.seq) || 0));
-      }
+      if (msgs.length) lastHistorySeq = Math.max(lastHistorySeq, msgs.at(-1)!.seq);
       historyCacheSeeded = true;
       if (msgs.length || historyCachePending.length) cacheHistory(msgs, lastHistorySeq);
       const failed = !page.complete;
@@ -457,25 +492,58 @@ export function createHistorySync(
 
   // Reconcile persisted local echoes and retain simultaneous messages from other scenes.
   function appendHistoryRows(rows: HistoryMessage[]) {
-    insertCachedHistory(rows.filter((row) => row.seq <= lastHistorySeq));
+    if (!rows.length) return 0;
+    insertHistoryRows(rows.filter((row) => row.seq <= lastHistorySeq));
+    // Search and live receipts can already be ahead of the shared cursor.
+    const batch: HistoryAppend = {
+      existing: new Set(),
+      next: 0,
+      remoteReplies: new Set(),
+      hasUploads: false,
+    };
+    for (const item of state.items) {
+      if (item.kind === 'run') {
+        if (item.remoteReply && !item.end && item.sceneId) batch.remoteReplies.add(item.sceneId);
+      } else if (item.historySeq) batch.existing.add(item.historySeq);
+      else if (item.kind === 'message' && item.role === 'user' && item.attachmentViews?.length)
+        batch.hasUploads = true;
+    }
     let added = 0;
+    // A merge can move an existing bubble and change its time. Only straight
+    // appends can reuse the insertion point and the visible timestamp.
+    function resetPosition() {
+      batch.next = 0;
+      batch.visibleTime = undefined;
+    }
     for (const row of rows) {
       if (row.seq <= lastHistorySeq) continue;
       if (isHistoryMarker(row)) {
-        addBreathMarker(row.content, formatHistoryTime(row.at), historyIdentity(row));
+        const identity = historyIdentity(row);
+        addBreathMarker(row.content, identity.timestamp, identity);
+        resetPosition();
       } else {
         const role = row.role === 'user' ? 'user' : 'being';
         const scene = messageScene(row);
-        if (
-          mergePersistedHistory(row) ||
-          consumeLocalEcho(role, row.content, scene, historyIdentity(row, scene), rows)
-        )
+        if (mergePersistedHistory(row, batch)) {
+          resetPosition();
           continue;
-        addHistoryMessage(row);
+        }
+        const identity = historyIdentity(row, scene);
+        if (consumeLocalEcho(role, row.content, scene, identity, rows, batch)) {
+          resetPosition();
+          continue;
+        }
+        if ((row.attachmentRef || row.missingImage || role !== 'user') && !row.content.trim()) {
+          insertHistoryRows([row]);
+          resetPosition();
+        } else {
+          const rendered = addMessage(role, row.content, false, identity, batch, scene);
+          if (rendered) applyHistoryIdentity(rendered, identity, batch);
+        }
       }
       added++;
     }
-    if (rows.length) reconciler.reconcileTruncatedReplies();
+    reconciler.reconcileTruncatedReplies();
     return added;
   }
 

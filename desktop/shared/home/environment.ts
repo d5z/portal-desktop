@@ -1,5 +1,3 @@
-export const homeBase = (dev: boolean) =>
-  dev ? 'https://dev.beings.town/being-home/' : 'https://home.beings.town/';
 export function siteBase(value: string) {
   const url = new URL(value);
   if (

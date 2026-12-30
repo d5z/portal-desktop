@@ -459,7 +459,8 @@ export function completeToolActivity(
           value.isError === true ||
           value.is_error === true ||
           (typeof value.code === 'number' && value.code !== 0) ||
-          (typeof value.code === 'string' && /failed|denied|not_found|forbidden|^[45]\d\d$/i.test(value.code)),
+          (typeof value.code === 'string' &&
+            /failed|denied|not_found|forbidden|^[45]\d\d$/i.test(value.code)),
       ));
   if (hideFailure) {
     const reason = [

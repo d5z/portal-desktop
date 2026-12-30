@@ -1,5 +1,6 @@
 import { AgentRow, type AgentAction } from './agent-row';
 import { permissionChoices } from '../../shared/lib/permissions';
+import { PermissionRecovery } from '../../shared/components/permission-picker';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
@@ -87,7 +88,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     beingMode === 'supervised' && permission !== 'follow' && permission !== 'supervised';
   const permissionLabels: Record<ExecutorPermission, string> = {
     follow: t('followBeing', {
-      mode: commonText(beingMode === 'full-access' ? 'alwaysAllow' : 'askEveryTime'),
+      mode: commonText(beingMode === 'full-access' ? 'alwaysAllow' : 'standardAccess'),
     }),
     supervised: commonText('askEveryTime'),
     ask: t('executorAsk'),
@@ -107,10 +108,7 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
     try {
       if (action === 'access') {
         if (!app.snapshot || (value !== 'supervised' && value !== 'full-access')) return;
-        const snapshot = await app.api.save({ ...app.snapshot.settings, permissionMode: value });
-        if (app.snapshot.settings.endpoint !== endpoint || snapshot.settings.endpoint !== endpoint)
-          return;
-        app.applySnapshot(snapshot);
+        if (!(await app.changePermissionMode(value))) return;
       } else if (action === 'login') {
         await workAgentRequest(endpoint, `/${connection.id}/login`, { method: 'POST' });
         setNotice({
@@ -431,7 +429,9 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                   aria-label={t('agentAccess')}
                   title={permissionChoices.find((choice) => choice.value === beingMode)?.detail}
                   value={beingMode}
-                  disabled={busy || !endpoint}
+                  disabled={
+                    busy || !endpoint || app.permissionBusy || app.permissionFailure?.unverified
+                  }
                   onChange={(event) => void update(internal, 'access', event.target.value)}
                 >
                   {permissionChoices.map((choice) => (
@@ -441,6 +441,11 @@ export function WorkAgentSettings({ app, endpoint }: { app: AppModel; endpoint: 
                   ))}
                 </select>
               </SettingsItem>
+              <PermissionRecovery
+                message={app.permissionMessage}
+                failure={app.permissionFailure}
+                disabled={busy || !endpoint}
+              />
             </div>
           )}
           <div role="group" aria-label={t('executorList')}>

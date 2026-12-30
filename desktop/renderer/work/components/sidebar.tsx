@@ -478,7 +478,9 @@ export function useWorkSidebar(
               [
                 runningCount && t('runningCount', { count: runningCount }),
                 queuedCount && t('queuedCount', { count: queuedCount }),
-              ].filter(Boolean).join(' · ') || undefined
+              ]
+                .filter(Boolean)
+                .join(' · ') || undefined
             }
             aria-current={sidebarLocation?.panel === 'running' ? 'page' : undefined}
             onClick={() => navigateSidebar(() => work.openPanel('running'))}
@@ -487,7 +489,9 @@ export function useWorkSidebar(
             <span>{t('runningTasks')}</span>
             {(runningCount > 0 || queuedCount > 0) && (
               <small aria-hidden="true">
-                {queuedCount ? [runningCount, t('queuedCount', { count: queuedCount })].join(' · ') : runningCount}
+                {queuedCount
+                  ? [runningCount, t('queuedCount', { count: queuedCount })].join(' · ')
+                  : runningCount}
               </small>
             )}
           </button>

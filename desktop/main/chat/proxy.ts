@@ -1,3 +1,4 @@
+import { ChatComputerInput } from './computer-input';
 import { t } from '../locales/chat';
 import { chatRoutes } from '../../shared/chat/routes';
 import { llmPaths } from '../../shared/llm';
@@ -10,6 +11,8 @@ import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
+import { composerWorkReferences } from '../../shared/work/references';
+import { workItemId } from '../../shared/work/location';
 import {
   attachmentContextHeading,
   attachmentMessageId,
@@ -20,9 +23,15 @@ import {
   chatText,
   historyText,
   imageMessageId,
+  queuedMessageRef,
   MAX_CHAT_REQUEST_BYTES,
 } from '../../shared/chat/content';
-import { chatFailureHeader, chatNetworkFailure, chatHttpFailure } from '../../shared/chat/network';
+import {
+  chatFailureHeader,
+  chatHttpFailure,
+  chatNetworkCodeHeader,
+  chatNetworkFailure,
+} from '../../shared/chat/network';
 import { SceneGuides, sceneKey } from './scene-guide';
 
 // i18n-ignore: Work source marker stored in Heart history.
@@ -38,7 +47,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
   ) {
     throw new Error('API route not allowed');
   }
-  const url = new URL(connection.endpoint + local.pathname);
+  const url = new URL(connection.endpoint.replace(/\/$/, '') + local.pathname);
   for (const key of ['limit', 'after']) {
     const value = local.searchParams.get(key);
     if (value !== null && /^\d{1,16}$/.test(value)) url.searchParams.set(key, value);
@@ -64,13 +73,16 @@ export function upstreamRequest(request: Request, connection: Connection) {
 
 interface ChatSend {
   key: string;
+  sender: string | null;
   computer: AbortController;
+  mentionedItems?: Set<string>;
   digest?: string;
   reference?: string;
 }
 
 export class ChatProxy {
   onWorkSplit?: (endpoint: string, sceneId: string, split: SubmittedWorkSplit) => Promise<string>;
+  private readonly input = new ChatComputerInput();
   attachmentSources?: Pick<AttachmentDownloads, 'bindSource' | 'sourcePaths'>;
   private requests = new Set<AbortController>();
   private chatSends = new Map<AbortController, ChatSend>();
@@ -95,6 +107,7 @@ export class ChatProxy {
     for (const controller of this.requests) controller.abort();
     this.requests.clear();
     this.chatSends.clear();
+    this.input.clear();
     this.guides.reset();
     this.lastWorkSource = undefined;
   }
@@ -115,17 +128,29 @@ export class ChatProxy {
     );
     return turns.length === 1 ? turns[0][1] : undefined;
   }
-  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+  computerInput(endpoint: string, sceneId: string) {
+    const connection = this.getConnection();
+    if (connection?.endpoint === endpoint) return this.input.signal(sceneKey(connection, sceneId));
+  }
+  private liveTurn(endpoint: string, sceneId: string) {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint) return;
     const turn = this.activeChatTurn(sceneKey(connection, sceneId), true);
-    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn.computer.signal;
+    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn;
   }
-  endComputerTurn(endpoint: string, sceneId: string) {
+  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+    return this.liveTurn(endpoint, sceneId)?.computer.signal;
+  }
+  mentionsWorkItem(endpoint: string, sceneId: string, itemId: string) {
+    return this.liveTurn(endpoint, sceneId)?.mentionedItems?.has(itemId) ?? false;
+  }
+  endComputerTurn(endpoint: string, sceneId: string, sender?: string | null) {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint) return;
     const key = sceneKey(connection, sceneId);
-    for (const turn of this.chatSends.values()) if (turn.key === key) turn.computer.abort();
+    for (const turn of this.chatSends.values())
+      if (turn.key === key && (sender === undefined || turn.sender === sender))
+        turn.computer.abort();
   }
   async workChatSource(
     endpoint: string,
@@ -330,6 +355,27 @@ export class ChatProxy {
       return Response.json({ error: t('chatUnavailable') }, { status: 409 });
     }
     const expectedScene = request.headers.get('X-Portal-Scene-Id');
+    const sender = request.headers.get('X-Portal-Chat-Send');
+    if (local.pathname === '/api/stop' && sender) {
+      // No stream id has reached this reader. Never forward a local reader cancellation.
+      const matched =
+        expectedEndpoint &&
+        expectedScene &&
+        this.input.stopReader(sceneKey(connection, expectedScene), sender);
+      return new Response(null, { status: matched ? 204 : 409 });
+    }
+    const stopStream =
+      local.pathname === '/api/stop' && request.headers.get('X-Portal-Stop-Stream');
+    // Local intent is synchronous. A late HTTP receipt must never look up the current room again.
+    if (
+      stopStream &&
+      (!expectedEndpoint ||
+        !expectedScene ||
+        !this.input.stop(sceneKey(connection, expectedScene), stopStream))
+    )
+      return new Response(null, { status: 409 });
+    const order =
+      isChatSend || local.pathname === '/api/stream/active' ? this.input.nextOrder() : 0;
     if (isChatSend && expectedScene && expectedScene !== scene?.scene_id)
       scene = this.resolveScene?.(expectedScene);
     if (isChatSend && expectedScene && expectedScene !== scene?.scene_id)
@@ -338,7 +384,11 @@ export class ChatProxy {
     this.requests.add(controller);
     const turn: ChatSend | undefined =
       isChatSend && scene
-        ? { key: sceneKey(connection, scene.scene_id), computer: new AbortController() }
+        ? {
+            key: sceneKey(connection, scene.scene_id),
+            sender,
+            computer: new AbortController(),
+          }
         : undefined;
     if (turn && scene) {
       // An accepted follow-up can reuse the older stream. Retire its grant
@@ -386,6 +436,17 @@ export class ChatProxy {
       let body: ArrayBuffer | string | undefined = ['POST', 'PATCH'].includes(request.method)
         ? await request.arrayBuffer()
         : undefined;
+      if (stopStream && body) {
+        const target = await new Response(body).json().catch(() => null);
+        if (
+          typeof target?.stream_id !== 'string' ||
+          encodeURIComponent(target.stream_id) !== stopStream
+        ) {
+          clearTimeout(timeout);
+          cleanup();
+          return new Response(null, { status: 409 });
+        }
+      }
       if (body && (local.pathname === llmPaths.config || local.pathname === llmPaths.keys)) {
         let input;
         try {
@@ -463,6 +524,10 @@ export class ChatProxy {
               key,
               meta.attachment_sources,
               controller.signal,
+              // chatText validated an optional caption followed by inline images.
+              message.content
+                ? message.content.length - Number(message.content[0].type === 'text')
+                : 0,
             )
           : undefined;
         controller.signal.throwIfAborted();
@@ -489,6 +554,12 @@ export class ChatProxy {
           clientRef ??= reference;
           // i18n-ignore: Work source reference for this turn only.
           sourceHint = `${sourcePrefix}${reference}。创建或更新任务、目标时传 sourceRef。`;
+        }
+        // A queued text receipt cannot supply a Work source or an attachment handle.
+        if (!clientRef && !message.content && queuedMessageRef.test(ref)) clientRef = ref;
+        // Only explicit references in the submitted message count, never the guide or tool input.
+        for (const { id } of composerWorkReferences(text)) {
+          if (workItemId.test(id)) (turn.mentionedItems ??= new Set()).add(id);
         }
         turn.digest = messageDigest(text);
         turn.reference = reference;
@@ -544,12 +615,21 @@ export class ChatProxy {
         cleanup();
         return new Response(null, { status: response.status, headers });
       }
+      const observe =
+        !controller.signal.aborted && response.status === 200
+          ? turn && scene
+            ? this.input.live(connection, order, scene.scene_id, turn)
+            : local.pathname === '/api/stream/active'
+              ? this.input.replay(connection, order, sender)
+              : undefined
+          : undefined;
       const reader = response.body.getReader();
       return new Response(
         new ReadableStream({
           async pull(stream) {
             try {
               const result = await reader.read();
+              if (!controller.signal.aborted) observe?.(result.value);
               if (result.done) {
                 cleanup();
                 stream.close();
@@ -577,7 +657,8 @@ export class ChatProxy {
         stage === 'prepare' && !controller.signal.aborted
           ? { failure: 'client' as const, code: undefined }
           : chatNetworkFailure(error, controller.signal);
-      const headers = { [chatFailureHeader]: failure };
+      const headers = new Headers({ [chatFailureHeader]: failure });
+      if (failure === 'network' && code) headers.set(chatNetworkCodeHeader, code);
       if (failure === 'cancelled') return new Response(null, { status: 499, headers });
       const status = failure === 'timeout' ? 504 : failure === 'client' ? 500 : 502;
       logFailure('client', failure, status, code);

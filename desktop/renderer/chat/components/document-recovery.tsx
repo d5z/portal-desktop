@@ -1,5 +1,5 @@
 import styles from './document-recovery.module.scss';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react';
 import { t } from '../../locales/chat';
 import { FileName } from '../../shared/components/file-name';
 import type { AttachmentPreviews, HistoryCache } from '../history/history-cache';
@@ -14,7 +14,9 @@ export function DocumentRecovery({
   endpoint,
   cache,
   previews,
+  children,
 }: {
+  children?: (rows: ReactElement[]) => ReactNode;
   names: string[];
   sync?: DocumentSync;
   scene: string;
@@ -67,52 +69,52 @@ export function DocumentRecovery({
       setBusy(undefined);
     }
   }
-  return (
-    <div className="attachment-file-label">
-      {names.map((name, index) => {
-        const file = current?.files[index];
-        return (
-          <div className={styles.row} key={file?.uploadKey ?? index}>
-            <FileName name={name} />
-            <small role="status">
-              {busy === index
-                ? t('documentChecking')
-                : file?.syncedId
-                  ? t('documentStored')
-                  : failed === index
-                    ? t('documentRetryFailed')
-                    : file?.attachmentId || !file
-                      ? t('documentUnconfirmed')
-                      : t('documentLocal')}
-            </small>
-            {file &&
-              (file.attachmentId || file.recoveryHash) &&
-              !file.syncedId &&
-              endpoint &&
-              scene && (
-                <button
-                  type="button"
-                  title={name}
-                  disabled={busy !== undefined}
-                  onClick={() => {
-                    if (file.attachmentId) void recover(index);
-                    else {
-                      const picker = document.createElement('input');
-                      picker.type = 'file';
-                      picker.onchange = () => {
-                        const selected = picker.files?.[0];
-                        if (selected) void recover(index, selected);
-                      };
-                      picker.click();
-                    }
-                  }}
-                >
-                  {file.attachmentId ? t('documentVerify') : t('documentUpload')}
-                </button>
-              )}
-          </div>
-        );
-      })}
-    </div>
-  );
+  // Gateway documents leave holes in names. Recovery metadata contains only local files.
+  let localIndex = 0;
+  const rows = names.map((name) => {
+    const index = localIndex++;
+    const file = current?.files[index];
+    return (
+      <div className={styles.row} key={file?.uploadKey ?? index}>
+        <FileName name={name} />
+        <small role="status">
+          {busy === index
+            ? t('documentChecking')
+            : file?.syncedId
+              ? t('documentStored')
+              : failed === index
+                ? t('documentRetryFailed')
+                : file?.attachmentId || !file
+                  ? t('documentUnconfirmed')
+                  : t('documentLocal')}
+        </small>
+        {file &&
+          (file.attachmentId || file.recoveryHash) &&
+          !file.syncedId &&
+          endpoint &&
+          scene && (
+            <button
+              type="button"
+              title={name}
+              disabled={busy !== undefined}
+              onClick={() => {
+                if (file.attachmentId) void recover(index);
+                else {
+                  const picker = document.createElement('input');
+                  picker.type = 'file';
+                  picker.onchange = () => {
+                    const selected = picker.files?.[0];
+                    if (selected) void recover(index, selected);
+                  };
+                  picker.click();
+                }
+              }}
+            >
+              {file.attachmentId ? t('documentVerify') : t('documentUpload')}
+            </button>
+          )}
+      </div>
+    );
+  });
+  return children ? children(rows) : <div className="attachment-file-label">{rows}</div>;
 }

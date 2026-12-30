@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   modelCompatibilityText,
+  subagentModelName,
   type DshHostEvent,
   type DshServiceConfig,
   type DshModelCompatibility,
@@ -53,7 +54,7 @@ export async function installModelServices(
         );
       },
     });
-  const configured = () => !!(config.baseUrl && config.model);
+  const configured = () => !!(config.baseUrl && (config.model || config.heartEnv));
   const selection = () => {
     const status = compatibility?.();
     if (status && !status.supported) {
@@ -82,7 +83,7 @@ export async function installModelServices(
           : [],
       listModels: (provider: string) =>
         compatibility?.()?.supported !== false && configured() && provider === config.provider
-          ? [{ id: config.model, name: config.model }]
+          ? [{ id: config.model, name: subagentModelName(config.model) }]
           : [],
       resolveModelInfo: () => ({ reasoning: { efforts: [] } }),
       async *stream(options: {
@@ -140,6 +141,7 @@ export async function installModelServices(
           redirect: 'error',
           headers: {
             ...(current.apiKey ? { authorization: `Bearer ${current.apiKey}` } : {}),
+            ...(current.heartEnv && { 'X-Env': current.heartEnv }),
             'content-type': 'application/json',
           },
           signal: options.signal,

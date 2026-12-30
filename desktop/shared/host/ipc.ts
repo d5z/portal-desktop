@@ -18,6 +18,7 @@ export interface DesktopRequests {
   'beings:home-connector-network-key': Home['connectorResources']['access'];
   'beings:home-connector-context': Home['connectorResources']['context'];
   'beings:home-connector-open': Home['connectors']['openAuthorization'];
+  'beings:home-files-access': Home['checkFileAccess'];
   'beings:home-files-list': Home['files']['list'];
   'beings:home-files-preview': Home['files']['preview'];
   'beings:home-files-download': Home['files']['download'];
@@ -39,7 +40,10 @@ export interface DesktopRequests {
   'beings:local-directory-open': Desktop['openLocalDirectory'];
   'beings:local-file-copy-path': Desktop['copyLocalFilePath'];
   'beings:local-file-reveal': Desktop['revealLocalFile'];
+  'beings:reveal-running-app': Desktop['revealRunningApp'];
   'beings:local-file-preview': Desktop['previewLocalFile'];
+  'beings:local-file-hash': Desktop['hashLocalFilePreview'];
+  'beings:local-file-chunk': Desktop['readLocalFileChunk'];
   'beings:local-file-release': Desktop['releaseLocalFilePreview'];
   'beings:download-directory': Desktop['downloadDirectory'];
   'beings:attachment-source': (path: string) => ReturnType<Desktop['registerAttachmentSource']>;
@@ -125,6 +129,8 @@ export interface DesktopRequests {
   'beings:confirmation-pending': Desktop['confirmationPending'];
   'beings:confirmation-answer': Desktop['answerConfirmation'];
   'beings:tool-approval-pending': Desktop['toolApprovalPending'];
+  'beings:permission-locations': Desktop['permissionLocations'];
+  'beings:edit-permission-location': Desktop['editPermissionLocation'];
   'beings:tool-approval-answer': Desktop['answerToolApproval'];
   'beings:work-session-directory': Desktop['prepareWorkSessionDirectory'];
   'beings:tool-approval-mode': Desktop['setToolApprovalMode'];
@@ -140,6 +146,7 @@ export interface DesktopRequests {
   'beings:portal-force-start': Desktop['forceStartPortal'];
   'beings:connection-defaults': Desktop['connectionDefaults'];
   'beings:portal-stop': Desktop['stopPortal'];
+  'beings:computer-host-access': Desktop['computerHostAccess'];
   'beings:computer-permission-status': Desktop['computerPermissionStatus'];
   'beings:computer-permission-request': Desktop['requestComputerPermission'];
   'beings:computer-preview-control': Desktop['controlComputerPreview'];
@@ -161,6 +168,8 @@ export type DesktopResult<K extends keyof DesktopRequests> = Awaited<
 
 /** Main-to-preload notifications. Each tuple contains only the public payload. */
 export interface DesktopEvents {
+  'beings:local-preview-failed': [id: string];
+  'beings:local-preview-navigated': [id: string];
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];
   'beings:confirmation-changed': [];

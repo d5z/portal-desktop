@@ -1,4 +1,6 @@
+import { HEART_MODELS_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/portal';
+import { t as appText } from '../../locales/app';
 import { BEING_PANEL_WIDTH } from './being-pager';
 import { t as commonText } from '../../shared/locales/common';
 import { llmPaths, type ConfigResult, type LlmConfig } from '../../../shared/llm';
@@ -32,7 +34,7 @@ export function SubagentModelSettings({
   const [beingBusy, setBeingBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const busy = beingBusy || applying;
-  const requestedTarget = app.modelSettingsTarget;
+  const requestedTarget = HEART_MODELS_ENABLED ? app.modelSettingsTarget : 'subagent';
   const [target, setTarget] = useState<'Heart' | 'subagent'>(requestedTarget || 'Heart');
   const targetId = useId();
   useEffect(() => {
@@ -162,7 +164,7 @@ export function SubagentModelSettings({
             <div className="settings-title-line">
               <h2>{commonText('modelSettings')}</h2>
             </div>
-            <p>{t('beingAndSubagentModels')}</p>
+            {HEART_MODELS_ENABLED && <p>{t('beingAndSubagentModels')}</p>}
           </div>
           <button
             ref={closeButton}
@@ -175,97 +177,105 @@ export function SubagentModelSettings({
             ✕
           </button>
         </div>
-        <div className="model-target-header">
-          <SegmentedTabs
-            className="model-targets"
-            label={t('modelToConfigure')}
-            value={target}
-            options={(
-              [
-                ['Heart', t('beingModel')],
-                ['subagent', 'subagent'],
-              ] as const
-            ).map(([value, label]) => ({
-              value,
-              label,
-              disabled: busy,
-              id: `${targetId}-${value}`,
-              controls: `${targetId}-${value}-panel`,
-            }))}
-            onChange={setTarget}
-          />
-        </div>
-        <div
-          className="model-target-content"
-          id={`${targetId}-Heart-panel`}
-          role="tabpanel"
-          aria-labelledby={`${targetId}-Heart`}
-          hidden={target !== 'Heart'}
-        >
-          {canConfigureBeing ? (
-            <ChatSettings
-              state={being.state}
-              runtime={being.runtime}
-              onDetailChange={target === 'Heart' ? onDetailChange : undefined}
-              open
-              contentOnly
-              target="Heart"
-              staged={false}
-              pending={false}
-              close={close}
-              onBusy={setBeingBusy}
-            />
-          ) : (
-            <div className="settings-section-card">
-              <SettingsItem
-                label={t('modelSettingsUnavailable')}
-                description={
-                  app.beingConnected
-                    ? t('youCanChatOverThisConnection')
-                    : t('connectABeingToConfigureModels')
-                }
-              >
-                {app.beingConnected && (
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={!!app.homeBusy}
-                    onClick={() => void app.homeAction('retry-being')}
-                  >
-                    {app.homeBusy === 'retry-being' ? t('checking') : t('checkConnection')}
-                  </button>
-                )}
-              </SettingsItem>
+        {HEART_MODELS_ENABLED && (
+          <>
+            <div className="model-target-header">
+              <SegmentedTabs
+                className="model-targets"
+                label={t('modelToConfigure')}
+                value={target}
+                options={(
+                  [
+                    ['Heart', t('beingModel')],
+                    ['subagent', 'subagent'],
+                  ] as const
+                ).map(([value, label]) => ({
+                  value,
+                  label,
+                  disabled: busy,
+                  id: `${targetId}-${value}`,
+                  controls: `${targetId}-${value}-panel`,
+                }))}
+                onChange={setTarget}
+              />
             </div>
-          )}
-        </div>
+            <div
+              className="model-target-content"
+              id={`${targetId}-Heart-panel`}
+              role="tabpanel"
+              aria-labelledby={`${targetId}-Heart`}
+              hidden={target !== 'Heart'}
+            >
+              {canConfigureBeing ? (
+                <ChatSettings
+                  state={being.state}
+                  runtime={being.runtime}
+                  onDetailChange={target === 'Heart' ? onDetailChange : undefined}
+                  open
+                  contentOnly
+                  target="Heart"
+                  staged={false}
+                  pending={false}
+                  close={close}
+                  onBusy={setBeingBusy}
+                />
+              ) : (
+                <div className="settings-section-card">
+                  <SettingsItem
+                    label={t('modelSettingsUnavailable')}
+                    description={
+                      app.beingConnected
+                        ? t('youCanChatOverThisConnection')
+                        : t('connectABeingToConfigureModels')
+                    }
+                  >
+                    {app.beingConnected && (
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={!!app.homeBusy}
+                        onClick={() => void app.homeAction('retry-being')}
+                      >
+                        {app.homeBusy === 'retry-being' ? t('checking') : t('checkConnection')}
+                      </button>
+                    )}
+                  </SettingsItem>
+                </div>
+              )}
+            </div>
+          </>
+        )}
         <div
           className="model-target-content"
           id={`${targetId}-subagent-panel`}
-          role="tabpanel"
-          aria-labelledby={`${targetId}-subagent`}
+          role={HEART_MODELS_ENABLED ? 'tabpanel' : undefined}
+          aria-labelledby={HEART_MODELS_ENABLED ? `${targetId}-subagent` : undefined}
           hidden={target !== 'subagent'}
         >
-          <SubagentModels
-            key={JSON.stringify([
-              endpoint,
-              app.homeState?.accountId,
-              app.homeState?.sessionVersion,
-            ])}
-            active={target === 'subagent'}
-            endpoint={endpoint || ''}
-            api={app.api}
-            being={app.snapshot?.settings.being || ''}
-            busy={busy}
-            onApplying={setApplying}
-            onDetailChange={onDetailChange}
-            onSave={async (patch) => {
-              if (!app.snapshot) throw new Error(t('connectABeingToConfigureModels'));
-              const source = app.chatSource;
-              const next = await app.api.save({ ...app.snapshot.settings, ...patch });
-              if (source === app.chatSource) app.applySnapshot(next, !patch.subagentProfile);
-            }}
-          />
+          {!HEART_MODELS_ENABLED && app.homeState?.localPortalUnavailable ? (
+            <p className="field-help">{appText('localPortalUnavailableForThisBeing')}</p>
+          ) : (
+            <SubagentModels
+              key={JSON.stringify([
+                endpoint,
+                app.homeState?.accountId,
+                app.homeState?.sessionVersion,
+              ])}
+              active={target === 'subagent'}
+              endpoint={endpoint || ''}
+              api={app.api}
+              being={app.snapshot?.settings.being || ''}
+              busy={busy}
+              onApplying={setApplying}
+              onDetailChange={onDetailChange}
+              onSave={async (patch) => {
+                if (!app.snapshot) throw new Error(t('connectABeingToConfigureModels'));
+                const source = app.chatSource;
+                const next = await app.api.save({ ...app.snapshot.settings, ...patch });
+                if (source === app.chatSource) app.applySnapshot(next, !patch.subagentProfile);
+              }}
+            />
+          )}
         </div>
       </aside>
     </Panel>

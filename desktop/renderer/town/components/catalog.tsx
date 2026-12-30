@@ -1,5 +1,6 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/town';
+import { t as kitText } from '../../shared/locales/kits';
 import { t as commonText } from '../../shared/locales/common';
 import { showTownEntry } from '../../shared/lib/navigation';
 import { EmptyResults } from '../../shared/components/empty-results';
@@ -390,7 +391,7 @@ export function DetailError({ town }: { town: TownModel }) {
           else error.retry();
         }}
       >
-        {error.auth ? t('pairAgain') : commonText('retry')}
+        {error.auth ? t('configureTownConnection') : commonText('retry')}
       </button>
     </>
   ) : null;
@@ -707,7 +708,7 @@ export function KitDetail({ town, data }: { town: TownModel; data: Data }) {
             className="secondary danger-action"
             onClick={() => town.tools.requestDelete(installed)}
           >
-            {t('deleteLocalKit')}
+            {kitText('deleteLocalKit')}
           </button>
         )}
         <button
@@ -833,13 +834,13 @@ function GrovePluginDetail({ town, data }: { town: TownModel; data: Data }) {
       <p>{str(data.description)}</p>
       <p className="field-help">{t('pluginDescription')}</p>
       <div className="kit-actions">
-        {plugins?.api && downloadable && !installed && (
+        {plugins?.api?.installGrove && downloadable && !installed && (
           <button
             className="primary"
             disabled={plugins.busy}
             onClick={() =>
               void plugins.act(async () => {
-                if (await plugins.api!.installGrove(str(data.id))) plugins.manage();
+                if (await plugins.api?.installGrove?.(str(data.id))) plugins.manage();
               })
             }
           >
@@ -891,7 +892,7 @@ export function LocalKitDetail({ town, kit }: { town: TownModel; kit: LocalKit }
           {t('readTogether')}
         </button>
         <button className="secondary danger-action" onClick={() => town.tools.requestDelete(kit)}>
-          {t('deleteLocalKit')}
+          {kitText('deleteLocalKit')}
         </button>
       </div>
       {kit.problem ? (

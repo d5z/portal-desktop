@@ -1,12 +1,12 @@
 /* Global conversation search: readable scene titles and matching message excerpts. */
-#chat-search-panel {
+:is(#chat-search-panel, #web-search) {
   width: min(660px, calc(100vw - 32px));
   padding: 16px;
-  border-radius: var(--panel-radius);
+  border-radius: var(--panel-radius, var(--radius-dialog));
   max-height: calc(100dvh - 48px);
 }
 
-#chat-search-panel::backdrop {
+:is(#chat-search-panel, #web-search)::backdrop {
   background: transparent;
 }
 
@@ -35,6 +35,16 @@
   background: transparent;
   border: 0;
   box-shadow: none;
+}
+
+#chat-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-result-copy mark {
+  color: var(--text);
+  background: var(--theme-pressed-overlay, var(--selected));
+  border-radius: 3px;
 }
 
 #chat-search-results {
@@ -122,7 +132,7 @@
 }
 
 @media (max-width: 520px) {
-  #chat-search-panel {
+  :is(#chat-search-panel, #web-search) {
     padding: 10px;
   }
 

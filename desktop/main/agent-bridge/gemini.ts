@@ -15,7 +15,7 @@ import { managedRuntimeEnvironment } from '../platform/runtime-environment';
 import { windowsExecutable } from '../platform/windows';
 import { followsPortal, requireExternalExecution } from './permissions';
 import { ManagedCLI } from './managed-cli';
-import { AgentError, agentTaskId } from './protocol';
+import { AgentError, agentTaskId, checkedReplayTurn, workTurnUnsupported } from './protocol';
 import {
   cliAttachments,
   cliPrompt,
@@ -24,7 +24,13 @@ import {
   verifyReplayFiles,
   type CliFile,
 } from './attachments';
-import type { AgentAdapter, AgentCliTurn, AgentFile, AgentSnapshot } from './types';
+import type {
+  AgentAdapter,
+  AgentCliTurn,
+  AgentFile,
+  AgentSnapshot,
+  AgentTurnTarget,
+} from './types';
 import {
   geminiHistory,
   geminiSessionId,
@@ -409,7 +415,9 @@ export class GeminiAdapter implements AgentAdapter {
     }
     const projects = new Map(selected.projects.map((row) => [row.id, row]));
     for (const task of tasks) {
-      if (task.nativeId && isGeminiHistoryId(task.nativeId) && task.workdir) {
+      if (task.nativeId && isGeminiHistoryId(task.nativeId)) {
+        task.supportsTurnTarget = false;
+        if (!task.workdir) continue;
         const project = historyProject(this.id, task.workdir, task.createdAt);
         task.projectId = project.id;
         projects.set(project.id, project);
@@ -522,10 +530,12 @@ export class GeminiAdapter implements AgentAdapter {
     return id;
   }
 
-  send(id: string, message: string, replayTurnId?: string, files?: AgentFile[]) {
+  send(id: string, message: string, target?: AgentTurnTarget, files?: AgentFile[]) {
     if (this.runtime.cli === 'agy' && isAntigravityHistoryId(id))
       return Promise.reject(new AgentError(t('historyOnly'), 409));
-    return this.submit(id, message, { replayTurnId, uploads: files });
+    // An imported journal remains writable by its CLI even after a Work continuation.
+    if (target !== undefined && isGeminiHistoryId(id)) return Promise.reject(workTurnUnsupported());
+    return this.submit(id, message, { target, uploads: files });
   }
 
   private async submit(
@@ -533,13 +543,13 @@ export class GeminiAdapter implements AgentAdapter {
     message: string,
     input: {
       directory?: string;
-      replayTurnId?: string;
+      target?: AgentTurnTarget;
       onCreated?: (id: string) => Promise<void>;
       model?: string;
       uploads?: AgentFile[];
     },
   ) {
-    const { directory, replayTurnId, onCreated, model, uploads } = input;
+    const { directory, onCreated, model, uploads } = input;
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (this.active.has(id)) throw new AgentError(t('sessionRunning', { name: this.name }), 409);
     const active: ActiveRun = {};
@@ -554,7 +564,7 @@ export class GeminiAdapter implements AgentAdapter {
       const session: Session = directory ? { turns: [], model } : await this.load(id);
       const last = session.turns.at(-1)?.task;
       if (last?.historyOnly) throw new AgentError(t('historyOnly'), 409);
-      if (replayTurnId && last?.id !== replayTurnId) throw new AgentError(t('runChanged'), 409);
+      const replayTurnId = checkedReplayTurn(input.target, last?.id);
       // Older agv records ran Gemini CLI, including records from before the cli field.
       // Keep the original Work ID and log, but pin continuation to the actual runtime.
       const cli = directory ? this.runtime.cli : (session.cli ?? 'gemini');

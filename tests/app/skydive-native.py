@@ -6,10 +6,10 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -23,13 +23,56 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 sys.path.insert(0, str(Path.cwd()))
 from being_cu import voice
-from being_cu.asr import _recent_context
+from being_cu.asr import Transcriber, _recent_context
 from being_cu.brain import Run
 from being_cu.config import UserError
 from being_cu.desktop import Rejected
 from being_cu.diagnostics import task_trace, trace
 from being_cu.runtime import Conversation, Devices
-from parent import Channel, DesktopControl, TownBridge, read_login
+from being_cu.wire import Wire
+from parent import Channel, DesktopControl, TownBridge, pipes, read_login
+# Include upstream's Pillow and Windows blocked-stdin regressions in this suite.
+from tests.test_repetition import VisualDiffTests
+
+
+def login_frame(**fields):
+    frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64, **fields}
+    frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
+    return (json.dumps(frame) + "\n").encode()
+
+
+def probe_open_pipe():
+    """Run in a fresh process so an earlier test cannot pre-load the native libraries."""
+    from being_cu.repetition import images_visually_same
+    from being_cu.vad import SileroVAD
+
+    reader, sink = pipes()
+    being, _, settings, theme = read_login(reader)
+    app = QApplication([])
+    bridge = TownBridge(being, None, settings, theme)
+    app.aboutToQuit.connect(bridge.shutdown)
+    bridge.panel.show()
+    channel = Channel(app, bridge, reader, sink)
+    waiting = threading.Event()
+    read = reader.readline
+
+    def readline(limit):
+        waiting.set()
+        return read(limit)
+
+    reader.readline = readline
+    channel.ready()
+    assert waiting.wait(3)
+    if sys.platform == "win32":
+        assert "numpy" in sys.modules
+    with ThreadPoolExecutor(1) as worker:
+        before = VisualDiffTests._jpeg(quality=85)
+        after = VisualDiffTests._jpeg(quality=80)
+        assert before != after and worker.submit(images_visually_same, before, after).result()
+        vad = worker.submit(SileroVAD).result()
+        assert 0 <= vad.probability(bytes(1024)) < 0.1
+    channel.send("checked")
+    return app.exec()
 
 
 class NativeSession(unittest.TestCase):
@@ -43,14 +86,29 @@ class NativeSession(unittest.TestCase):
 
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64}
-        frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
-        self.being, scope, self.settings, self.theme = read_login(io.BytesIO((json.dumps(frame) + "\n").encode()))
+        self.login = login_frame()
+        self.being, scope, self.settings, self.theme = read_login(io.BytesIO(self.login))
         self.host = Mock() if sys.platform == "darwin" else None
         self.control = DesktopControl(directory, scope, self.host)
         self.enterContext(patch.object(Devices, "prepare_input"))
         self.enterContext(patch("being_cu.engine.validate_desktop_access"))
         self.listen = self.enterContext(patch("being_cu.voice.listen"))
+
+    def test_first_capture_and_voice_with_open_session_pipe(self):
+        # communicate() closes stdin, which would mask a Windows loader deadlock.
+        with subprocess.Popen([sys.executable, "-I", __file__, "--probe-open-pipe"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            timeout = threading.Timer(30, child.kill)
+            timeout.start()
+            try:
+                child.stdin.write(self.login)
+                child.stdin.flush()
+                self.assertEqual(child.stdout.readline(), b"ready\n")
+                self.assertEqual(child.stdout.readline(), b"checked\n")
+                child.stdin.close()
+                self.assertEqual(child.wait(), 0)
+            finally:
+                timeout.cancel()
 
     @contextmanager
     def session(self, control):
@@ -119,12 +177,13 @@ class NativeSession(unittest.TestCase):
                 bridge.panel.settings_window.reject()
 
     def test_model_choices_are_scoped_and_do_not_authorize_control(self):
-        changed = {"model": "deepseek-v4.1-flash", "plan_model": "qwen4-35b-a3b"}
+        changed = {"model": "qwen4-cua-grpo", "plan_model": "qwen4-35b-a3b"}
         with self.session(self.control) as bridge:
             panel = bridge.panel
             panel.gear.click()
             for key, combo in panel.models.items():
                 self.assertEqual(combo.currentText(), self.settings[key])
+                self.assertGreaterEqual(combo.findText("qwen4-cua-grpo"), 0)
                 combo.setCurrentText(changed[key])
             panel.settings_window.reject()
             panel.gear.click()
@@ -147,6 +206,7 @@ class NativeSession(unittest.TestCase):
             self.assertFalse(self.control.path.exists())
             save.click()
             self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
+            self.assertEqual(bridge.settings["heart_env"], self.settings["heart_env"])
             self.assertEqual(json.loads(self.control.models.read_text()), changed)
         with self.session(self.control) as bridge:
             self.assertTrue(bridge.settings["control_enabled"])
@@ -174,6 +234,7 @@ class NativeSession(unittest.TestCase):
         with self.session(self.control) as bridge:
             channel = self.launch_bar(bridge)
             self.assertFalse(bridge.engine.auto_voice)
+            self.assertEqual(bridge.runtime.device.desktop.resolution, "high")
             self.listen.assert_not_called()
             panel = bridge.panel
             dialog = panel.settings_window
@@ -484,15 +545,60 @@ class NativeSession(unittest.TestCase):
                 {"type": "done", "result": "已整理。"},
             ])
 
-    def test_missing_reply_does_not_disclose_screen_evidence(self):
+    def test_review_replans_until_verified_without_disclosing_screen_evidence(self):
         wire = AsyncMock()
-        wire.plan.return_value = {"decision": "done", "evidence": "仅供验收的画面内容"}
+        retry = {"decision": "replan", "directive": "继续核对"}
+        wire.plan.side_effect = [retry] * 3 + [{"decision": "done", "evidence": "仅供验收的画面内容"}]
         task = Run(wire, AsyncMock(return_value=(b"frame",)), lambda *args: None, "检查报表", {})
         task.stream = AsyncMock(return_value=("done", "已完成"))
-        self.assertEqual(asyncio.run(task.execute()), "任务已完成。")
+        with patch("being_cu.brain.asyncio.sleep", new=AsyncMock()):
+            self.assertEqual(asyncio.run(task.execute()), "任务已完成。")
+        self.assertEqual(task.stream.await_count, 4)
 
 
 class EngineUpdates(unittest.IsolatedAsyncioTestCase):
+    async def test_model_and_voice_proxy_handshakes_share_the_heart_environment(self):
+        for fields, env in (({}, "pre"), ({"heartEnv": "pre"}, "pre"), ({"heartEnv": "cn"}, "cn")):
+            with self.subTest(fields=fields):
+                being = f"fixture-{env}"
+                token = f"fixture-session-token-{env}"
+                login = login_frame(being=being, token=token, **fields)
+                _, _, settings, _ = read_login(io.BytesIO(login))
+                http = Mock()
+                http.ws_connect.side_effect = [ConnectionError, TimeoutError, ConnectionError]
+                with self.assertRaises(UserError):
+                    async with Wire(http, settings).connect():
+                        self.fail("Unexpected connection")
+                with self.assertRaises(UserError):
+                    await Transcriber(http, settings).stream(None)
+                calls = http.ws_connect.call_args_list
+                query = "?env=cn" if env == "cn" else ""
+                model_url = f"wss://101.132.86.87/skydive/{being}/cua/ws/cua{query}"
+                voice_url = f"wss://101.132.86.87/voice/{being}/api/v3/sauc/bigmodel_async{query}"
+                self.assertEqual([c.args for c in calls], [(model_url,), (voice_url,), (voice_url,)])
+                for call in calls:
+                    self.assertEqual(call.kwargs["headers"], {"Authorization": f"Bearer {token}"})
+
+    async def test_custom_model_and_voice_handshakes_omit_the_heart_environment(self):
+        http = Mock()
+        http.ws_connect.side_effect = ConnectionError
+        settings = dict(fast_url="wss://model.example.com/cua", fast_key="fixture-model-key",
+                        asr_url="wss://asr.example.com/stream", asr_key="fixture-asr-key", heart_env="cn")
+        with self.assertRaises(UserError):
+            async with Wire(http, settings).connect():
+                self.fail("Unexpected connection")
+        with self.assertRaises(UserError):
+            await Transcriber(http, settings).stream(None)
+        calls = http.ws_connect.call_args_list
+        self.assertEqual([c.args for c in calls], [(settings["fast_url"],), (settings["asr_url"],)])
+        for call in calls:
+            self.assertNotIn("X-Env", call.kwargs["headers"])
+
+    def test_invalid_heart_environment_is_rejected(self):
+        for value in ("", "prod", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                read_login(io.BytesIO(login_frame(heartEnv=value)))
+
     async def test_planner_text_is_not_stored_in_diagnostics(self):
         with tempfile.TemporaryDirectory() as logs:
             with task_trace(logs, "text"):
@@ -502,34 +608,44 @@ class EngineUpdates(unittest.IsolatedAsyncioTestCase):
             self.assertIn("continue", log)
             self.assertNotIn("private", log)
 
-    async def test_game_batch_stops_on_replan_or_expired_frame(self):
-        ws = AsyncMock()
-        device = AsyncMock(return_value={"ok": True})
-        run = Run(Mock(), device, Mock(), "游戏", {})
-        run.stream_started = time.monotonic()
-        run.seq = 1
-        run.samples[1] = time.monotonic()
-        steps = [dict(action="key_hold", keys=k, duration_ms=200) for k in "wad"]
+    async def test_stop_marker_is_kept_for_intent_only(self):
+        device = AsyncMock()
+        device.cancelled = threading.Event()
+        chat = Conversation(Mock(), device, Mock())
+        chat.history.append({"role": "user", "text": "整理报表"})
+        chat.turn = asyncio.create_task(asyncio.sleep(60))
+        chat.submit("停止", spoken=True)
+        await chat.release_task
+        self.assertTrue(chat.turn.cancelled())
+        self.assertEqual(chat.history[-1]["role"], "system")
+        self.assertEqual(chat._asr_context(), ["整理报表"])
 
-        async def batch(actions):
-            await run._action(ws, dict(type="action", action=steps[0], actions=actions, frame_seq=run.seq), [])
-            return ws.send_json.await_args.args[0]
-
-        self.assertFalse((await batch(steps))["ok"])
-        run.scene.mode = "game"
-        self.assertFalse((await batch(steps + steps))["ok"])
-        self.assertFalse((await batch([steps[0], None]))["ok"])
-        device.assert_not_awaited()
-        self.assertEqual((await batch(steps))["executed_count"], 1)
-        run.samples[1] -= 2
-        await run._tail_task
-        self.assertEqual(device.await_count, 1)
-        run.samples[1] = time.monotonic()
-        await batch(steps)
-        await run._guidance(ws, {"decision": "replan", "directive": "重新规划"})
-        await run._tail_task
-        self.assertEqual(device.await_count, 2)
-        self.assertEqual(ws.send_json.await_args.args[0]["type"], "interrupt")
+    async def test_single_action_limit_in_both_modes(self):
+        step = dict(action="key_hold", keys="w", duration_ms=200)
+        for mode in ("office", "game"):
+            with self.subTest(mode=mode):
+                ws = AsyncMock()
+                ws.send_bytes.side_effect = StopAsyncIteration
+                device = AsyncMock(return_value=(b"frame", 1440, 900))
+                run = Run(Mock(), device, Mock(), "按住 W", {})
+                run.scene.mode = mode
+                with self.assertRaises(StopAsyncIteration):
+                    await run._frames(ws)
+                start = ws.send_json.await_args.args[0]
+                self.assertEqual((start["type"], start["mode"], start["max_actions"]), ("start_task", mode, 1))
+                device.reset_mock()
+                device.return_value = {"ok": True}
+                event = dict(type="action", action=step, frame_seq=run.seq)
+                for invalid in ([step, step], [None], [{}], "invalid"):
+                    await run._action(ws, dict(event, actions=invalid), [])
+                    self.assertEqual(ws.send_json.await_args.args[0]["error"], "invalid_action")
+                device.assert_not_awaited()
+                await run._action(ws, dict(event, actions=[step]), [])
+                self.assertTrue(ws.send_json.await_args.args[0]["executed"])
+                run.samples[run.seq] -= 2 if mode == "game" else 16
+                await run._action(ws, event, [])
+                self.assertEqual(ws.send_json.await_args.args[0]["effect"], "stale_frame")
+                device.assert_awaited_once_with("execute", step)
 
     async def test_mic_fallback_and_speech_buffer_during_connect_retry(self):
         # Queue 14 s of synthetic speech while the ASR socket is connecting.
@@ -642,15 +758,17 @@ class MacDevices(unittest.TestCase):
         result = self.desktop.capture(960, (250, 200, 750, 900))
         self.assertEqual(result, (b"mock", 1440, 900))
         self.assertEqual(self.requests[-1], dict(id=3, op="capture", turn=3, left=360, top=180,
-                                                 width=720, height=630, maxWidth=960, quality=80))
+                                                 width=720, height=630, maxWidth=1280, quality=85))
         self.host.device("takeover")
         run = self.desktop.execute
         self.assertTrue(run(dict(action="double_click", x=500, y=500))["ok"])
+        self.assertTrue(run(dict(action="right_click", x=500, y=500))["ok"])
         self.assertTrue(run(dict(action="drag", x=500, y=500, x2=700, y2=700, duration_ms=1))["ok"])
         self.assertTrue(run(dict(action="scroll", delta_y=-5))["ok"])
         pointers = [r for r in self.requests if r["op"] == "pointer"]
         self.assertEqual([r["kind"] for r in pointers],
-                         ["move", "double_click", "move", "down", "drag", "drag", "up", "move", "scroll"])
+                         ["move", "down", "up", "second_down", "up", "move", "right_down", "up",
+                          "move", "down", "drag", "drag", "up", "move", "scroll"])
         self.assertEqual((pointers[0]["x"], pointers[0]["y"]), (720, 450))
         self.assertEqual((pointers[-1]["dx"], pointers[-1]["dy"]), (0, -5))
         self.assertTrue(run(dict(action="hotkey", keys="cmd+s"))["ok"])
@@ -667,6 +785,20 @@ class MacDevices(unittest.TestCase):
         self.device.disarm()
         self.assertEqual(self.requests[-1]["op"], "disarm")
         self.assertTrue(all(r["turn"] == 3 for r in self.requests[1:]))
+
+    def test_held_keys_reach_host_on_renewal_and_refocus(self):
+        asyncio.run(self.device.arm())
+        self.host.device("takeover")
+        run = self.desktop.execute
+        hold = dict(action="key_hold", keys="right+j", duration_ms=3000)
+        self.assertTrue(run(hold)["ok"])
+        self.assertTrue(run(hold)["ok"])
+        self.assertTrue(run(dict(action="click", x=500, y=500))["ok"])
+        self.assertTrue(run(hold)["ok"])
+        self.desktop.release()
+        self.assertEqual([(r["key"], r["down"]) for r in self.requests if r["op"] == "key"],
+                         [("right", True), ("j", True), ("right", True), ("right", True), ("j", True),
+                          ("j", False), ("right", False)])
 
     def test_escape_cancels_delayed_frames_without_stalling_input(self):
         asyncio.run(self.device.arm())
@@ -687,4 +819,6 @@ class MacDevices(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--probe-open-pipe"]:
+        raise SystemExit(probe_open_pipe())
     unittest.main()

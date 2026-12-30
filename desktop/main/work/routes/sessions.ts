@@ -10,9 +10,14 @@ import { randomUUID } from 'node:crypto';
 import { workTaskList, workThreads } from '../../../shared/work/view';
 import { recordWorkExecution, applyWorkOutcome } from '../execution';
 import { managedNativeSessions, nativeSourceScenes, newWorkItem } from '../items';
-import { AgentError, agentTaskId } from '../../agent-bridge/protocol';
+import { AgentError, agentTaskId, workTurnChanged } from '../../agent-bridge/protocol';
 import { workRunLogPage } from '../reads';
-import { workSnapshot, taskDetail } from '../queries/snapshot';
+import {
+  assertTurnTargetSupported,
+  requireSteerTurn,
+  workSnapshot,
+  taskDetail,
+} from '../queries/snapshot';
 import { resultStatus } from '../runs/lifecycle';
 import {
   deferContinuationCallback,
@@ -254,6 +259,8 @@ export async function subagentRequest(
   const input = id.startsWith('agent_') && action === 'cancel' ? {} : await request.json();
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new AgentError(t('commandJsonRequired'), 400);
+  if (action !== 'steer' && input.expected_turn_id !== undefined)
+    throw new AgentError(t('steerTargetOnly'), 400);
   const submit = async (submission?: RunSubmission) => {
     const { endpoint, tasks } = id.startsWith('agent_')
       ? await nativeSession(ctx, runtime.endpoint, id)
@@ -265,34 +272,40 @@ export async function subagentRequest(
     if (request.signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
     if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
       throw new AgentError(t('waitForRunStatus'), 409);
-    if (input.input_turn_id !== undefined) {
-      if (
-        !task.executor ||
-        !['messages', 'retry'].includes(action) ||
-        typeof input.input_turn_id !== 'string'
-      )
+    if (action === 'retry' && !task.executor) {
+      // Portal addresses a single turn by task ID. Never forward Work's local condition.
+      if (input.input_turn_id !== undefined && input.input_turn_id !== task.id)
+        throw workTurnChanged(t('retryTurnChanged'));
+      delete input.input_turn_id;
+    } else if (action === 'retry' || input.input_turn_id !== undefined) {
+      if (input.input_turn_id === undefined) throw workTurnChanged(t('retryTurnRequired'));
+      if (!task.executor || !['messages', 'retry'].includes(action))
         throw new AgentError(t('invalidQuestionId'), 400);
-      // A native client can advance the thread without changing the summary's updatedAt second.
+      assertTurnTargetSupported(ctx, task);
       if (
+        typeof input.input_turn_id !== 'string' ||
+        !input.input_turn_id.startsWith(task.id + ':') ||
+        !input.input_turn_id.slice(task.id.length + 1).trim() ||
         task.status === 'running' ||
-        (task.latestTurnId && task.latestTurnId !== input.input_turn_id) ||
-        (action === 'messages' &&
-          (await taskDetail(ctx, task, endpoint)).turns?.at(-1)?.task.id !== input.input_turn_id)
+        (task.latestTurnId && task.latestTurnId !== input.input_turn_id)
       )
-        throw new AgentError(t('answerChanged'), 409);
+        throw workTurnChanged(t(action === 'retry' ? 'retryTurnChanged' : 'answerChanged'));
     }
     if (
       input?.modelSelection !== undefined &&
       (task.executor || (action !== 'messages' && action !== 'retry'))
     )
       throw new AgentError(t('invalidExecutorModel'), 400);
-    if (action === 'steer' && typeof input?.message === 'string') {
+    if (action === 'steer') {
       const error = sessionPromptError(
         action,
-        Buffer.byteLength(input.message),
+        typeof input.message === 'string' ? Buffer.byteLength(input.message) : 0,
         input.file_receipts,
       );
       if (error) throw new AgentError(error, 400);
+      await requireSteerTurn(ctx, task, endpoint, input.expected_turn_id);
+      ctx.checkRequest(endpoint, request.signal);
+      if (!task.executor) delete input.expected_turn_id;
     }
     let questionId: string | undefined;
     if (action === 'messages' || action === 'retry') {
@@ -315,8 +328,8 @@ export async function subagentRequest(
       const last = task.executor
         ? (await taskDetail(ctx, task, runtime.endpoint)).turns?.at(-1)
         : undefined;
-      if (input.input_turn_id !== undefined && last?.task.id !== input.input_turn_id)
-        throw new AgentError(t('answerChanged'), 409);
+      if (task.executor && last?.task.id !== input.input_turn_id)
+        throw workTurnChanged(t('retryTurnChanged'));
       const status = last?.task.status ?? task.status;
       if (!resultStatus(status) || status === 'done')
         throw new AgentError(t('retryUnsuccessfulOnly'), 409);
@@ -348,8 +361,7 @@ export async function subagentRequest(
         if (typeof input?.message !== 'string' || !input.message.trim())
           return Response.json({ error: t('enterAFollowUpMessage') }, { status: 400, headers });
         if (action === 'steer') {
-          if (task.status !== 'running') throw new AgentError(t('runEnded'), 409);
-          await ctx.host.bridge!.steer(task, input.message);
+          await ctx.host.bridge!.steer(task, input.message, input.expected_turn_id);
         } else {
           await continueNative(
             ctx,
@@ -358,7 +370,12 @@ export async function subagentRequest(
             task.sceneId || request.headers.get('X-Work-Scene') || '',
             input.message,
             request,
-            { questionId, submission, fileReceipts: input.file_receipts },
+            {
+              inputTurnId: input.input_turn_id,
+              questionId,
+              submission,
+              fileReceipts: input.file_receipts,
+            },
           );
         }
       }
@@ -385,7 +402,8 @@ export async function subagentRequest(
       ctx,
       runtime.endpoint,
       continuing,
-      async (owner, goal, answers) => {
+      async (continuation) => {
+        const { owner } = continuation;
         const versions =
           action === 'retry'
             ? {
@@ -393,16 +411,9 @@ export async function subagentRequest(
                 goalRevision: owner?.runGoals?.[task.id],
                 deliveryDirectory: owner?.runDeliveryDirectories?.[task.id],
               }
-            : continuationVersions(owner, goal, request);
+            : continuationVersions(continuation, request);
         if (action === 'messages' && typeof input.message === 'string') {
-          const prompt = await followUpMessage(
-            ctx,
-            endpoint,
-            owner,
-            continuing,
-            input.message,
-            answers,
-          );
+          const prompt = await followUpMessage(ctx, endpoint, continuation, task.id, input.message);
           input.message = prompt.text;
           versions.deliveryDirectory = prompt.deliveryDirectory;
         }

@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/kits';
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -32,7 +33,7 @@ const MAX_DOWNLOAD = 64 * 1024 * 1024;
 const MAX_FILES = 20000;
 const MAX_UNPACKED = 256 * 1024 * 1024;
 const hosts = new Set([
-  'beings.town',
+  ...(TOWN_ENABLED ? [new URL(TOWN_ORIGIN).hostname] : []),
   'github.com',
   'codeload.github.com',
   'objects.githubusercontent.com',
@@ -319,7 +320,7 @@ export class KitInstaller {
         version !== detail.app.version
       )
         throw new Error(t('invalidHomeManifest'));
-    } else {
+    } else if (TOWN_ENABLED) {
       const details = await new TownClient(() => '', this.fetcher).query({ kind: 'kit', id });
       if (!details.ok) throw new Error(details.message);
       if (details.data.ambiguous) throw new Error(t('ambiguousName'));
@@ -331,7 +332,7 @@ export class KitInstaller {
       name = String(details.data.name);
       version = String(details.data.version);
       catalogManifest = details.data.manifest;
-    }
+    } else throw new Error(t('localUnavailable'));
     // Stage beside kits_dir, so final activation uses an atomic same-filesystem rename.
     await mkdir(path.dirname(directory), { recursive: true });
     const root = await mkdtemp(path.join(path.dirname(directory), '.beings-download-'));

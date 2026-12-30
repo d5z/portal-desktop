@@ -32,6 +32,13 @@ function preview(fields: Partial<WorkTaskOverview> = {}, unavailable = false) {
     })));
 }
 
+it.each(['work_report', 'goal_report'])('explains an unavailable source before navigation in %s', id => {
+  const html = preview({ id, chatSource: { sceneId: 'other-device', seq: 42 } });
+  expect(html).toContain('来源对话在本机暂不可用。');
+  expect(html).not.toContain('查看原消息');
+  expect(preview({ id })).not.toContain('来源对话在本机暂不可用。');
+});
+
 it('previews only the archived files even when the run summary links to mutable originals', () => {
   const html = preview();
   expect([...html.matchAll(/data-preview="([^"]+)"/g)].map(match => match[1]))

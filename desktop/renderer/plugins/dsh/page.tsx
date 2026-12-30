@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
+import { TOWN_ENABLED } from '../../../shared/environment';
+import { t as commonText } from '../../shared/locales/common';
 import { DshPluginManager } from './plugin-manager';
 import { DshLimitations, PluginBoundary } from './plugin-boundary';
 import { t } from '../../locales/plugins';
@@ -60,7 +62,7 @@ function DshPluginContent({ degraded = false }: { degraded?: boolean }) {
                 runtime.selectPanel(null);
               }}
             >
-              {t('backToTown')}
+              {TOWN_ENABLED ? t('backToTown') : commonText('back')}
             </button>
           </header>
           <PluginBoundary key={runtime.mainPanel} resetKey={runtime.lifecycleVersion}>

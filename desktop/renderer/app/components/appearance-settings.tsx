@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { useState } from 'react';
 import { MAX_CHAT_HISTORY_LIMIT, validChatHistoryLimit } from '../../../shared/chat/history';
 import { t } from '../../locales/app';
@@ -66,7 +67,9 @@ export function AppearanceSettings({
             </ChatLayoutSample>
           </div>
           <div className="reading-setting-footer">
-            <p id="reading-size-help">{t('appliesToChatAndTownContent')}</p>
+            <p id="reading-size-help">
+              {TOWN_ENABLED ? t('appliesToChatAndTownContent') : t('appliesToChatContent')}
+            </p>
             <button id="reading-reset" type="button" onClick={() => app.setReadingSize(16)}>
               {t('restoreDefaults')}
             </button>

@@ -30,17 +30,32 @@ import type {
 } from '../../shared/subagent/tasks';
 import type { NativeRequests } from './native-requests';
 import type { WorkProject } from '../../shared/work/types';
-import { workDirectoryKey, type WorkModelSelection } from '../../shared/work/domain';
-import type { WorkAttachment } from '../../shared/work/attachments';
 import {
-  appendWorkOutputDirectory,
-  withoutWorkReceiptInstructions,
-} from '../../shared/work/prompts';
+  workDirectoryKey,
+  workPreparationIdHeader,
+  workTurnIdHeader,
+  type WorkModelSelection,
+} from '../../shared/work/domain';
+import { workRequestId } from '../../shared/work/location';
+import type { WorkAttachment } from '../../shared/work/attachments';
+import { withoutWorkReceiptInstructions } from '../../shared/work/prompts';
 import { codexDirectoryProjectId, directoryProject } from './project-identity';
 import { localFileReference } from '../../shared/files/local';
 import { JsonRpcError, JsonRpcProcess } from './json-rpc';
-import { AgentError, agentTaskId } from './protocol';
-import type { AgentAdapter, AgentNativeLifecycle } from './types';
+import {
+  AgentError,
+  agentTaskId,
+  checkedReplayTurn,
+  TurnNotSubmitted,
+  workTurnChanged,
+} from './protocol';
+import type {
+  AdmitTurn,
+  AgentAdapter,
+  AgentFile,
+  AgentNativeLifecycle,
+  AgentTurnTarget,
+} from './types';
 import { probeWorkCLI, workCLILoginCommand, workCLIPath } from './cli';
 import { ManagedCLI } from './managed-cli';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
@@ -354,7 +369,10 @@ export class CodexAdapter implements AgentAdapter {
   // Only renderer submissions split thread preparation and turn submission across requests.
   readonly permissionOptions = ['follow', 'ask', 'auto-review', 'full-access'] as const;
   permission: () => ExecutorPermission = () => 'follow';
-  private prepared = new Map<string, CodexTurnPermission>();
+  private prepared = new Map<
+    string,
+    { permission: CodexTurnPermission; preparationId: string | null; endpoint: string | null }
+  >();
   allowExec: () => boolean = () => true;
   executionEnabled: () => boolean = () => true;
   permissionMode: () => PermissionMode = () => 'supervised';
@@ -362,6 +380,7 @@ export class CodexAdapter implements AgentAdapter {
   nativeRequests?: NativeRequests;
   readonly id = 'codex';
   readonly name = 'Codex';
+  readonly admitsTurn = true;
   private rpc = new JsonRpcProcess();
   private connecting?: Promise<void>;
   private active = new Map<
@@ -438,7 +457,7 @@ export class CodexAdapter implements AgentAdapter {
       this.prepared.clear();
       this.active.clear();
     };
-    this.rpc.notification = (method, params) => {
+    this.rpc.notification = async (method, params) => {
       const threadId = params?.threadId;
       const active = this.active.get(threadId);
       if (threadId && method.startsWith('item/')) {
@@ -467,6 +486,7 @@ export class CodexAdapter implements AgentAdapter {
                     await this.steer(
                       threadId,
                       questions.map((q) => q.prompt + '\n' + answers.get(q.id)).join('\n\n'),
+                      taskId + ':' + active.id,
                     );
                   },
                 )
@@ -515,12 +535,14 @@ export class CodexAdapter implements AgentAdapter {
         for (const request of pending.values())
           if (request.thread === threadId && request.turn === params.turn.id)
             request.controller.abort();
-      }
-      if (method === 'turn/completed' && this.active.get(params.threadId)?.id === params.turn.id) {
-        this.active.delete(params.threadId);
-        this.summaries.delete(params.threadId);
+        // A fast turn can finish before the turn/start receipt installs its active entry.
+        const starting = this.submitting.get(threadId);
+        if (starting) await starting.catch(() => undefined);
+        if (this.active.get(threadId)?.id !== params.turn.id) return;
+        this.active.delete(threadId);
+        this.summaries.delete(threadId);
         // Release the native thread after each turn so the other client can resume it.
-        void this.rpc.request('thread/unsubscribe', { threadId: params.threadId }).catch(() => {});
+        void this.rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
       }
     };
     this.rpc.serverRequest = async (method, params, id) => {
@@ -778,6 +800,11 @@ export class CodexAdapter implements AgentAdapter {
     }
     return { result, permission };
   }
+  private releaseThread(threadId: string) {
+    this.prepared.delete(threadId);
+    this.summaries.delete(threadId);
+    return this.rpc.request('thread/unsubscribe', { threadId });
+  }
   async native(request: Request, lifecycle?: AgentNativeLifecycle) {
     const method = new URL(request.url).pathname.slice(1);
     const params = await request.json();
@@ -787,6 +814,7 @@ export class CodexAdapter implements AgentAdapter {
       'project/create': ['name', 'roots', 'idempotencyKey'],
       'thread/start': ['cwd', 'projectId', 'ephemeral', 'model'],
       'thread/resume': ['threadId'],
+      'thread/unsubscribe': ['threadId'],
       'turn/start': ['threadId', 'input'],
       'turn/steer': ['threadId', 'expectedTurnId', 'input'],
       'turn/interrupt': ['threadId', 'turnId'],
@@ -799,64 +827,101 @@ export class CodexAdapter implements AgentAdapter {
       throw new AgentError(t('invalidCodexRequest'), 400);
     if (method === 'thread/start' && params.ephemeral !== false)
       throw new AgentError(t('invalidCodexPermissions'), 400);
-    const executes = [
-      'project/create',
-      'thread/start',
-      'thread/resume',
-      'turn/start',
-      'turn/steer',
-    ].includes(method);
+    const id = params.threadId;
+    if (
+      ['thread/resume', 'thread/unsubscribe', 'turn/start'].includes(method) &&
+      (typeof id !== 'string' || !id)
+    )
+      throw new AgentError(t('invalidCodexLaunch'), 400);
+    const preparationId = request.headers.get(workPreparationIdHeader);
+    const endpoint = request.headers.get('X-Being-Endpoint');
+    if (preparationId !== null && !workRequestId.test(preparationId))
+      throw new AgentError(t('invalidCodexRequest'), 400);
+    const checkRequest = () => {
+      if (lifecycle) lifecycle.checkRequest();
+      else request.signal.throwIfAborted();
+    };
+    if (method === 'turn/start' || method === 'thread/unsubscribe') {
+      const prepared = this.prepared.get(id);
+      if (
+        !prepared ||
+        prepared.preparationId !== preparationId ||
+        prepared.endpoint !== endpoint ||
+        (method === 'thread/unsubscribe' && !preparationId)
+      )
+        throw new AgentError(t('codexApprovalUnavailable'), 409);
+      if (this.active.has(id) || this.starting.has(id))
+        throw new AgentError(t('waitForSession'), 409);
+      this.starting.add(id);
+      try {
+        if (method === 'thread/unsubscribe') return Response.json(await this.releaseThread(id));
+        requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+        const submit = async () => {
+          const expected = request.headers.get(workTurnIdHeader);
+          if (expected !== null) await this.checkPredecessor(id, expected);
+          checkRequest();
+          if (this.prepared.get(id) !== prepared)
+            throw new AgentError(t('codexApprovalUnavailable'), 409);
+          const { result, runPolicy } = await this.submitTurn(
+            id,
+            params.input,
+            prepared.permission,
+          );
+          return {
+            response: Response.json(result),
+            receipt: { turnId: result.turn.id, runPolicy },
+          };
+        };
+        return lifecycle
+          ? await lifecycle.turn(id, params.input, submit)
+          : (await submit()).response;
+      } finally {
+        if (this.prepared.get(id) === prepared) await this.releaseThread(id).catch(() => {});
+        this.starting.delete(id);
+      }
+    }
+    const executes = ['project/create', 'thread/start', 'thread/resume', 'turn/steer'].includes(
+      method,
+    );
     if (executes)
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (method === 'turn/start' && (typeof params.threadId !== 'string' || !params.threadId))
-      throw new AgentError(t('invalidCodexLaunch'), 400);
     await this.connectRPC();
-    if (method === 'thread/resume') {
-      const detail = await this.read(params.threadId);
-      if (detail.turns?.at(-1)?.task.status === 'running')
-        throw new AgentError(t('sessionBusy'), 409);
-    }
     if (executes)
       requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
     if (
       method === 'turn/steer' &&
       (!params.expectedTurnId || this.active.get(params.threadId)?.id !== params.expectedTurnId)
     )
-      throw new AgentError(t('turnElsewhere'), 409);
+      throw workTurnChanged();
     if (method === 'thread/backgroundTerminals/clean' || method === 'turn/interrupt') {
       const turn = this.active.get(params.threadId)?.id;
       if (!turn || (method === 'turn/interrupt' && params.turnId !== turn))
         throw new AgentError(t('stopInCodex'), 409);
     }
-    if (method === 'turn/start') {
-      const id = params.threadId;
-      const permission = this.prepared.get(id);
-      this.prepared.delete(id);
-      if (!permission) throw new AgentError(t('codexApprovalUnavailable'), 409);
-      const submit = async (deliveryDirectory?: string) => {
-        if (this.active.has(id) || this.starting.has(id))
-          throw new AgentError(t('waitForSession'), 409);
-        this.starting.add(id);
-        try {
-          appendWorkOutputDirectory(params.input, deliveryDirectory);
-          const { result, runPolicy } = await this.submitTurn(id, params.input, permission);
-          const turnId = result.turn?.id;
-          return {
-            response: Response.json(result),
-            receipt: turnId ? { turnId, runPolicy } : undefined,
-          };
-        } finally {
-          this.starting.delete(id);
-        }
-      };
-      return lifecycle ? lifecycle.turn(params.threadId, submit) : (await submit()).response;
-    }
     if (method === 'thread/start' || method === 'thread/resume') {
-      const { result, permission } = await this.prepareThread(method, params);
-      const threadId = result.thread?.id ?? params.threadId;
-      if (method === 'thread/start' && threadId) await lifecycle?.created(threadId);
-      this.prepared.set(threadId, permission);
-      return Response.json(result);
+      if (id && (this.starting.has(id) || this.prepared.get(id)?.preparationId))
+        throw new AgentError(t('waitForSession'), 409);
+      if (id) this.starting.add(id);
+      try {
+        if (method === 'thread/resume') {
+          const { status } = await this.latestForResume(id);
+          if (status === 'running') throw new AgentError(t('sessionBusy'), 409);
+        }
+        checkRequest();
+        const { result, permission } = await this.prepareThread(method, params);
+        const threadId = result.thread.id;
+        try {
+          if (method === 'thread/start') await lifecycle?.created(threadId);
+          checkRequest();
+        } catch (error) {
+          await this.releaseThread(threadId).catch(() => {});
+          throw error;
+        }
+        this.prepared.set(threadId, { permission, preparationId, endpoint });
+        return Response.json(result);
+      } finally {
+        if (id) this.starting.delete(id);
+      }
     }
     return Response.json(await this.rpc.request(method, params));
   }
@@ -968,7 +1033,7 @@ export class CodexAdapter implements AgentAdapter {
         previous.status === 'running' ||
         previous.status === 'unknown')
     ) {
-      const turns = await this.readTurns(thread, true).catch((error) => {
+      const turns = await this.readTurns(thread, 'summary').catch((error) => {
         // An unreadable journal affects one row. Direct checks must still report failure.
         if (mode === 'direct') throw error;
         return [];
@@ -1029,8 +1094,11 @@ export class CodexAdapter implements AgentAdapter {
   async nativeSessionLaunch(threadId: string) {
     return { kind: 'codex' as const, threadId };
   }
-  private async readTurns(thread: Thread, latestOnly: boolean) {
-    const id = thread.id;
+  private async readTurns(
+    { id, turns: fallback = [] }: { id: string; turns?: Turn[] },
+    view: 'history' | 'latest' | 'summary',
+  ) {
+    const latestOnly = view !== 'history';
     const turns: Turn[] = [];
     let cursor: string | null = null;
     do {
@@ -1040,7 +1108,9 @@ export class CodexAdapter implements AgentAdapter {
           limit: latestOnly ? 1 : 100,
           sortDirection: latestOnly ? 'desc' : 'asc',
           ...(!latestOnly && { cursor }),
-          ...(this.projectAPI !== false && { itemsView: latestOnly ? 'notLoaded' : 'full' }),
+          ...(this.projectAPI !== false && {
+            itemsView: view === 'summary' ? 'notLoaded' : 'full',
+          }),
         })
         .catch(async (error) => {
           if (
@@ -1059,20 +1129,33 @@ export class CodexAdapter implements AgentAdapter {
                 readError.code === -32601 &&
                 readError.message === 'list_turns is not supported yet'
               )
-                return { thread };
+                return { thread: { turns: fallback } };
               throw readError;
             });
-          return { data: live.thread.turns, nextCursor: null };
+          // Legacy thread/read returns the complete journal in chronological order.
+          return {
+            data: latestOnly ? live.thread.turns.slice(-1) : live.thread.turns,
+            nextCursor: null,
+          };
         });
+      // If the server ignored limit: 1, the last row of a descending page is older.
+      if (latestOnly && page.data.length > 1) throw workTurnChanged(t('runChanged'));
       turns.push(...page.data);
       cursor = page.nextCursor;
     } while (!latestOnly && cursor);
     return turns;
   }
+  private async latestForResume(id: string, replay = false) {
+    const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
+    const last = (await this.readTurns(thread, replay ? 'latest' : 'summary')).at(-1);
+    const status = this.active.has(id) ? 'running' : codexTurnStatus(last, thread.status.type);
+    if (this.summaries.get(id)?.turnId !== last?.id) this.summaries.delete(id);
+    return { last, status };
+  }
   async read(id: string) {
     await this.connectRPC();
     const { thread } = await this.rpc.request<{ thread: Thread }>('thread/read', { threadId: id });
-    const turns = await this.readTurns(thread, false);
+    const turns = await this.readTurns(thread, 'history');
     const active = this.active.get(id);
     const summary = this.summaries.get(id);
     // Two external turns may share updatedAt. Recheck a stale list entry on the next scan.
@@ -1108,7 +1191,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       if (restored.thread.status.type === 'idle') return await this.read(id);
     } finally {
-      if (!this.active.has(id) && !this.starting.has(id))
+      if (!this.active.has(id) && !this.starting.has(id) && !this.prepared.has(id))
         await this.rpc.request('thread/unsubscribe', { threadId: id });
     }
   }
@@ -1150,43 +1233,74 @@ export class CodexAdapter implements AgentAdapter {
       ephemeral: false,
       model: modelSelection?.model,
     });
-    await onCreated?.(thread.id, permission.runPolicy);
-    await this.turn(thread.id, message, permission);
+    await this.turn(thread.id, message, { permission, onCreated });
     return thread.id;
   }
-  send(id: string, message: string, replayTurnId?: string) {
-    return this.turn(id, message, undefined, replayTurnId);
+  send(
+    id: string,
+    message: string,
+    target?: AgentTurnTarget,
+    _files?: AgentFile[],
+    admit?: AdmitTurn,
+  ) {
+    return this.turn(id, message, undefined, target, admit);
   }
-  async steer(id: string, message: string) {
+  async steer(id: string, message: string, expectedTurnId: string) {
     requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    const turn = this.active.get(id)?.id;
-    if (!turn) throw new AgentError(t('turnElsewhere'), 409);
+    const prefix = agentTaskId(this.id, id) + ':';
+    const turn = expectedTurnId.slice(prefix.length);
+    if (!expectedTurnId.startsWith(prefix) || !turn || this.active.get(id)?.id !== turn)
+      throw workTurnChanged();
     await this.rpc.request('turn/steer', {
       threadId: id,
       expectedTurnId: turn,
       input: [{ type: 'text', text: message }],
     });
   }
+  // Another client can finish a turn before thread/resume grants us the writer.
+  // Check the journal while the caller owns the writer.
+  private async checkPredecessor(id: string, encodedTurnId: string, retry = false) {
+    const last = (await this.readTurns({ id }, 'summary')).at(-1);
+    const status = codexTurnStatus(last);
+    if (
+      !last ||
+      status === 'unknown' ||
+      status === 'running' ||
+      (retry && status === 'done') ||
+      encodeURIComponent(agentTaskId(this.id, id) + ':' + last.id) !== encodedTurnId
+    )
+      throw workTurnChanged(t('runChanged'));
+  }
   private async turn(
     id: string,
     message: string,
-    permission?: CodexTurnPermission,
-    replayTurnId?: string,
+    created?: {
+      permission: CodexTurnPermission;
+      onCreated?: (nativeId: string, policy?: WorkRunPolicy) => Promise<void>;
+    },
+    target?: AgentTurnTarget,
+    admit?: AdmitTurn,
   ) {
-    requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
-    if (this.active.has(id) || this.starting.has(id))
+    if (!created)
+      requireExternalExecution(this.permissionMode(), this.allowExec(), this.executionEnabled());
+    if (this.active.has(id) || this.starting.has(id) || this.prepared.get(id)?.preparationId)
       throw new AgentError(t('waitForSession'), 409);
     this.starting.add(id);
+    let permission: CodexTurnPermission | undefined;
+    let submitted = false;
     try {
-      await this.connectRPC();
       let input: Item['content'] = [{ type: 'text', text: message }];
-      if (!permission) {
-        const detail = await this.read(id);
-        if (replayTurnId) {
-          const original = (detail.records as Turn[]).at(-1);
-          if (!original || detail.turns?.at(-1)?.task.id !== replayTurnId)
-            throw new AgentError(t('runChanged'), 409);
-          input = original.items
+      if (created) {
+        permission = created.permission;
+        await created.onCreated?.(id, permission.runPolicy);
+      } else {
+        await this.connectRPC();
+        const retry = typeof target === 'string';
+        const { last, status } = await this.latestForResume(id, retry);
+        if (status === 'running') throw new AgentError(t('nativeSessionBusy'), 409);
+        if (checkedReplayTurn(target, last && agentTaskId(this.id, id) + ':' + last.id)) {
+          if (!last?.items) throw new AgentError(t('originalMissing'), 409);
+          input = last.items
             .filter((item) => item.type === 'userMessage')
             .flatMap((item) => item.content || [])
             .map((part) =>
@@ -1196,8 +1310,6 @@ export class CodexAdapter implements AgentAdapter {
             );
           if (!input.length) throw new AgentError(t('originalMissing'), 409);
         }
-        if (detail.turns?.at(-1)?.task.status === 'running')
-          throw new AgentError(t('nativeSessionBusy'), 409);
         // Keep this mapping before turn/start so ambiguous submissions retain their receipts.
         try {
           permission = (await this.prepareThread('thread/resume', { threadId: id })).permission;
@@ -1209,9 +1321,25 @@ export class CodexAdapter implements AgentAdapter {
             throw new AgentError(t('codexWriterConflict'), 409);
           throw error;
         }
+        if (target !== undefined)
+          await this.checkPredecessor(
+            id,
+            encodeURIComponent(retry ? target : target.inputTurnId),
+            retry,
+          );
+        // Returning a pending receipt ends the caller's signal. Admit only after preflight.
+        const admission = admit?.();
+        if (admission) await admission;
       }
-      const { result, runPolicy } = await this.submitTurn(id, input, permission);
+      const { result, runPolicy } = await this.submitTurn(id, input, permission, () => {
+        submitted = true;
+      });
       return { turnId: result.turn.id, runPolicy };
+    } catch (error) {
+      if (submitted) throw error;
+      if (permission) await this.releaseThread(id).catch(() => {});
+      if (created) throw error;
+      throw new TurnNotSubmitted(error);
     } finally {
       this.starting.delete(id);
     }
@@ -1220,6 +1348,7 @@ export class CodexAdapter implements AgentAdapter {
     threadId: string,
     input: Item['content'],
     permission: CodexTurnPermission,
+    onSubmit?: () => void,
   ) {
     if (permission.choice !== this.permission())
       throw new AgentError(t('codexApprovalUnavailable'), 409);
@@ -1232,10 +1361,15 @@ export class CodexAdapter implements AgentAdapter {
       approvalsReviewer,
       sandboxPolicy,
     });
+    // Once the RPC is sent, a missing receipt no longer proves the writer is unused.
+    this.prepared.delete(threadId);
+    onSubmit?.();
     this.submitting.set(threadId, submission);
     try {
       const result = await submission;
-      if (result.turn?.status === 'inProgress')
+      if (typeof result?.turn?.id !== 'string' || !result.turn.id.trim())
+        throw new AgentError(t('codexTurnUnconfirmed'));
+      if (result.turn.status === 'inProgress')
         this.active.set(threadId, { ...result.turn, choice: permission.choice, runPolicy });
       return { result, runPolicy };
     } finally {

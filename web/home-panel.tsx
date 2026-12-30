@@ -1,3 +1,4 @@
+import { legalDocuments } from '../desktop/renderer/shared/components/legal-links';
 import { CloudDataPanel } from '../desktop/renderer/home/components/cloud-data';
 import { webCloudData } from './cloud-data';
 import { t as privacy } from '../desktop/renderer/locales/privacy';
@@ -69,7 +70,6 @@ export function HomePanel({
   profile,
   details,
   openModels,
-  openPrivacy,
   openApps,
   overlay = false,
   onSectionChange,
@@ -80,7 +80,6 @@ export function HomePanel({
   signOut?: () => void;
   profile?: ReactNode;
   openModels?(): void;
-  openPrivacy?(): void;
   openApps?(): void;
   town?: TownModel;
   embedded?: boolean;
@@ -237,11 +236,16 @@ export function HomePanel({
                         {privacy('manage')}
                         <Glyph name="chat-chevron-right" />
                       </button>
-                      <button onClick={openPrivacy}>
-                        <Glyph name="lucide-shield-check" />
-                        {appText('privacy')}
-                        <Glyph name="chat-chevron-right" />
-                      </button>
+                      {legalDocuments.map(({ key, url, icon }) => (
+                        <button
+                          key={key}
+                          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+                        >
+                          <Glyph name={icon} />
+                          {common(key)}
+                          <Glyph name="chat-chevron-right" />
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ),
@@ -411,7 +415,7 @@ function Apps({
     return () => onDetailChange(null);
   }, [selected, onDetailChange, back]);
   const { visible } = useFeishuCatalog(
-    page?.kits?.enabled ? page.feishu.resources : undefined,
+    page?.kits ? page.feishu.resources : undefined,
     page?.kits?.items ?? [],
     query,
     selected,
@@ -439,7 +443,7 @@ function Apps({
     );
   }
   const added =
-    missing && page && runtimeFilter === 'all'
+    page && !page.kits?.enabled && runtimeFilter === 'all'
       ? page.installations.filter(
           (item) =>
             item.desired_state !== 'removed' &&
@@ -498,7 +502,12 @@ function Apps({
           </div>
         </section>
       )}
-      {missing && town && runtimeFilter === 'all' && <GroveDirectory town={town} query={query} />}
+      {page?.kits?.enabled === false && runtimeFilter !== 'local' && (
+        <p className="field-help">{t('catalogDisabled')}</p>
+      )}
+      {page && !page.kits?.enabled && town && runtimeFilter === 'all' && (
+        <GroveDirectory town={town} query={query} />
+      )}
       {page?.kits && (
         <ConnectorCatalog
           catalog={visible}
@@ -508,7 +517,7 @@ function Apps({
           catalogQuery={query}
           catalogEnabled={!!page.kits.enabled}
           runtimeFilter={runtimeFilter}
-          showEmpty
+          showEmpty={!!page.kits.enabled}
           localKits={[]}
           localKitsReady={false}
           preparingSourceId={undefined}
@@ -728,9 +737,16 @@ function Computer({
         intent.current = null;
         setPending(queued.operation);
       }
-    } catch {
+    } catch (failure) {
       tab?.close();
-      if (!signal.aborted) setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
+      if (signal.aborted) return;
+      if (
+        kind === 'open' &&
+        failure instanceof PortalError &&
+        failure.code === 'reauthentication_required'
+      )
+        setError(t('computerLoginRequired'));
+      else setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
     } finally {
       if (!signal.aborted) setBusy(false);
     }
@@ -891,6 +907,7 @@ function Computer({
             user={account}
             computer={preview.computer}
             disabled={blocked}
+            error={error}
             open={() => void act('open')}
           />
         </Suspense>

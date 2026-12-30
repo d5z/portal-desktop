@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/chat-runtime';
 import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { receiveShortcutBindings } from '../../shared/shortcuts';
@@ -116,7 +117,7 @@ export function createChatBridge(state: ChatState) {
   function submitWorkDecision(
     itemId: string,
     decision:
-      | { kind: 'input'; requestId: string; answers: string[] }
+      | { kind: 'input'; requestId: string; planVersion?: string; answers: string[] }
       | { kind: 'delegate'; requestId: string }
       | { kind: 'answer'; questionId: string; action: string; answer?: string }
       | { kind: 'accept'; resultId: string; expectedVersion: number },
@@ -741,6 +742,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:town-reply': {
           if (
+            !TOWN_ENABLED ||
             typeof data.id !== 'string' ||
             typeof data.text !== 'string' ||
             !data.text.trim() ||
@@ -855,6 +857,7 @@ function validTaskPreview(target: WorkTaskOverview) {
     if (
       typeof request?.id !== 'string' ||
       !request.id ||
+      (request.planVersion !== undefined && typeof request.planVersion !== 'string') ||
       !Array.isArray(request.questions) ||
       !request.questions.length ||
       request.questions.length > 8

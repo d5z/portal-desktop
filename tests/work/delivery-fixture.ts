@@ -33,6 +33,7 @@ export async function createDeliveryFixture({ workReceipts = true, workChecks = 
     }),
   );
   const tasks: SceneTask[] = [];
+  const portal = { atCapacity: false };
   const details = new Map<string, SubagentTaskDetail>();
   const callbacks: { event_id: string; summary: string }[] = [];
   const checks: { event_id: string; kind: string }[] = [];
@@ -44,6 +45,11 @@ export async function createDeliveryFixture({ workReceipts = true, workChecks = 
         const body = JSON.parse(String(init?.body));
         const parent = /\/api\/subagent\/tasks\/(sub_\d+)\/messages$/.exec(String(url));
         if (String(url).endsWith('/api/subagent/tasks') || parent) {
+          if (portal.atCapacity)
+            return Response.json(
+              { structuredContent: { code: 'subagent_capacity_reached', capacity: 1 } },
+              { status: 409 },
+            );
           const id = 'sub_' + (tasks.length + 1);
           tasks.push({
             id,
@@ -125,6 +131,7 @@ export async function createDeliveryFixture({ workReceipts = true, workChecks = 
     project,
     scene,
     tasks,
+    portal,
     details,
     callbacks,
     checks,

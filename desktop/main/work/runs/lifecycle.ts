@@ -9,16 +9,29 @@ import {
   workLatestDelivery,
   workRunQuestions,
   type WorkItem,
+  type WorkLaunch,
   type WorkResult,
   type WorkStage,
 } from '../../../shared/work/domain';
 import type { WorkData } from '../items';
+import { isReviewRun } from '../execution';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { WorkState } from '../runtime';
 import { awaitingResult, rootTaskId, workStageLocked } from '../queries/tasks';
 
 export function resultStatus(status: SceneTask['status']): status is WorkResult['status'] {
   return !isActiveTaskStatus(status) && status !== 'unknown';
+}
+
+// Portal records the launch key before the HTTP receipt binds the task ID.
+export function matchesPortalLaunch(launch: WorkLaunch, task: SceneTask) {
+  const recovery = launch.recovery;
+  return (
+    recovery?.executor === 'internal' &&
+    !task.parentTaskId &&
+    task.session === `work-${recovery.key}` &&
+    task.sceneId === (recovery.sourceSceneId || launch.sceneId)
+  );
 }
 
 // A fresh dispatch needs current inputs even if the task has run before.
@@ -157,10 +170,18 @@ export function eligibleRule(
   results: WorkResult[],
   key: 'handoff' | 'wakeup',
 ) {
-  if (key === 'handoff')
+  if (key === 'handoff') {
+    const latest = item.executions?.at(-1);
+    // Compare the versions actually reviewed. A later edit must not strand a queued review.
+    if (
+      latest &&
+      isReviewRun(item, latest.taskId) &&
+      (workLatestDelivery(item)?.planVersion ?? 1) !== (latest.planVersion ?? 1)
+    )
+      return false;
     return (
       item.stage === 'review' &&
-      !workAwaitingContinuation(item.executions?.at(-1)) &&
+      !workAwaitingContinuation(latest) &&
       !workPendingDependency(item, rows) &&
       (!item.workflow ||
         item.workflow.callback ||
@@ -168,6 +189,7 @@ export function eligibleRule(
           (result) => result.taskId === item.workflow?.workerTaskId && result.status === 'done',
         ))
     );
+  }
   if (!item.wakeup || (item.stage !== 'todo' && item.stage !== 'blocked')) return false;
   const rule = item.wakeup;
   return (rule.kind !== 'at' || rule.at <= Date.now()) && !workDependencyWait(item, rows);

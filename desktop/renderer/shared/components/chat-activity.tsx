@@ -11,11 +11,12 @@ import StatusMark from './react-bits/status-mark/StatusMark';
 import { Icon } from '../icons/icon';
 import { LocalFileLink } from './local-file-link';
 import { useEffect, useState, type ReactNode } from 'react';
-import type {
-  ActivityDetail,
-  ActivityEntry,
-  ReplyWaitDiagnostics,
-  Run,
+import {
+  displayReasoning,
+  type ActivityDetail,
+  type ActivityEntry,
+  type ReplyWaitDiagnostics,
+  type Run,
 } from '../models/chat-activity';
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
 import { ChatStatusRow } from './chat-status-row';
@@ -77,16 +78,17 @@ function ActivityStep({
     };
   }, [open, read]);
   const payload = read && loaded?.read === read ? loaded.value : entry;
-  const thought = entry.type === 'think';
+  const thought = entry.type === 'think' || entry.type === 'progress';
   const title = thought
     ? t('thinking')
     : entry.error
       ? entry.name || entry.label || commonText('tool')
       : entry.label || entry.name || commonText('tool');
-  const detail = thought
-    ? (payload?.text || entry.preview || t('waitingForReasoningFromServer')).slice(0, 20000)
-    : '';
-  const summary = thought ? entry.preview || entry.text || '' : entry.arg || entry.result || '';
+  const display = (text: string) => (entry.type === 'think' ? displayReasoning(text) : text);
+  const summary = thought
+    ? display(entry.preview || entry.text || '')
+    : entry.arg || entry.result || '';
+  const detail = open && payload?.text ? display(payload.text) : summary;
   const preview = summary.trim().split(/\r?\n/, 1)[0].slice(0, 240);
   const toolStatus =
     entry.type === 'tool' && !entry.error
@@ -134,7 +136,7 @@ function ActivityStep({
             <p role="status">{t('detailUnavailable')}</p>
           ) : thought ? (
             <>
-              <p>{detail}</p>
+              <p>{detail.slice(0, 20000) || t('waitingForReasoningFromServer')}</p>
               {entry.duration ? <small>{duration(entry.duration)}</small> : null}
             </>
           ) : (
@@ -396,6 +398,7 @@ export function ChatActivity({
     );
   }
   const attention = !superseded && !repeatError && ['error', 'timeout', 'stopped'].includes(status);
+  const title = status === 'error' && run.label ? run.label : CHAT_SCENE_ACTIVITY_LABELS[status];
   const artifacts = [
     ...new Set(run.entries.flatMap((entry) => (entry.artifactPath ? [entry.artifactPath] : []))),
   ];
@@ -419,11 +422,8 @@ export function ChatActivity({
       {previousFailure}
       {attention ? (
         <ChatStatusRow
-          title={CHAT_SCENE_ACTIVITY_LABELS[status]}
-          detail={[
-            sceneLabel,
-            run.hint || (run.label !== CHAT_SCENE_ACTIVITY_LABELS[status] ? run.label : ''),
-          ]
+          title={title}
+          detail={[sceneLabel, run.hint || (run.label !== title ? run.label : '')]
             .filter(Boolean)
             .join(' · ')}
           tone={status === 'stopped' ? 'stopped' : 'error'}

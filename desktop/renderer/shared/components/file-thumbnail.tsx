@@ -1,9 +1,16 @@
 import { t } from '../locales/common';
 import { useEffect, useRef, useState } from 'react';
-import { MAX_HOME_PREVIEW, type HomeFilesAPI } from '../../../shared/home/api';
+import {
+  MAX_HOME_PREVIEW,
+  type HomeFilePreview,
+  type HomeFilesAPI,
+} from '../../../shared/home/api';
+import type { LocalFilePreview } from '../../../shared/files/local';
 import { FileTypeIcon } from './file-type-icon';
 import TiltedCard from './react-bits/TiltedCard';
 import { loadPdfDocument } from '../services/pdf-document';
+import { createPdfRange } from '../services/pdf-range';
+import { localImageBlob, withLocalThumbnail } from '../services/local-thumbnail';
 import styles from './file-thumbnail.module.scss';
 
 export function FileThumbnail({
@@ -30,31 +37,44 @@ export function FileThumbnail({
     const pdf = /\.pdf$/i.test(name);
     if (!source || (source === 'local' && (size === undefined || !window.beings?.previewLocalFile)))
       return;
+    // Only automatic grid thumbnails use this budget. Opening the file is independent.
     if ((size ?? 0) > MAX_HOME_PREVIEW || (!pdf && !/\.(png|jpe?g|gif|webp|avif)$/i.test(name)))
       return;
 
-    let disposed = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let objectUrl: string | undefined;
     let documentTask: ReturnType<typeof loadPdfDocument> | undefined;
+    let range: ReturnType<typeof createPdfRange> | undefined;
+    let stopLoading: (() => void) | undefined;
+    const closePdf = () => {
+      range?.abort();
+      stopLoading?.();
+      const task = documentTask;
+      documentTask = undefined;
+      void task?.destroy().catch(() => {});
+    };
 
-    const load = async () => {
-      const bytes =
-        source === 'local'
-          ? await window.beings.previewLocalFile?.(path).then((preview) => {
-              if (preview.url) void window.beings.releaseLocalFilePreview?.(preview.id);
-              return preview.bytes;
-            })
-          : (await source.preview(path)).bytes;
-      if (disposed || !bytes || bytes.byteLength > MAX_HOME_PREVIEW) return;
+    const render = async (file: LocalFilePreview | HomeFilePreview) => {
+      const chunked = 'id' in file && file.chunkedSize ? file : undefined;
+      const byteLength = file.bytes?.byteLength ?? chunked?.chunkedSize;
+      if (signal.aborted || !byteLength || byteLength > MAX_HOME_PREVIEW) return;
       const canvas = document.createElement('canvas');
       // Keep only a 2x thumbnail in memory; opening the file still loads the original.
       if (pdf) {
         const pdfjs = await import('pdfjs-dist');
-        if (disposed) return;
-        documentTask = loadPdfDocument(pdfjs, new Uint8Array(bytes));
+        if (signal.aborted) return;
+        if (chunked)
+          range = createPdfRange(
+            pdfjs,
+            byteLength,
+            (offset, length) => window.beings.readLocalFileChunk!(chunked.id, offset, length),
+            closePdf,
+          );
+        documentTask = loadPdfDocument(pdfjs, range ?? new Uint8Array(file.bytes!));
         const doc = await documentTask.promise;
         const page = await doc.getPage(1);
-        if (disposed) return;
+        if (signal.aborted) return;
 
         const original = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({
@@ -65,10 +85,12 @@ export function FileThumbnail({
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvas, viewport }).promise;
-        if (!disposed) onPageCount?.(doc.numPages);
+        if (!signal.aborted) onPageCount?.(doc.numPages);
       } else {
-        const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
-        if (disposed) {
+        const image = await createImageBitmap(
+          chunked ? await localImageBlob(chunked, signal) : new Blob([new Uint8Array(file.bytes!)]),
+        );
+        if (signal.aborted) {
           image.close();
           return;
         }
@@ -78,9 +100,9 @@ export function FileThumbnail({
         canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
         image.close();
       }
-      if (disposed) return;
+      if (signal.aborted) return;
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-      if (!disposed && blob) {
+      if (!signal.aborted && blob) {
         objectUrl = URL.createObjectURL(blob);
         const scale = Math.min(104 / canvas.width, 76 / canvas.height);
         setThumbnail({
@@ -94,23 +116,29 @@ export function FileThumbnail({
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      void load()
+      const load =
+        source === 'local'
+          ? withLocalThumbnail(path, signal, (file) => {
+              if (!pdf) return render(file);
+              // Destroying a PDF.js task during a range read can leave its promise
+              // pending. A failed read or unmount still needs to release the host handle.
+              const stopped = new Promise<void>((resolve) => {
+                stopLoading = resolve;
+              });
+              return Promise.race([render(file), stopped]);
+            })
+          : source.preview(path).then(render);
+      void load
         .catch(() => {
-          if (cover && !disposed) onPageCount?.(0);
+          if (cover && !signal.aborted) onPageCount?.(0);
         })
-        .finally(() => {
-          if (!disposed) {
-            const loading = documentTask;
-            documentTask = undefined;
-            void loading?.destroy().catch(() => {});
-          }
-        });
+        .finally(closePdf);
     });
     observer.observe(host.current!);
     return () => {
-      disposed = true;
+      controller.abort();
       observer.disconnect();
-      void documentTask?.destroy().catch(() => {});
+      closePdf();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [source, name, path, size, onPageCount, cover]);

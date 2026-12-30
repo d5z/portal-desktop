@@ -2,7 +2,7 @@ export interface WebSearchResult {
   query: string;
   loading: boolean;
   error: string;
-  entries: { id: string; text: string; sceneId: string }[];
+  entries: { id: string; text: string; sceneId: string; role?: string; at?: string }[];
 }
 
 export function searchView(query: string, result?: WebSearchResult) {

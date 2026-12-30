@@ -2,14 +2,14 @@
 
 English · [简体中文](README_CN.md) · [Download](https://github.com/d5z/portal-desktop/releases) · [Release notes](desktop/RELEASE_NOTES.md)
 
-Connect an existing Being to discuss goals, run tasks on your computer and review the results. The client also brings Town, files and a browser into the same window.
+Connect an existing Being to discuss goals, run tasks on your computer and review the results. You can also manage files and browse the web in the same window.
 
 ## First connection
 
 1. Install the release for your platform and processor. On macOS, move the app to Applications before opening it.
-2. Choose **Connect my Being** and paste your complete Loom link. It contains credentials. Keep it out of screenshots and issue reports.
-3. Review the Portal name, workspace and tool permissions, then save and connect. The local engine and the connection to your Being have separate status indicators.
-4. To use Town, pair your account from the Town view. The client manages this identity separately.
+2. Stable builds connect to CN. Sign in to use the Being linked to your account. Switching from a preview build requires a new sign-in and leaves the preview profile intact. If you connect manually, keep your Loom link private because it contains credentials.
+3. If your connection supports local Portal, review its name, workspace and tool permissions before saving.
+4. RC and Beta builds use PRE. Pair your account in Town to access Bonfire, Firesides and direct messages. Stable builds omit Town.
 
 Reopen a closed window from the tray or Dock. Quitting stops the temporary Portal started with the client. A separately enabled background Portal can continue running. Client login startup and the background service have separate settings.
 
@@ -32,7 +32,7 @@ See the [Work walkthrough (Chinese)](docs/work.md) for task dependencies, questi
 
 Start Portal and type `/computer use` in desktop chat for instructions. Try `/computer use Tell me the title of the current Chrome tab.` Use `/subagent /computer use` followed by a task to delegate to the built-in Pi executor.
 
-Keep the originating conversation open. Portal’s Ask every time setting prompts for window access and actions. Full access skips Portal approvals. On macOS, Portal runs the native driver. In Being → Settings → Portal, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
+Keep the originating conversation open. Portal’s Standard access setting prompts for window access and actions. Full access skips Portal approvals. On macOS, Portal runs the native driver. In Being → Settings → Permissions, check Accessibility for app control and Screen Recording for screenshots and preview. Both permissions belong to Being.
 
 With Screen Recording access, the selected window appears live at the top right of the chat on your Mac. The live feed stays on your device. A separate pointer marks actions. The preview leaves Being at its normal window level. Choose View app to switch to the shared window. By default, observations and actions also share individual screenshots with the model. Ask for controls only to skip sending screenshots while keeping the local preview. Enter passwords and codes yourself in the app. For cloud computer tasks, use `/cloud`. See [Portal Computer and permissions (Chinese)](docs/portal-computer-use.md).
 
@@ -44,7 +44,7 @@ The bar opens at the top center of the screen with the microphone off. Click the
 
 When the microphone is on, the bar uses the bundled Silero VAD model to detect speech locally. The transcription service receives speech and up to eight recent messages from this bar session, capped at 800 characters in total. Your main chat history and unsent draft stay out of transcription requests. Click the square stop button to turn off the microphone and bring the settings gear back.
 
-Click the gear to choose between `qwen4-35b-a3b` and `deepseek-v4.1-flash` separately for execution and planning. Execution defaults to Qwen and planning to DeepSeek. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
+Click the gear to choose separate models for execution and planning. The defaults are `qwen4-35b-a3b` for execution and `deepseek-v4.1-flash` for planning. Both menus offer these two models and `qwen4-cua-grpo`. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
 
 Task status and replies move with the bar. They appear below the input, or above it if space is tight. Click a reply or its **×** to dismiss just that reply. The bar stays open so you can keep talking or start another task.
 
@@ -52,7 +52,7 @@ Click **×** at the far right of the input bar to exit beingdive and return to t
 
 **Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
 
-This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/1173d8537fa48aaa94254ef982b923e33b217182/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+The button appears only for connections with a valid Loom token. CN accounts connected automatically through Home use relay credentials, so the button stays hidden. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
 Desktop control starts off. beingdive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, beingdive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 
@@ -60,7 +60,7 @@ On macOS, beingdive uses the Accessibility and Screen Recording permissions alre
 
 Being checks these permissions without requesting access when you open the bar or run a task. Official releases with the same signing identity usually retain access. beingdive still handles the microphone and voice input separately. On Windows, beingdive continues to handle desktop control directly.
 
-With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same.
+With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same. To resume a task you stopped, explicitly ask beingdive to continue it.
 
 ## Other features
 
@@ -126,7 +126,8 @@ For an existing checkout, run `git submodule update --init --recursive` before b
 | `pnpm run check` and `pnpm test` | Type, architecture, React and style checks, then the test suite |
 | `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
 | `pnpm run test:subagent-runtime` | Local Portal and built-in executor |
-| `pnpm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
+| `pnpm run test:subagent-runtime --windows-restart` | Isolated Windows process cleanup and task recovery after forced and graceful restarts |
+| `pnpm run test:all` | Build an RC by default, check both desktop channels and run Rust and desktop regressions with reports in `test-results/` |
 | `pnpm run package` or `pnpm run make` | Build an application directory or distributable packages |
 | `pnpm run dev:web` | Start the [standalone web client](web/README.md) |
 

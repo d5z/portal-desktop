@@ -1,5 +1,5 @@
 import { createSendRecovery } from './send-recovery';
-import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import { usesAttachmentGateway } from '../../shared/services/attachment-transport';
 import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide, feedbackGuide } from '../services/composer-command-context';
@@ -14,6 +14,7 @@ import type {
   ChatState,
 } from '../models/chat';
 import { pendingFolders, registerAttachmentSource } from '../attachments/services/source';
+import { imagesFirst } from '../attachments/services/image-previews';
 import {
   MAX_ATTACHMENT_BYTES,
   LEGACY_WEB_ATTACHMENT_BYTES,
@@ -38,6 +39,7 @@ export function createComposerDraft(
 ) {
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
+  const gateway = usesAttachmentGateway(state.desktop, state.params);
 
   function releasePreviews() {
     for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
@@ -54,8 +56,6 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const gateway =
-        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments('write');
       const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
@@ -206,6 +206,7 @@ export function createComposerDraft(
     const msg = (text || '').trim();
     const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
     if (!msg && !files.length) return null;
+    if (gateway) files.sort(imagesFirst);
     // An unsent draft must not change the active turn's grouping or run position.
     const message: Message = {
       ...state.currentScene,

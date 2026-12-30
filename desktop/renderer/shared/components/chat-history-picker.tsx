@@ -1,8 +1,10 @@
 import { t } from '../locales/common';
 import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { CHAT_SCENE_ACTIVITY_LABELS, type ChatSceneActivity } from '../../../shared/chat/activity';
 import type { ChatScene } from '../../../shared/chat/scenes';
 import { publicErrorMessage } from '../../../shared/errors';
+import { useDisclosurePresence } from '../hooks/use-disclosure-presence';
 import { Icon } from '../icons/icon';
 import { Dialog } from './dialog';
 import { IconButton } from './icon-button';
@@ -37,11 +39,14 @@ export function ChatHistoryPicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const present = useDisclosurePresence(open, 220);
   const [deleting, setDeleting] = useState<ChatScene>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [first, ...history] = sessions;
-  if (!first || (!history.length && !onCreate && !failedTasks?.get(current)?.length)) return null;
+  const first = sessions[0];
+  if (!first || (sessions.length === 1 && !onCreate && !failedTasks?.get(current)?.length))
+    return null;
+  const history = !remove || present ? sessions.slice(1) : [];
   const main = mainTitle
     ? { ...first, scene_meta: { ...first.scene_meta, scene_label: mainTitle } }
     : first;
@@ -80,7 +85,10 @@ export function ChatHistoryPicker({
         )}
       </select>
     );
-  const selected = history.find((scene) => scene.scene_id === current) ?? main;
+  const selected =
+    current === first.scene_id
+      ? main
+      : (sessions.find((scene) => scene.scene_id === current) ?? main);
   const dismiss = () => {
     popup.current?.hidePopover();
     trigger.current?.focus({ preventScroll: true });
@@ -169,7 +177,12 @@ export function ChatHistoryPicker({
         title=""
         className={styles.popup}
         {...dropdownMenuPopover}
-        onToggle={(event) => setOpen(event.newState === 'open')}
+        onBeforeToggle={(event) => {
+          // Mount choices before the browser places the popover and ArrowDown moves focus.
+          if (event.newState === 'open') flushSync(() => setOpen(true));
+          else setOpen(false);
+          dropdownMenuPopover.onBeforeToggle(event);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -184,8 +197,8 @@ export function ChatHistoryPicker({
           }
         }}
       >
-        {renderChoice(main)}
-        {(history.length > 0 || onCreate) && (
+        {present && renderChoice(main)}
+        {present && (
           <div role="group" aria-label={t('conversationHistory')} className={styles.history}>
             {history.length > 0 && <div className={styles.heading}>{t('conversationHistory')}</div>}
             {onCreate && (

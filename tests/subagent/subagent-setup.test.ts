@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'smol-toml';
 import { parseConnection } from '../../desktop/main/chat/connection';
 import { legacyTaskRuntimeHint } from '../../desktop/main/portal/config';
@@ -15,7 +15,10 @@ import type { Settings } from '../../desktop/shared/types';
 const settings: Settings = { endpoint: '', being: '', hasToken: false, workspace: '/workspace', portalBinary: '/bundled/portal', portalName: 'test', autoStart: false, allowExec: true, kitsEnabled: true };
 const input = { provider: 'openai', model: 'fixture-model', api_key: 'secret-fixture', thinking: 'medium' };
 let directory = '';
-afterEach(async () => { if (directory) await rm(directory, { recursive: true, force: true }); vi.clearAllMocks(); });
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => Response.json({ object: 'list', data: [{ id: 'glm5.3flash' }] }));
+});
+afterEach(async () => { if (directory) await rm(directory, { recursive: true, force: true }); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 function fake(result: unknown, code = 0) {
   let received = '';
   launch.mockImplementation(() => {
@@ -80,6 +83,19 @@ it('configures the default gateway with the current Loom identity and no upstrea
   const { stat } = await import('node:fs/promises');
   if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(launch).not.toHaveBeenCalled();
+});
+
+it('starts with an explicit empty gateway model when no self-hosted IDs are listed', async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-default-'));
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ object: 'list', data: [] }));
+  await syncSubagentModel(directory, settings, connection, request);
+  expect(request).toHaveBeenCalledExactlyOnceWith('https://101.132.86.87/llm/being-one/v1/models', expect.objectContaining({
+    method: 'GET', headers: { authorization: 'Bearer ' + connection.token, 'X-Env': 'pre' },
+  }));
+  expect(probe.mock.calls[0][0]).toMatchObject({ self_hosted: true, model: '' });
+  expect(await readSubagentConfig(directory, settings)).toMatchObject({
+    inherit_model: true, model: '', profiles: [{ selfHosted: true, isDefault: true, model: '' }],
+  });
 });
 
 it('migrates legacy default off, and keeps an explicit off across model switches and startup', async () => {

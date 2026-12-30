@@ -9,7 +9,6 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { t } from '../../desktop/main/locales/subagent';
 import { workCliCommand } from '../../desktop/main/work/commands';
 import { workTurnOutput } from '../../desktop/main/work/execution';
-import { defaultPermissionMode } from '../../desktop/shared/security';
 import { createDeliveryFixture } from './delivery-fixture';
 
 // Run a subprocess with Claude Code's print-mode wire format. No credentials, network or CLI install.
@@ -90,7 +89,7 @@ async function fixture(scenario = 'delivery') {
       () => adapter.busy(),
     );
     const adapter = new ClaudeAdapter(records, cli);
-    adapter.permissionMode = () => defaultPermissionMode;
+    adapter.permissionMode = () => 'full-access';
     onTestFinished(async () => {
       adapter.close();
       await vi.waitFor(() => expect(adapter.busy()).toBe(false));
@@ -337,6 +336,11 @@ it('preserves workspace copies and verifies originals before replaying a Claude 
   await writeFile(path.join(f.project, file), 'xyz');
   await expect(adapter.send(id, 'changed', second.task.id)).rejects.toMatchObject({ status: 409 });
   expect(await calls()).toHaveLength(2);
+  await expect(adapter.send(id, 'old answer', { inputTurnId: first.task.id })).rejects.toMatchObject({ status: 409 });
+  await adapter.send(id, 'new answer', { inputTurnId: second.task.id });
+  await wait();
+  expect((await calls()).slice(2).map(({ prompt }) => prompt)).toEqual(['new answer']);
+  expect((await adapter.read(id)).turns!.at(-1)!.steps[0].attachments).toBeUndefined();
 });
 
 it('honors cancellation during session registration before any command is launched', async () => {

@@ -80,6 +80,7 @@ export interface PortalAPI {
   stopPortal(): Promise<PortalState>;
   openWorkspace(): Promise<void>;
   portalLogReference(): Promise<{ endpoint: string; text: string }>;
+  computerHostAccess?(): Promise<Record<ComputerPermission, boolean> | undefined>;
   computerPermissionStatus?(): Promise<ComputerPermissionStatus>;
   requestComputerPermission?(permission: ComputerPermission): Promise<ComputerPermissionStatus>;
   onComputerPreview?(callback: (frame: ComputerPreviewFrame | null) => void): () => void;

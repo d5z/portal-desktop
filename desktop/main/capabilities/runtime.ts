@@ -23,6 +23,9 @@ export interface Invocation {
   operation: string;
   effect: Effect;
   input?: unknown;
+  readApproval?: { message: string; itemId: string; requested?: boolean };
+  describeChange?(): Promise<{ message: string; preview: string }>;
+  scheduling?: boolean;
   businessConfirmation?: boolean | 'domain';
   timeout?: number | 'interactive';
   timeoutMessage?: string;
@@ -33,7 +36,10 @@ export interface Capability {
   description: string;
   tool?: string;
   audience?: readonly InvocationContext['caller'][];
-  prepare(call: CapabilityArguments & { command?: string }): Invocation | { help: string };
+  prepare(
+    call: CapabilityArguments & { command?: string },
+    context?: InvocationContext,
+  ): Invocation | { help: string };
 }
 export interface CapabilityPlan {
   capability: string;
@@ -41,6 +47,9 @@ export interface CapabilityPlan {
   operation: string;
   effect: Effect;
   input?: unknown;
+  readApproval?: Invocation['readApproval'];
+  describeChange?: Invocation['describeChange'];
+  scheduling?: boolean;
   businessConfirmation: boolean | 'domain';
   allowExec: boolean;
   supervised: boolean;
@@ -181,7 +190,10 @@ export class ClientCapabilityRuntime {
     if (!provider || !visible(provider))
       throw new Error(JSON.stringify({ error: 'unknown_capability', suggested_call: {} }));
     const { operation: requested, input: parameters, id, command } = call;
-    const invocation = provider.prepare({ operation: requested, input: parameters, id, command });
+    const invocation = provider.prepare(
+      { operation: requested, input: parameters, id, command },
+      context,
+    );
     if ('help' in invocation) return invocation.help;
     const { operation, effect, input, businessConfirmation = false, timeout = 8000 } = invocation;
     const cancellation = new AbortController();
@@ -198,6 +210,9 @@ export class ClientCapabilityRuntime {
         operation,
         effect,
         input,
+        ...(invocation.readApproval && { readApproval: invocation.readApproval }),
+        ...(invocation.describeChange && { describeChange: invocation.describeChange }),
+        ...(invocation.scheduling ? { scheduling: true } : {}),
         businessConfirmation,
         allowExec: call.allowExec,
         supervised: call.supervised,

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import * as asar from '@electron/asar';
 import { buildWindowsInstaller } from '../../scripts/build-windows-installer.mjs';
+import { parseReleaseTag } from '../../scripts/release-tag.mjs';
 import { WebSocketServer } from 'ws';
 import { desktopExecutable, waitForChatReady } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
@@ -58,6 +59,7 @@ const make = path.resolve(process.env.PORTAL_DESKTOP_PACKAGE_OUT || 'out', 'make
 const setups = (await readdir(make)).filter(name => /setup\.exe$/i.test(name));
 assert.equal(setups.length, 1, 'Build the current Setup with pnpm run make first.');
 const releaseVersion = bundle.releaseVersion ?? pkg.version;
+const { channel } = parseReleaseTag('v' + releaseVersion);
 const legacy = historicalSetup && /^0\.1\.(?:[0-9]|1[0-9]|2[01])$/.test(previous);
 if (legacy) assert.equal(releaseVersion, '0.1.22-rc.4');
 const offeredVersion = legacy ? pkg.version : releaseVersion;
@@ -180,7 +182,7 @@ try {
   await writeFile(path.join(profile, 'retained.txt'), 'Keep user profile');
   const requestLog = path.join(root, 'release-requests.log');
   await app.evaluate(interceptRelease, {
-    version: offeredVersion, asset, sums, file: setup, requests: requestLog,
+    version: offeredVersion, channel, asset, sums, file: setup, requests: requestLog,
     repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
   });
   const exited = new Promise(resolve => app.process().once('exit', resolve));
@@ -292,7 +294,7 @@ try {
   assert.equal(await app.evaluate(({ app }) => app.getVersion()), pkg.version);
   const update = await upgradedPage.evaluate(() => window.beings.updateState());
   assert.equal(update.currentVersion, releaseVersion);
-  assert.equal(update.channel, releaseVersion.split('-')[1]?.split('.')[0] ?? 'stable');
+  assert.equal(update.channel, channel);
   const notificationSettings = await upgradedPage.evaluate(() => window.beings.notifications());
   assert.equal(notificationSettings.preferences.enabled, false);
   assert.equal(await upgradedPage.evaluate(() => window.beings.appearance()), 'dark');
@@ -300,7 +302,8 @@ try {
   await upgradedPage.locator('#options-trigger').click();
   await upgradedPage.locator('#client-settings-button').click();
   await upgradedPage.locator('#settings-tab-general').click();
-  await upgradedPage.getByRole('button',{name:'通知设置 桌面通知、私信、围炉与对话提醒',exact:true}).click();
+  const notifications = channel === 'stable' ? '对话完成与任务失败通知' : '桌面通知、私信、围炉与对话提醒';
+  await upgradedPage.getByRole('button', { name: '通知设置 ' + notifications, exact: true }).click();
   await upgradedPage.locator('#notification-enabled').check();
   assert.equal(await upgradedPage.locator('#notification-test').count(), 0);
   await assert.rejects(upgradedPage.evaluate(() => window.beings.testNotification()), /No handler registered/);

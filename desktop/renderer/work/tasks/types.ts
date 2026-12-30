@@ -6,6 +6,7 @@ import type { WorkTaskMenu } from './task-row';
 export interface WorkTaskViewProps {
   work: WorkModel;
   sceneId: string;
+  canOpenSource: (scene: string) => boolean;
   openArtifact: (url: string) => void;
   copyDirectory: (directory: string) => void;
   attachProjectDirectory: (id: string) => void;

@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { showConfirmation } from '../app/confirmation';
 import type { RegisterHandler } from '../app/ipc';
 import { t } from '../locales/kits';
@@ -31,12 +32,13 @@ export function registerKitsIpc(options: KitsIpcOptions) {
       return { deleted: true, name };
     }),
   );
-  handle('beings:kit-prepare', (id: string) =>
-    exclusive(async () => {
-      if (!store.connection) throw new Error(t('connectFirst'));
-      return kitInstaller.prepare(id, store.settings);
-    }),
-  );
+  if (TOWN_ENABLED)
+    handle('beings:kit-prepare', (id: string) =>
+      exclusive(async () => {
+        if (!store.connection) throw new Error(t('connectFirst'));
+        return kitInstaller.prepare(id, store.settings);
+      }),
+    );
   handle('beings:kit-prepare-home', (input: Omit<HomeKitPreparation, 'detail'>) =>
     exclusive(async () => {
       if (!store.connection) throw new Error(t('connectFirst'));

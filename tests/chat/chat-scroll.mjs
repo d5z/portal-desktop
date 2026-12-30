@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 const assets = await standaloneChat();
 const topInset = process.argv.includes('--floating-header') ? 68 : 0;
 let seq = 1, heldResponse = null;
+let holdHeaders;
 const history = [];
 for (let i = 0; i < 12; i++) {
   for (const role of ['user', 'being']) history.push({ seq: seq++, role, content: `${role} 历史 ${i}\n\n第二段\n\n第三段`, scene_id: 'desktop-fixture', at: new Date().toISOString() });
@@ -26,6 +27,7 @@ const server = createServer(async (request, response) => {
     for await (const chunk of request) {} // Consume the request before holding the stream open.
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     heldResponse = response;
+    if (holdHeaders) return holdHeaders(response);
     event(response, 'meta', { stream_id: 'scroll-fixture' });
     event(response, 'thinking', { text: '思考中' });
     event(response, 'content_block_delta', { delta: { text: '开始回复。' } });
@@ -287,6 +289,42 @@ try {
   await copy.press('Enter');
   await copyTarget.getByRole('button', { name: '已复制', exact: true }).waitFor();
   assert.match(await child().evaluate(() => navigator.clipboard.readText()), /开始回复/);
+  // A fast first reply can arrive in the same frame as the POST receipt. Let
+  // Chromium clamp when the sending label disappears, then grow the row before
+  // the scroll event or ResizeObserver runs. There is no upward reader input.
+  heldResponse.end();
+  await frame.locator('#send-btn.stop').waitFor({state:'hidden'});
+  const pending = new Promise(resolve => { holdHeaders = resolve; });
+  await frame.locator('#input').fill('fast reply');
+  await frame.locator('#send-btn').click();
+  await frame.locator('.message-sending').waitFor();
+  const response = await pending;
+  await expectBottom('Pending POST follows the bottom');
+  const before = await messages.evaluate(el => {
+    const row = el.querySelector('[data-sending]');
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      const floor = el.scrollHeight - el.clientHeight;
+      el.dataset.clampedFloor = String(floor);
+      el.dataset.clampedTop = String(el.scrollTop);
+      row.style.paddingBottom = (parseFloat(getComputedStyle(row).paddingBottom) + 4) + 'px';
+      el.dataset.grownFloor = String(el.scrollHeight - el.clientHeight);
+    });
+    observer.observe(row, {attributes:true, attributeFilter:['data-sending']});
+    return el.scrollTop;
+  });
+  response.flushHeaders();
+  await frame.locator('#messages[data-clamped-floor]').waitFor();
+  const [floor, top, grown] = await messages.evaluate(el => [
+    Number(el.dataset.clampedFloor), Number(el.dataset.clampedTop), Number(el.dataset.grownFloor),
+  ]);
+  assert.ok(floor < before && floor === top, 'Chromium clamped to the temporarily shorter transcript');
+  assert.equal(grown, floor + 4, 'The first reply reflows before the clamp can be observed');
+  await expectBottom('Same-frame growth after a sending label shrinks preserves follow');
+  event(response, 'content_block_delta', {delta:{text:'收到快速回复'}});
+  await frame.getByText('收到快速回复', {exact:true}).waitFor();
+  await expectBottom('A reply after the transient shrink remains pinned');
+  console.log('POST receipt clamp', { before, floor, top, grown });
   assert.deepEqual(errors, []);
   console.log('PASS: long and same-turn replies follow bottom; viewport/composer/content resizing preserves follow; upward scroll holds reading position; latest resumes follow; message copy works.');
 } catch (error) {

@@ -15,11 +15,13 @@ import { type ApprovalDialogs } from '../chat/approval-dialogs';
 import type { ClientErrorLog } from './error-log';
 import { type AttachmentDownloads } from '../chat/downloads';
 import { sceneKey } from '../chat/scene-guide';
+import { deliveryScope } from '../portal/service-record';
 import { showConfirmation } from './confirmation';
 import { focusedFloatingComposer, requestFloatingComposer } from './floating-composer';
 import { editChat } from './context-menu';
 import type { RegisterHandler } from './ipc';
 import { LocalApps } from './local-apps';
+import { runningMacApp } from './resources';
 import { type LocalFilePreviews } from './local-file-preview';
 import type { Exclusive } from './mutations';
 import { type SettingsStore } from './settings';
@@ -42,6 +44,7 @@ export function registerShellIpc(options: {
   attachmentDownloads: AttachmentDownloads;
   currentScene(): string | undefined;
   approvalDialogs: ApprovalDialogs;
+  resources: import('../portal/resource-access').ResourceAccess;
   computerModeSaved(): void;
   errorLog: ClientErrorLog;
   window(): BrowserWindow | null;
@@ -61,24 +64,76 @@ export function registerShellIpc(options: {
     window: getWindow,
     browser: getBrowser,
   } = options;
-  handle('beings:local-file-preview', (reference: unknown) => localFiles.preview(reference));
+  handle('beings:local-file-preview', (reference, withHash) =>
+    localFiles.previewForWindow(reference, withHash, getWindow()!.webContents),
+  );
+  handle('beings:permission-locations', () => options.resources.list());
+  handle(
+    'beings:edit-permission-location',
+    async (change: import('../../shared/security').LocationChange) => {
+      const connection = store.connection;
+      if (
+        !connection ||
+        !change ||
+        typeof change !== 'object' ||
+        (change.level !== undefined && change.level !== 'read' && change.level !== 'write')
+      )
+        throw new Error(t('invalidComputerAccessPermission'));
+      if ('id' in change && typeof change.id === 'string') {
+        await options.resources.edit(change.id, change.level);
+      } else if (
+        'pick' in change &&
+        (change.pick === 'file' || change.pick === 'folder') &&
+        change.level
+      ) {
+        const result = await dialog.showOpenDialog(getWindow()!, {
+          properties: [change.pick === 'folder' ? 'openDirectory' : 'openFile'],
+        });
+        if (connection !== store.connection) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+        if (!result.canceled && result.filePaths[0])
+          await options.resources.set(result.filePaths[0], change.level);
+      } else throw new Error(t('invalidComputerAccessPermission'));
+      return options.resources.list();
+    },
+  );
   handle('beings:tool-approval-pending', () => approvalDialogs.current());
   handle('beings:tool-approval-answer', (id: unknown, allowed: unknown) =>
     approvalDialogs.answer(id, allowed),
   );
-  handle('beings:tool-approval-mode', (id: unknown, mode: unknown) =>
-    exclusive(async () => {
-      const pending = approvalDialogs.current();
-      if (!pending || pending.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
-      if (!pending.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
-      if (mode !== 'supervised' && mode !== 'full-access')
-        throw new Error(t('invalidComputerAccessPermission'));
+  handle('beings:tool-approval-mode', async (id: unknown, mode: unknown, scope) => {
+    if (mode !== 'supervised' && mode !== 'full-access')
+      throw new Error(t('invalidComputerAccessPermission'));
+    const connection = store.connection;
+    const validate = () => {
+      if (!connection || store.connection !== connection || scope !== deliveryScope(connection))
+        throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (id === undefined) return;
+      const current = approvalDialogs.current();
+      if (!current || current.id !== id) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      if (!current.livePermissionMode) throw new Error(t('approvalModeUnsupported'));
+    };
+    validate();
+    if (store.effectivePermissions.permissionMode === mode) return mode;
+    if (mode === 'full-access') {
+      const window = getWindow();
+      if (!window) throw new Error(t('thisApprovalExpiredOrNoLonger'));
+      const result = await showConfirmation(window, {
+        title: t('enableFullAccess'),
+        message: t('fullAccessWarning'),
+        detail: t('fullAccessPending'),
+        buttons: [t('cancel'), t('enableFullAccess')],
+      });
+      if (result.response !== 1) return null;
+    }
+    return exclusive(async () => {
+      validate();
       await store.save({ ...store.settings, permissionMode: mode });
       options.computerModeSaved();
-      approvalDialogs.renewScope(mode === 'full-access' ? pending.id : undefined);
+      approvalDialogs.renewScope(mode === 'full-access');
       errorLog.info('approval', JSON.stringify({ event: 'permission-mode-saved', id, mode }));
-    }),
-  );
+      return store.effectivePermissions.permissionMode;
+    });
+  });
   handle('beings:local-files-check', (references: unknown) => localFiles.available(references));
   handle('beings:local-directory-open', (reference: unknown) =>
     localFiles.reveal(
@@ -93,10 +148,20 @@ export function registerShellIpc(options: {
   handle('beings:local-file-copy-path', (reference: unknown) =>
     localFiles.reveal(reference, (file) => clipboard.writeText(file)),
   );
+  handle('beings:reveal-running-app', () => {
+    const bundle = runningMacApp();
+    if (bundle) shell.showItemInFolder(bundle);
+  });
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),
   );
-  handle('beings:local-file-release', (id: unknown) => localFiles.release(id));
+  handle('beings:local-file-hash', (id) => localFiles.digest(id, getWindow()!.webContents));
+  handle('beings:local-file-chunk', (id, offset, length) =>
+    localFiles.chunk(id, offset, length, getWindow()!.webContents),
+  );
+  handle('beings:local-file-release', (id: unknown) =>
+    localFiles.release(id, getWindow()!.webContents),
+  );
   handle('beings:download-directory', (change) =>
     attachmentDownloads.downloadDirectory(change === true),
   );
@@ -112,20 +177,19 @@ export function registerShellIpc(options: {
   );
   handle('beings:open-skydive', async (scope) => {
     const window = getWindow()!;
-    // Release the settings queue once the bar is ready so logout can still cancel it.
-    const session = await exclusive(async () => {
-      const opened = await skydive.open(scope);
-      requestFloatingComposer(window, false);
-      try {
-        await windowPresentation(window).hide();
-      } catch (error) {
+    const session = await skydive.open(scope, exclusive);
+    if (session.signal.aborted || window !== getWindow() || window.isDestroyed()) return null;
+    requestFloatingComposer(window, false);
+    try {
+      await windowPresentation(window).hide();
+    } catch (error) {
+      if (!session.signal.aborted) {
         skydive.close();
         options.showWindow();
-        throw error;
       }
-      return opened;
-    });
-    if (!session) return null; // The original caller owns the return and confirmation.
+      throw error;
+    }
+    if (!session.finished) return null; // The original caller owns the return and confirmation.
     const tasks = await session.finished;
     if (window !== getWindow() || window.isDestroyed()) return null;
     options.showWindow();

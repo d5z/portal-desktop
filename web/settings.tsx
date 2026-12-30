@@ -65,6 +65,7 @@ export function WebSettings({
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
     (item) =>
       (town || (item.id !== 'town' && item.id !== 'plugins')) &&
+      item.id !== 'permissions' &&
       item.id !== 'portal' &&
       item.id !== 'work-agents',
   );

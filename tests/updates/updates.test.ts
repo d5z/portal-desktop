@@ -21,6 +21,34 @@ function recommendation(version = '0.2.0', platform = 'darwin', arch = 'arm64') 
 }
 const current = { update_available: false, release: null };
 
+it.each(['https://beings.town', 'https://api.meetbeing.com'])('uses CN for stable metadata and refuses an artifact from %s', async (origin) => {
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'cn');
+  vi.resetModules();
+  try {
+    const { UpdateChecker } = await import('../../desktop/main/updates/checker');
+    const cn = 'https://api.meetbeing.cn/api/v1/desktop';
+    const data = recommendation();
+    const url = data.release.artifact.download_url.replace(api, cn);
+    data.release.artifact.download_url = url;
+    const other = recommendation();
+    other.release.artifact.download_url = url.replace('https://api.meetbeing.cn', origin);
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(data))
+      .mockResolvedValueOnce(Response.json(other));
+    const checker = new UpdateChecker('0.1.22', fetcher, undefined, 'darwin', 'arm64');
+    expect(await checker.check()).toMatchObject({ phase: 'available', releaseUrl: cn + '/changelog/v0.2.0' });
+    expect(checker.downloadSource?.downloadUrl).toBe(url);
+    expect(await checker.check()).toMatchObject({ phase: 'unavailable' });
+    expect(checker.downloadSource).toBeUndefined();
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
+      cn + '/updates?platform=darwin&arch=arm64&current_version=0.1.22&channel=stable',
+    ));
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
 it.each([
   ['0.1.0', 'rc', '0.1.22-rc.4', 'darwin', 'arm64'],
   ['0.1.20', 'rc', '0.1.22-rc.4', 'darwin', 'x64'],

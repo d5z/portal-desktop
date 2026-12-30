@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import { Icon } from '../../shared/icons/icon';
+import { displayReasoning } from '../../shared/models/chat-activity';
 import { Markdown } from '../../shared/components/markdown';
 import type { FloatingComposerPlacement } from '../../../shared/host/window';
 import type { ChatBridge } from '../services/bridge';
@@ -163,6 +164,7 @@ export function FloatingComposer({
   const reviewedIndex = activity.steps.findIndex((step) => step.id === reviewedStep);
   const stepIndex = reviewedIndex < 0 ? lastIndex : reviewedIndex;
   const step = activity.steps[stepIndex];
+  const stepText = step?.kind === 'thought' ? displayReasoning(step.text) : step?.text;
   const finalStep =
     !running && activity.steps[lastIndex]?.kind === 'reply'
       ? activity.steps[lastIndex].id
@@ -203,7 +205,7 @@ export function FloatingComposer({
         });
     }, 320);
     return () => popup.clearTimeout(timer);
-  }, [activityOpen, finalStep, lastIndex, popup, running, stepId, stepKind, step?.text, stepIndex]);
+  }, [activityOpen, finalStep, lastIndex, popup, running, stepId, stepKind, stepText, stepIndex]);
   const stopAutoScroll = () => {
     followingScroll.current = false;
     const content = reading.current;
@@ -548,7 +550,7 @@ export function FloatingComposer({
                 <Markdown content={step.text} previewMarkdownCode={false} />
               ) : (
                 <div className="floating-composer-step-text">
-                  {step?.text ??
+                  {stepText ??
                     (running ? t('waitingForFirstUpdate') : t('progressAndRepliesWillAppearHere'))}
                 </div>
               )}

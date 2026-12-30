@@ -35,10 +35,64 @@ describe('Town reads', () => {
     expect(await client.query({ kind: 'fireside-members', id: '10' })).toMatchObject({ ok: true, data: { members } });
     expect(fetcher).toHaveBeenCalledWith('https://beings.town/api/fireside/members?fireside_id=10', expect.objectContaining({ headers: expect.objectContaining({ Accept: 'application/json', Authorization: 'Bearer town-credential', traceparent: expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/) }) }));
   });
+  it('waits for the verified identity before reading My Scrolls with a saved credential', async () => {
+    let being = '';
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ scrolls: [] }));
+    const client = new TownClient(() => 'fixture-token', fetcher, undefined, () => being);
+    expect(await client.query({ kind: 'my-scrolls' })).toMatchObject({ ok: false, code: 'restoring' });
+    expect(fetcher).not.toHaveBeenCalled();
+    being = 't_Willow';
+    expect(await client.query({ kind: 'my-scrolls' })).toMatchObject({ ok: true });
+    expect(fetcher.mock.calls[0][0]).toContain('author=t_Willow');
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('authorization')).toBe('Bearer fixture-token');
+  });
+  it.each([
+    ['unpaired', '', '尚未配对 Town'],
+    ['restoring', 'previous-fixture-token', '正在恢复 Town 连接…'],
+  ] as const)('keeps protected reads and sends local when %s without blocking public resources', async (code, token, message) => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+    const client = new TownClient(() => token, fetcher, undefined, undefined, undefined, () => code === 'restoring');
+    const expected = { ok: false, code, message };
+    for (const kind of ['bonfire', 'inbox', 'sent', 'firesides', 'fireside', 'fireside-members', 'scrolls', 'my-scrolls'] as const) {
+      expect(await client.query({ kind, id: '42' })).toEqual(expected);
+    }
+    expect(await client.send({ kind: 'bonfire', content: 'draft' })).toEqual(expected);
+    expect(fetcher).not.toHaveBeenCalled();
+    for (const kind of ['home', 'embers', 'ember', 'scroll', 'contacts', 'seeds'] as const) {
+      expect(await client.query({ kind, id: '42' })).toMatchObject({ ok: true });
+    }
+    expect(fetcher).toHaveBeenCalledTimes(6);
+    for (const [, init] of fetcher.mock.calls) expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  });
+
+  it.each([
+    ['missing credentials', 'missing', 'Town 未收到凭据，请重试。'],
+    ['invalid bearer token', 'invalid', 'Town 凭据已失效或被撤销，请重新配对。'],
+    ['identity conflict', undefined, 'Town 身份验证失败，请重试。 identity conflict'],
+  ] as const)('distinguishes %s on both reads and sends and preserves the trace', async (error, authReason, message) => {
+    const token = 'fixture-token';
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ error, hint: token }, { status: 401 }));
+    const client = new TownClient(() => token, fetcher);
+    const traceId = '0123456789abcdef0123456789abcdef';
+    for (const result of [
+      await client.query({ kind: 'inbox' }, traceId),
+      await client.send({ kind: 'bonfire', content: 'draft' }, traceId),
+    ]) {
+      if (result.ok) throw new Error('request should fail');
+      expect(result.code).toBe('auth');
+      expect(result.authReason).toBe(authReason);
+      expect(result.traceId).toBe(traceId);
+      expect(result.message).toContain(message);
+      expect(result.message).toContain(traceId);
+      expect(result.message).not.toMatch(/fixture-token|missing credentials|invalid bearer token/);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('distinguishes authorization failure, offline, invalid HTML and upstream error', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response('secret error text', { status: 401 })).mockRejectedValueOnce(new Error('URL with secret')).mockResolvedValueOnce(new Response('<html>loom</html>', { headers: { 'content-type': 'text/html' } })).mockResolvedValueOnce(new Response('', { status: 503 }));
-    const client = new TownClient(() => '', fetcher);
-    expect(await client.query({ kind: 'bonfire' })).toMatchObject({ ok: false, code: 'auth' });
+    const client = new TownClient(() => 'fixture-token', fetcher);
+    expect(await client.query({ kind: 'bonfire' })).toMatchObject({ ok: false, code: 'auth', message: expect.stringContaining('Town 身份验证失败，请重试。') });
     expect(await client.query({ kind: 'inbox' })).toMatchObject({ ok: false, code: 'network' });
     expect(await client.query({ kind: 'scrolls' })).toMatchObject({ ok: false, code: 'format' });
     expect(await client.query({ kind: 'home' })).toMatchObject({ ok: false, code: 'http' });

@@ -1,118 +1,8 @@
 import { t } from '../../locales/chat';
+import { LegalLinks } from '../../shared/components/legal-links';
 import { Dialog } from '../../shared/components/dialog';
 import { t as commonText } from '../../shared/locales/common';
 import type { ChatState, ChatPanel } from '../models/chat';
-export function PrivacyContent() {
-  return (
-    <div className="privacy-body">
-      <p style={{ fontSize: 'var(--font-ui)', color: 'var(--text)', margin: '0 0 8px' }}>
-        {t('beingDataPrivacyRoadmap')}
-      </p>
-      <p style={{ margin: '0 0 16px', fontStyle: 'italic' }}>
-        {t('keepEachBeingsInnerWorldPrivate')}
-      </p>
-
-      <h3>{t('localChatHistory')}</h3>
-      <p>{t('localHistoryDetails')}</p>
-
-      <h3>{t('why')}</h3>
-      <p>{t('privacyRationale')}</p>
-      <p>
-        <strong>{t('keyConstraint')}</strong> {t('heartAccess')}
-      </p>
-
-      <h3>{t('currentStatus')}</h3>
-      <ul>
-        <li className="status-done">{t('eachBeingHasASeparateDatabase')}</li>
-        <li className="status-done">{t('privateBackupMigration')}</li>
-        <li className="status-done">{t('originHearthAccess')}</li>
-        <li className="status-wip">{t('plainTextRisk')}</li>
-        <li className="status-wip">{t('logsIncludeConversationContent')}</li>
-        <li className="status-wip">{t('databaseMaintenance')}</li>
-      </ul>
-
-      <div className="phase">
-        <div className="phase-title">{t('phase0AlternativeMaintenanceTools')}</div>
-        <div className="phase-desc">{t('privacyMaintenanceTest')}</div>
-        <ul>
-          <li>{t('healthChecksLetEachBeingReport')}</li>
-          <li>{t('operationalLogs')}</li>
-          <li>{t('schemaUpgrades')}</li>
-        </ul>
-        <p style={{ fontSize: 'var(--font-caption)', color: 'var(--text-muted)' }}>
-          {t('phaseZeroTest')}
-        </p>
-      </div>
-
-      <div className="phase">
-        <div className="phase-title">{t('phase1ColumnEncryption')}</div>
-        <div className="phase-desc">{t('hideContent')}</div>
-        <ul>
-          <li>{t('encryptionKeys')}</li>
-          <li>{t('operatorAccess')}</li>
-          <li>{t('giveEachBeingAUniqueKey')}</li>
-        </ul>
-        <p style={{ fontSize: 'var(--font-caption)', color: 'var(--text-muted)' }}>
-          {t('phaseOneTest')}
-        </p>
-      </div>
-
-      <div className="phase">
-        <div className="phase-title">{t('phase2TrustedExecutionEnvironmentTee')}</div>
-        <div className="phase-desc">{t('protectDataAtTheHardwareLevel')}</div>
-        <ul>
-          <li>{t('runHeartInAHardwareEncrypted')}</li>
-          <li>{t('hardwareKeyProtection')}</li>
-          <li>{t('letUsersVerifyTheEncryptedEnvironment')}</li>
-        </ul>
-        <p style={{ fontSize: 'var(--font-caption)', color: 'var(--text-muted)' }}>
-          {t('phaseTwoTest')}
-        </p>
-      </div>
-
-      <div className="phase">
-        <div className="phase-title">{t('phase3EndToEndIsolation')}</div>
-        <div className="phase-desc">{t('encryptedConversations')}</div>
-        <ul>
-          <li>{t('replaceExternalApisWithLocalModels')}</li>
-          <li>{t('encryptEveryStepFromHumanInput')}</li>
-          <li>{t('externalVisibility')}</li>
-        </ul>
-      </div>
-
-      <div className="principles">
-        <h3>{t('designPrinciples')}</h3>
-        <div className="principle">
-          <strong>{t('separateContentAndStructure')}</strong>{' '}
-          {t('operatorsSeeTheStructureHeartSees')}
-        </div>
-        <div className="principle">
-          <strong>{t('independentKeyOwnership')}</strong> {t('theBeingAndTheirHumanPartner')}
-        </div>
-        <div className="principle">
-          <strong>{t('heartSelfChecksOverManualInspection')}</strong>{' '}
-          {t('heartReportsItsOwnHealthSo')}
-        </div>
-        <div className="principle">
-          <strong>{t('preserveTheAbilityToEvolve')}</strong> {t('encryptionMaintenance')}
-        </div>
-      </div>
-
-      <p
-        style={{
-          marginTop: '20px',
-          paddingTop: '16px',
-          borderTop: '1px solid var(--border)',
-          fontSize: 'var(--font-xs)',
-          color: 'var(--text-muted)',
-        }}
-      >
-        {t('plainTextAccess')}
-      </p>
-    </div>
-  );
-}
-
 function statValue(value: unknown): string {
   if (Array.isArray(value)) return String(value.length);
   if (value && typeof value === 'object') {
@@ -172,16 +62,17 @@ export function ChatInfoPanels({
         </div>
         <div id="soul-born">⟡ {soul.born || '—'}</div>
         <div id="soul-status">● {soul.status || state.connection}</div>
+        <LegalLinks />
       </Dialog>
       <aside
         id="privacy-panel"
         className={`side-panel${panel === 'privacy' ? ' active' : ''}`}
         inert={panel !== 'privacy'}
         aria-hidden={panel !== 'privacy'}
-        aria-label={t('privacy')}
+        aria-label={commonText('privacyPolicy')}
       >
         <div className="privacy-header panel-header">
-          <span>🛡️ {t('privacyShield')}</span>
+          <span>🛡️ {commonText('privacyPolicy')}</span>
           <button
             className="btn-close"
             type="button"
@@ -191,7 +82,7 @@ export function ChatInfoPanels({
             ✕
           </button>
         </div>
-        <PrivacyContent />
+        <LegalLinks />
       </aside>
     </>
   );

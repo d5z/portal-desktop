@@ -1,13 +1,35 @@
-import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from '@aiden0z/pptx-renderer';
+import {
+  buildPresentation,
+  parseZipLazyMedia,
+  PptxViewer,
+  RECOMMENDED_ZIP_LIMITS,
+} from '@aiden0z/pptx-renderer';
 const stage = document.getElementById('stage')!,
+  notice = document.getElementById('notice')!,
   thumbs = document.getElementById('thumbs')!,
   status = document.getElementById('status')!;
 const previous = document.getElementById('previous') as HTMLButtonElement,
   next = document.getElementById('next') as HTMLButtonElement;
-let viewer: PptxViewer | undefined,
-  index = 0;
-let handles: { dispose(): void }[] = [];
+let viewer: PptxViewer | undefined;
+const handles: { dispose(): void }[] = [];
 let cover = false;
+
+// Lazy slides have no `hidden` value until rendered. Parse just the opening tag,
+// skipping XML declarations and comments, without building a DOM for the shapes.
+function isHidden(xml: string) {
+  const tags = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|(<(?:[^<>"']|"[^"]*"|'[^']*')+)>/g;
+  for (const [, tag] of xml.matchAll(tags)) {
+    if (!tag) continue;
+    const root = new DOMParser().parseFromString(
+      tag.replace(/\/$/, '') + '/>',
+      'application/xml',
+    ).documentElement;
+    if (root.localName !== 'sld') break;
+    return /^(0|false|off|f)$/i.test(root.getAttribute('show')?.trim() ?? '');
+  }
+  throw new Error('Invalid slide XML');
+}
+
 function fit() {
   if (cover) {
     stage.style.width = '100%';
@@ -18,21 +40,9 @@ function fit() {
     stage.style.width = `${Math.max(1, Math.min(stage.parentElement!.clientWidth - 64, ((stage.parentElement!.clientHeight - 64) * data.width) / data.height))}px`;
 }
 new ResizeObserver(fit).observe(stage.parentElement!);
-async function show(value: number) {
-  if (!viewer) return;
-  index = Math.max(0, Math.min(value, viewer.slideCount - 1));
-  await viewer.renderSlide(index);
-  status.textContent = `${index + 1} / ${viewer.slideCount}`;
-  previous.disabled = index === 0;
-  next.disabled = index === viewer.slideCount - 1;
-  thumbs
-    .querySelectorAll('button')
-    .forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
-}
-previous.onclick = () => void show(index - 1);
-next.onclick = () => void show(index + 1);
 document.addEventListener('keydown', (event) => {
   if (
+    cover ||
     event.defaultPrevented ||
     event.isComposing ||
     event.keyCode === 229 ||
@@ -43,7 +53,7 @@ document.addEventListener('keydown', (event) => {
     return;
   if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
   event.preventDefault();
-  void show(index + (event.key === 'ArrowRight' ? 1 : -1));
+  (event.key === 'ArrowRight' ? next : previous).click();
 });
 document.addEventListener(
   'click',
@@ -53,48 +63,91 @@ document.addEventListener(
   true,
 );
 window.addEventListener('message', async (e) => {
-  if (
-    e.source !== parent ||
-    e.data?.type !== 'pptx:open' ||
-    !(e.data.blob instanceof Blob) ||
-    e.data.blob.size > 128 * 1024 * 1024
-  )
-    return;
+  if (e.source !== parent || e.data?.type !== 'pptx:open' || !(e.data.blob instanceof Blob)) return;
   const reply = e.ports[0];
   cover = !!reply;
-  document.body.classList.toggle('cover', cover);
+  document.body.className = cover ? 'cover' : '';
   const { labels, lang } = e.data;
   document.documentElement.lang = lang;
   previous.ariaLabel = labels.previous;
   next.ariaLabel = labels.next;
   thumbs.ariaLabel = labels.thumbs;
+  handles.forEach((h) => h.dispose());
+  handles.length = 0;
+  viewer?.destroy();
+  thumbs.replaceChildren();
+  previous.disabled = next.disabled = true;
+  previous.onclick = next.onclick = null;
+  notice.hidden = true;
+  notice.textContent = labels.hidden;
+  stage.removeAttribute('aria-label');
+  status.textContent = labels.loading;
+  const current = new PptxViewer(stage, { pdfjs: false });
+  viewer = current;
   try {
-    handles.forEach((h) => h.dispose());
-    handles = [];
-    viewer?.destroy();
-    thumbs.replaceChildren();
-    status.textContent = labels.loading;
-    viewer = new PptxViewer(stage, {
-      zipLimits: RECOMMENDED_ZIP_LIMITS,
-      lazySlides: true,
-      lazyMedia: true,
-      pdfjs: false,
-    });
-    await viewer.open(e.data.blob, { renderMode: 'slide' });
-    fit();
-    await show(0);
+    // open() renders slide zero unconditionally, including in cover mode.
+    const files = await parseZipLazyMedia(await e.data.blob.arrayBuffer(), RECOMMENDED_ZIP_LIMITS);
+    if (viewer !== current) return;
+    const data = buildPresentation(files, { lazySlides: true });
+    const hidden = data.slides.map(({ slidePath }) => isHidden(files.slides.get(slidePath)!));
+    const first = hidden.indexOf(false);
+
+    async function show(index: number) {
+      // Loading also starts resize-driven rendering. Leave an all-hidden
+      // presentation unloaded until a specific slide has been requested.
+      if (!current.presentationData) {
+        document.body.classList.remove('all-hidden');
+        current.load(data);
+        fit();
+      }
+      await current.renderSlide(index);
+      if (viewer !== current || cover || current.currentSlideIndex !== index) return;
+      const number = String(index + 1);
+      const suffix = hidden[index] ? ' · ' + labels.hidden : '';
+      stage.ariaLabel = labels.slide.replace('{number}', number) + suffix;
+      notice.hidden = !hidden[index];
+      const before = index > 0 ? hidden.lastIndexOf(false, index - 1) : -1;
+      const after = hidden.indexOf(false, index + 1);
+      let position = `${number} / ${hidden.length}${suffix}`;
+      if (hidden[index + 1]) {
+        const hint =
+          after < 0
+            ? labels.remainingHidden
+            : labels.skipHidden.replace('{number}', String(after + 1));
+        position += ' · ' + hint;
+      }
+      status.textContent = position;
+      previous.disabled = before < 0;
+      next.disabled = after < 0;
+      previous.onclick = () => void show(before);
+      next.onclick = () => void show(after);
+      thumbs
+        .querySelectorAll('button')
+        .forEach((button, i) => button.setAttribute('aria-current', String(i === index)));
+    }
+    // The viewer also follows in-slide links. Only the explicit hidden-slide
+    // button may reveal a hidden target.
+    current.goToSlide = async (index) => {
+      if (!cover && hidden[index] === false) await show(index);
+    };
+    if (first >= 0) {
+      await show(first);
+      if (viewer !== current) return;
+    } else {
+      document.body.classList.add('all-hidden');
+      status.textContent = labels.allHidden;
+    }
     if (reply) {
-      reply.postMessage(viewer.slideCount);
-      reply.close();
+      reply.postMessage(hidden.length);
       return;
     }
     // Thumbnails mount on demand so large decks do not render every slide eagerly.
     const observer = new IntersectionObserver(
       (entries) =>
         entries.forEach((entry) => {
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting && viewer === current) {
             const button = entry.target as HTMLButtonElement;
-            const h = viewer?.renderThumbnailToContainer(Number(button.dataset.index), button, {
+            const h = current.renderThumbnailToContainer(Number(button.dataset.index), button, {
               width: 100,
             });
             if (h) handles.push(h);
@@ -104,17 +157,23 @@ window.addEventListener('message', async (e) => {
       { root: thumbs },
     );
     handles.push({ dispose: () => observer.disconnect() });
-    for (let i = 0; i < viewer.slideCount; i++) {
+    hidden.forEach((concealed, i) => {
       const button = document.createElement('button');
       button.dataset.index = String(i);
-      button.setAttribute('aria-label', labels.slide.replace('{number}', String(i + 1)));
-      button.setAttribute('aria-current', String(i === 0));
+      const label = concealed ? labels.viewHidden : labels.slide;
+      button.ariaLabel = label.replace('{number}', String(i + 1));
+      button.setAttribute('aria-current', String(i === first));
       button.onclick = () => void show(i);
       thumbs.append(button);
-      observer.observe(button);
-    }
+      if (concealed) {
+        button.className = 'hidden-slide';
+        button.textContent = button.ariaLabel;
+      } else observer.observe(button);
+    });
   } catch {
     reply?.postMessage(0);
-    status.textContent = labels.failed;
+    if (viewer === current) status.textContent = labels.failed;
+  } finally {
+    reply?.close();
   }
 });

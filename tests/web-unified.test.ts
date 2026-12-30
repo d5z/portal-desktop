@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { afterEach, it, expect, vi } from 'vitest';
 import { webCloudData } from '../web/cloud-data';
 import { parseDeployment } from '../web/deployment';
@@ -17,6 +19,34 @@ const settings = {
 const parse = (data: unknown) => parseDeployment(data, 'https://www.example.test').portal!;
 const portal = parse(settings);
 afterEach(() => vi.unstubAllGlobals());
+it('keeps the CN site, account, API and issuer together on the Shanghai deployment', () => {
+  const env = parseEnv(readFileSync('deploy/web-cn.env', 'utf8'));
+  const cn = {
+    mode: 'static',
+    environment: env.WEB_DEPLOY_ENV,
+    apiBase: env.WEB_STATIC_API_BASE,
+    portalBase: env.PORTAL_WEB_PUBLIC_URL,
+    homeApi: env.WEB_HOME_API_URL,
+    accountBase: env.BEING_HOME_BASE_URL,
+    issuer: env.WEB_OAUTH_ISSUER,
+    clientId: env.PORTAL_WEB_CLIENT_ID,
+  };
+  expect(parseDeployment(cn, 'https://www.meetbeing.cn')).toMatchObject({
+    environment: 'cn',
+    townOrigin: null,
+    portal: {
+      base: 'https://www.meetbeing.cn/being-web/',
+      api: 'https://api.meetbeing.cn/',
+      home: 'https://account.meetbeing.cn/',
+      issuer: 'https://api.meetbeing.cn/oidc/',
+      clientId: 'being-web-cn',
+    },
+  });
+  for (const key of ['portalBase', 'homeApi', 'accountBase', 'issuer'] as const) {
+    const mixed = { ...cn, [key]: cn[key]!.replace('meetbeing.cn', 'meetbeing.com') };
+    expect(() => parseDeployment(mixed, new URL(mixed.portalBase!).origin)).toThrow();
+  }
+});
 it('checks the cloud preview again before writing and stores only the accepted receipt', async () => {
   const connection = portalConnection(
     portal,

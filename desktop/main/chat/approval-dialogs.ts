@@ -6,6 +6,7 @@ import type { ToolApprovalView } from '../../shared/security';
 type Pending = {
   view: ToolApprovalView;
   allowTurn?: ApprovalPrompt['allowTurn'];
+  duration?: ApprovalPrompt['duration'];
   followsPortal?: ApprovalPrompt['followsPortal'];
   finish: (
     source: 'renderer' | 'aborted' | 'quit' | 'settings-change',
@@ -35,11 +36,12 @@ export class ApprovalDialogs {
     if (input.signal.aborted) return Promise.reject(new Error(t('approvalCancelled')));
     const previous = this.current();
     this.owner = this.endpoint();
-    const { signal, allowTurn, followsPortal, ...fields } = input;
+    const { signal, allowTurn, duration, followsPortal, ...fields } = input;
     return new Promise((resolve, reject) => {
       const abort = () => entry.finish('aborted', new Error(t('approvalCancelled')));
       const entry: Pending = {
         allowTurn,
+        duration,
         followsPortal,
         view: {
           ...fields,
@@ -77,29 +79,29 @@ export class ApprovalDialogs {
     const view = this.current();
     const entry = this.pending.values().next().value;
     const allowTurn = allowed === 'allow-turn' && entry?.allowTurn;
-    if (!entry || view?.id !== id || (typeof allowed !== 'boolean' && !allowTurn)) {
+    const choice =
+      allowed === 'request' || allowed === 'task' || allowed === 'always' ? allowed : undefined;
+    if (
+      !entry ||
+      view?.id !== id ||
+      (typeof allowed !== 'boolean' && !allowTurn && !(choice && entry.duration))
+    ) {
       this.log?.({ event: 'answer-rejected', pendingId: view?.id });
       throw new Error(t('approvalExpiredOrNoLongerExists'));
     }
     this.log?.({ event: 'answer-received', id, allowed });
     if (allowTurn) allowTurn();
-    entry.finish('renderer', allowed === true || allowed === 'allow-turn');
+    if (choice) entry.duration?.(choice);
+    entry.finish('renderer', allowed === true || !!choice || allowed === 'allow-turn');
   }
-  renewScope(fullAccessRequestId?: string) {
-    const current = this.current();
-    const pending = this.pending.values().next().value;
-    // Saving the device policy answers only the card that initiated the save.
-    const release =
-      current &&
-      current.id === fullAccessRequestId &&
-      current.allowOnFullAccess &&
-      pending?.followsPortal?.();
+  renewScope(full = false) {
+    this.current();
     for (const entry of this.pending) {
-      if (entry.view.livePermissionMode && !(release && entry === pending))
-        entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
+      if (!entry.view.livePermissionMode) continue;
+      if (full && entry.followsPortal?.()) entry.finish('settings-change', true);
+      else entry.view = { ...entry.view, id: randomUUID(), scopeChanged: true };
     }
-    if (release && pending) pending.finish('renderer', true);
-    else this.publish(this.current());
+    this.publish(this.current());
   }
   cancel(source: 'quit' | 'settings-change') {
     if (!this.pending.size) return;

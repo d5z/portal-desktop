@@ -326,11 +326,14 @@ try {
   finishBusyTurn();
   assert.equal((await synced).request().headers()['x-portal-scene-id'], 'commands');
   assert.equal(sends.length, 7);
-  assert.deepEqual(sends[6], { message: summary });
+  const ref = sends[6].scene_meta?.client_ref;
+  assert.match(ref, /^send_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.deepEqual(sends[6], { message: summary, scene_meta: { client_ref: ref } });
+  await desktop.waitForFunction(() => window.session.state.queued === 0);
   assert.deepEqual(await desktop.evaluate(() => {
     const { state } = window.session;
-    return [window.launches, state.draft, state.files.length, state.intelligentUIForMessage, state.queued];
-  }), [['commands', 'commands'], draft, 1, true, 0]);
+    return [window.launches, state.draft, state.files.length, state.intelligentUIForMessage];
+  }), [['commands', 'commands'], draft, 1, true]);
   const button = await skydive.boundingBox(), send = await desktop.locator('#send-btn').boundingBox();
   assert.deepEqual([button.width, button.height], [36, 36]);
   assert.equal(send.x - button.x - button.width, 4);

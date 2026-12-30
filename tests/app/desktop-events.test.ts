@@ -55,6 +55,12 @@ it('forwards only public payloads and releases each subscription independently',
   first();
   sendDesktopEvent(target, 'beings:chat-sessions-changed', 'example', false);
   expect(changed.mock.calls).toEqual([['example', false]]);
+  const navigated = vi.fn();
+  const unsubscribe = api.onLocalPreviewNavigated!(navigated);
+  sendDesktopEvent(target, 'beings:local-preview-navigated', 'active-id');
+  unsubscribe();
+  sendDesktopEvent(target, 'beings:local-preview-navigated', 'inactive-id');
+  expect(navigated.mock.calls).toEqual([['active-id']]);
   second();
   stop();
   expect(notifications.eventNames()).toEqual([]);

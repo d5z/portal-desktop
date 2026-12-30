@@ -453,7 +453,7 @@ process.on('SIGTERM', () => {
 process.on('message', (message: DshHostRequest) => {
   if (message.type === 'shutdown') return void shutdown();
   if (message.type === 'locale') return localeRuntime.adoptHost(message.locale);
-  Object.assign(modelServices, message.services);
+  Object.assign(modelServices, { heartEnv: undefined }, message.services);
   if (message.type === 'model-compatibility') {
     modelCompatibility = message.value;
     return;

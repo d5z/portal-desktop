@@ -380,7 +380,7 @@ describe("scene history refresh", () => {
     } finally { runtime.dispose(); }
   });
 
-  it("keeps scene cues out of both automatic and manual retries", async () => {
+  it("retries an explicit rejection once even if the same action is invoked twice", async () => {
     vi.stubGlobal("location", new URL("beings://chat/?scene_id=desktop-test&scene_label=桌面·测试机"));
     const requests: string[] = [];
     let online = false;
@@ -391,7 +391,7 @@ describe("scene history refresh", () => {
       if (route === "/health") return new Response("OK fixture");
       if (route === "/api/chat/stream") {
         requests.push(JSON.parse(String(init?.body)).message);
-        if (!online) throw new TypeError("offline");
+        if (!online) return new Response("rate limited", {status:429});
         return new Response('event: content_block_delta\ndata: {"scene_id":"desktop-test","delta":{"text":"收到"}}\n\nevent: message_stop\ndata: {"scene_id":"desktop-test"}\n\n', { headers: { "Content-Type": "text/event-stream" } });
       }
       return Response.json({ sbs_enabled: false });
@@ -406,22 +406,21 @@ describe("scene history refresh", () => {
       const sending = runtime.send("保留正文");
       await vi.advanceTimersByTimeAsync(0);
       expect(requests).toHaveLength(1);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(requests).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(requests).toHaveLength(3);
-      await vi.advanceTimersByTimeAsync(4000);
-      expect(requests).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(requests).toHaveLength(1);
       await sending;
       const failure = state.items.find((item): item is Extract<ChatItem, { kind: "message" }> =>
         item.kind === "message" && item.retryLabel === "重试");
       expect(failure?.retry).toBeTypeOf("function");
       online = true;
-      const retrying = failure!.retry!();
+      state.draft = "另一个未发送草稿";
+      const retry = failure!.retry!;
+      const retrying = Promise.all([retry(), retry()]);
       await vi.advanceTimersByTimeAsync(20);
       await retrying;
       const expected = "保留正文";
-      expect(requests).toEqual([expected, expected, expected, expected, expected]);
+      expect(requests).toEqual([expected, expected]);
+      expect(state.draft).toBe("另一个未发送草稿");
       expect(state.items.filter(item => item.kind === "message" && item.role === "user" && item.text === "保留正文")).toHaveLength(1);
       expect(state.items.some(item => item.kind === "message" && item.role === "user" && item.text.includes("新消息来自 scene"))).toBe(false);
     } finally { runtime.dispose(); }

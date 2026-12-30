@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -6,6 +6,23 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import { WorkItems } from '../../desktop/main/work/items';
 import { WorkNetwork } from '../../desktop/main/work/network';
+import { planDeliveryDirectory } from '../../desktop/main/work/runs/output';
+import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
+import { workCapability } from '../../desktop/main/work/capability';
+import { describeWorkChange } from '../../desktop/main/work/approval';
+
+it('marks dispatch receipts but not task cancellation or detail queries as internal scheduling', () => {
+  const work = workCapability(async () => 'ok');
+  const scheduling = (operation: string, input: Record<string, unknown>) => {
+    const plan = work.prepare({ operation, input });
+    if ('help' in plan) throw new Error(plan.help);
+    return !!plan.scheduling;
+  };
+  expect(scheduling('run.request-status', { operation: 'run.send', request_id: 'send_1' })).toBe(true);
+  expect(scheduling('run.decline', { item_id: 'work_1', dispatch_id: 'dispatch_1', error: 'unavailable' })).toBe(true);
+  expect(scheduling('run.cancel', { task_id: 'sub_1' })).toBe(false);
+  expect(scheduling('task.get', { item_id: 'work_1' })).toBe(false);
+});
 
 async function fixture() {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-dispatch-')));
@@ -45,6 +62,128 @@ async function fixture() {
   const ledger = () => new WorkItems(path.join(directory, 'work-projects', 'items'));
   return { ...open(), open, ledger, directory, endpoint, codex, other };
 }
+
+const revision = { prompt: '修改要求', answer: '保留中文标题，删除附录。\n请附上原始数据📎' };
+const revisions = [{ prompt: '格式', answer: 'PDF' }, revision, { prompt: '署名', answer: '李' }];
+
+it.each([
+  { bytes: 16_000, questions: [revision] },
+  { bytes: 16_001, questions: [revision] },
+  { bytes: 16_000, questions: revisions },
+  // The first two answers alone exceed the limit by one byte. The last fits without the second.
+  { bytes: 16_001 + Buffer.byteLength('\n署名：李'), questions: revisions },
+])(
+  'dispatches saved answers atomically at $bytes UTF-8 bytes (count $questions.length)',
+  async ({ bytes, questions }) => {
+    const { command, open, ledger, directory, endpoint, codex, other } = await fixture();
+    const title = '修订报告';
+    const { id } = await command('create', { title, executor: 'codex' });
+    for (const { prompt, answer } of questions) {
+      const question = await command('ask', { item_id: id, prompt });
+      await command('answer', { item_id: id, id: question.id, action: 'answer', answer });
+    }
+    const saved = (await ledger().read(endpoint)).items[0].questions;
+    expect(saved).toMatchObject(questions.map((q) => ({ ...q, status: 'answered' })));
+    const answers = questions.map((q) => `\n${q.prompt}：${q.answer}`).join('');
+    // Each launch gets a fresh UUID of the same byte length.
+    const sample = await planDeliveryDirectory(path.join(directory, 'work-projects'), endpoint, id);
+    const fixed = title + '\n' + answers + sample.prompt;
+    let instruction = 'x'.repeat(bytes - Buffer.byteLength(fixed));
+    const dispatch = () =>
+      open().network.handle(
+        new Request(`beings://desktop/api/work/items/${id}/runs`, {
+          method: 'POST',
+          headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scene_id: 'scene',
+            request_id: 'revision',
+            instruction,
+            fallback_executor: 'agv',
+          }),
+        }),
+      );
+    let response = await dispatch();
+    let item = (await ledger().read(endpoint)).items[0];
+    expect(item.questions).toEqual(saved);
+    expect(other.start).not.toHaveBeenCalled();
+    const excess = bytes - 16_000;
+    if (excess > 0) {
+      expect(response.status).toBe(400);
+      const { error } = await response.json();
+      expect(error).toContain('16000');
+      expect(error).toContain('任务描述');
+      expect(error).toContain(`至少缩短 ${excess} 个 UTF-8 字节`);
+      expect(codex.start).not.toHaveBeenCalled();
+      expect(item.runIds).toEqual([]);
+      expect(item.launches?.at(-1)?.status).toBe('failed');
+      expect(await readdir(path.join(directory, 'work-projects'))).not.toContain('outputs');
+      instruction = instruction.slice(0, -excess);
+      response = await dispatch();
+      item = (await ledger().read(endpoint)).items[0];
+      expect(item.questions).toEqual(saved);
+    }
+    expect(response.status).toBe(201);
+    const replay = await dispatch();
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).task_id).toBe((await response.json()).task_id);
+    expect(codex.start).toHaveBeenCalledTimes(1);
+    const received = codex.start.mock.calls[0][1];
+    expect(Buffer.byteLength(received)).toBe(16_000);
+    expect(received).toBe(
+      title +
+        '\n' +
+        instruction +
+        answers +
+        workOutputDirectoryPrompt(item.activeRun!.deliveryDirectory!),
+    );
+  },
+);
+
+it('includes answers saved during executor discovery and refuses late changes to a frozen dispatch', async () => {
+  const { command, codex, network, endpoint, ledger } = await fixture();
+  const { id } = await command('create', { title: '修订', executor: 'codex' });
+  const first = await command('ask', { item_id: id, prompt: '颜色？' });
+  const second = await command('ask', { item_id: id, prompt: '字体？' });
+  const answer = (question: string, text: string) =>
+    network.handle(
+      new Request(`beings://desktop/api/work/items/${id}/questions`, {
+        method: 'POST',
+        headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: question, action: 'answer', answer: text }),
+      }),
+    );
+  const change = 'CHANGE-37 改蓝，取消红版。';
+  codex.status.mockImplementationOnce(async () => {
+    expect((await answer(first.id, change)).status).toBe(200);
+    expect(codex.start).not.toHaveBeenCalled();
+    return codex.status();
+  });
+  codex.start.mockImplementationOnce(async () => {
+    expect((await answer(first.id, change)).status).toBe(200);
+    expect((await answer(second.id, '宋体')).status).toBe(409);
+    return 'original';
+  });
+  const run = { item_id: id, executor: 'codex', request_id: 'revision' };
+  await command('run', run);
+  await command('run', run);
+  expect(codex.start).toHaveBeenCalledTimes(1);
+  expect(codex.start.mock.calls[0][1].split('颜色？：' + change)).toHaveLength(2);
+  expect((await ledger().read(endpoint)).items[0].questions).toMatchObject([
+    { status: 'answered', answer: change },
+    { status: 'open' },
+  ]);
+  expect((await answer(second.id, '宋体')).status).toBe(200);
+});
+
+it('looks up the item name for approval without treating the item as an executor session', async () => {
+  const { command, network, endpoint } = await fixture();
+  const { id } = await command('create', { title: 'Release notes' });
+  expect(await network.approvalContext(endpoint, id)).toEqual({ taskTitle: 'Release notes' });
+  const { preview } = await describeWorkChange('note', { item_id: id, value: 'Ready for review' }, endpoint, network.approvalData.bind(network));
+  expect(preview).toContain('Release notes');
+  expect(preview).toContain('Ready for review');
+  expect(preview).not.toContain(id);
+});
 
 it('reports the same starting receipt during preflight, then dispatches once across retries and reopen', async () => {
   const { command, codex, open, ledger, endpoint } = await fixture();

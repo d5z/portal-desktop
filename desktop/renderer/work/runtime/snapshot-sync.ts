@@ -45,10 +45,7 @@ export class SnapshotSync {
         : this.snapshotRequest;
     }
     this.work.refreshingSession = session;
-    if (session) {
-      this.work.error = '';
-      this.work.syncError = '';
-    }
+    if (session) this.work.error = '';
     this.work.loading = !this.work.snapshot;
     const request = this.readSnapshot(
       ++this.requestRevision,
@@ -84,11 +81,13 @@ export class SnapshotSync {
           if (revision !== this.requestRevision || snapshot.endpoint !== this.work.endpoint) return;
           if (this.snapshotChanged) continue;
           await this.apply(snapshot, session, revalidateNative);
+          // A successful list alone does not finish a session recheck.
+          if (revision === this.requestRevision && !this.snapshotChanged) this.work.syncError = '';
         } catch (error) {
           if (revision !== this.requestRevision) return;
           if (this.snapshotChanged) continue;
+          if (!afterImport) this.work.syncError = (error as Error).message;
           if (session || afterImport) throw error;
-          this.work.syncError = (error as Error).message;
         }
       } while (this.snapshotChanged && revision === this.requestRevision);
     } finally {

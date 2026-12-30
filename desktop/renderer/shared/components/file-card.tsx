@@ -16,6 +16,7 @@ export function FileCard({
   name,
   size,
   metadataPrefix,
+  sha256,
   title,
   disabled,
   localPath,
@@ -32,6 +33,7 @@ export function FileCard({
   name: string;
   size?: number;
   metadataPrefix?: string;
+  sha256?: string;
   title: string;
   disabled?: boolean;
   /** null reserves a local card without exposing an unverified path to the context menu. */
@@ -77,6 +79,7 @@ export function FileCard({
           {layout !== 'list' && (
             <span className={styles.metadata}>
               {metadataPrefix && `${metadataPrefix} · `}
+              {sha256 && `${sha256.slice(0, 8)} · `}
               {extension}
               {size !== undefined && ` · ${formatBytes(size)}`}
             </span>

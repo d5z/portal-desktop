@@ -2,6 +2,7 @@ import type { FeedbackDraft } from '../../../shared/chat/feedback';
 import type { ChatEditCommand } from '../../../shared/host/window';
 
 interface ConversationActions {
+  hasChatSession?(sceneId: string): boolean;
   workChoiceSent?(id: string): boolean;
   ready(): void;
   currentSession?(): { id: string; label: string; scope: 'all' | 'current' } | undefined;

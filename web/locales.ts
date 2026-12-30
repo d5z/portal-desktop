@@ -9,6 +9,10 @@ export const messages = {
     en: 'Verified. Please repeat the action.',
   },
   takeOverComputer: { zh: '人工接管', en: 'Take control' },
+  computerLoginRequired: {
+    zh: '接管需要重新验证身份。请重新登录后再试，当前仍为只读。',
+    en: 'Control requires fresh verification. Sign in again and retry. The view remains read-only.',
+  },
   controlWindow: { zh: '在独立窗口确认接管', en: 'Confirm control in a separate window' },
   collapsePreview: { zh: '收起云电脑画面', en: 'Collapse computer view' },
   showPreview: { zh: '查看画面', en: 'Show preview' },
@@ -40,6 +44,10 @@ export const messages = {
     en: 'Being Home denied access to model settings for this account.',
     zh: 'Being Home 拒绝了当前账号访问模型设置的请求。',
   },
+  modelCatalogUnsupported: {
+    en: 'Being Home does not currently support model settings for this Being.',
+    zh: 'Being Home 暂不支持为当前 Being 配置模型。',
+  },
   modelUnavailable: {
     en: 'Could not read model settings from Being Home. Retry or connect directly in Desktop.',
     zh: '暂时无法从 Being Home 读取模型配置。请重试，或在桌面客户端直连 Being。',
@@ -52,6 +60,10 @@ export const messages = {
   installationsUnavailable: {
     en: 'Installation details are unavailable.',
     zh: '安装详情暂时无法加载',
+  },
+  catalogDisabled: {
+    en: 'The cloud app catalog is disabled in this environment.',
+    zh: '当前环境暂未开放云端应用目录。',
   },
   cloudCatalogUnavailable: {
     en: 'Cloud apps are temporarily unavailable.',
@@ -338,20 +350,10 @@ export const messages = {
     zh: '社区共同创造的工具与应用。',
   },
   closeSearch: { en: 'Close search', zh: '关闭搜索' },
-  searchMessages: { en: 'Search messages', zh: '搜索对话内容' },
-  searchChatHistory: { en: 'Search chat history…', zh: '搜索对话记录…' },
-  searchResultHint: {
-    en: 'Select a result to open the conversation.',
-    zh: '选择结果可查看原对话。',
-  },
   noMatchingMessages: { en: 'No matching messages', zh: '没有匹配的对话内容' },
   tryOtherWordsFromTheMessage: {
     en: 'Try other words from the message.',
     zh: '试试消息正文中的其他关键词。',
-  },
-  searchPrompt: {
-    en: 'Search messages between you and your Being.',
-    zh: '输入关键词，查找你与 Being 的消息。',
   },
   couldntLoadChatsForThisBeing: {
     en: "Couldn't load chats for this Being. Check browser storage and try again.",

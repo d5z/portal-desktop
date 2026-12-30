@@ -4,7 +4,12 @@ import type { SubagentSetup } from '../../shared/subagent/tasks';
 import { t } from '../locales/subagent';
 
 export type Model = Omit<SubagentSetup, 'enabled' | 'api_key'> & { api_key?: string };
-export type StoredProfile = Model & { id: string; name: string; self_hosted: boolean };
+export type StoredProfile = Model & {
+  id: string;
+  name: string;
+  self_hosted: boolean;
+  desktop_fallback_from?: string;
+};
 
 export function readProfiles(value: unknown, defaultId: unknown): StoredProfile[] {
   if (value === undefined) return [];
@@ -21,10 +26,11 @@ export function readProfiles(value: unknown, defaultId: unknown): StoredProfile[
       typeof p.provider !== 'string' ||
       !p.provider ||
       typeof p.model !== 'string' ||
-      !p.model ||
+      (!p.model &&
+        !(p.self_hosted && p.provider === 'portal-custom' && p.api === 'openai-completions')) ||
       typeof p.thinking !== 'string' ||
       (p.self_hosted && !defaultThinkingLevels.includes(p.thinking)) ||
-      ['api_key', 'api', 'base_url'].some(
+      ['api_key', 'api', 'base_url', 'desktop_fallback_from'].some(
         (key) => p[key] !== undefined && typeof p[key] !== 'string',
       )
     )

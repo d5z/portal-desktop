@@ -300,6 +300,7 @@ export function geminiHistory(home = process.env.GEMINI_CLI_HOME || homedir()) {
         const summary: SceneTask = {
           ...last.task,
           id: taskId,
+          supportsTurnTarget: false,
           createdAt: first.createdAt,
           brief: first.brief,
           userMessage: undefined,

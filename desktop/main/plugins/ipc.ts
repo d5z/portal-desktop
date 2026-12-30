@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { showConfirmation } from '../app/confirmation';
 import type { RegisterHandler } from '../app/ipc';
 import { listSeparator } from '../../shared/i18n';
@@ -129,42 +130,43 @@ export function registerPluginsIpc(
       return bundle.manifest.id;
     }),
   );
-  handle('beings:plugins-install', (id: string) =>
-    exclusive(async () => {
-      const detail = await new TownClient(() => '', fetcher).query({ kind: 'kit', id });
-      if (!detail.ok) throw new Error(detail.message);
-      if (detail.data.ambiguous || groveEntryKind(detail.data) !== 'plugin')
-        throw new Error(t('selectGrovePlugin'));
-      const release = pluginReleaseUrl(detail.data);
-      const data = release
-        ? await downloadBundle(release, fetcher)
-        : detail.data.has_bundle === true || detail.data.source_url
-          ? await downloadKit(id, fetcher)
-          : (() => {
-              throw new Error(t('missingRelease'));
-            })();
-      const temporary = await mkdtemp(path.join(os.tmpdir(), 'grove-plugin-'));
-      try {
-        const source = await unpackKit(
-          data,
-          path.join(temporary, 'unpacked'),
-          'desktop.plugin.json',
-        );
-        const bundle = await readPlugin(source);
-        if (
-          bundle.manifest.name !== detail.data.name ||
-          bundle.manifest.version !== detail.data.version
-        )
-          throw new Error(t('releaseMismatch'));
-        const window = options.window();
-        if (!window || !(await reviewPlugin(window, bundle, `Grove / ${id}`))) return false;
-        await registry.install(bundle, { kind: 'grove', id });
-        return true;
-      } finally {
-        await rm(temporary, { recursive: true, force: true });
-      }
-    }),
-  );
+  if (TOWN_ENABLED)
+    handle('beings:plugins-install', (id: string) =>
+      exclusive(async () => {
+        const detail = await new TownClient(() => '', fetcher).query({ kind: 'kit', id });
+        if (!detail.ok) throw new Error(detail.message);
+        if (detail.data.ambiguous || groveEntryKind(detail.data) !== 'plugin')
+          throw new Error(t('selectGrovePlugin'));
+        const release = pluginReleaseUrl(detail.data);
+        const data = release
+          ? await downloadBundle(release, fetcher)
+          : detail.data.has_bundle === true || detail.data.source_url
+            ? await downloadKit(id, fetcher)
+            : (() => {
+                throw new Error(t('missingRelease'));
+              })();
+        const temporary = await mkdtemp(path.join(os.tmpdir(), 'grove-plugin-'));
+        try {
+          const source = await unpackKit(
+            data,
+            path.join(temporary, 'unpacked'),
+            'desktop.plugin.json',
+          );
+          const bundle = await readPlugin(source);
+          if (
+            bundle.manifest.name !== detail.data.name ||
+            bundle.manifest.version !== detail.data.version
+          )
+            throw new Error(t('releaseMismatch'));
+          const window = options.window();
+          if (!window || !(await reviewPlugin(window, bundle, `Grove / ${id}`))) return false;
+          await registry.install(bundle, { kind: 'grove', id });
+          return true;
+        } finally {
+          await rm(temporary, { recursive: true, force: true });
+        }
+      }),
+    );
   handle('beings:plugins-sidebar-slot-visible', (id, slot, visible) =>
     registry.setSidebarSlotVisible(id, slot, visible),
   );

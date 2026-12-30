@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { profileName } from './profile';
 import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
@@ -58,10 +59,12 @@ function homeOwner(connection: Connection) {
     .digest('hex');
 }
 
-const defaultWorkspace = () => path.join(os.homedir(), 'portal-desktop Workspace');
+const defaultWorkspace = () => path.join(os.homedir(), profileName + ' Workspace');
 
 export class SettingsStore {
   private storedConnection: Connection | null = null;
+  // Identifies the exact profile read at startup, even if decryption must be retried.
+  loadedConnectionDigest?: string;
   private committedPermissions?: ToolPermissions;
   // Portal can request approval while the controller is validating candidate settings.
   get effectivePermissions(): Readonly<ToolPermissions> {
@@ -198,6 +201,7 @@ export class SettingsStore {
     return config;
   }
   async load() {
+    this.loadedConnectionDigest = undefined;
     let raw: string;
     try {
       raw = await readFile(path.join(this.directory, 'connection.json'), 'utf8');
@@ -205,6 +209,7 @@ export class SettingsStore {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
     }
+    this.loadedConnectionDigest = createHash('sha256').update(raw).digest('hex');
     const saved = JSON.parse(raw) as Stored;
     if (saved.version !== 1) throw new Error(t('unsupportedClientConfigurationVersion'));
     const secrets = JSON.parse(this.storage.decryptString(Buffer.from(saved.credential, 'base64')));

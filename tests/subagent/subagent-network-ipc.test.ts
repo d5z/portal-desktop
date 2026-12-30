@@ -23,7 +23,7 @@ it('routes model saves through renderer fetch and preserves failures without ret
   const network = new SubagentModelNetwork(() => 'beings://desktop/', error => (error as Error).message, upstream);
   const save = vi.fn(async (input: Parameters<DesktopAPI['save']>[0], request?: typeof fetch) => {
     if (!request) return;
-    await probeSubagentModel(input.subagentSetup || { provider: 'portal-custom', model: 'glm5.3flash',
+    await probeSubagentModel(input.subagentSetup || { provider: 'portal-custom', model: input.subagentSelfHostedModel ?? 'glm5.3flash',
       thinking: input.subagentDefaultThinking, api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token',
     }, request);
   }), before = vi.fn(), after = vi.fn();
@@ -69,6 +69,12 @@ it('routes model saves through renderer fetch and preserves failures without ret
   await api.save(ordinary);
   expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('beings:save', ordinary);
   expect(requests).toHaveLength(3);
+
+  await api.save({ ...input, subagentSelfHostedModel: '' });
+  expect(JSON.parse(String(upstream.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ model: '' });
+  expect(requests.at(-1)?.url).toBe('beings://desktop/llm/alice/v1/chat/completions');
+  await expect(api.save({ ...input, subagentSelfHostedModel: ' ' })).rejects.toThrow();
+  await expect(api.save({ ...ordinary, subagentSelfHostedModel: '' })).rejects.toThrow();
 
   for (const [provider, base_url, protocol, pathname] of [
     ['openrouter', undefined, undefined, '/api/v1/chat/completions'],

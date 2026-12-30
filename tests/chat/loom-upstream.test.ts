@@ -24,7 +24,7 @@ it.each([
   [{ being_id: "river", being_name: "River", my_name: null }, "", "loom-river", "Loom"],
   [{ being_name: "Being", name: "Willow" }, "", "loom-Being", "Loom"],
   [{ being_id: "alice", being_name: "Being" }, "?scene_id=shared-room&scene_label=Shared", "shared-room", "Shared"],
-] as const)("preserves browser scene identity for ordinary, retry and splice sends: %j", async (status, query, sceneId, label) => {
+] as const)("preserves browser scene identity across a 503, a new send and a splice: %j", async (status, query, sceneId, label) => {
   vi.stubGlobal("location", new URL("https://fixture.test/chat.html" + query));
   let renamed = false;
   const sent: Record<string, unknown>[] = [];
@@ -62,7 +62,13 @@ it.each([
         .toBe(sceneId === `loom-${status.being_name}`);
     }
     await runtime.send("first");
-    await vi.advanceTimersByTimeAsync(1200);
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(sent).toHaveLength(1);
+    const errors = state.items.filter(item => item.kind === "message" && item.role === "system");
+    expect(errors).toMatchObject([{ text: expect.stringContaining("503") }]);
+    expect(errors.some(item => item.kind === "message" && item.retry)).toBe(false);
+    await runtime.send("second");
+    await vi.advanceTimersByTimeAsync(0);
     expect(sent).toHaveLength(2);
     await runtime.send("follow-up", [], {mode:"interrupt"});
     await vi.advanceTimersByTimeAsync(0);
@@ -70,8 +76,8 @@ it.each([
     for (const request of sent) expect(request).toMatchObject({
       scene_id: sceneId, scene_meta: { client: "loom/1.8.2", scene_label: label },
     });
-    expect(sent.map(request => request.message)).toEqual(["first", "first", "follow-up"]);
-    expect(state.items.filter(item => item.kind === "message" && item.role === "system")).toEqual([]);
+    expect(sent.map(request => request.message)).toEqual(["first", "second", "follow-up"]);
+    expect(state.items.filter(item => item.kind === "message" && item.role === "system")).toEqual(errors);
     const replyScene = "id" in status && status.id === "ignored" ? `loom-${status.being_name}` : sceneId;
     stream!.enqueue(new TextEncoder().encode(`event: content_block_delta\ndata: ${JSON.stringify({ scene_id: replyScene, delta: { text: "reply" } })}\n\n`));
     await vi.advanceTimersByTimeAsync(20);

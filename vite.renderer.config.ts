@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
-import { useDevHome } from './scripts/home-environment.mjs';
+import { desktopDefines } from './scripts/home-environment.mjs';
 import { viteLicenses } from './scripts/third-party-licenses.mjs';
 // These published packages reference a client.js.map that is absent from their tarballs.
 function dshClientSourceMaps(): Plugin {
@@ -25,7 +25,7 @@ function dshClientSourceMaps(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-  define: { PORTAL_DESKTOP_HOME_DEV: JSON.stringify(useDevHome(command === 'serve')) },
+  define: desktopDefines(command === 'serve'),
   plugins: [react(), dshClientSourceMaps(), viteLicenses('RENDERER-LICENSES.txt')],
   root: 'desktop/renderer', publicDir: '../generated', base: './',
   build: { outDir: path.resolve('.vite/renderer/main_window') },

@@ -1,6 +1,8 @@
 import { t } from '../locales/chat';
 import type { ClientCommandRequest } from '../../shared/capabilities/types';
-import type { PermissionMode } from '../../shared/security';
+import type { Invocation } from '../capabilities/runtime';
+import type { ResourceAccess } from '../portal/resource-access';
+import type { AccessDuration, ToolApprovalView, PermissionMode } from '../../shared/security';
 
 export interface ApprovalPrompt {
   title: string;
@@ -10,6 +12,7 @@ export interface ApprovalPrompt {
   sceneId?: string;
   turnId?: string;
   taskTitle?: string;
+  workItemId?: string;
   tool?: string;
   taskId?: string;
   reason?: string;
@@ -21,6 +24,8 @@ export interface ApprovalPrompt {
   conversation?: { endpoint: string; sceneId: string };
   scope?: 'turn';
   // Host callbacks stay with the pending request and never cross IPC.
+  location?: ToolApprovalView['location'];
+  duration?(value: AccessDuration): void;
   allowTurn?(): void;
   followsPortal?(): boolean;
   livePermissionMode?: boolean;
@@ -31,7 +36,7 @@ function escapeControls(detail: string) {
     c === '\n' || c === '\t' ? c : '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
   );
 }
-function checkedTaskId(taskId: unknown) {
+export function checkedTaskId(taskId: unknown) {
   if (taskId == null) return undefined;
   if (typeof taskId !== 'string' || !/^sub_[a-zA-Z0-9_-]{1,160}$/.test(taskId))
     throw new Error(t('invalidToolApprovalRequest'));
@@ -54,7 +59,11 @@ export class ToolApproval {
     };
   }
 
-  async request(request: ClientCommandRequest, signal: AbortSignal): Promise<string> {
+  async request(
+    request: ClientCommandRequest,
+    signal: AbortSignal,
+    resources?: ResourceAccess,
+  ): Promise<string> {
     if (signal.aborted) throw new Error(t('approvalCancelled'));
     const value = JSON.parse(request.args);
     if (
@@ -103,7 +112,7 @@ export class ToolApproval {
             : value.isolation === 'public-web-read'
               ? t('webAccess')
               : t('localTool');
-    const allowed = await this.confirm({
+    const prompt: ApprovalPrompt = {
       command: command === undefined ? undefined : escapeControls(command),
       workspace: escapeControls(value.workspace),
       timeoutSeconds:
@@ -120,13 +129,20 @@ export class ToolApproval {
       message: t('allowToolToRunThisOperation', { tool: value.tool }),
       detail: isolation + detail,
       signal,
-    });
+    };
+    if (resources && value.location) {
+      const diff = value.arguments.diff;
+      if (typeof diff?.before === 'string' && typeof diff.after === 'string')
+        prompt.preview = t('changePreview', { before: diff.before, after: diff.after });
+      return resources.authorize(value.location, prompt, !!taskId && this.superviseTask());
+    }
+    const allowed = await this.confirm(prompt);
     if (executes && allowed && !this.canExecute()) throw new Error(t('executionDisabled'));
     return allowed ? 'allow-once' : 'deny';
   }
 
   followsPortal(taskId?: string) {
-    return !taskId || !this.superviseTask();
+    return !taskId || this.mode() === 'full-access' || !this.superviseTask();
   }
 
   fullAccess(followsPortal: boolean) {
@@ -134,19 +150,29 @@ export class ToolApproval {
   }
 
   // The host resolves inheritance. Tool names and request fields cannot grant permission.
-  async confirm(input: ApprovalPrompt, inherit?: boolean): Promise<boolean> {
+  async confirm(
+    input: ApprovalPrompt & Pick<Invocation, 'describeChange'>,
+    inherit?: boolean,
+  ): Promise<boolean> {
     const { signal } = input;
     if (signal.aborted) throw new Error(t('approvalCancelled'));
     const followsPortal = () => inherit ?? this.followsPortal(input.taskId);
-    const livePermissionMode = followsPortal();
+    const livePermissionMode = inherit !== false;
     if (this.fullAccess(livePermissionMode)) return true;
     const pinnedMode = livePermissionMode ? undefined : this.mode();
+    // Resolve display data only for a human decision. Never send the resolver over IPC.
+    const { describeChange, ...prompt } = input;
+    if (describeChange) {
+      const { message, preview } = await describeChange();
+      prompt.message = message;
+      prompt.preview = preview;
+    }
     const allowed = await this.prompt({
-      ...input,
+      ...prompt,
       followsPortal,
       livePermissionMode,
       detail: escapeControls(input.detail),
-      ...(input.preview && { preview: escapeControls(input.preview) }),
+      ...(prompt.preview && { preview: escapeControls(prompt.preview) }),
     });
     if (signal.aborted) throw new Error(t('approvalCancelled'));
     if (pinnedMode && this.mode() !== pinnedMode) throw new Error(t('approvalExpired'));

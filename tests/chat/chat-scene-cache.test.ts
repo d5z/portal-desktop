@@ -551,6 +551,43 @@ it('unions overlapping and unordered history by seq without deleting cache-only 
   } finally { runtime.dispose(); }
 });
 
+it('keeps a search target in sequence when a large catch-up overlaps it across scenes and pages', async () => {
+  const rows = Array.from({ length: 1200 }, (_, i) => ({
+    ...old[1], seq: 401 + i, content: `reply ${401 + i}`, from: 'final',
+    scene_id: i % 4 === 0 ? 'other-room' : 'old-room',
+  }));
+  rows[1199].at = '2026-10-01T01:10:00Z';
+  const partial = { ...rows[599], content: 'unfinished reply', from: 'partial' };
+  vi.spyOn(HistoryCache.prototype, 'readAround').mockResolvedValue([partial]);
+  const state = new ChatState(), runtime = createChatRuntime(state);
+  try {
+    await start(runtime);
+    expect(await runtime.loadHistoryTarget(1000, 'old-room')).toBe(true);
+    const target = visible(state).at(-1)!;
+    expect(target).toMatchObject({ historySeq: 1000, text: partial.content });
+    state.historyLimit = 1000;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ messages: rows.slice(0, 600).reverse() }))
+      .mockResolvedValueOnce(Response.json({ messages: [partial, ...rows.slice(600)] }));
+    await runtime.refreshHistory();
+    const added = state.items.flatMap(item =>
+      item.kind === 'message' && item.historySeq && item.historySeq > 400 ? [item.historySeq] : [],
+    );
+    expect(added).toEqual(rows.map(row => row.seq));
+    const messages = visible(state).filter(item => item.kind === 'message');
+    expect(messages.map(item => item.historySeq)).toEqual([
+      1, 2, ...rows.filter(row => row.scene_id === 'old-room').map(row => row.seq),
+    ]);
+    expect(messages.find(item => item.historySeq === 1000)).toMatchObject({
+      id: target.id, text: 'reply 1000', persistedFrom: 'final',
+    });
+    expect(messages.slice(-2)).toMatchObject([
+      { historySeq: 1599, consecutive: true }, { historySeq: 1600, consecutive: false },
+    ]);
+    expect(queries.at(-1)?.searchParams.get('after')).toBe('1600');
+  } finally { runtime.dispose(); }
+});
+
 it('retains successful incremental pages when a later page fails, then resumes at the saved seq', async () => {
   const state = new ChatState(), runtime = createChatRuntime(state);
   try {

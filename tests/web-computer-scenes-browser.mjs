@@ -155,6 +155,35 @@ try {
   await msg('主对话内容').waitFor();
   await msg('旧记录').waitFor();
   assert.equal(await msg('新对话内容').count(), 0);
+  const search = button('搜索对话');
+  const query = page.locator('#web-search input');
+  const result = page.locator('.web-search-results button').filter({ hasText: '新对话内容' });
+  await search.click();
+  await query.fill('新对话内容');
+  await result.waitFor();
+  await query.press('Escape');
+  await result.waitFor({ state: 'detached' });
+  // A final page can already be in transit from the current frame when Escape is pressed.
+  await frame.locator('html').evaluate(async (_, sceneId) => {
+    const revision = new URLSearchParams(location.search).get('revision');
+    parent.postMessage({
+      type: 'beings:search-index', revision, query: '新对话内容',
+      entries: [{ id: 'history-4', text: '新对话内容', sceneId }],
+    }, location.origin);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, other);
+  assert.equal(await result.count(), 0, 'Late results cannot repopulate a closed search');
+  await search.click();
+  assert.equal(await query.inputValue(), '新对话内容');
+  await result.click();
+  await msg('新对话内容').waitFor();
+  await picker.press('ArrowDown');
+  const first = page.locator(`[data-scene-id="${main}"]`);
+  await first.and(page.locator(':focus')).waitFor();
+  await first.press('Enter');
+  await msg('主对话内容').waitFor();
+  await first.waitFor({ state: 'detached' });
+  console.log('Search dismissal, reopening, cross-scene jump and keyboard history switch passed');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await header.textContent(), 'allen');
   await picker.click();

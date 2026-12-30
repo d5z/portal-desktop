@@ -102,11 +102,13 @@ describe('Portal supervision', () => {
     };
     try {
       for (const [key, value] of Object.entries(overrides)) vi.stubEnv(key, value);
+      vi.stubEnv('HEART_PORTAL_MODEL_ENV', 'cn');
       await f.portal.start(settings, connection, { HEART_PORTAL_RUNTIME_DIR: f.dir });
       const [, , options] = f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
       for (const key of Object.keys(overrides)) expect(options.env[key]).toBeUndefined();
       expect(options.env.PYTHONNOUSERSITE).toBe('1');
       expect(options.env.HEART_PORTAL_RUNTIME_DIR).toBe(f.dir);
+      expect(options.env.HEART_PORTAL_MODEL_ENV).toBe('pre');
       expect(options.env.PATH!.split(path.delimiter).slice(0, 2)).toEqual([
         path.join(f.dir, process.platform === 'win32' ? 'python' : 'python/bin'),
         path.join(f.dir, 'node/bin'),
@@ -150,7 +152,7 @@ describe('Portal supervision', () => {
     const call = f.spawn.mock.calls[0] as unknown as [string, string[], any];
     expect(call[1]).toContain(config);
     expect(call[1]).toEqual(['--config', expect.any(String), '--name', settings.portalName,
-      '--exec-enabled', 'false', '--kits-enabled', 'false', '--permission-mode', 'full-access']);
+      '--exec-enabled', 'false', '--kits-enabled', 'false', '--permission-mode', 'supervised']);
     if (process.platform === 'win32') expect(call[2].env.PATH.split(';')[0]).toBe('/custom/bin:/usr/bin');
     else expect(call[2].env.PATH).toBe('/custom/bin:/usr/bin');
     expect(call[2].env.TOOL_FIXTURE_SETTING).toBe('preserved');

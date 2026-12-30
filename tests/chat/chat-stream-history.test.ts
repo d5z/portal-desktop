@@ -123,8 +123,35 @@ describe("stream progress and persisted replies", () => {
       }
       expect(errors()).toHaveLength(1);
       expect(errors()[0]).toMatchObject({text:'⚠ '+error.message});
+      if (transport === 'live') {
+        const run = f.state.items.find(item => item.kind === 'run');
+        expect(run).toMatchObject({outcome:'error',label:expect.stringContaining('模型服务暂时限流（429）')});
+        expect(errors()[0].statusRunId).toBe(run?.id);
+      }
       if (transport === 'routed') expect(errors()[0]).toMatchObject({sceneId:'other-scene'});
     } finally {f.runtime.dispose();}
+  });
+
+  it.each([
+    ['Model context window exceeded', 'Model context window exceeded', 'Model context window exceeded'],
+    ['LLM API error 429 Too Many Requests', '模型服务暂时限流（429），请稍后重试。', 'LLM API error 429 Too Many Requests'],
+    ['LLM API error 401: {"token":"private-token"}', 'LLM API error 401', 'LLM API error 401'],
+  ])('shows the failure on a partially streamed answer without exposing a payload (%s)', async (message, label, detail) => {
+    const f = fixture();
+    try {
+      await f.runtime.start();
+      await f.runtime.send('stream failure');
+      await vi.advanceTimersByTimeAsync(0);
+      f.event('content_block_delta', {delta:{text:'partial answer'}});
+      f.event('error', {message});
+      f.close();
+      await vi.advanceTimersByTimeAsync(20);
+      const run = f.state.items.find(item => item.kind === 'run');
+      expect(run).toMatchObject({outcome:'error',label});
+      expect(f.state.items.find(item => item.kind === 'message' && item.role === 'system')).toMatchObject({
+        text:'⚠ ' + detail, statusMessageId:f.replies()[0].id, statusRunId:run?.id,
+      });
+    } finally { f.runtime.dispose(); }
   });
 
   it('keeps distinct errors and the same error from a later stream', async () => {

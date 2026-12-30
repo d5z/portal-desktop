@@ -1,15 +1,16 @@
-import type { chatResponseFailure } from '../../../shared/chat/network';
+import { chatNetworkCodeHeader, type chatResponseFailure } from '../../../shared/chat/network';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import type { Splice } from './stream-turn';
 import type { StreamContext, StreamOptions } from './types';
 import { imagePreviews } from '../attachments/services/image-previews';
 import { chatContent, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import type { AttachmentContext } from '../../../shared/chat/guide';
 import { httpLimit } from '../models/model-limit';
-import { replyFailure } from '../models/document-failure';
 import { t } from '../../locales/chat-runtime';
 import { t as commonText } from '../../shared/locales/common';
 import { feedbackFormat } from '../services/composer-command-context';
 import { parseComposerCommands } from '../models/composer-commands';
+import { replyFailureMessage } from '../models/being-reply';
 import type { Message, ChatState, ChatSendOptions, Attachment } from '../models/chat';
 import type { createStreamActivity } from './stream-activity';
 import type { createComposerDraft } from './composer-draft';
@@ -17,12 +18,28 @@ import type { createTranscript } from './transcript';
 import type { createReplyWait } from './reply-wait';
 import type { createHistorySync } from '../history/sync';
 
-function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, status: number) {
+function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, response: Response) {
+  const { status } = response;
   switch (failure) {
     case 'timeout':
       return t('sendTimeout');
     case 'network':
-      return t('sendNetworkError');
+      // Only the desktop proxy can classify a response as a local network failure.
+      switch (response.headers.get(chatNetworkCodeHeader)) {
+        case 'ERR_TUNNEL_CONNECTION_FAILED':
+        case 'ERR_PROXY_CONNECTION_FAILED':
+          return t('sendProxyFailed');
+        case 'ERR_NAME_NOT_RESOLVED':
+          return t('sendDnsFailed');
+        case 'ERR_INTERNET_DISCONNECTED':
+          return t('sendOffline');
+        case 'ERR_CONNECTION_REFUSED':
+          return t('sendConnectionRefused');
+        case 'ERR_CONNECTION_RESET':
+          return t('sendConnectionReset');
+        default:
+          return t('sendNetworkError');
+      }
     case 'credentials':
       return t('invalidCredentialsReconnectToBeing');
     case 'forbidden':
@@ -32,6 +49,8 @@ function sendFailureHint(failure: ReturnType<typeof chatResponseFailure>, status
     case 'client':
       return t('chatUnavailable');
     case 'http':
+      if (status === 413) return t('sendTooLarge');
+      if (status === 429) return t('sendRateLimited');
       if (status >= 500) return t('sendServiceError', { status });
   }
 }
@@ -40,6 +59,8 @@ type StreamSendOptions = ChatSendOptions & {
   guide?: string;
   attachmentContext?: AttachmentContext;
   queuedMessage?: Message;
+  queuedRef?: string;
+  queuedDelivery?: (status: 'accepted' | 'rejected') => void;
   isManualRetry?: boolean;
   attachmentDelivery?(
     status: 'sending' | 'accepted' | 'failed' | 'unknown',
@@ -71,7 +92,7 @@ export function createMessageSender(
     composer: ReturnType<typeof createComposerDraft>;
     history: ReturnType<typeof createHistorySync>;
     wait: ReturnType<typeof createReplyWait>;
-    setStatus(status: string): void;
+    setStatus(status: StreamContext['turn']['status']): void;
     publishStreamState(): void;
     setStreamScene(scene: ChatState['currentScene']): void;
     consumeChatStream(res: Response): Promise<'done' | 'server_error' | 'handed_off'>;
@@ -79,7 +100,7 @@ export function createMessageSender(
     retryTimedOutReply(): Promise<void>;
   },
 ) {
-  const { apiUrl, fetch, homeChat, browserScenePayload, sendRequest } = transport;
+  const { homeChat, browserScenePayload, sendRequest } = transport;
   const {
     removeMessage,
     addMessage,
@@ -106,39 +127,37 @@ export function createMessageSender(
   let preparingSend = false;
   let submission = 0;
   let admitted = 0;
-  let fetchRetryMessage: Message | null = null;
-
-  function showFetchRetryStatus(target?: Message | null) {
-    setStatus('reconnecting');
-    if (!fetchRetryMessage) {
-      const message = addMessageNotice(t('connectingRetrying'), target);
-      fetchRetryMessage = message;
-    }
-  }
-
-  function clearFetchRetryStatus() {
-    if (fetchRetryMessage) {
-      removeMessage(fetchRetryMessage);
-      fetchRetryMessage = null;
-    }
+  function recordDelivery(response: Response, sendOptions: StreamSendOptions) {
+    const failure = transport.responseFailure(response);
+    const rejected =
+      response.status >= 400 &&
+      response.status < 500 &&
+      failure !== 'timeout' &&
+      failure !== 'cancelled';
+    // The POST belongs to this queue entry even if a newer interrupt owns the reader.
+    if (response.ok || rejected)
+      sendOptions.queuedDelivery?.(response.ok ? 'accepted' : 'rejected');
+    return { failure, rejected } as const;
   }
 
   function addSendFailureMessage(
     text: string,
     files: Attachment[],
     guide: string,
-    target?: Message | null,
-    rejection?: string,
+    target: Message | null | undefined,
+    rejection: string,
   ) {
     const scene = { ...state.activeScene };
-    const message = addMessageNotice(rejection || t('connectionFailed'), target, scene);
+    const message = addMessageNotice(rejection, target, scene);
     if (!message) return;
     message.retry = () => {
+      if (!message.retry) return;
       if (state.currentScene.sceneId !== scene.sceneId) {
         message.text = t('retryInOriginalConversation');
         changed();
         return;
       }
+      message.retry = undefined;
       removeMessage(message);
       return send(text, files, {
         isManualRetry: true,
@@ -147,7 +166,7 @@ export function createMessageSender(
         queuedMessage: target ?? undefined,
       });
     };
-    message.notice = rejection ? 'rejected' : 'network';
+    message.notice = 'rejected';
     message.retryLabel = commonText('retry');
     changed();
     return message;
@@ -255,7 +274,7 @@ export function createMessageSender(
     // Keep arbitrary response bodies and credentials out of the durable outbox.
     const body = await response.json().catch(() => null);
     const code = body?.error?.code ?? body?.code;
-    const hint = sendFailureHint(failure, response.status);
+    const hint = sendFailureHint(failure, response);
     const reason = [
       t('attachmentDeclined', { status: response.status }),
       hint,
@@ -270,7 +289,6 @@ export function createMessageSender(
     originalText: string,
     files: Attachment[],
     sendOptions: StreamSendOptions,
-    guide: string,
     body: string,
     webImageRef?: string,
     computerRequest = false,
@@ -297,11 +315,31 @@ export function createMessageSender(
         : undefined;
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
+    // Waiting for the original POST's headers does not yet imply a shared
+    // reader. It may itself return 202 and leave history as the only source.
+    const splice: Splice | undefined =
+      localMessage && turn.streaming && !state.sendingMessageId
+        ? {
+            request,
+            requestMessageId: localMessage.id,
+            previousStopped: turn.settled,
+            overlappingText: !!transcript.text,
+            missingHandoff: turn.splices.size > 0,
+          }
+        : undefined;
+    if (splice) {
+      // If the previous handoff is already writing, isolate its next bytes
+      // just as we would for the first interruption of the original POST.
+      const active = turn.splice;
+      if (active?.continued && transcript.message?.requestMessageId === active.requestMessageId)
+        turn.splices.delete(active.request);
+      turn.splices.set(request, splice);
+    }
     const controller = new AbortController();
     let res;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
-      res = await fetch(apiUrl('/api/chat/stream'), {
+      res = await sendRequest({
         method: 'POST',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
@@ -310,7 +348,7 @@ export function createMessageSender(
     } catch (e) {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
       markInlineFiles(localMessage, false);
-      if (!sendOptions.attachmentDelivery && !lifetime.aborted) {
+      if (!sendOptions.attachmentDelivery && !sendOptions.queuedDelivery && !lifetime.aborted) {
         const timedOut = e instanceof Error && e.name === 'TimeoutError';
         if (request >= admitted) recovery.restore(checkpoint);
         addMessageNotice(
@@ -319,8 +357,16 @@ export function createMessageSender(
         );
       }
       return;
+    } finally {
+      if ((res?.status !== 202 || turn.stopped || lifetime.aborted) && turn.splices.delete(request))
+        changed();
     }
-    const failure = transport.responseFailure(res);
+    const { failure, rejected } = recordDelivery(res, sendOptions);
+    // Only a definite rejection lets the preceding writer reclaim its tail.
+    if (splice && !lifetime.aborted && !turn.stopped && rejected) {
+      if (request >= admitted) transcript.closePrecedingText(splice, true);
+      if (splice.continued) transcript.rejectContinuation(splice.requestMessageId);
+    }
     if (res.ok && res.status !== 204 && !lifetime.aborted) recovery.confirm(checkpoint);
     if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
@@ -337,6 +383,7 @@ export function createMessageSender(
       admitted = request;
       // A fresh SSE response replaces the previous reader. A 202 continues it.
       if (res.status !== 202) {
+        turn.retireSplicesThrough(request);
         if (turn.pendingReply) {
           finalizePartialBubble();
           noteStreamEcho();
@@ -345,6 +392,17 @@ export function createMessageSender(
         }
         turn.reader = controller;
         turn.recovery = null;
+      }
+      // A whole segment can end while the receipt is in flight. End its
+      // activity separately, without crediting its text to either question.
+      if (res.status === 202 && splice?.previousStopped && splice.unassigned && turn.pendingReply) {
+        stopCatchUpWatcher();
+        turn.pendingReply = null;
+        activity.finishActivity(true);
+        if (turn.run) {
+          turn.run.replyConfirmed = false;
+          turn.run.label = t('ended');
+        }
       }
       // A reply can finish while its transport remains open. Accepted follow-ups
       // need their own visible wait, without inheriting the completed tool log.
@@ -358,6 +416,7 @@ export function createMessageSender(
         phase: res.status === 202 ? 'queued' : 'processing',
         diagnostics: { httpStatus: res.status },
         interrupted: true,
+        splice: res.status === 202 ? splice : undefined,
       };
       if (localMessage) anchorRunToMessage(localMessage);
     }
@@ -365,8 +424,11 @@ export function createMessageSender(
       // Heart accepted this input for splice/yield. The Being decides whether
       // to resume, switch scene or delegate; 202 is not task completion.
       res.body?.cancel().catch(() => {});
+      if (splice?.previousStopped && !splice.continued && !transcript.text && !splice.unassigned)
+        transcript.resetReply(splice.requestMessageId, sendOptions.feedbackDraftId);
       publishStreamState();
-      startCatchUpWatcher();
+      if (splice?.ended) settleReplyBoundary('sse-eof');
+      else if (!wait.settlePendingReply()) startCatchUpWatcher();
       return;
     }
     if (res.ok && res.body) {
@@ -379,31 +441,25 @@ export function createMessageSender(
       showThinkingIndicator();
       turn.streaming = true;
       publishStreamState();
-      await driveChatStream(
-        res,
-        spliceMsg,
-        files,
-        guide,
-        !!sendOptions.attachmentDelivery || computerRequest,
-        localMessage,
-      );
+      await driveChatStream(res, !!sendOptions.attachmentDelivery || computerRequest, localMessage);
       return;
     }
     res.body?.cancel().catch(() => {});
-    if (!sendOptions.attachmentDelivery && !lifetime.aborted && failure !== 'cancelled') {
+    if (
+      !sendOptions.attachmentDelivery &&
+      !sendOptions.queuedDelivery &&
+      !lifetime.aborted &&
+      failure !== 'cancelled'
+    ) {
       if (
         (failure === 'timeout' || res.status === 507 || res.status === 503) &&
         !sendOptions.preserveComposer &&
         request >= admitted
       )
         recovery.restore(checkpoint);
-      const failureHint = sendFailureHint(failure, res.status);
+      const reason = sendFailureHint(failure, res) || t('sendRejected', { status: res.status });
       addMessageNotice(
-        computerRequest && res.status >= 500
-          ? t('deliveryUnconfirmedCheckHistory')
-          : failureHint
-            ? '⚠ ' + failureHint
-            : t('serviceUnavailableWarning'),
+        computerRequest && res.status >= 500 ? t('deliveryUnconfirmedCheckHistory') : '⚠ ' + reason,
         localMessage,
       );
     }
@@ -456,7 +512,13 @@ export function createMessageSender(
     try {
       body = JSON.stringify({
         ...content,
-        ...browserScenePayload(sendingScene, guide, sendOptions.attachmentContext, webImageRef),
+        ...browserScenePayload(
+          sendingScene,
+          guide,
+          sendOptions.attachmentContext,
+          webImageRef,
+          sendOptions.queuedRef,
+        ),
         ...(turn.sessionId && { session_id: turn.sessionId }),
       });
     } catch {
@@ -476,7 +538,7 @@ export function createMessageSender(
     }
     // A queued message can be promoted while the previous reply awaits history.
     if (turn.streaming || turn.pendingReply) {
-      await spliceSend(text, filesToSend, sendOptions, guide, body, webImageRef, computerRequest);
+      await spliceSend(text, filesToSend, sendOptions, body, webImageRef, computerRequest);
       return;
     }
     // A new turn supersedes the previous terminal activity marker. Keep the
@@ -489,6 +551,7 @@ export function createMessageSender(
     }
     const replyBaseline = new Set(state.items);
     const submittedAt = Date.now();
+    state.stopping = false;
     turn.stopped = false;
     const { isManualRetry = false } = sendOptions;
     const fromQueue = Array.isArray(filesOverride) && !isManualRetry;
@@ -552,14 +615,22 @@ export function createMessageSender(
     const sendController = turn.reader;
     // A lost POST receipt is ambiguous. Release input immediately and check history
     // without sending the question again or taking ownership of another turn.
-    const reconcileTimeout = (hint = t('sendTimeout')) => {
+    const reconcileTimeout = (error = t('sendTimeout')) => {
       const reply = turn.pendingReply;
       turn.pendingReply = null;
       stopCatchUpWatcher();
       recovery.restore(checkpoint);
-      const notice = addMessageNotice('⚠ ' + hint, localMessage);
-      setStatus('error');
+      const confirmDraft = checkpoint && recovery.isRetry(text);
+      const notice = sendOptions.queuedDelivery
+        ? null
+        : addMessageNotice('⚠ ' + error, localMessage);
+      setStatus({ error });
       releasePost();
+      // Only reconcile a recovered Web draft. Identical text alone cannot confirm other sends.
+      if (!confirmDraft) {
+        void history.refreshHistory();
+        return;
+      }
       if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
       const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
       turn.unresolvedReply = unresolved;
@@ -579,37 +650,26 @@ export function createMessageSender(
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (workRequest) options.onWorkUncertain?.(sendingScene.sceneId);
-      addMessageNotice(
-        t(workRequest ? 'submissionUnconfirmed' : 'deliveryUnconfirmedCheckHistory'),
-        localMessage,
-      );
+      if (!sendOptions.queuedDelivery)
+        addMessageNotice(
+          t(workRequest ? 'submissionUnconfirmed' : 'deliveryUnconfirmedCheckHistory'),
+          localMessage,
+        );
       releasePost();
     };
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
-      res = await sendRequest(
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(state.desktop && sendingScene.sceneId
-              ? { 'X-Portal-Scene-Id': sendingScene.sceneId }
-              : {}),
-          },
-          body,
-          signal: sendController.signal,
+      res = await sendRequest({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(state.desktop && sendingScene.sceneId
+            ? { 'X-Portal-Scene-Id': sendingScene.sceneId }
+            : {}),
         },
-        // Web POSTs have no idempotency guarantee, including on 5xx.
-        state.desktop &&
-          !sendOptions.attachmentDelivery &&
-          !homeChat &&
-          !workRequest &&
-          !computerRequest,
-        () => {
-          removeThinkingIndicator();
-          showFetchRetryStatus(localMessage);
-        },
-      );
+        body,
+        signal: sendController.signal,
+      });
     } catch (e) {
       markInlineFiles(localMessage, false);
       // An interrupt may have replaced this POST before it received headers.
@@ -618,10 +678,7 @@ export function createMessageSender(
         await sendOptions.attachmentDelivery('unknown');
         if (turn.reader !== sendController) return;
       }
-      if (request < admitted) {
-        clearFetchRetryStatus();
-        return releasePost();
-      }
+      if (request < admitted) return releasePost();
       if (
         !sendOptions.attachmentDelivery &&
         (workRequest || computerRequest) &&
@@ -635,10 +692,8 @@ export function createMessageSender(
         !lifetime.aborted &&
         e instanceof Error &&
         e.name === 'TimeoutError'
-      ) {
-        clearFetchRetryStatus();
+      )
         return reconcileTimeout();
-      }
       if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
         if (turn.pendingReply) turn.pendingReply.phase = 'reply';
         releasePost();
@@ -650,7 +705,15 @@ export function createMessageSender(
         return releasePost();
       }
       recovery.restore(checkpoint);
-      handleStreamError(e, msg, filesToSend, guide, localMessage);
+      if (e instanceof TypeError || sendOptions.queuedDelivery) {
+        turn.pendingReply = null;
+        stopCatchUpWatcher();
+        const error = t('sendNetworkError');
+        if (!sendOptions.queuedDelivery) addMessageNotice('⚠ ' + error, localMessage);
+        setStatus({ error });
+        return releasePost();
+      }
+      handleStreamError(e, localMessage);
       finalizeSendCleanup();
       return;
     } finally {
@@ -660,29 +723,41 @@ export function createMessageSender(
       }
     }
 
+    const { failure, rejected } = recordDelivery(res, sendOptions);
     if (turn.reader !== sendController) {
       res.body?.cancel().catch(() => {});
       return;
     }
-    const failure = transport.responseFailure(res);
     if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
       await recordAttachmentResponse(res, failure, sendOptions.attachmentDelivery);
     // Both recording delivery and reading an error body can outlive this POST.
-    const error =
+    let rejection: unknown;
+    let limit: ReturnType<typeof httpLimit> | undefined;
+    if (
       !res.ok &&
       !sendOptions.attachmentDelivery &&
       request === admitted &&
       !(homeChat && res.status >= 500)
-        ? await res.text().catch(() => '')
-        : '';
+    ) {
+      if (res.status === 429 && failure === 'http') {
+        const body = await res.text().catch(() => '');
+        const model = httpLimit(body);
+        if (model.title !== 'modelRequestRejected' || /^LLM API error 429\b/.test(body))
+          limit = model;
+      } else if (res.headers.get('content-type')?.startsWith('text/plain')) {
+        rejection = await res.text().catch(() => '');
+      } else {
+        const body = await res.json().catch(() => null);
+        rejection = body?.error?.message ?? body?.message ?? body?.error;
+      }
+    }
     if (turn.reader !== sendController) {
       res.body?.cancel().catch(() => {});
       return;
     }
-    clearFetchRetryStatus();
     // A newer 202 can still need this POST's SSE reader, but owns the wait.
     if (request < admitted && (res.status === 202 || !res.ok || !res.body)) {
       res.body?.cancel().catch(() => {});
@@ -731,39 +806,28 @@ export function createMessageSender(
       recovery.confirm(checkpoint);
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      if (!sendOptions.attachmentDelivery) {
-        const limit = res.status === 429 && failure === 'http' ? httpLimit(error) : undefined;
-        const reason =
-          limit?.detail ||
-          sendFailureHint(failure, res.status) ||
-          (error.trim() ? replyFailure(error, 'send', msg) : t('serviceUnavailable'));
+      const reason =
+        limit?.detail ||
+        sendFailureHint(failure, res) ||
+        replyFailureMessage(rejection, 'send', t('sendRejected', { status: res.status }), msg);
+      if (!sendOptions.attachmentDelivery && !sendOptions.queuedDelivery) {
         const notice =
-          state.desktop && !workRequest && res.status < 500
+          state.desktop && !workRequest && rejected
             ? addSendFailureMessage(msg, filesToSend, guide, localMessage, reason)
             : addMessageNotice('⚠ ' + reason, localMessage);
         if (notice && limit) notice.modelLimit = limit.title;
       }
-      setStatus('error');
+      setStatus({ error: reason });
       return releasePost();
     }
 
     if (request === admitted && turn.pendingReply)
       turn.pendingReply.diagnostics.httpStatus = res.status;
-    await driveChatStream(
-      res,
-      msg,
-      filesToSend,
-      guide,
-      !!sendOptions.attachmentDelivery || computerRequest,
-      localMessage,
-    );
+    await driveChatStream(res, !!sendOptions.attachmentDelivery || computerRequest, localMessage);
   }
 
   async function driveChatStream(
     res: Response,
-    msg: string,
-    filesToSend: Attachment[],
-    guide: string,
     recoverFromHistory = false,
     requestBubble?: Message | null,
   ) {
@@ -777,7 +841,7 @@ export function createMessageSender(
       }
       handedOff = result === 'handed_off';
     } catch (e) {
-      handleStreamError(e, msg, filesToSend, guide, requestBubble, recoverFromHistory);
+      handleStreamError(e, requestBubble, recoverFromHistory);
     } finally {
       if (!handedOff) {
         options.finishRoutes?.();
@@ -788,13 +852,9 @@ export function createMessageSender(
 
   function handleStreamError(
     e: unknown,
-    msg: string,
-    filesToSend: Attachment[],
-    guide: string,
     requestBubble?: Message | null,
     recoverFromHistory = false,
   ) {
-    clearFetchRetryStatus();
     removeThinkingIndicator();
     // Keep the same pending question and partial writer through replay. Only
     // the recovered reply or history can decide whether the answer is final.
@@ -803,11 +863,14 @@ export function createMessageSender(
       hideActivity();
       return;
     }
-    if (recoverFromHistory && !turn.stopped) {
+    if ((recoverFromHistory || e instanceof TypeError) && !turn.stopped) {
       if (transcript.message && transcript.message.persistedFrom !== 'final')
         transcript.message.interim = true;
       finalizePartialBubble();
-      addMessageNotice(t('replyInterruptedRefreshHistoryToSee'), currentReplyBubble());
+      addMessageNotice(
+        t('replyInterruptedRefreshHistoryToSee'),
+        currentReplyBubble() || requestBubble,
+      );
       settleReplyBoundary('history-recovery');
       return;
     }
@@ -817,7 +880,7 @@ export function createMessageSender(
       finalizePartialBubble();
       if (e.name === 'TimeoutError') {
         addTimeoutRetryMessage();
-        setStatus('error');
+        setStatus({ error: t('replyStalled') });
       } else if (turn.stopped) {
         // Advance the history cursor without duplicating the interrupted reply.
         noteStreamEcho();
@@ -825,17 +888,11 @@ export function createMessageSender(
         setStatus('connected');
       }
       hideActivity();
-    } else if (e instanceof TypeError) {
-      addSendFailureMessage(msg, filesToSend, guide, requestBubble);
-      setStatus('error');
-      hideActivity();
     } else {
       finalizePartialBubble();
-      addMessageNotice(
-        '⚠ ' + replyFailure(e instanceof Error ? e.message : undefined, 'send'),
-        currentReplyBubble() || requestBubble,
-      );
-      setStatus('error');
+      const error = replyFailureMessage(e instanceof Error ? e.message : undefined, 'send');
+      addMessageNotice('⚠ ' + error, currentReplyBubble() || requestBubble);
+      setStatus({ error });
       hideActivity();
     }
     turn.streaming = false;

@@ -4,6 +4,24 @@ import { buildRelease, parseReleaseTag, useLocalMacSigning } from '../../scripts
 
 afterEach(() => vi.unstubAllEnvs());
 
+it('preserves the CN source tag and embeds only the numeric stable version', () => {
+  const tag = 'cn-v' + version;
+  vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', '0');
+  vi.stubEnv('CI_COMMIT_TAG', tag);
+  expect(buildRelease()).toEqual({ tag, base: version, version, channel: 'stable' });
+  vi.stubEnv('CI_COMMIT_TAG', undefined);
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', tag);
+  vi.stubEnv('PORTAL_DESKTOP_MAC_LOCAL_TEST', '1');
+  expect(useLocalMacSigning()).toBe(true);
+  expect(buildRelease()).toEqual({ tag, base: version, version, channel: 'stable' });
+  vi.stubEnv('PORTAL_DESKTOP_GITHUB_MIGRATION', '1');
+  expect(() => buildRelease()).toThrow('migration requires');
+});
+
+it.each(['cn-v0.1.21', 'cn-v0.1.22-rc.4', 'cn-v1.2.3-beta.1', 'cn-v01.2.3', 'cn-0.1.22'])(
+  'rejects unsupported CN tag %s', tag => expect(() => parseReleaseTag(tag)).toThrow(),
+);
+
 it.each([
   ['', 'stable'],
   ['-beta.1', 'beta'],
@@ -53,6 +71,8 @@ it('maps v0.1.22 to RC 4 only for the GitHub migration', async () => {
   vi.resetModules();
   try {
     const { buildRelease } = await import('../../scripts/release-tag.mjs');
+    const { desktopDefines } = await import('../../scripts/home-environment.mjs');
+    expect(JSON.parse(desktopDefines(false).PORTAL_DESKTOP_ENVIRONMENT)).toBe('pre');
     expect(buildRelease()).toEqual({ tag: 'v0.1.22-rc.4', base: '0.1.22', version: '0.1.22-rc.4', channel: 'rc' });
     vi.stubEnv('PORTAL_DESKTOP_RELEASE_TAG', 'v0.1.22-beta.1');
     expect(() => buildRelease()).toThrow('migration requires v0.1.22');

@@ -1,4 +1,6 @@
 import { maxComputerResponse } from '../../shared/capabilities/limits';
+import { localizedLabels } from '../../shared/i18n';
+import { computerTool } from '../../shared/security';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { InvocationContext } from '../capabilities/runtime';
 import type { ToolApproval } from '../chat/tool-approval';
@@ -8,7 +10,12 @@ import {
   type ComputerSnapshot,
   type ComputerResult,
 } from './driver';
-import { computerCapability, type ComputerStep, type RunComputer } from './operations';
+import {
+  computerCapability,
+  pidSelectorPrefix,
+  type ComputerStep,
+  type RunComputer,
+} from './operations';
 import { computerBatch, inheritBatchWindow, sameWindow, selector } from './batch';
 import type { ComputerPreview } from './preview';
 import { t } from '../locales/chat';
@@ -20,7 +27,36 @@ function failure(error: string, message?: string) {
 type Source = Pick<InvocationContext, 'endpoint' | 'generation' | 'sceneId' | 'taskId'>;
 
 interface ComputerApprovalScope {
+  input?(endpoint: string, sceneId: string): AbortSignal | undefined;
   turn(endpoint: string, sceneId: string): AbortSignal | undefined;
+}
+
+const actionLabels: Readonly<Record<string, string>> = localizedLabels({
+  'computer.observe': () => t('computerObserve'),
+  'computer.screenshot': () => t('computerScreenshot'),
+  'computer.wait': () => t('computerWait'),
+  'computer.click': () => t('computerClick'),
+  'computer.action': () => t('computerAction'),
+  'computer.set-value': () => t('computerSetValue'),
+  'computer.scroll': () => t('computerScroll'),
+  'computer.focus': () => t('computerFocus'),
+  'computer.launch': () => t('computerLaunch'),
+  'computer.type': () => t('computerType'),
+  'computer.paste': () => t('computerPaste'),
+  'computer.key': () => t('computerKey'),
+  'computer.hotkey': () => t('computerHotkey'),
+  'computer.drag': () => t('computerDrag'),
+});
+
+function approvalApp(app: unknown) {
+  if (typeof app !== 'string') return;
+  const name = app.trim();
+  // Only macOS uses a case-sensitive prefix. Linux also accepts a bare PID.
+  const selector = process.platform === 'darwin' ? name : name.toLowerCase();
+  const prefixed = selector.startsWith(pidSelectorPrefix);
+  if (!prefixed && process.platform !== 'linux') return name;
+  const pid = prefixed ? selector.slice(pidSelectorPrefix.length) : selector;
+  return /^\d+$/.test(pid) ? t('computerSelectedApp') : name;
 }
 
 const modifierNames = new Set([
@@ -228,7 +264,11 @@ function serialize(
 // A single serialized desktop input stream. Each window retains its own
 // latest observation, bound to the original authenticated caller and task.
 export class PortalComputer {
-  private pending?: { endpoint: string; taskId?: string; controller: AbortController };
+  private pending?: {
+    endpoint: string;
+    taskId?: string;
+    controller: AbortController;
+  };
   // The empty key is the single foreground conversation. Pi supplies a distinct
   // trusted task ID for each execution, including retries and continuations.
   private readonly approvalsByCaller = new Map<string, Source & { turn?: AbortSignal }>();
@@ -292,6 +332,7 @@ export class PortalComputer {
     if (process.platform !== 'darwin' && typeof input.window_index === 'number') {
       const { window_index, ...rest } = input;
       const { windows } = await this.driver.call('computer.windows', { app: input.app }, signal);
+      signal.throwIfAborted();
       const selected = windows?.[window_index];
       if (!selected)
         throw new ComputerError(
@@ -347,7 +388,7 @@ export class PortalComputer {
           if (!result.snapshot) throw failure('invalid_snapshot');
           const snapshot = result.snapshot;
           if (!active.aborted) onTarget(snapshot);
-          target.app = 'pid:' + snapshot.app.pid;
+          target.app = pidSelectorPrefix + snapshot.app.pid;
           target.window_id = snapshot.window.id;
           delete target.window_index;
           const found =
@@ -454,6 +495,8 @@ export class PortalComputer {
       input = { ...rest, ...selector(snapshot) };
     }
 
+    const inputScope = taskId ? undefined : this.scope?.input?.(endpoint, sceneId);
+    inputScope?.throwIfAborted();
     const followsPortal = () => this.approvals.followsPortal(taskId);
     const turn = taskId ? undefined : this.scope?.turn(endpoint, sceneId);
     const owner = { endpoint, generation, sceneId, taskId, turn };
@@ -476,17 +519,22 @@ export class PortalComputer {
       grant.turn === turn;
     if (!granted || context.fullAccess) this.approvalsByCaller.delete(caller);
     const pending = new AbortController();
-    this.pending = { endpoint, taskId, controller: pending };
-    const signal = AbortSignal.any(
-      turn && (!context.fullAccess || steps)
-        ? [context.signal, pending.signal, turn]
-        : [context.signal, pending.signal],
-    );
+    this.pending = {
+      endpoint,
+      taskId,
+      controller: pending,
+    };
+    const signals = [context.signal, pending.signal];
+    if (inputScope) signals.push(inputScope);
+    if (turn && (!context.fullAccess || steps)) signals.push(turn);
+    const signal = AbortSignal.any(signals);
     try {
       let allowTurn = false;
       if (!context.fullAccess && !granted && operation !== 'computer.status') {
         let message = effect === 'read' ? t('computerShareControls') : t('computerPerformAction');
-        if (operation === 'computer.permissions') message = t('computerPermissionRequest');
+        if (operation === 'computer.apps') message = t('computerApps');
+        else if (operation === 'computer.windows') message = t('computerWindows');
+        else if (operation === 'computer.permissions') message = t('computerPermissionRequest');
         else if (process.platform === 'darwin' && operation === 'computer.launch')
           message = t('computerBackgroundLaunch');
         else if (mayReopen) message = t('computerOpenWindow');
@@ -497,16 +545,29 @@ export class PortalComputer {
         else if (input.foreground || input.activate) message = t('computerForeground');
         else if (process.platform === 'darwin' && snapshot && effect === 'execute')
           message = t('computerAutomaticFocus');
+        const content = operation === 'computer.set-value' ? input.value : input.text;
         const approved = await this.approvals.confirm({
-          tool: 'portal_computer',
+          tool: computerTool,
           allowTurn: eligible
             ? () => {
                 allowTurn = true;
               }
             : undefined,
           title: t('computerControl'),
+          preview:
+            content === ''
+              ? t('computerClearField')
+              : typeof content === 'string'
+                ? t('computerInputPreview', { content: content.replaceAll('\r\n', '\n') })
+                : undefined,
           message: [
-            [operation, snapshot?.app.name ?? input.app, control?.name, input.key]
+            [
+              actionLabels[operation],
+              snapshot?.app.name || approvalApp(input.app),
+              snapshot?.window.title,
+              control?.name,
+              input.key,
+            ]
               .filter(Boolean)
               .join(' · '),
             message,
@@ -514,8 +575,8 @@ export class PortalComputer {
               ?.map(({ operation, input }, i) =>
                 [
                   String(i + 1) + '.',
-                  operation,
-                  input.app,
+                  actionLabels[operation],
+                  approvalApp(input.app),
                   input.match,
                   input.key,
                   operation === 'computer.observe' && input.foreground && t('computerOpenWindow'),

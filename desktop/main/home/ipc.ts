@@ -15,8 +15,14 @@ export function registerHomeIpc(
   network?: ConnectorNetwork,
   logout?: import('../app/mutations').Exclusive,
 ) {
+  handle('beings:home-files-access', async () => {
+    const check = await home.fileAccess();
+    return check();
+  });
   handle('beings:home-files-list', (path: unknown) => files.list(path));
-  handle('beings:home-files-preview', (path: unknown) => files.preview(path));
+  handle('beings:home-files-preview', (path: unknown, includeOwner?: boolean) =>
+    files.preview(path, includeOwner === true),
+  );
   handle(
     'beings:home-files-download',
     (path: unknown, reveal?: boolean, sha256?: string, previewSha256?: string) =>

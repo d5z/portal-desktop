@@ -387,7 +387,7 @@ it('does not resurrect a timed-out or stopped reply when the background task is 
   }
 });
 
-it('removes a restored uncertain send after history confirms that Heart accepted it', async () => {
+it('keeps an old unconfirmed send when only text and timestamp match', async () => {
   const createdAt = Date.now();
   const saved:any = {id:'saved-send',endpoint:'fixture',scene:{sceneId:'a',strict:true},text:'已送达',files:[],createdAt,phase:'sending'};
   const read = vi.spyOn(SceneQueueStore.prototype,'read').mockResolvedValue([saved]);
@@ -408,11 +408,11 @@ it('removes a restored uncertain send after history confirms that Heart accepted
   }));
   try {
     await runtime.start();
-    expect(state.queued).toBe(0);
-    expect(state.items.filter((item:any)=>item.queued)).toEqual([]);
+    expect(state.queued).toBe(1);
+    expect(state.items.filter((item:any)=>item.queued)).toMatchObject([{text:'已送达',queuePhase:'sending'}]);
     expect(state.items.filter((item:any)=>item.historySeq).map((item:any)=>item.text)).toEqual(['已送达']);
-    expect(write).toHaveBeenCalledWith('saved-send');
-    expect(activity.mock.lastCall?.[0]).toEqual({a:'done'});
+    expect(write).not.toHaveBeenCalled();
+    expect(activity.mock.lastCall?.[0]).toEqual({a:'queued'});
   } finally {
     runtime.dispose();
     read.mockRestore();

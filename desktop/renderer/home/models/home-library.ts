@@ -1,15 +1,15 @@
 import { localized, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/home';
-import {
-  MAX_HOME_PREVIEW,
-  type HomeFilesAPI,
-  type HomeFileEntry,
-  type HomeFilePreview,
-} from '../../../shared/home/api';
+import { MAX_HOME_PREVIEW, type HomeFilesAPI, type HomeFileEntry } from '../../../shared/home/api';
+import type { DeliveryPreview } from '../../shared/services/delivery-preview';
 import { Store, errorText } from '../../shared/models/store';
 import { homeRecentFiles } from '../../shared/models/home-recent-files';
 
 const nameOrder = localized(() => new Intl.Collator(localeTag, { numeric: true }));
+type Selection = HomeFileEntry & {
+  sha256?: string;
+  read?: (signal: AbortSignal) => Promise<DeliveryPreview>;
+};
 
 export class HomeLibrary extends Store {
   path = '';
@@ -17,11 +17,14 @@ export class HomeLibrary extends Store {
   readonly folderCounts = new Map<string, number>();
   loading = false;
   loaded = false;
-  private failure?: { message: string; download?: { path: string; reveal: boolean; sha256?: string } };
+  private failure?: {
+    message: string;
+    download?: { path: string; reveal: boolean; sha256?: string };
+  };
   notice = '';
   busy = false;
-  selected: (HomeFileEntry & { sha256?: string }) | null = null;
-  preview: HomeFilePreview | null = null;
+  selected: Selection | null = null;
+  preview: DeliveryPreview | null = null;
   previewLoading = false;
   previewError = '';
   previewWarning = '';
@@ -31,7 +34,7 @@ export class HomeLibrary extends Store {
   private generation = 0;
   private noticeContext = 0;
   private listing = 0;
-  private previewRequest = 0;
+  private previewRequest?: AbortController;
   constructor(private api: HomeFilesAPI) {
     super();
   }
@@ -50,7 +53,8 @@ export class HomeLibrary extends Store {
     this.generation++;
     this.folderCounts.clear();
     this.listing++;
-    this.previewRequest++;
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
     this.path = '';
     this.entries = [];
     this.loaded = false;
@@ -118,7 +122,8 @@ export class HomeLibrary extends Store {
   }
   closePreview() {
     if (this.selected && this.failedDownload?.path === this.selected.path) this.failure = undefined;
-    this.previewRequest++;
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
     this.selected = null;
     this.preview = null;
     this.previewError = '';
@@ -127,7 +132,8 @@ export class HomeLibrary extends Store {
     this.changed();
   }
   showDirectory(path: string) {
-    this.previewRequest++;
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
     this.preview = null;
     this.previewLoading = false;
     this.previewError = '';
@@ -136,10 +142,14 @@ export class HomeLibrary extends Store {
     this.selected = { type: 'directory', path, name: path.split('/').pop()!, size: 0 };
     void this.load(path);
   }
-  async open(entry: HomeFileEntry & { sha256?: string }, changed = false) {
+  async open(entry: Selection, changed = false) {
     if (this.selected?.type === 'directory') this.listing++;
     if (entry.type === 'directory') return this.load(entry.path);
-    const ticket = ++this.previewRequest;
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
+    const { read, ...file } = entry;
+    const request = new AbortController();
+    this.previewRequest = request;
     this.notice = '';
     this.failure = undefined;
     this.selected = entry;
@@ -149,19 +159,19 @@ export class HomeLibrary extends Store {
     this.previewLoading = entry.size <= MAX_HOME_PREVIEW;
     this.changed();
     if (!this.previewLoading) {
-      homeRecentFiles.record(entry);
+      homeRecentFiles.record(file);
       return;
     }
     try {
-      const result = await this.api.preview(entry.path);
-      if (ticket === this.previewRequest) {
+      const result = await (read?.(request.signal) ?? this.api.preview(entry.path));
+      if (!request.signal.aborted) {
         this.preview = result;
-        homeRecentFiles.record({ ...entry, name: result.name, size: result.bytes.byteLength });
+        homeRecentFiles.record({ ...file, name: result.name, size: result.bytes.byteLength });
       }
     } catch (error) {
-      if (ticket === this.previewRequest) this.previewError = errorText(error);
+      if (!request.signal.aborted) this.previewError = errorText(error);
     } finally {
-      if (ticket === this.previewRequest) {
+      if (!request.signal.aborted) {
         this.previewLoading = false;
         this.changed();
       }
@@ -172,6 +182,8 @@ export class HomeLibrary extends Store {
     const generation = this.generation;
     const context = this.noticeContext;
     const ticket = this.previewRequest;
+    const current = () =>
+      generation === this.generation && ticket === this.previewRequest && !ticket?.signal.aborted;
     const selected = this.selected?.path === path ? this.selected : null;
     if (selected && this.previewDownloadBlocked) return false;
     const preview = selected && this.preview;
@@ -185,22 +197,22 @@ export class HomeLibrary extends Store {
       if (selected && preview) {
         // The import checksum and the bytes currently on screen are independent constraints.
         const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(preview.bytes));
-        if (ticket !== this.previewRequest) return false;
+        if (!current()) return false;
         const expected = Array.from(new Uint8Array(digest), (byte) =>
           byte.toString(16).padStart(2, '0'),
         ).join('');
         saved = await this.api.download(path, reveal, sha256, expected);
-        if (saved === null && ticket === this.previewRequest) await this.open(selected, true);
+        if (saved === null && current()) await this.open(selected, true);
       } else {
         saved = await (sha256 === undefined
           ? this.api.download(path, reveal)
           : this.api.download(path, reveal, sha256));
       }
-      if (ticket !== this.previewRequest || !saved) return false;
+      if (!current() || !saved) return false;
       if (context === this.noticeContext) this.notice = t('fileSaved');
       return true;
     } catch (error) {
-      if (ticket === this.previewRequest)
+      if (current())
         this.failure = { message: errorText(error), download: { path, reveal, sha256 } };
       return false;
     } finally {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   connectorContextChanged,
+  feishuConnectionChannel,
   type ConnectorContext,
   type ConnectorResources,
 } from '../../../shared/home/connectors';
@@ -100,6 +101,11 @@ export function useFeishuPersonal({
                 current.announced = id ?? undefined;
               }
             }
+          }
+          if (data.state === 'connected' && typeof BroadcastChannel !== 'undefined') {
+            const channel = new BroadcastChannel(feishuConnectionChannel);
+            channel.postMessage('connected');
+            channel.close();
           }
           setView({ ...data, pending: [], result: null });
           return data;

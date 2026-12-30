@@ -37,6 +37,7 @@ it('uses the existing custom subagent endpoint/key for independent streaming and
     expect(fetcher.mock.calls[0][0]).toBe('http://127.0.0.1:8888/v1/chat/completions');
     const init = (fetcher.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(init.headers).toMatchObject({authorization:'Bearer fixture-secret'});
+    expect(new Headers(init.headers).has('X-Env')).toBe(false);
     expect(JSON.parse(init.body as string).messages[0]).toEqual({role:'system',content:'plugin only'});
     model.services!.model='changed';
     expect(ctx.get('agentDefaultModel').currentSelection().model).toBe('changed');
@@ -48,6 +49,77 @@ it('uses the existing custom subagent endpoint/key for independent streaming and
     expect(notice).toHaveBeenCalledWith({type:'model-unavailable'});
     notice.mockRestore();
   } finally { await ctx.fiber.dispose(); }
+});
+it.each([
+  ['pre', 'loom', 'pre'],
+  ['cn', 'loom', 'cn'],
+  ['cn', undefined, 'cn'],
+  ['cn', 'custom', null],
+] as const)('selects the %s Heart header for model source %s at the same gateway URL', async (env, source, header) => {
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
+  vi.resetModules();
+  const { resolveSubagentModel } = await import('../../desktop/main/plugins/dsh/subagent-model');
+  const host = env === 'cn' ? 'api.beings.global' : 'echo.beings.town';
+  const connection = parseConnection(`https://${host}/Heart_${env}/?token=fixture-${env}&secret=relay`);
+  const dir = await fixture();
+  await writeFile(path.join(dir, 'desktop-portal.toml'), stringify({ subagent: {
+    ...(source && { model_source: source }),
+    inherited_from: connection.endpoint,
+    model: { ...defaultSubagentModel(connection.being), api_key: connection.token },
+  } }));
+  const settings = { endpoint: connection.endpoint, being: connection.being } as Settings;
+  const { services } = await resolveSubagentModel(dir, settings, {}, connection);
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: [DONE]\n\n'));
+  vi.stubGlobal('fetch', fetcher);
+  const ctx = new Context();
+  try {
+    await installModelServices(ctx, services!, dir);
+    const llm = ctx.get('llm') as TownDshHostServices['llm'];
+    for await (const _ of llm.stream({ provider: services!.provider, model: services!.model, messages: [] })) {}
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe(`https://101.132.86.87/llm/Heart_${env}/v1/chat/completions`);
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    const headers = new Headers(init?.headers);
+    expect(headers.get('authorization')).toBe(`Bearer fixture-${env}`);
+    expect(headers.get('X-Env')).toBe(header);
+  } finally {
+    await ctx.fiber.dispose();
+    vi.resetModules();
+  }
+});
+it('sends an explicit empty model only for the authorized Loom default', async () => {
+  const connection = parseConnection('https://example.org/alice/?token=fixture');
+  const settings = { endpoint: connection.endpoint, being: connection.being } as Settings;
+  const dir = await fixture();
+  const save = (source: string, model: string) => writeFile(path.join(dir, 'desktop-portal.toml'), stringify({ subagent: {
+    model_source: source, inherited_from: connection.endpoint,
+    model: { ...defaultSubagentModel(connection.being), model, api_key: connection.token },
+  } }));
+  const resolve = () => resolveSubagentModel(dir, settings, {}, connection);
+  await save('custom', '');
+  expect((await resolve()).services).toBeUndefined();
+  await save('loom', ' ');
+  expect((await resolve()).services).toBeUndefined();
+  await save('loom', '');
+  expect((await resolveSubagentModel(dir, settings, {})).services).toBeUndefined();
+  const { services, compatibility } = await resolve();
+  expect(compatibility.supported).toBe(true);
+  expect(compatibility.message).toContain('网关默认模型');
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: [DONE]\n\n'));
+  vi.stubGlobal('fetch', fetcher);
+  const ctx = new Context();
+  try {
+    await installModelServices(ctx, services!, dir, () => compatibility);
+    const llm = ctx.get('llm') as TownDshHostServices['llm'];
+    const selected = ctx.get('agentDefaultModel').currentSelection();
+    expect(selected.model).toBe('');
+    expect(llm.listModels(selected.provider)).toEqual([{ id: '', name: '网关默认模型' }]);
+    for await (const _ of llm.stream({ ...selected, messages: [] })) {}
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ model: '' });
+  } finally {
+    await ctx.fiber.dispose();
+  }
 });
 it.each(['anthropic-messages','openai-responses','google-generative-ai'])('explicitly rejects unsupported %s rather than calling the wrong API', async api => {
   const dir=await fixture({provider:'portal-custom',model:'test',api,base_url:'https://example.test/v1',api_key:'secret'});

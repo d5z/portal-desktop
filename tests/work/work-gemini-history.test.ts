@@ -23,7 +23,7 @@ import { cliPrompt } from '../../desktop/main/agent-bridge/attachments';
 import { historyProject } from '../../desktop/main/agent-bridge/project-identity';
 
 async function setup() {
-  const home = await mkdtemp(path.join(tmpdir(), 'work-gemini-history-'));
+  const home = await realpath(await mkdtemp(path.join(tmpdir(), 'work-gemini-history-')));
   const folder = path.join(home, '.gemini', 'tmp', 'repo');
   const chats = path.join(folder, 'chats');
   const directory = path.join(home, 'Work 一', 'repo');
@@ -441,6 +441,10 @@ it('refreshes the native tail after a Work continuation and keeps archived turns
     const [task] = (await adapter.discover()).tasks;
     const id = task.nativeId!;
     const selected = new Set([id]);
+    expect(task.supportsTurnTarget).toBe(false);
+    await expect(adapter.send(id, 'Bound answer', { inputTurnId: task.latestTurnId! }))
+      .rejects.toMatchObject({ status: 409, body: expect.stringContaining('work_turn_unsupported') });
+    await expect(readFile(calls)).rejects.toMatchObject({ code: 'ENOENT' });
     await adapter.send(id, 'Work follow-up');
     await vi.waitFor(
       async () => expect((await adapter.read(id)).turns?.at(-1)?.task.status).toBe('done'),
@@ -454,6 +458,10 @@ it('refreshes the native tail after a Work continuation and keeps archived turns
     await writeFile(source, JSON.stringify({ ...archive, messages: workMessages }));
     const saved = (await adapter.read(id)).turns!;
     expect(saved).toHaveLength(2);
+    expect((await adapter.list(selected)).tasks[0].supportsTurnTarget).toBe(false);
+    await expect(adapter.send(id, 'Replay', saved[1].task.id))
+      .rejects.toMatchObject({ status: 409, body: expect.stringContaining('work_turn_unsupported') });
+    expect(JSON.parse(await readFile(calls, 'utf8')).question).toBe('Work follow-up');
     const nativeMessages = [
       ...workMessages,
       { type: 'user', content: 'Native follow-up' },

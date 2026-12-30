@@ -8,7 +8,7 @@ import {
   useContext,
   type ReactNode,
 } from 'react';
-import { connectorContextChanged } from '../../../shared/home/connectors';
+import { connectorContextChanged, feishuConnectionChannel } from '../../../shared/home/connectors';
 import { t } from '../../locales/home';
 import { chatConnectorHome, type ConnectorClient } from '../services/chat-connectors';
 import {
@@ -90,11 +90,18 @@ export function FeishuChatHost({
     };
   }, [client]);
   const poll = useEffectEvent(
-    async (signal: AbortSignal, running: Set<string>, presence: { next: number }) => {
+    async (
+      signal: AbortSignal,
+      running: Set<string>,
+      presence: { next: number; local: boolean; polling: boolean },
+    ) => {
       if (!client || ('resources' in client && document.hidden)) return;
       const home = await chatConnectorHome(client, () => !signal.aborted);
       if (signal.aborted) return;
-      if (!home) return setReview(undefined);
+      if (!home) {
+        presence.polling = false;
+        return setReview(undefined);
+      }
       await processLocalCards(home, signal, running, presence, {
         dismissed: dismissed.current,
         show: (card) => setReview((previous) => (previous?.id === card?.id ? previous : card)),
@@ -103,30 +110,70 @@ export function FeishuChatHost({
   );
   useEffect(() => {
     if (!client) return;
+    const web = 'resources' in client;
     let timer: number;
     let controller = new AbortController();
+    let wake: () => void;
     function start() {
       controller.abort();
       controller = new AbortController();
       const { signal } = controller;
       const running = new Set<string>();
-      const presence = { next: 0 };
+      const presence = { next: 0, local: false, polling: false };
+      let busy = false;
+      let refresh = false;
+      wake = () => {
+        if (web && document.hidden) return;
+        clearTimeout(timer);
+        presence.next = 0;
+        if (busy) refresh = true;
+        else void tick();
+      };
       clearTimeout(timer);
       async function tick() {
+        busy = true;
         try {
           await poll(signal, running, presence);
-        } catch {
-          /* Offline. No claim is replayed. */
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            'status' in error &&
+            [401, 403, 404].includes(Number(error.status))
+          )
+            presence.polling = false;
         }
-        if (!signal.aborted) timer = window.setTimeout(() => void tick(), 4500);
+        busy = false;
+        if (signal.aborted) return;
+        if (refresh) {
+          refresh = false;
+          wake();
+        } else if (presence.polling && !(web && document.hidden)) {
+          timer = window.setTimeout(() => void tick(), 4500);
+        }
       }
       void tick();
     }
     start();
+    const channel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel(feishuConnectionChannel)
+        : undefined;
+    if (channel)
+      channel.onmessage = ({ data }) => {
+        if (data === 'connected') wake();
+      };
+    const resume = () => {
+      if (!document.hidden) wake();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
     window.addEventListener(connectorContextChanged, start);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      channel?.close();
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
       window.removeEventListener(connectorContextChanged, start);
     };
   }, [client]);

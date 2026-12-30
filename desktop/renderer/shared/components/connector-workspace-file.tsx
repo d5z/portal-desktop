@@ -180,10 +180,16 @@ export function ConnectorWorkspaceFile({ initial }: { initial: ConnectorImportRe
         {error && <p role="alert">{error}</p>}
         {connected && confirmed && value?.state === 'ready' && value.path && (
           <>
-            <button type="button" onClick={() => open?.(value.path!, 'preview', sha256 ?? undefined)}>
+            <button
+              type="button"
+              onClick={() => open?.(value.path!, 'preview', sha256 ? { sha256 } : undefined)}
+            >
               {t('viewFile')}
             </button>
-            <button type="button" onClick={() => open?.(value.path!, 'download', sha256 ?? undefined)}>
+            <button
+              type="button"
+              onClick={() => open?.(value.path!, 'download', sha256 ? { sha256 } : undefined)}
+            >
               {t('downloadFile')}
             </button>
             <button
