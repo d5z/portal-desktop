@@ -38,16 +38,30 @@ type QueuedSend = {
   cancelled: boolean;
 };
 
+function localDocuments(saved: SavedSceneSend) {
+  return saved.files.filter(
+    (file) =>
+      !directImage(file) && (saved.attachment?.localRef || file.uploadProgress?.phase === 'local'),
+  );
+}
 function localDocumentNames(saved: SavedSceneSend) {
-  // A local file-only message already shows every name in the submitted summary.
-  if (saved.attachment?.localRef && !saved.text) return [];
-  return saved.files
-    .filter(
-      (file) =>
-        !directImage(file) &&
-        (saved.attachment?.localRef || file.uploadProgress?.phase === 'local'),
-    )
-    .map((file) => file.name);
+  return localDocuments(saved).map((file) => file.name);
+}
+function recoveryData(saved: SavedSceneSend) {
+  const files = localDocuments(saved);
+  if (!files.length || files.some((file) => !file.uploadKey)) return;
+  return {
+    key: saved.id,
+    text: files.some((file) => file.attachmentId) ? saved.text : '',
+    files: files.map((file) => ({
+      name: file.name,
+      size: file.size,
+      type: file.type,
+      uploadKey: file.uploadKey!,
+      recoveryHash: file.recoveryHash,
+      attachmentId: file.attachmentId,
+    })),
+  };
 }
 
 // Heart has accepted this send, but the gateway can no longer serve its card.
@@ -441,7 +455,7 @@ export function createSceneOutbox(
     const stored = await (previous ?? cache)
       .savePreviews(saved.scene.sceneId ?? '', ref, {
         images,
-        ...(localNames.length && { localNames }),
+        ...(localNames.length && { localNames, documentSync: recoveryData(saved) }),
       })
       .catch(() => false);
     if (previous) {
@@ -464,6 +478,7 @@ export function createSceneOutbox(
         );
       if (target) {
         target.localDocumentNames = localNames;
+        target.documentSync = recoveryData(saved);
         if (images.length)
           target.attachmentUploads = images.map(({ name, blob }) => ({
             name,
@@ -663,7 +678,10 @@ export function createSceneOutbox(
             (files.length && (state.desktop || !context.guide) ? next.entry.message.text : '');
           const names = localDocumentNames(next.saved);
           const hasPreviews = images.length > 0 || names.length > 0;
-          if (names.length) next.entry.message.localDocumentNames = names;
+          if (names.length) {
+            next.entry.message.localDocumentNames = names;
+            next.entry.message.documentSync = recoveryData(next.saved);
+          }
           if (hasPreviews || transfer.localRef)
             next.entry.message.attachmentRef = context.client_ref;
           if (transfer.localRef) {

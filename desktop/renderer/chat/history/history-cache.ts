@@ -223,6 +223,7 @@ export function openHistoryDatabase(name: string) {
 export interface AttachmentPreviews {
   images: { name: string; blob: Blob }[];
   localNames?: string[];
+  documentSync?: import('../attachments/services/document-sync').DocumentSync;
 }
 
 export class HistoryCache {
@@ -298,7 +299,7 @@ export class HistoryCache {
   peekPreviews(scene: string, ref: string) {
     return this.previews.get(`${scene}\0${ref}`);
   }
-  // Keep the existing image record compatible with older clients. Only names
+  // Keep the existing image record compatible with older clients. Only recovery metadata
   // are cached for local documents, never their contents or full paths.
   async savePreviews(scene: string, ref: string, previews: AttachmentPreviews) {
     const db = await this.open();
@@ -318,7 +319,11 @@ export class HistoryCache {
     const tx = db.transaction('meta', 'readonly');
     const result = tx.objectStore('meta').get(['images', scene, ref]);
     await transactionDone(tx);
-    const found = { images: result.result?.images ?? [], localNames: result.result?.localNames };
+    const found = {
+      images: result.result?.images ?? [],
+      localNames: result.result?.localNames,
+      documentSync: result.result?.documentSync,
+    };
     this.rememberPreviews(scene, ref, found);
     return found;
   }

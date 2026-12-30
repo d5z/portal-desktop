@@ -1,3 +1,4 @@
+import { DocumentRecovery } from './document-recovery';
 import { t as attachmentText } from '../../shared/locales/attachments';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
@@ -160,7 +161,11 @@ export function originalMessageText(message: Message) {
         : message.text)
   );
 }
-function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
+function LocalAttachments({
+  message,
+  imageCache,
+  endpoint,
+}: AttachmentMessageProps & { endpoint: string }) {
   const { attachmentRef, sceneId, attachmentUploads, localDocumentNames } = message;
   const scopeKey = `${sceneId ?? ''}\0${attachmentRef ?? ''}`;
   const cached = useMemo(() => {
@@ -207,11 +212,16 @@ function LocalAttachments({ message, imageCache }: AttachmentMessageProps) {
     };
   }, [files]);
   const documents = names?.length ? (
-    <div className="attachment-file-label">
-      {names.map((name, index) => (
-        <FileName key={index} name={name} />
-      ))}
-    </div>
+    <DocumentRecovery
+      key={scopeKey}
+      names={names}
+      scene={sceneId ?? ''}
+      reference={attachmentRef ?? ''}
+      endpoint={endpoint}
+      cache={imageCache}
+      previews={previews}
+      sync={previews?.documentSync ?? message.documentSync}
+    />
   ) : null;
   if (!files) {
     return imageMessageId.test(attachmentRef ?? '') ? (
@@ -283,6 +293,7 @@ export function AttachmentMessageContent({
               <small>{commonText('unableToLoadImage')}</small>
             ) : (
               <LocalAttachments
+                endpoint={endpoint}
                 key={message.attachmentRef}
                 message={message}
                 imageCache={imageCache}
@@ -612,7 +623,7 @@ function LoadedAttachmentMessage({
         return (
           <div key={view.message_id}>
             {message.attachmentRef === view.message_id && (
-              <LocalAttachments message={message} imageCache={imageCache} />
+              <LocalAttachments endpoint={endpoint} message={message} imageCache={imageCache} />
             )}
             {view.channel !== 'portal' && (
               <small>

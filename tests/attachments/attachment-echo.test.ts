@@ -420,7 +420,7 @@ describe('desktop attachment queue and echo',()=>{
     try {
       await runtime.send('原始问题',[{...file(),sourceToken:'original'}]);
       await vi.advanceTimersByTimeAsync(100);
-      expect(posts).toHaveLength(1);
+      await vi.waitFor(()=>expect(posts).toHaveLength(1));
       expect(posts[0].message).toBe('原始问题');
       const meta=posts[0].scene_meta;
       expect(meta.client_ref).toMatch(['upload','create'].includes(stage) ? /^doc_[a-f0-9-]{36}$/ : /^msg_/);
@@ -428,7 +428,7 @@ describe('desktop attachment queue and echo',()=>{
       expect(meta.guide).toBe('');
       if (stage === 'upload' || stage === 'create') {
         expect(HistoryCache.prototype.savePreviews).toHaveBeenCalledWith('room',meta.client_ref,{
-          images:[],localNames:['notes.txt'],
+          images:[],localNames:['notes.txt'],documentSync:expect.objectContaining({files:[expect.objectContaining({name:'notes.txt',uploadKey:expect.any(String)})]}),
         });
       }
       expect(requests.some(path=>path.startsWith('/api/media-jobs/'))).toBe(false);
@@ -450,7 +450,7 @@ describe('desktop attachment queue and echo',()=>{
     try {
       await runtime.send('',[{...file(),name:'disk.dmg',sourceToken:'disk'},{...file(),name:'photo.png',type:'image/png'},{...file(),sourceToken:'notes'}]);
       await vi.advanceTimersByTimeAsync(100);
-      expect(posts).toHaveLength(1);
+      await vi.waitFor(()=>expect(posts).toHaveLength(1));
       const {content,scene_meta:meta}=posts[0];
       expect(content[0].text).toContain('disk.dmg');
       expect(content[1]).toEqual({type:'image',media_type:'image/png',data:'YWJj'});
@@ -471,7 +471,7 @@ describe('desktop attachment queue and echo',()=>{
     try {
       await current.runtime.send('',[{...file(),name:'disk.dmg',sourceToken:'disk'}]);
       await vi.advanceTimersByTimeAsync(100);
-      expect(posts).toHaveLength(1);
+      await vi.waitFor(()=>expect(posts).toHaveLength(1));
       const {message,scene_meta}=posts[0];
       expect(message).toContain('disk.dmg');
       expect([...rows.values()][0].attachment).toMatchObject({delivery:'unknown',submittedText:message,localRef:scene_meta.client_ref});
@@ -829,4 +829,27 @@ describe('desktop attachment queue and echo',()=>{
   it('does not display 100% success while results are assembling',()=>{
     expect(attachmentProgress({...view().parts[1],type:'attachment',progress:{stage:'assembling',completed:2,total:2},parse_status:'parsing'} as any)).toBe('正在整理完整结果');
   });
+});
+
+it('PB-127 verifies a lost create response before the only chat submission', async () => {
+  const original=globalThis.fetch;
+  const order:string[]=[];
+  vi.stubGlobal('fetch',async(input:string,init:RequestInit={})=>{
+    const path=new URL(input).pathname;
+    if(path==='/api/attachment-messages'){
+      if(init.method==='POST'){order.push('lost'); throw new TypeError('lost response');}
+      if(order.length)order.push('verify');
+    }
+    if(path==='/api/chat/stream')order.push('chat');
+    return original(input,init);
+  });
+  const {runtime}=await start();
+  try{
+    await runtime.send('原始问题',[file()]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(order.slice(0,3)).toEqual(['lost','verify','chat']);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].scene_meta.client_ref).toBe(id);
+    expect(HistoryCache.prototype.savePreviews).not.toHaveBeenCalled();
+  }finally{runtime.dispose();}
 });

@@ -29,6 +29,7 @@ export interface Attachment {
   uploadProgress?: import('../attachments/services/transfer').UploadProgress;
   sourceToken?: string;
   uploadKey?: string;
+  recoveryHash?: string;
   attachmentId?: string;
   jobId?: string;
 }
@@ -68,6 +69,7 @@ export interface Message extends MessageScene {
   consecutive: boolean;
   attachmentRef?: string;
   localDocumentNames?: string[];
+  documentSync?: import('../attachments/services/document-sync').DocumentSync;
   imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];

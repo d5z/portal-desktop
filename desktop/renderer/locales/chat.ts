@@ -1,6 +1,16 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  documentChecking: { en: 'Checking sync…', zh: '正在核实同步状态…' },
+  documentStored: { en: 'Remote attachment confirmed', zh: '已确认远端附件记录' },
+  documentRetryFailed: {
+    en: 'Sync unconfirmed. Check the original and retry.',
+    zh: '同步待确认，请核对原件后重试',
+  },
+  documentUnconfirmed: { en: 'Sync unconfirmed', zh: '同步待确认' },
+  documentLocal: { en: 'Only available on this device', zh: '仅本机可用' },
+  documentVerify: { en: 'Verify and restore', zh: '核实并恢复' },
+  documentUpload: { en: 'Select original to upload separately', zh: '选择原件单独补传' },
   openSkydive: { en: 'Open beingdive', zh: '打开 beingdive' },
   nextStepQueue: { en: 'Being will read this after the current step', zh: 'Being 忙完这一步就看' },
   readNow: { en: 'Read now', zh: '现在就看' },
