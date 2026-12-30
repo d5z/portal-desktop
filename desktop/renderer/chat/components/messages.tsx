@@ -1,3 +1,4 @@
+import { t as replyText } from '../../locales/chat-runtime';
 import { streamLimitTitle } from '../models/model-limit';
 import { documentReadNotice } from '../models/document-failure';
 import { letterRowId } from '../models/letter-history';
@@ -282,12 +283,19 @@ export function ChatMessages({
       },
     });
   }
-  const { progressRuns, latestRunByScene } = useMemo(() => {
+  const { progressRuns, latestRunByScene, failedRequests } = useMemo(() => {
     const latest = new Map<string | undefined, string>();
+    const failedRequests = new Set<string>();
     for (const item of timelineItems) {
+      if (item.kind === 'run' && item.outcome === 'error' && item.progressMessageId)
+        failedRequests.add(item.progressMessageId);
       if (item.kind === 'run' && !item.autonomousOrigin) latest.set(item.sceneId, item.id);
     }
-    return { progressRuns: quietProgressRuns(timelineItems), latestRunByScene: latest };
+    return {
+      progressRuns: quietProgressRuns(timelineItems),
+      latestRunByScene: latest,
+      failedRequests,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.historyRevision]);
   const timeGroups = new Map<string, number>();
@@ -875,6 +883,16 @@ export function ChatMessages({
           )}
         </div>
         {item.role === 'user' && historicalActivity}
+        {item.role === 'user' && item.replyFailure && !failedRequests.has(item.id) && (
+          <ChatStatusRow
+            title={replyText(item.replyFailure)}
+            detail={replyText(
+              item.replyFailure === 'workLoopStopped'
+                ? 'checkWorkReceipts'
+                : 'checkBeforeResending',
+            )}
+          />
+        )}
       </Fragment>
     );
   };

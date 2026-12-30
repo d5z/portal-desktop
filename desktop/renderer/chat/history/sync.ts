@@ -155,6 +155,11 @@ export function createHistorySync(
       if (item.kind !== 'message' || !item.historySeq) continue;
       if (item.proactive !== undefined) local.set(item.historySeq, { proactive: item.proactive });
       if (item.role === 'user') {
+        if (item.replyFailure !== undefined)
+          local.set(item.historySeq, {
+            ...local.get(item.historySeq),
+            replyFailure: item.replyFailure,
+          });
         const attachmentRef =
           item.attachmentRef ??
           (item.attachmentViews?.length === 1 ? item.attachmentViews[0].message_id : undefined);

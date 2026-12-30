@@ -360,8 +360,12 @@ export class AppModel extends Store {
   chatSceneStatuses = new ChatSceneStatuses();
   chatSceneActivity: Record<string, ChatSceneActivity> = {};
   private readSceneReplies = new Set<string>();
-  setChatSceneActivity(activity: Record<string, ChatSceneActivity>, outbox?: unknown) {
-    this.chatSceneStatuses.observe(activity, outbox);
+  setChatSceneActivity(
+    activity: Record<string, ChatSceneActivity>,
+    outbox?: unknown,
+    failedTasks?: unknown,
+  ) {
+    this.chatSceneStatuses.observe(activity, outbox, failedTasks);
     const endpoint = this.snapshot?.settings.endpoint;
     if (endpoint) void this.api.notifySceneActivity?.(endpoint, activity).catch(() => {});
     for (const id of this.readSceneReplies)

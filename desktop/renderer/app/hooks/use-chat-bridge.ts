@@ -688,7 +688,7 @@ export function useChatBridge(
       }
       if (message.type === 'beings:scene-activity') {
         if (isChatSceneActivityMap(message.activity))
-          app.setChatSceneActivity(message.activity, message.outbox);
+          app.setChatSceneActivity(message.activity, message.outbox, message.failedTasks);
         return;
       }
       if (message.type === 'beings:scene-history-status') {

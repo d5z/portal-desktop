@@ -96,6 +96,8 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 [流式回复](../desktop/renderer/chat/models/being-reply.ts)保留原提问 ID。缺少保存回执时，客户端只检查同一会话中序号紧接原提问的历史回答。若它的开头与已收到的整段文字一致，就用它补全这条回复。流仍在输出时只显示原气泡，流结束或断线后由[历史合并](../desktop/renderer/chat/history/reconcile.ts)在原气泡上补全正文并关联历史序号。主动推送、工具进度和已有独立序号的消息各自保留。用 `pnpm test tests/chat/chat-activity-recovery.test.ts` 验证历史先到、后到和断线回放。
 
+会话标题反映当前轮次。后续提问开始后，上一轮失败说明留在原消息旁。对已确认历史序号的提问，本机历史缓存只额外记录「未产出回复」或「事项工具连续失败」原因码，按当前语言显示。原轮次收到迟到的最终回复后清除此标记。服务端没有返回原因码时，其他设备无法从问答文本推断旧失败。后台任务失败提示携带对应的任务编号，点击打开最近失败项，可返回列表查看其余项。
+
 [工具活动](../desktop/renderer/chat/models/tool-activity.ts)复制截短的摘要和详情，避免字符串切片引用整份输出。时间线末尾 6 项以外的已完成运行把参数、结果和思考详情写到[临时数据库](../desktop/renderer/chat/history/activity-details.ts)。已绑定历史序号的工具摘要与单步详情分开加密，使用同一事务写入。消息离开正文窗口时释放已写入的摘要及读取函数，滚回时按消息序号恢复摘要，并将其关联到当前气泡。密钥只留在当前渲染实例中，关闭实例时释放数据库连接并删除临时库。写入失败则保留内存原文。展开单步时读取该步，收起或卸载时释放。复制 JSON 只读取所选轮次的详情。
 
 [Markdown 输入框](../desktop/renderer/shared/components/markdown-editor.tsx)区分用户主动删除和外部清空草稿。后者重置 ProseMirror 的编辑历史，并把可编辑根节点短暂移出后放回原位，释放 Chromium 原生撤销记录对旧文本和换行元素的引用。沿用编辑器实例并恢复原有焦点。当前草稿中的删除仍可撤销。

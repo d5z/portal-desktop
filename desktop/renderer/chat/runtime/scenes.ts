@@ -318,7 +318,11 @@ export function createSceneRuntime(
     gatewayAttachments,
     historyCache: () => owner.runtime.historySearchCache(),
   });
-  const sceneStatus = (session: SceneSession, counts?: SceneOutbox): ChatSceneActivity | null => {
+  const sceneStatus = (
+    session: SceneSession,
+    failures: Map<string, string[]>,
+    counts?: SceneOutbox,
+  ): ChatSceneActivity | null => {
     const status = session.runtime.sceneActivity();
     if (
       status &&
@@ -360,19 +364,27 @@ export function createSceneRuntime(
         )
       : undefined;
     const repliedAt = Math.max(session.runtime.replyCompletedAt(), finalReply?.createdAt || 0);
-    if (
-      currentTasks.some(
-        (task) =>
-          ['failed', 'interrupted', 'budget_exhausted', 'timeout'].includes(task.status) &&
-          (!task.endedAt || task.endedAt > repliedAt),
-      )
-    )
-      return 'task-failed';
+    const failed = currentTasks.filter(
+      (task) =>
+        ['failed', 'interrupted', 'budget_exhausted', 'timeout'].includes(task.status) &&
+        (!task.endedAt || task.endedAt > repliedAt),
+    );
     const completed = currentTasks.filter(
       (task) => task.status === 'done' && (task.endedAt ?? 0) > repliedAt,
     );
-    if (completed.some((task) => task.callback === 'failed' || task.callback === 'unconfirmed'))
-      return 'callback-failed';
+    const callbacks = completed.filter(
+      (task) => task.callback === 'failed' || task.callback === 'unconfirmed',
+    );
+    if (sceneId && (failed.length || callbacks.length)) {
+      const pending = [...failed, ...callbacks].sort(
+        (a, b) => (b.endedAt ?? b.createdAt) - (a.endedAt ?? a.createdAt),
+      );
+      failures.set(
+        sceneId,
+        pending.slice(0, 200).map((task) => task.id),
+      );
+      return failed.length ? 'task-failed' : 'callback-failed';
+    }
     if (completed.some((task) => !task.callback || task.callback === 'pending')) return 'waiting';
     if (completed.some((task) => task.callback === 'sent')) return 'result-ready';
     return queuedStatus;
@@ -409,17 +421,19 @@ export function createSceneRuntime(
     state.sbsStreamingOrigin = autonomous?.runtime.activeAutonomousOrigin();
     state.sbsActivityPhase = autonomous?.runtime.autonomousPhase();
     const counts = outbox.counts();
+    const failures = new Map<string, string[]>();
     const activity = Object.fromEntries(
       [...sessions.entries()].flatMap(([id, session]) => {
         if (!id) return [];
-        const status = sceneStatus(session, counts[id]);
+        const status = sceneStatus(session, failures, counts[id]);
         return status ? [[id, status]] : [];
       }),
     );
-    const signature = JSON.stringify([activity, counts]);
+    const signature = JSON.stringify([activity, counts, [...failures]]);
     if (signature !== lastActivity) {
       lastActivity = signature;
-      if (Object.keys(counts).length) options.onSceneActivity?.(activity, counts);
+      if (failures.size) options.onSceneActivity?.(activity, counts, Object.fromEntries(failures));
+      else if (Object.keys(counts).length) options.onSceneActivity?.(activity, counts);
       else options.onSceneActivity?.(activity);
     }
     state.changed();

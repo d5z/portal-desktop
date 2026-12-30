@@ -55,6 +55,7 @@ export interface Message extends MessageScene {
   timestamp: string;
   createdAt?: number;
   historySeq?: number;
+  replyFailure?: import('../history/history-cache').HistoryMessage['replyFailure'];
   // The canonical body is in HistoryCache. Keep identity and the index label.
   archived?: boolean;
   historyContentError?: boolean;
@@ -381,6 +382,7 @@ export interface RuntimeOptions {
   onSceneActivity?(
     activity: Record<string, import('../../../shared/chat/activity').ChatSceneActivity>,
     outbox?: Record<string, import('../../../shared/chat/activity').SceneOutbox>,
+    failedTasks?: Record<string, string[]>,
   ): void;
   onHistoryEpochChanged?(): void;
   onHistoryRows?(rows: import('../history/history-cache').HistoryMessage[]): void;

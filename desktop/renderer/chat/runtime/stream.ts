@@ -185,6 +185,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     finalizeReplayStream,
   });
   const wait = createReplyWait(context, {
+    historyCache: () => (options.historyOwner() ?? history).historySearchCache(),
     recovery: composer.recovery,
     onReplyConfirmed() {
       const owner = options.historyOwner();

@@ -127,6 +127,7 @@ export function historyIdentity(message: HistoryMessage, scene = messageScene(me
     imageSource: message.imageSource,
     missingImage: message.missingImage,
     connectorRecords: message.connectorRecords,
+    replyFailure: message.replyFailure,
     timestamp: formatHistoryTime(message.at),
     createdAt: Number.isFinite(time) ? time : undefined,
   } satisfies Partial<Message>;
@@ -576,6 +577,8 @@ export function createHistoryReconciler(
     if (message.proactive === undefined && typeof history.proactive === 'boolean')
       message.proactive = history.proactive;
     if (history.historySeq) message.historySeq = history.historySeq;
+    if (message.replyFailure === undefined && history.replyFailure !== undefined)
+      message.replyFailure = history.replyFailure;
     if (history.missingImage && !message.attachmentRef) message.missingImage = true;
     if (history.attachmentRef) message.imageSource = history.imageSource;
     if (history.attachmentRef && message.attachmentRef !== history.attachmentRef) {

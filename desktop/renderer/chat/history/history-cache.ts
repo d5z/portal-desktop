@@ -28,6 +28,8 @@ export interface HistoryMessage {
   imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
   connectorRecords?: ChatConnectorRecord[];
+  // Local summary only. Tool traces remain session-only.
+  replyFailure?: 'noReplyProduced' | 'workLoopStopped' | null;
   proactive?: boolean;
 }
 
@@ -79,6 +81,14 @@ export function mergeHistoryRow(
     else if (previous?.[key]) row[key] = previous[key];
   }
   if (previous?.connectorRecords) row.connectorRecords = previous.connectorRecords;
+  if (
+    row.role === 'user' &&
+    previous?.role === 'user' &&
+    row.scene_id === previous.scene_id &&
+    row.content === previous.content &&
+    previous.replyFailure !== undefined
+  )
+    row.replyFailure = previous.replyFailure;
   return row;
 }
 
@@ -147,6 +157,14 @@ export function normalizeHistoryRows(
     });
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
+    if (
+      includeLocalRecords &&
+      row.role === 'user' &&
+      (message.replyFailure === 'workLoopStopped' ||
+        message.replyFailure === 'noReplyProduced' ||
+        message.replyFailure === null)
+    )
+      row.replyFailure = message.replyFailure;
     rows.set(row.seq, row);
   }
   const ordered = [...rows.values()].sort((a, b) => a.seq - b.seq);
@@ -672,6 +690,8 @@ export class HistoryCache {
         const previous = store.get(m.seq);
         previous.onsuccess = () => {
           const row = mergeHistoryRow(previous.result && readCachedRow(previous.result), m);
+          if (m.replyFailure !== undefined && row.replyFailure === undefined)
+            row.replyFailure = m.replyFailure;
           clearDisplacedImage(row, receipts);
           if (!row.scene_id || !row.attachmentRef || !imageMessageId.test(row.attachmentRef))
             return store.put(row);
@@ -727,6 +747,28 @@ export class HistoryCache {
       if (rows.length) for (const listener of this.committed) listener();
     } catch {
       // Private browsing/quota errors must not break chat or advance a disk cursor.
+    }
+  }
+
+  async rememberReplyFailure(
+    seq: number,
+    scene: string | undefined,
+    reason: HistoryMessage['replyFailure'],
+  ) {
+    try {
+      const db = await this.open();
+      if (!db || this.closed) return;
+      const tx = db.transaction('messages', 'readwrite');
+      const store = tx.objectStore('messages');
+      const request = store.get(seq);
+      request.onsuccess = () => {
+        const row = request.result;
+        if (row?.role === 'user' && row.scene_id === scene)
+          store.put({ ...row, replyFailure: reason });
+      };
+      await transactionDone(tx);
+    } catch {
+      // Storage may be unavailable. Keep the original live notice.
     }
   }
 

@@ -14,6 +14,7 @@ export function createReplyWait(
   { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
   {
     activity,
+    historyCache,
     recovery,
     onReplyConfirmed,
     restoredHistory,
@@ -24,6 +25,7 @@ export function createReplyWait(
     publishStreamState,
   }: {
     activity: ReturnType<typeof createStreamActivity>;
+    historyCache(): import('../history/history-cache').HistoryCache;
     recovery: ReturnType<typeof import('./send-recovery').createSendRecovery>;
     onReplyConfirmed(): void;
     restoredHistory: HistoryOptions['restoredHistory'];
@@ -84,12 +86,23 @@ export function createReplyWait(
     startCatchUpWatcher();
     publishStreamState();
   }
+  function rememberFailure(id: string | undefined, reason: Message['replyFailure']) {
+    if (!id) return;
+    const request = state.items.find((item) => item.id === id);
+    if (request?.kind !== 'message' || request.role !== 'user') return;
+    if (reason === null && !request.replyFailure) return;
+    request.replyFailure = reason;
+    // The history echo can arrive before or after the terminal event.
+    if (request.historySeq)
+      void historyCache().rememberReplyFailure(request.historySeq, request.sceneId, reason);
+  }
   function finishPendingReply(result: Message | 'no-reply' | 'server-idle' | 'deadline') {
     if (!turn.pendingReply) return;
     const answer = typeof result === 'object' ? result : undefined;
     const timeout = result === 'server-idle' || result === 'deadline' ? result : undefined;
     if (timeout) recovery.timeout(turn.pendingReply.requestMessageId);
     const cutoff = turn.pendingReply.workLoopStopped;
+    const requestId = turn.pendingReply.requestMessageId;
     const outcome = answer ? 'done' : timeout ? 'timeout' : 'error';
     const event = cutoff ? 'work-loop-stopped' : 'no-reply';
     logReplyWait(answer ? 'replied' : timeout ? 'timeout' : event, turn.pendingReply, timeout);
@@ -114,6 +127,7 @@ export function createReplyWait(
         turn.run.hint = timeout === 'server-idle' ? t('idleTimeout') : t('replyTimeout');
       } else {
         turn.run.label = cutoff ? t('workLoopStopped') : t('noReplyProduced');
+        rememberFailure(requestId, cutoff ? 'workLoopStopped' : 'noReplyProduced');
         turn.run.hint = cutoff ? t('checkWorkReceipts') : t('checkBeforeResending');
       }
     }
@@ -383,6 +397,7 @@ export function createReplyWait(
       turn.run.hint = '';
       turn.run.replyWait = undefined;
       logReplyWait('late-reply', turn.unresolvedReply.reply);
+      rememberFailure(reply.requestMessageId, null);
       turn.unresolvedReply = null;
       onReplyConfirmed();
       changed();

@@ -4,6 +4,7 @@ import type { ChatSceneActivity, SceneOutbox } from '../../../shared/chat/activi
 export class ChatSceneStatuses {
   live: Record<string, ChatSceneActivity> = {};
   outbox = new Map<string, SceneOutbox>();
+  failedTasks = new Map<string, string[]>();
   liveSince = new Map<string, number>();
   private recovered: Record<string, ChatSceneActivity> = {};
   private observed = new Set<string>();
@@ -23,7 +24,20 @@ export class ChatSceneStatuses {
     );
   }
 
-  observe(activity: Record<string, ChatSceneActivity>, outbox?: unknown) {
+  observe(activity: Record<string, ChatSceneActivity>, outbox?: unknown, failedTasks?: unknown) {
+    this.failedTasks.clear();
+    if (failedTasks && typeof failedTasks === 'object' && !Array.isArray(failedTasks)) {
+      for (const [scene, ids] of Object.entries(failedTasks)) {
+        if (
+          (activity[scene] === 'task-failed' || activity[scene] === 'callback-failed') &&
+          Array.isArray(ids) &&
+          ids.length &&
+          ids.length <= 200 &&
+          ids.every((id) => typeof id === 'string' && /^sub_[a-zA-Z0-9_-]{1,100}$/.test(id))
+        )
+          this.failedTasks.set(scene, [...new Set<string>(ids)]);
+      }
+    }
     // A frame from an older build can report activity without queue counts.
     this.outbox = new Map();
     if (outbox && typeof outbox === 'object' && !Array.isArray(outbox)) {
