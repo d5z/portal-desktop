@@ -159,6 +159,14 @@ export async function createDesktopTown(options: {
             await loadCredentials(selection);
           }
         },
+        async clearUnreadableCredentials() {
+          const current = selection;
+          if (!current || !store.connectionAllowed || live.state.waitingFor !== 'storage')
+            throw new Error(t('townCredentialsFailed'));
+          const cleared = new TownCredentials(directory, secretStorage, current);
+          await cleared.clear();
+          if (current === selection) credentials = cleared;
+        },
         get townCredentials() {
           return credentials;
         },

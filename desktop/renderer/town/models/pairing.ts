@@ -33,6 +33,10 @@ export class TownPairing {
     return this.live()?.phase === 'restoring' || Boolean(this.auth?.restoring);
   }
 
+  get canUnpair() {
+    return this.restoring ? this.live()?.waitingFor === 'storage' : this.configured;
+  }
+
   get status() {
     const live = this.live();
     if (live?.phase === 'restoring') return liveStatusText(live);
@@ -194,7 +198,8 @@ export class TownPairing {
     }
   }
   async saveToken(clear: boolean, pair = false) {
-    if (this.busy || this.loading || this.restoring) return;
+    if (this.busy || this.loading) return;
+    if (clear && !pair ? !this.canUnpair : this.restoring) return;
     const revision = ++this.revision;
     this.busy = true;
     this.clearError();

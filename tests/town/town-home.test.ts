@@ -237,8 +237,8 @@ it.each(['verified', 'failed refresh', 'unbound'])(
   },
 );
 
-it.each(['other environment', 'manual Home link'])(
-  'restores a legacy pairing after verification and unlocking (%s)',
+it.each(['other environment', 'manual Home link', 'explicit unpair'])(
+  'recovers a legacy pairing only after verifying the owner (%s)',
   async (scenario) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'town-upgrade-'));
     const log = new ClientErrorLog(directory);
@@ -286,6 +286,7 @@ it.each(['other environment', 'manual Home link'])(
       store.connectionAllowed = false;
       await town!.connectionChanged('home');
       expect(town!.live.state.waitingFor).toBe('being');
+      await expect(handlers.get('beings:town-token')!('')).rejects.toThrow();
       accountId = owner.accountId;
       store.connection = saved;
       store.connectionAllowed = true;
@@ -293,6 +294,21 @@ it.each(['other environment', 'manual Home link'])(
       expect(town!.live.state.waitingFor).toBe('storage');
       expect(await town!.client.query({ kind: 'inbox' })).toMatchObject({ code: 'restoring' });
       expect(fetcher).not.toHaveBeenCalled();
+      await expect(handlers.get('beings:town-token')!('fixture-replacement-token')).rejects.toThrow();
+      if (scenario === 'explicit unpair') {
+        const other = new TownCredentials(directory, storage, { ...owner, endpoint: 'https://heart.test/river' });
+        await other.save('fixture-other-town-token');
+        await handlers.get('beings:town-token')!('');
+        expect(town!.live.state.phase).toBe('unpaired');
+        expect(await town!.client.query({ kind: 'inbox' })).toMatchObject({ code: 'unpaired' });
+        expect(fetcher).not.toHaveBeenCalled();
+        const cleared = new TownCredentials(directory, storage, owner);
+        await cleared.load();
+        expect(cleared.token).toBe('');
+        await other.load();
+        expect(other.token).toBe('fixture-other-town-token');
+        return;
+      }
       readable = true;
       await handlers.get('beings:town-reconnect')!();
       expect(town!.credentials?.token).toBe(token);

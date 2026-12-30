@@ -13,6 +13,7 @@ export interface TownIpcOptions {
   town: TownClient;
   townLive: TownLive;
   retryCredentials?(): Promise<void>;
+  clearUnreadableCredentials?(): Promise<void>;
   readonly townCredentials?: TownCredentials;
   store: SettingsStore;
   secretStorage: SecretStorage;
@@ -63,7 +64,7 @@ export function registerTownIpc(options: TownIpcOptions) {
   handle('beings:town-live', () => townLive.state);
   handle('beings:town-reconnect', () => {
     if (options.townCredentials) townLive.restart();
-    else return options.retryCredentials?.();
+    else if (options.retryCredentials) return exclusive(options.retryCredentials);
   });
   handle('beings:town-send', (input: TownPost) => {
     const generation = townLive.state.generation;
@@ -174,10 +175,15 @@ export function registerTownIpc(options: TownIpcOptions) {
   handle('beings:town-token', (token: string) => {
     const generation = townLive.state.generation;
     return exclusive(async () => {
-      const credentials = writableCredentials(generation);
-      cancelPairing();
-      if (token === '') await credentials.clear();
-      else await credentials.save(token);
+      if (token === '' && !options.townCredentials && options.clearUnreadableCredentials) {
+        if (townLive.state.generation !== generation) throw new Error(t('restartPairing'));
+        await options.clearUnreadableCredentials();
+      } else {
+        const credentials = writableCredentials(generation);
+        cancelPairing();
+        if (token === '') await credentials.clear();
+        else await credentials.save(token);
+      }
       pairingSaved(generation);
     });
   });

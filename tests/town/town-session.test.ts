@@ -214,6 +214,31 @@ it('keeps the public bookshelf available during identity restoration', async () 
   expect(town.error).toBeUndefined();
 });
 
+it('allows only explicit unpairing when the current credential cannot be read', async () => {
+  const saveTownToken = vi.fn();
+  const pairTown = vi.fn();
+  const town = bonfire({
+    townAuth: async () => ({ configured: false, restoring: true }),
+    saveTownToken,
+    pairTown,
+  });
+  town.view = 'chat';
+  town.live = { ...restoring(2), waitingFor: 'being' };
+  await town.pairing.show();
+  expect(town.pairing.canUnpair).toBe(false);
+  await town.pairing.saveToken(true);
+  town.receiveLive({ ...restoring(3), waitingFor: 'storage' });
+  await vi.waitFor(() => expect(town.pairing.loading).toBe(false));
+  expect(town.pairing.canUnpair).toBe(true);
+  town.pairing.token = 'fixture-new-town-token';
+  await town.pairing.saveToken(false);
+  await town.pairing.saveToken(false, true);
+  expect(saveTownToken).not.toHaveBeenCalled();
+  expect(pairTown).not.toHaveBeenCalled();
+  await town.pairing.saveToken(true);
+  expect(saveTownToken).toHaveBeenCalledExactlyOnceWith('');
+});
+
 it('reloads my scrolls after the live connection confirms the restored Town identity', async () => {
   const query = vi
     .fn<TownServices['town']>()
@@ -232,10 +257,12 @@ it('reloads my scrolls after the live connection confirms the restored Town iden
   expect(query).toHaveBeenCalledTimes(2);
 });
 
-it.each(['invalid', 'missing'] as const)(
+it.each(['invalid', 'missing', 'permissionDenied'] as const)(
   'stops waiting for my scrolls when the stream reports %s credentials',
   async (authReason) => {
+    const reconnectTown = vi.fn();
     const town = bonfire({
+      reconnectTown,
       town: async () => ({ ok: false, code: 'restoring', message: '正在确认 Town 身份' }),
     });
     town.live = { ...restoring(2), phase: 'connecting' };
@@ -250,11 +277,15 @@ it.each(['invalid', 'missing'] as const)(
       issue: { kind: 'auth-error', authReason },
     });
     expect(town.waitingForConnection).toBe(false);
-    expect(town.error?.message).toContain(authReason === 'invalid' ? '被撤销' : '未收到凭据');
+    const message = { invalid: '被撤销', missing: '未收到凭据', permissionDenied: '无权访问' }[authReason];
+    expect(town.error?.message).toContain(message);
     expect(town.error?.auth).toBe(authReason === 'invalid');
     await town.load(true);
     expect(town.waitingForConnection).toBe(false);
-    expect(town.error?.message).toContain(authReason === 'invalid' ? '被撤销' : '未收到凭据');
+    expect(town.error?.message).toContain(message);
+    await town.retry();
+    expect(town.pairing.open).toBe(authReason === 'invalid');
+    expect(reconnectTown).toHaveBeenCalledTimes(authReason === 'invalid' ? 0 : 1);
   },
 );
 

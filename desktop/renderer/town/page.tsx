@@ -43,7 +43,7 @@ export function Town({ model, visible = model.visible }: { model: TownModel; vis
         : undefined,
     social = Boolean(channel),
     writeLabel = town.view === 'mail' ? t('writeMessage') : t('writeAPost'),
-    retryable = town.live?.waitingFor === 'being' || town.live?.waitingFor === 'storage',
+    retryable = town.canRetryRestore,
     connectionIssue =
       (!town.waitingForConnection || town.live?.phase === 'reconnecting') &&
       !town.error?.auth &&
@@ -380,13 +380,7 @@ function TownBody({ town, retryable }: { town: TownModel; retryable: boolean }) 
         </div>
         <h2>{town.error.auth ? t('connectTownToKeepReading') : t('contentUnavailable')}</h2>
         <p>{town.error.message}</p>
-        <button
-          className="primary"
-          onClick={() => {
-            if (town.error?.auth) void town.pairing.show();
-            else void town.load();
-          }}
-        >
+        <button className="primary" onClick={() => void town.retry()}>
           {town.error.auth ? t('configureTownConnection') : commonText('retry')}
         </button>
         {town.error.auth && (

@@ -702,6 +702,15 @@ export class TownModel extends Store {
       }
     }
   }
+  get canRetryRestore() {
+    return this.live?.waitingFor === 'being' || this.live?.waitingFor === 'storage';
+  }
+  retry() {
+    if (this.error?.auth) return this.pairing.show();
+    // A my-scrolls query needs the Being ID from the live stream.
+    if (this.tab === 'my-scrolls' && this.live?.phase === 'auth-error') return this.reconnect();
+    return this.load();
+  }
   reconnect() {
     const home = this.api.home;
     if (home && this.live?.waitingFor === 'being')

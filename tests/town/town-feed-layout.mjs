@@ -178,18 +178,28 @@ try {
   const settings = page.locator('#settings-panel-town');
   await settings.getByText('正在恢复 Town 连接…', { exact: true }).waitFor();
   assert.equal(await settings.locator('button[type=submit], #clear-town-token, #save-town-token').count(), 0);
+  const retry = settings.getByRole('button', { name: '重试', exact: true });
+  assert.equal(await retry.count(), 0);
   await page.evaluate(() => {
     const { town, api } = window.fixtureApp;
-    api.townAuth = async () => ({ configured: true, beingId: 't_Willow', display: '柳树' });
-    town.receiveLive({ ...town.live, generation: 3, revision: 3, phase: 'connected', beingId: 't_Willow', display: '柳树' });
+    town.receiveLive({ ...town.live, generation: 3, revision: 3, waitingFor: 'storage' });
+    api.reconnectTown = async () => {
+      api.townAuth = async () => ({ configured: true, beingId: 't_Willow', display: '柳树' });
+      town.receiveLive({ ...town.live, generation: 4, revision: 4, phase: 'connected', waitingFor: undefined, beingId: 't_Willow', display: '柳树' });
+    };
   });
+  await settings.getByText(/系统密钥库/).waitFor();
+  assert.equal(await settings.locator('button[type=submit], #save-town-token').count(), 0);
+  assert.equal(await settings.locator('#clear-town-token').isVisible(), true);
+  await retry.click();
   await settings.getByText(/已保存配对：柳树。.*Town 已连接。/).waitFor();
+  assert.equal(await retry.count(), 0);
   await page.locator('#close-client-settings').click();
   await page.locator('.social-message').first().waitFor();
   assert.equal(await page.locator('#town-write').isEnabled(), true);
   await page.evaluate(() => {
     const { town } = window.fixtureApp;
-    town.receiveLive({ ...town.live, revision: 4, phase: 'auth-error', beingId: undefined, issue: {kind: 'auth-error', authReason: 'invalid'} });
+    town.receiveLive({ ...town.live, revision: 5, phase: 'auth-error', beingId: undefined, issue: {kind: 'auth-error', authReason: 'invalid'} });
   });
   await page.locator('#town-live-status').getByText(/凭据已失效或被撤销/).waitFor();
   assert.equal(await page.locator('.social-message').first().isVisible(), true);

@@ -74,7 +74,7 @@ export function TownAuth({
         )}
         <div className="dialog-body">
           <p id="town-auth-error" className="form-error" role="alert">
-            {!restoring && town.pairing.error}
+            {town.pairing.error}
           </p>
           {!restoring && !summary && (
             <>
@@ -231,6 +231,16 @@ export function TownAuth({
             <p id="town-auth-state" className="field-help" role="status" aria-live="polite">
               {town.pairing.status}
             </p>
+            {town.canRetryRestore && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={town.pairing.busy}
+                onClick={() => void town.reconnect()}
+              >
+                {commonText('retry')}
+              </button>
+            )}
             {!restoring && summary && (
               <button
                 type="button"
@@ -241,12 +251,12 @@ export function TownAuth({
                 {t('pairAgain')}
               </button>
             )}
-            {!restoring && town.pairing.configured && (
+            {town.pairing.canUnpair && (
               <button
                 type="button"
                 id="clear-town-token"
                 className="text-button"
-                disabled={town.pairing.busy}
+                disabled={town.pairing.busy || town.pairing.loading}
                 onClick={() => void town.pairing.saveToken(true)}
               >
                 {t('unpairThisDevice')}
