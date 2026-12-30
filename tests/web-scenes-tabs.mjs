@@ -47,6 +47,18 @@ try {
     assert.deepEqual(entries.sort(), [[created[0], 'Alpha'], [created[1], 'Beta']].sort());
   }
   console.log('PASS: both tabs restored main, Alpha and Beta with their original IDs');
+
+  const [, added] = await Promise.all([
+    tabs[0].evaluate(id => Directory.editScenes('alice', id, { remove: id }), created[0]),
+    tabs[1].evaluate(id => Directory.editScenes('alice', id, { create: 'Gamma' }), created[1]),
+  ]);
+  await Promise.all(tabs.map(tab => tab.reload()));
+  for (const tab of tabs) {
+    const group = await load(tab);
+    assert.deepEqual(group.scenes.map(scene => scene.scene_id), [main.active, created[1], added.active]);
+    assert.equal(group.scenes.at(-1).scene_meta.scene_label, 'Gamma');
+  }
+  console.log('PASS: concurrent removal and creation keep Beta and Gamma without reviving Alpha');
 } finally {
   await browser.close();
 }

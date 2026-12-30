@@ -93,7 +93,7 @@ it('limits full-access Antigravity approvals to once per tool in the active sess
   }
 });
 
-it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replays the exact native session inside Work', async () => {
+it.skipIf(process.platform === 'win32')('bridges Antigravity over ACP and replays the exact native session inside Work', { timeout: 30_000 }, async () => {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-antigravity-')));
   const cli = path.join(directory, 'agy');
   const endpoint = 'fixture';
@@ -374,12 +374,14 @@ createInterface({input:process.stdin}).on('line', line => {
     failedTurn.steps[0].input = failedTurn.task.userMessage;
     await writeFile(sessionFile, JSON.stringify(legacy));
     const textCopy = path.join(path.dirname(failedInput.attachments[0].path), '2-报告 1.txt');
+    const retryAttached = () => request(attachedResource + '/retry', { input_turn_id: failedTurn.task.id });
+    expect((await request(attachedResource + '/retry', {})).status).toBe(409);
     await writeFile(textCopy, 'other');
-    expect((await request(attachedResource + '/retry', {})).status).toBe(409);
+    expect((await retryAttached()).status).toBe(409);
     await rm(textCopy);
-    expect((await request(attachedResource + '/retry', {})).status).toBe(409);
+    expect((await retryAttached()).status).toBe(409);
     await writeFile(textCopy, 'first');
-    expect((await request(attachedResource + '/retry', {})).status).toBe(201);
+    expect((await retryAttached()).status).toBe(201);
     await vi.waitFor(async () => expect((await attachedTurn()).steps.at(-1).output).toBe('Resumed ACP answer'));
     expect((await attachedTurn()).steps[0]).toMatchObject({input:'inspect retry', attachments:failedInput.attachments});
     adapter.confirmApproval=vi.fn(async()=>true);

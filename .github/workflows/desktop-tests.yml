@@ -93,6 +93,8 @@ jobs:
           fi
           codesign --verify --strict --verbose=2 "$electron"
       - name: Run complete suite
+        env:
+          PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: pnpm run test:all
       - name: Save completed Windows Node build
         if: always() && runner.os == 'Windows' && steps.task-node-cache.outputs.cache-hit != 'true' && hashFiles('client/output/node-*/node.sha256') != ''

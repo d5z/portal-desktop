@@ -236,13 +236,13 @@ export const messages = {
     en: 'Select a file. Folders cannot be previewed.',
     zh: '请选择文件，不能预览文件夹。',
   },
-  fileTooLargeThePreviewLimit: {
-    en: 'File too large. The preview limit is {value} MB.',
-    zh: '文件过大，预览上限为 {value} MB。',
-  },
   thisFileIsBeingWrittenRefresh: {
     en: 'This file is being written. Refresh the preview in a moment.',
     zh: '文件正在写入，请稍后刷新预览。',
+  },
+  previewCapacityExceeded: {
+    en: 'Close a preview in another window and try again.',
+    zh: '请先关闭其他窗口中的一个预览，再试一次。',
   },
   invalidLocalPath: { en: 'Invalid local path.', zh: '无效的本地文件路径。' },
   chooseAWorkingDirectoryInSettings: {
@@ -256,10 +256,6 @@ export const messages = {
   theClientCantPreviewThisFile: {
     en: "The client can't preview this file format yet.",
     zh: '暂不支持此文件格式的客户端预览。',
-  },
-  thisFileExceedsThePreviewSize: {
-    en: 'This file exceeds the preview size limit.',
-    zh: '文件过大，超过预览大小限制。',
   },
   invalidFileCheckRequest: { en: 'Invalid file check request.', zh: '无效的文件检查请求。' },
   couldntReadTheLogFileCheck: {
@@ -281,6 +277,10 @@ export const messages = {
     zh: '当前系统暂不支持桌面通知。',
   },
   chatComplete: { en: 'Chat complete', zh: '对话完成' },
+  viewTaskFailure: {
+    en: 'Click to see what went wrong and what to do next.',
+    zh: '点击查看失败原因和后续操作。',
+  },
   chatReplyReady: {
     en: 'Your reply is ready. Click to read it.',
     zh: '对话已处理完成，点击查看回复。',
@@ -304,6 +304,10 @@ export const messages = {
   couldntShowTheNotificationCheckSystem: {
     en: "Couldn't show the notification. Check system permissions. On Windows, install the app. On macOS, use a signed build.",
     zh: '系统未能显示通知，请检查系统通知权限；Windows 请使用安装版，macOS 请使用已签名版本。',
+  },
+  notificationsNotAllowed: {
+    en: 'macOS denied a notification (UNErrorDomain 1). Check System Settings → Notifications → Being. Open Work → Needs you to review blocked tasks.',
+    zh: 'macOS 拒绝了通知（UNErrorDomain 1）。请在「系统设置 → 通知 → Being」核对通知权限。在「事项 → 待你处理」可查看受阻任务和原因。',
   },
   notificationFailure: {
     en: "Couldn't show the notification. Check system permissions and your installation.",

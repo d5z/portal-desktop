@@ -167,8 +167,11 @@ export function Work({ app }: { app: AppModel }) {
     loading: awaitingFirstRead,
   });
   const planNewGoal = () => void app.run(() => app.draftWorkMessage(t('goalDraft')));
-  const openSource = (scene: string, seq?: number) =>
-    void app.run(() => app.changeChatSession('select', scene, seq));
+  const canOpenSource = (scene: string) =>
+    app.snapshot?.settings.endpoint === endpoint && app.hasChatSession(scene);
+  const openSource = (scene: string, seq?: number) => {
+    if (canOpenSource(scene)) void app.run(() => app.changeChatSession('select', scene, seq));
+  };
   const planWithBeing = (target: WorkItem | WorkGoal) => {
     const reference = workDraftLink(target.title, target.id, { kind: 'plan' });
     return app.run(() =>
@@ -323,6 +326,7 @@ export function Work({ app }: { app: AppModel }) {
                 key={goalDetails.id}
                 goal={goalDetails}
                 sceneId={sceneId}
+                canOpenSource={canOpenSource}
                 openSource={openSource}
                 work={work}
                 projects={goalProjects}
@@ -395,6 +399,7 @@ export function Work({ app }: { app: AppModel }) {
             <>
               {managedChat && sessionChat}
               <WorkTaskPanel
+                canOpenSource={canOpenSource}
                 openSource={openSource}
                 key={work.endpoint}
                 work={work}

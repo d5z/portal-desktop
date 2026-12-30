@@ -13,6 +13,8 @@ export function WorkGraph<K extends string | number>({
   edges,
   label,
   relation,
+  selected,
+  directed,
   edgeEnabled,
   renderNode,
 }: {
@@ -20,6 +22,8 @@ export function WorkGraph<K extends string | number>({
   edges: [K, K][];
   label: string;
   relation: string;
+  selected?: K;
+  directed?: boolean;
   edgeEnabled?: (from: K, to: K) => boolean;
   renderNode: (id: K) => ReactNode;
 }) {
@@ -28,7 +32,7 @@ export function WorkGraph<K extends string | number>({
   const [availableWidth, setAvailableWidth] = useState(0);
   const [hovered, setHovered] = useState<K>();
   const [focused, setFocused] = useState<K>();
-  const highlighted = hovered ?? focused;
+  const highlighted = hovered ?? focused ?? selected;
   useLayoutEffect(() => {
     const element = container.current! as HTMLDivElement & {
       startViewTransition?: Document['startViewTransition'];
@@ -77,6 +81,18 @@ export function WorkGraph<K extends string | number>({
   );
   const length = gutter * 2 + columns.length * ((vertical ? height : width) + gap) - gap;
   const cross = gutter + breadth * (crossSize + gutter);
+  const point = selected !== undefined ? positions.get(selected) : undefined;
+  const x = point?.x;
+  const y = point?.y;
+  useLayoutEffect(() => {
+    const view = container.current;
+    if (!view || x === undefined || y === undefined) return;
+    // The node may still be animating from its previous position. Reveal its destination.
+    if (x < view.scrollLeft || x + width > view.scrollLeft + view.clientWidth)
+      view.scrollLeft = x + (width - view.clientWidth) / 2;
+    if (y < view.scrollTop || y + height > view.scrollTop + view.clientHeight)
+      view.scrollTop = y + (height - view.clientHeight) / 2;
+  }, [x, y, width, height, availableWidth]);
   const hasLoop = edges.some(([from, to]) => {
     const a = positions.get(from)!,
       b = positions.get(to)!;
@@ -148,6 +164,20 @@ export function WorkGraph<K extends string | number>({
                   strokeWidth="1.4"
                 />
               </marker>
+              {directed && (
+                <marker
+                  id={marker + '-arrow'}
+                  viewBox="0 0 9 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="9"
+                  markerHeight="10"
+                  markerUnits="userSpaceOnUse"
+                  orient="auto"
+                >
+                  <path d="M0 1 L8 5 L0 9 Z" fill="context-stroke" />
+                </marker>
+              )}
             </defs>
             {edges.map(([id, target]) => {
               const a = positions.get(id)!,
@@ -187,7 +217,7 @@ export function WorkGraph<K extends string | number>({
                   fill="none"
                   strokeWidth="1.5"
                   markerStart={'url(#' + marker + ')'}
-                  markerEnd={'url(#' + marker + ')'}
+                  markerEnd={'url(#' + marker + (directed ? '-arrow' : '') + ')'}
                 />
               );
             })}

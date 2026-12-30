@@ -117,7 +117,7 @@ export class SessionHistory {
     if (!turns) return true;
     const latest = turns.at(-1)?.task;
     if (latest && (isActiveTaskStatus(latest.status) || latest.status === 'unknown')) return false;
-    return !task.latestTurnId || turns.some((turn) => turn.task.id === task.latestTurnId);
+    return !task.latestTurnId || latest?.id === task.latestTurnId;
   }
 
   remember(task: SceneTask, detail: SubagentTaskDetail, signature = JSON.stringify(task)) {

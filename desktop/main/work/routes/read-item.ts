@@ -13,6 +13,7 @@ import {
   workReadText,
 } from '../reads';
 import { taskReadStatuses, openBlockers, withCurrentLaunch } from '../queries/tasks';
+import { runningTurnId } from '../queries/snapshot';
 import { reviewDelivery } from '../queries/results';
 import { recoverLaunch } from '../runs/dispatch';
 import type { WorkState } from '../runtime';
@@ -167,6 +168,11 @@ export async function readItem(
     const tasks = await taskReadStatuses(ctx, endpoint, [item], data.results, { history: true });
     const recorded = item.executions || [];
     const activeId = item.stage === 'in_progress' ? item.activeRun?.taskId : undefined;
+    const active = activeId && tasks.get(activeId);
+    const activeTurn =
+      active && active.executor && ctx.host.bridge?.adapter(active.executor).steer
+        ? await runningTurnId(ctx, active, endpoint)
+        : undefined;
     const unrecorded = [
       ...new Set([...(activeId ? [activeId] : []), ...item.runIds.slice().reverse()]),
     ].filter((id) => activeId === id || !recorded.some((row) => row.taskId === id));
@@ -176,6 +182,7 @@ export async function readItem(
         return {
           id: id === activeId ? 'active:' + id : id,
           run_id: id,
+          turn_id: id === activeId ? activeTurn : undefined,
           status: task?.status || (activeId === id ? 'submitted' : 'unknown'),
           executor: task?.runtimeExecutor || task?.executor || item.executor || undefined,
           reason: workReadExcerpt(task?.error, 200),

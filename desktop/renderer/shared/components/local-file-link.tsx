@@ -1,17 +1,16 @@
 import { t } from '../locales/common';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { LocalFileAction, LocalFileDirectory } from './local-file-context';
+import { LocalFileAction, LocalFileDirectory, type SnapshotForSource } from './local-file-context';
 import { ConfirmationDialog } from './confirmation-dialog';
 import { FileCard, type FileCardMenu } from './file-card';
-import { workResultFileResource } from '../../../shared/work/location';
-import { localFileReference, resolveLocalFilePath } from '../../../shared/files/local';
+import { resolveLocalFilePath } from '../../../shared/files/local';
 import { checkLocalFile, localFileChanges } from '../services/local-file-availability';
 import {
   localFileUnavailableMessage,
   readLocalFileAvailability,
   type LocalFileAvailability,
 } from '../services/local-file-check';
-import { postFilePreview } from '../services/file-preview-bridge';
+import { localPreviewReference, postFilePreview } from '../services/file-preview-bridge';
 
 export { LocalFileAction, LocalFilePreviewOpen, LocalFileDirectory } from './local-file-context';
 
@@ -19,6 +18,7 @@ export function LocalFileLink({
   path: reference,
   snapshotPath,
   snapshotUrl,
+  snapshotForSource,
   children,
   card = false,
   listCard,
@@ -30,6 +30,7 @@ export function LocalFileLink({
   path: string;
   snapshotPath?: string;
   snapshotUrl?: string;
+  snapshotForSource?: SnapshotForSource;
   children?: ReactNode;
   card?: boolean;
   listCard?: {
@@ -98,7 +99,7 @@ export function LocalFileLink({
   }, [path, preview, check]);
   const name = path.split(/[\\/]/).pop() || path;
   const reason =
-    !inlineCode &&
+    (!inlineCode || snapshotPath) &&
     preview &&
     availability.path === path &&
     availability.ready !== null &&
@@ -122,7 +123,10 @@ export function LocalFileLink({
       setAvailability({ path, ready });
       if (ready === 'missing' && snapshotPath && snapshotPath !== path)
         setFallback({ source: path, snapshot: snapshotPath, action });
-      else action(action === preview && !snapshotPath && snapshotUrl ? snapshotUrl : path);
+      else if (action !== preview) action(path);
+      else if (snapshotPath) preview(path, snapshotUrl);
+      else if (snapshotForSource) preview(path, undefined, snapshotForSource);
+      else preview(snapshotUrl || path);
     } finally {
       if (opening.current === operation) opening.current = null;
     }
@@ -164,7 +168,8 @@ export function LocalFileLink({
       </>
     );
   const ready = availability.path === path && availability.ready === true;
-  const showIssue = () => (snapshotPath ? void open() : preview?.(path));
+  const showIssue = () =>
+    snapshotPath ? void open() : preview?.(path, undefined, snapshotForSource);
   // Virtual rows remount while scrolling. A filename alone would collapse the card on every check.
   if (card && preview)
     return (
@@ -221,7 +226,8 @@ export function LocalFileLink({
   );
 }
 
-export function requestLocalFilePreview(path: string) {
-  const reference = workResultFileResource(path) ? path : localFileReference(path);
-  if (reference) postFilePreview({ type: 'beings:local-file-preview', path: reference });
+export function requestLocalFilePreview(path: string, snapshotUrl?: string) {
+  const reference = localPreviewReference(path, snapshotUrl);
+  if (reference)
+    postFilePreview({ type: 'beings:local-file-preview', path: reference, snapshotUrl });
 }

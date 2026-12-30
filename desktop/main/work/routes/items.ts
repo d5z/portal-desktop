@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isActiveTaskStatus } from '../../../shared/subagent/tasks';
-import { localFileReference } from '../../../shared/files/local';
+import { deliveryFileReference } from '../../../shared/files/local';
 import {
   pendingDelivery,
   workArtifactFolders,
@@ -35,7 +35,9 @@ import {
 import {
   archiveWorkDelivery,
   archiveWorkResult,
+  DeliveryArchive,
   compareWorkFiles,
+  executionFiles,
   inDeliveryScope,
   workDeliveryFileLimit,
 } from '../deliveries';
@@ -269,8 +271,14 @@ export async function itemRequest(
     const original = target(data);
     // Copy outside the ledger lock. An overlapping retry, dispatch or cancellation
     // can win the race, so bind the manifest only after rechecking the same turn.
-    const archived = await archiveWorkResult(ctx.projectDirectory, original.result, original.owner);
-    const receipt = await ctx.updateRequest(endpoint, request, (state) => {
+    await using batch = new DeliveryArchive();
+    const archived = await archiveWorkResult(
+      ctx.projectDirectory,
+      original.result,
+      original.owner,
+      batch,
+    );
+    const applyRetry = (state: typeof data) => {
       const { owner, run, result } = target(state);
       if (archived.deliveryError) {
         result.deliveryError = run.deliveryError = archived.deliveryError;
@@ -283,8 +291,14 @@ export async function itemRequest(
       result.deliveryVersion = run.deliveryVersion =
         (workLatestDelivery(owner)?.deliveryVersion ?? 0) + 1;
       applyWorkOutcome(state, result, owner);
-      return { id, resultId: result.id, stage: owner.stage, deliveryVersion: run.deliveryVersion };
-    });
+      return {
+        id,
+        resultId: result.id,
+        stage: owner.stage,
+        deliveryVersion: run.deliveryVersion,
+      };
+    };
+    const receipt = await ctx.updateRequest(endpoint, request, applyRetry, batch);
     return Response.json(receipt, { status: 'error' in receipt ? 409 : 200, headers });
   }
   // A note or question and its retry receipt must commit in the same WorkItems update.
@@ -432,7 +446,8 @@ export async function itemRequest(
           sendAnswer = broker.prepareAnswer(endpoint, owner.id, resume, input.answer.trim());
           // This reply continues the same native call. Do not schedule a second run.send.
           resume.resumedTaskId = resume.taskId;
-        }
+        } else if (ctx.startingItems.get(endpoint + ':' + id)?.answersLocked)
+          throw new AgentError(t('answerDuringDispatch'), 409);
         question.status = 'answered';
         question.answer = input.answer.trim();
       } else throw new AgentError(t('answerLength'), 400);
@@ -568,14 +583,17 @@ export async function itemRequest(
   }
   if (action === 'file-diff' || action === 'file-copy') {
     const run = item.executions?.find((row) => row.resultId === input?.resultId);
-    const file = run?.files?.find((row) => row.source === input?.source);
+    const file =
+      run && executionFiles(data.results, run)?.find((row) => row.source === input?.source);
     if (!run || !file) throw new AgentError(t('fileVersionNotFound'), 404);
     if (action === 'file-diff') {
       const previous = item.executions?.find((row) => row.resultId === input.from);
       const key = workFileVersionKey(run, file.source);
-      const before = previous?.files?.find(
-        (row) => workFileVersionKey(previous, row.source) === key,
-      );
+      const before =
+        previous &&
+        executionFiles(data.results, previous)?.find(
+          (row) => workFileVersionKey(previous, row.source) === key,
+        );
       if (input.from !== null && !before) throw new AgentError(t('comparisonVersionMissing'), 404);
       return Response.json(await compareWorkFiles(before, file), { headers });
     }
@@ -650,6 +668,7 @@ export async function itemRequest(
     let value = typeof input?.value === 'string' ? input.value.trim() : '';
     if (!value || value.length > (action === 'notes' ? 8000 : 2048))
       throw new AgentError(t('enterValidContent'), 400);
+    await using batch = new DeliveryArchive();
     let archive: WorkDeliveryFile | undefined;
     const delivery = pendingDelivery(item);
     if (
@@ -659,7 +678,7 @@ export async function itemRequest(
     )
       throw new AgentError(t('latestRunOnly'), 409);
     if (action === 'artifacts' || preview) {
-      if (/^file:/i.test(value)) value = localFileReference(value) || value;
+      if (/^file:/i.test(value)) value = deliveryFileReference(value) || value;
       const url = path.isAbsolute(value) ? null : URL.parse(value);
       if (url) {
         if (
@@ -685,7 +704,7 @@ export async function itemRequest(
         )
           throw new AgentError(t('existingFileRequired'), 400);
         // The archive parser must not reinterpret a literal filename as a line reference.
-        if (delivery && localFileReference(file) !== file)
+        if (delivery && deliveryFileReference(file) !== file)
           throw new AgentError(t('invalidArtifact'), 400);
         ctx.checkRequest(endpoint, request.signal);
         const source: WorkArtifactSource = {
@@ -714,10 +733,11 @@ export async function itemRequest(
         }
         value = file;
         if (delivery) {
+          const files = executionFiles(data.results, delivery);
           if (
-            delivery.files &&
-            delivery.files.length >= workDeliveryFileLimit &&
-            !delivery.files.some((saved) => saved.source === file)
+            files &&
+            files.length >= workDeliveryFileLimit &&
+            !files.some((saved) => saved.source === file)
           )
             throw new AgentError(
               t('deliveryFileLimit', { limit: workDeliveryFileLimit, files: value }),
@@ -728,11 +748,12 @@ export async function itemRequest(
             directory,
             file,
             delivery.deliveryDirectory,
+            batch,
           );
         }
       }
     }
-    const updated = await ctx.updateRequest(endpoint, request, (current) => {
+    const applyAddition = (current: typeof data) => {
       const saved = current.items.find((row) => row.id === id);
       if (!saved) throw new AgentError(t('workItemNotFound'), 404);
       if (action === 'notes') {
@@ -771,7 +792,8 @@ export async function itemRequest(
       }
       saved.updatedAt = Date.now();
       return saved;
-    });
+    };
+    const updated = await ctx.updateRequest(endpoint, request, applyAddition, batch);
     return Response.json(updated, { status: 201, headers });
   }
   if (action === 'automation') {

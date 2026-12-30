@@ -1,5 +1,6 @@
 import { t } from '../locales/common';
 import { feishuBotPath, parseFeishuBot } from '../../../shared/home/feishu';
+import { personalPath } from '../../../shared/home/feishu-cli';
 import { rememberConnectorImport } from './connector-workspace-store';
 import {
   connectorImport,
@@ -49,7 +50,10 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
       if (response.ok) throw new Error(t('invalidConnectorResponse'));
     }
     if (!response.ok) {
-      const error = path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error;
+      const error =
+        path === feishuBotPath || path === personalPath
+          ? (value?.error?.code ?? value?.error)
+          : value?.error;
       const code = typeof error === 'string' ? error : undefined;
       const message = path.includes('/weixin-qr')
         ? `HTTP ${response.status}${code && /^[a-zA-Z0-9_.-]{1,80}$/.test(code) ? ` · ${code}` : ''}`
@@ -152,6 +156,7 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
     return value as T;
   }
   return {
+    localFeishu: true,
     context: () => access.context(),
     request<T>(
       context: ConnectorContext,
@@ -160,6 +165,19 @@ export function homeConnectorResources(access: ConnectorAccess): ConnectorResour
       body?: unknown,
       signal?: AbortSignal,
     ): Promise<T> {
+      // Retry only the read-only Bot status, never a registration or binding change.
+      if (method === 'GET' && path === feishuBotPath) {
+        return request<T>(context, path, method, body, signal).catch(async (error) => {
+          if (
+            signal?.aborted ||
+            !(error instanceof TypeError || [502, 503, 504].includes(error?.status))
+          )
+            throw error;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          signal?.throwIfAborted();
+          return request<T>(context, path, method, body, signal);
+        });
+      }
       if (method !== 'GET' || !path.startsWith('/v1/me/connector-imports/') || signal)
         return request<T>(context, path, method, body, signal);
       const key = JSON.stringify([context.session, context.endpoint, context.account, path]);

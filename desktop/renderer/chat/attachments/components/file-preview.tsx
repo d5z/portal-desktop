@@ -1,4 +1,11 @@
 import { HomeFilePreview } from '../../../shared/components/being-file-cover';
+import { localFileChunkSize } from '../../../../shared/files/local';
+import {
+  detectTextEncoding,
+  mayPreviewAsText,
+  textPreviewProbeSize,
+  type TextPreviewEncoding,
+} from '../../../../shared/files/text-preview';
 import { MAX_HOME_PREVIEW } from '../../../../shared/home/api';
 import { t } from '../../../shared/locales/attachments';
 import { t as commonText } from '../../../shared/locales/common';
@@ -38,7 +45,11 @@ export function AttachmentFilePreview({
   }, []);
   useAttachmentDownloadBridge(endpoint, part.attachment_id);
   const extension = part.name.split('.').pop()?.toLowerCase() || '';
-  const supported = ['pdf', 'txt', 'md', 'csv', 'json', 'docx', 'xlsx', 'pptx'].includes(extension);
+  const officeOrPdf = ['pdf', 'docx', 'xlsx', 'pptx'].includes(extension);
+  const supported = officeOrPdf || ['txt', 'md', 'csv', 'json'].includes(extension);
+  const localPreview = previews?.openAttachment
+    ? supported
+    : officeOrPdf || (!/^(image|audio|video)\//i.test(part.mime) && mayPreviewAsText(part.name));
   const remotePreview =
     previews &&
     supported &&
@@ -54,6 +65,7 @@ export function AttachmentFilePreview({
     setError('');
     try {
       let blob: Blob | undefined,
+        encoding: TextPreviewEncoding | undefined,
         text: string | undefined,
         segments: { text: string; label: string }[] | undefined;
       if (extension === 'docx') {
@@ -89,7 +101,7 @@ export function AttachmentFilePreview({
           }
         } while (cursor);
       } else {
-        if (!['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
+        if (remote && !['pdf', 'pptx', 'xlsx'].includes(extension) && part.size > 2 * 1024 * 1024)
           throw new Error(t('textLimitHint'));
         const response = remote
           ? await attachmentFetch(endpoint, attachmentContentPath(part.attachment_id), {
@@ -119,7 +131,20 @@ export function AttachmentFilePreview({
           if (!(await blob.slice(0, 5).text()).startsWith('%PDF-'))
             throw new Error(t('invalidPdf'));
           blob = new Blob([blob], { type: 'application/pdf' });
-        } else text = await response.text();
+        } else if (remote || previews?.openAttachment) text = await response.text();
+        else {
+          const content = await response.blob();
+          const chunked = content.size > localFileChunkSize;
+          const probe = chunked ? content.slice(0, textPreviewProbeSize) : content;
+          const bytes = new Uint8Array(await probe.arrayBuffer());
+          controller.current.signal.throwIfAborted();
+          const detected = detectTextEncoding(bytes, content.size);
+          if (!detected) throw new Error(commonText('unsupportedPreviewHint'));
+          if (chunked) {
+            blob = content.slice(0, content.size, 'text/plain');
+            encoding = detected;
+          } else text = new TextDecoder(detected).decode(bytes);
+        }
       }
       if (previews?.openAttachment) {
         const data =
@@ -138,7 +163,8 @@ export function AttachmentFilePreview({
           id: part.attachment_id,
           name: part.name,
           endpoint,
-          extension,
+          extension: supported ? extension : 'txt',
+          encoding,
           blob,
           text,
           segments,
@@ -162,7 +188,7 @@ export function AttachmentFilePreview({
       file={{ size: part.size, mime: part.mime }}
       parseFailed={part.parse_status === 'failed'}
       remotePreview={remotePreview}
-      onPreview={supported ? () => void preview() : undefined}
+      onPreview={localPreview ? () => void preview() : undefined}
       previewing={busy}
       previewFailure={
         error ? { detail: error, run: () => void preview(retryRemote.current) } : undefined

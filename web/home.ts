@@ -1,4 +1,5 @@
 import { desktopURL, type DesktopTicket } from './desktop-ticket';
+import { personalPath } from '../desktop/shared/home/feishu-cli';
 import { feishuBotPath } from '../desktop/shared/home/feishu';
 import { appMethods, computerMethod } from './app-routes';
 import { PortalError, portalFileContent, portalRequest, type PortalRequestOptions } from './portal';
@@ -37,6 +38,8 @@ export type HomeIdentity = {
   being: { id: string; display_name: string } | null;
   computer_enabled: boolean;
   storage?: { status: string } | null;
+  storage_enabled?: boolean;
+  files_enabled?: boolean;
   lifecycle?: ResourceLifecycle | null;
 };
 
@@ -64,7 +67,7 @@ export async function homeResponse(
     throw Error(t('homeUnavailable'));
   const response = await fetch(target, {
     method,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(path === personalPath ? 60000 : 15000)]),
     credentials: 'include',
     redirect: 'error',
     cache: 'no-store',
@@ -80,7 +83,10 @@ export async function homeResponse(
     const value = await response.json().catch(() => null);
     throw Object.assign(Error(t('homeUnavailable')), {
       status: response.status,
-      code: path === feishuBotPath ? (value?.error?.code ?? value?.error) : value?.error,
+      code:
+        path === feishuBotPath || path === personalPath
+          ? (value?.error?.code ?? value?.error)
+          : value?.error,
     });
   }
   return response;
@@ -137,6 +143,8 @@ export async function appIdentity(
     username: me.username,
     lifecycle: me.lifecycle as HomeIdentity['lifecycle'],
     storage: me.storage as HomeIdentity['storage'],
+    storage_enabled: me.storage_enabled,
+    files_enabled: me.files_enabled,
     being: { id: typeof profile === 'string' ? profile : '', display_name: me.being.display_name },
     computer_enabled:
       typeof me.computer_enabled === 'boolean'
@@ -198,7 +206,22 @@ export async function catalog(connection: WebConnection, signal: AbortSignal, qu
   return { kits, installations: installed?.items ?? [], installationsAvailable: !!installed };
 }
 
-export type WorkspaceOwner = Pick<HomeIdentity, 'user' | 'being' | 'lifecycle'>;
+export type WorkspaceOwner = Pick<
+  HomeIdentity,
+  'user' | 'being' | 'lifecycle' | 'storage' | 'storage_enabled' | 'files_enabled'
+>;
+
+export function fileOwner(me: WorkspaceOwner) {
+  if (!me.being?.id) throw Error(t('homeMismatch'));
+  if (
+    (me.lifecycle && me.lifecycle.filesystem !== 'enabled') ||
+    me.files_enabled === false ||
+    me.storage_enabled === false ||
+    (me.storage !== undefined && me.storage?.status !== 'ready')
+  )
+    throw Error(t('homeUnavailable'));
+  return JSON.stringify([me.user.id, me.being.id]);
+}
 
 export async function listFiles(connection: WebConnection, path: string, signal: AbortSignal) {
   const directory = workspacePath(path, true);
@@ -218,8 +241,7 @@ export async function fileBlob(
   preview: boolean,
 ) {
   const safe = workspacePath(path);
-  if (before.lifecycle && before.lifecycle.filesystem !== 'enabled')
-    throw Error(t('homeUnavailable'));
+  const owner = fileOwner(before);
   const account = connection.portalAccount;
   const response = account
     ? await portalFileContent(account.portal, account.user, safe, signal)
@@ -246,9 +268,8 @@ export async function fileBlob(
       ).blob()
     : await response.blob();
   const after = await appIdentity(connection, signal);
-  if (before.user.id !== after.user.id || before.being?.id !== after.being?.id)
-    throw Error(t('homeMismatch'));
-  return { path: safe, name: safe.split('/').pop()!, blob };
+  if (owner !== fileOwner(after)) throw Error(t('homeMismatch'));
+  return { path: safe, name: safe.split('/').pop()!, blob, owner };
 }
 
 export async function readFile(
@@ -256,14 +277,16 @@ export async function readFile(
   path: string,
   signal: AbortSignal,
   owner?: WorkspaceOwner,
+  session?: { owner?: string },
 ) {
-  const { blob, ...file } = await fileBlob(
-    connection,
-    path,
-    signal,
-    owner ?? (await appIdentity(connection, signal)),
-    true,
-  );
+  const before = owner ?? (await appIdentity(connection, signal));
+  // Bind even the first in-flight read. A changed profile cannot retry into this chat.
+  if (session) {
+    const key = fileOwner(before);
+    session.owner ??= key;
+    if (session.owner !== key) throw Error(t('homeMismatch'));
+  }
+  const { blob, ...file } = await fileBlob(connection, path, signal, before, true);
   return { ...file, bytes: new Uint8Array(await blob.arrayBuffer()) };
 }
 

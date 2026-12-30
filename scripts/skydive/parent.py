@@ -52,10 +52,7 @@ def read_login(reader):
     return being, scope, settings, Theme(data["theme"])
 
 
-MODELS = {
-    key: tuple(model for model in choices if model != "gpt-6.1-terra")
-    for key, choices in (("model", MODEL_CHOICES), ("plan_model", PLAN_MODEL_CHOICES))
-}
+MODELS = {"model": MODEL_CHOICES, "plan_model": PLAN_MODEL_CHOICES}
 
 
 class DesktopControl:

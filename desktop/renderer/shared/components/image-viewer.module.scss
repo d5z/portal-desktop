@@ -120,6 +120,14 @@
   transform: translate(-50%, -50%);
 }
 
+.notice:has(> [data-slot='delivery-version']) {
+  top: 64px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  width: max-content;
+  color: var(--neutral-text);
+}
+
 .spinner {
   display: block;
   animation: spin 0.85s linear infinite;
@@ -395,7 +403,8 @@ html[data-theme='dark'] .viewer[data-gallery] {
     color: var(--secondary);
     font: 11px/16px var(--font-sans);
   }
-  .notice {
+  .notice,
+  .notice > button {
     color: inherit;
   }
   @media (max-width: 640px) {

@@ -1,5 +1,9 @@
 import { t } from '../../locales/home';
+import type { FeishuBot } from '../../../shared/home/feishu';
+import { feishuEntry, isFeishuBotKit, type FeishuEntry } from '../models/catalog';
+import { feishuStatus } from '../models/feishu';
 import {
+  feishuBotSettings,
   connectorToolScope,
   type ChatConnectorBatchItem,
   type ChatConnectorBatchResult,
@@ -36,7 +40,7 @@ export type BrowserConnectorClient = Pick<AppModel, 'chatReauthorizationIntents'
   resources: ConnectorResources;
   connection: { endpoint: string; being: string };
 };
-type ConnectorClient = AppModel | BrowserConnectorClient;
+export type ConnectorClient = AppModel | BrowserConnectorClient;
 
 const devConfirmations = new WeakMap<
   ConnectorClient,
@@ -103,7 +107,7 @@ export function matchesReauthorizationIntent(
   );
 }
 
-async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
+async function connectorContext(app: ConnectorClient, current: () => boolean) {
   const browser = 'resources' in app;
   const settings = browser ? app.connection : app.snapshot?.settings;
   const home = browser ? undefined : app.homeState;
@@ -121,6 +125,13 @@ async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
       : context.endpoint !== settings?.endpoint)
   )
     return null;
+  return { resources, context, homeChat, home, settings };
+}
+
+export async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
+  const client = await connectorContext(app, current);
+  if (!client || !current()) return null;
+  const { resources, context, homeChat, home, settings } = client;
   const reads = pendingCardReads.get(app) ?? new Map<string, Promise<unknown>>();
   pendingCardReads.set(app, reads);
   const get = <T>(path: string): Promise<T> => {
@@ -134,17 +145,42 @@ async function chatConnectorHome(app: ConnectorClient, current: () => boolean) {
     return request;
   };
   // Portal endpoints identify an account and Being, not the underlying Heart origin.
-  if (browser && app.verifyPortalBeing) {
+  if ('resources' in app && app.verifyPortalBeing) {
     if (!(await app.verifyPortalBeing()) || !current()) return null;
     return { resources, context, get };
   }
   const heart = await get<HomeHeart>('heart');
   const matchingBeing = homeChat
-    ? heart.configured && !heart.conflicted && !!home.chatBeingId
+    ? heart.configured && !heart.conflicted && !!home?.chatBeingId
     : matchesHomeHeart(settings ?? null, heart);
   if (!matchingBeing || !current()) return null;
 
-  return { resources, context, get };
+  return { resources, context, get, beingId: heart.heart_being_id };
+}
+
+// An available card authorizes navigation only. The detail reads the live Bot
+// before offering any action. Never wait for a second pair of GETs to navigate.
+const botDestinations = new WeakMap<
+  AppModel,
+  {
+    scope: string;
+    releaseId: string;
+    entry: FeishuEntry;
+    card: ChatConnectorCardState;
+  }
+>();
+
+function botScope(app: AppModel, context: ConnectorContext) {
+  const home = app.homeState;
+  return JSON.stringify([
+    context.account,
+    context.session,
+    context.endpoint,
+    home?.contextVersion,
+    home?.desktopAccess,
+    home?.chatBeingId,
+    app.snapshot?.settings?.being,
+  ]);
 }
 
 export async function runChatConnectorAction(
@@ -153,6 +189,24 @@ export async function runChatConnectorAction(
   operation: ChatConnectorOperation,
   current: () => boolean,
 ): Promise<ChatConnectorCardState | null> {
+  if (operation === 'connect' && action.kind === 'connect' && 'openAppSettings' in app) {
+    const destination = botDestinations.get(app);
+    if (destination && destination.releaseId === action.releaseId) {
+      const client = await connectorContext(app, current);
+      const latest = botDestinations.get(app);
+      if (
+        !client ||
+        !current() ||
+        latest?.releaseId !== action.releaseId ||
+        latest.scope !== destination.scope ||
+        latest.entry.expectedBeingId !== destination.entry.expectedBeingId ||
+        latest.scope !== botScope(app, client.context)
+      )
+        return null;
+      app.openAppSettings(latest.entry);
+      return latest.card;
+    }
+  }
   const home = await chatConnectorHome(app, current);
   if (!home) return null;
   return resolveChatConnectorAction(app, action, operation, current, home);
@@ -163,8 +217,44 @@ async function resolveChatConnectorAction(
   action: ChatConnectorAction,
   operation: ChatConnectorOperation,
   current: () => boolean,
-  { context, get }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
+  { context, get, beingId }: NonNullable<Awaited<ReturnType<typeof chatConnectorHome>>>,
 ): Promise<ChatConnectorCardState | null> {
+  async function botCard(iconURL?: string): Promise<ChatConnectorCardState | null> {
+    if (!('openAppSettings' in app) || !beingId || !current()) return null;
+    const bot = await get<FeishuBot>('feishu-bot');
+    if (!bot || bot.being_id !== beingId || !current()) return null;
+    const reconnect = bot.state === 'not_connected' && bot.previously_connected === true;
+    const description = reconnect
+      ? t('fsReconnectHint')
+      : bot.state === 'not_connected'
+        ? t('feishuIntro')
+        : feishuStatus(bot.state);
+    const name = t('feishuName');
+    const ready = bot.state === 'connected';
+    const card: ChatConnectorCardState = {
+      name,
+      description,
+      iconURL,
+      botReconnect: reconnect,
+      status: ready ? 'ready' : 'available',
+    };
+    if (ready) botDestinations.delete(app);
+    else if (action.kind === 'connect') {
+      const entry = feishuEntry([], name, description, bot.state !== 'not_connected');
+      entry.expectedBeingId = beingId;
+      entry.icon_url = iconURL ?? null;
+      if (operation === 'read') {
+        botDestinations.set(app, {
+          scope: botScope(app, context),
+          releaseId: action.releaseId,
+          entry,
+          card,
+        });
+      } else if (operation === 'connect') app.openAppSettings(entry);
+    }
+    return card;
+  }
+  if (action.kind === 'connect' && action.releaseId === feishuBotSettings) return botCard();
   if (action.kind === 'connect' || action.kind === 'reauthorize') {
     const detail = await get<HomeAppDetail>('app-catalog/' + action.releaseId);
     if (
@@ -218,6 +308,7 @@ async function resolveChatConnectorAction(
       }
       return { ...reauthorizationCard, status: 'available' };
     }
+    if ('openAppSettings' in app && isFeishuBotKit(detail.app)) return botCard(iconURL);
     if (detail.app.installation_ids.length) {
       const installations = await Promise.all(
         detail.app.installation_ids.map((id) =>

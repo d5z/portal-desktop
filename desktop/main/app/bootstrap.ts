@@ -410,6 +410,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       sendDesktopEvent(lifecycle.window?.webContents, 'beings:work-changed', endpoint);
       publishPluginEvent('work.changed');
     };
+    workNetwork.onRunFailed = desktopNotifications.onRunFailed;
     workNetwork.onBlockersChanged = (endpoint, newRequest) => {
       if (endpoint !== store.connection?.endpoint) return;
       if (newRequest) showWindow();
@@ -478,6 +479,7 @@ export function createDesktopApplication(options: DesktopOptions) {
     let homeWeb: Parameters<typeof createDesktopCommands>[0]['homeWeb'] = async () =>
       JSON.stringify({ scope: '', tools: [] });
     const commands = await createDesktopCommands({
+      computerInput: (endpoint, sceneId) => proxy.computerInput(endpoint, sceneId),
       computerTurn: (endpoint, sceneId) => proxy.computerTurn(endpoint, sceneId),
       mentionsWorkItem: (endpoint, sceneId, itemId) =>
         proxy.mentionsWorkItem(endpoint, sceneId, itemId),
@@ -683,8 +685,8 @@ export function createDesktopApplication(options: DesktopOptions) {
       window: () => lifecycle.window,
       browser: () => lifecycle.browser,
     });
-    desktopNotifications.registerIpc(handle, exclusive, (endpoint, sceneId) => {
-      proxy.endComputerTurn(endpoint, sceneId);
+    desktopNotifications.registerIpc(handle, exclusive, (endpoint, sceneId, sender) => {
+      proxy.endComputerTurn(endpoint, sceneId, sender);
     });
     desktopHome.home.collectFeedbackLogs = registerDiagnosticsIpc({
       handle,

@@ -1,3 +1,4 @@
+import { PROGRESS_EVENTS } from '../../../shared/chat/sse';
 import { messageScene } from '../models/scenes';
 import type { createChatTransport } from './transport';
 
@@ -84,17 +85,6 @@ export function settledReplayEvents(
   });
   return eventScenes.map((scene, index) => index <= (settledThrough.get(scene) ?? -1));
 }
-
-// Heartbeats and usage counters never extend a reply deadline.
-export const PROGRESS_EVENTS = new Set([
-  'content_block_delta',
-  'thinking',
-  'reasoning',
-  'tool_use',
-  'tool_result',
-  'message_stop',
-  'error',
-]);
 
 export function isProgressEvent(
   type: string,

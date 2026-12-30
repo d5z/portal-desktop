@@ -2,19 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import useMemoizedFn from 'ahooks/es/useMemoizedFn';
 import type { ConnectorContext, ConnectorResources } from '../../../shared/home/connectors';
 import {
+  feishuAppId,
   feishuBotPath,
   feishuRegistrationId,
   type FeishuAction,
   type FeishuBot,
 } from '../../../shared/home/feishu';
+import {
+  isPersonalId,
+  personalPath,
+  validPersonalView,
+  type PersonalView,
+} from '../../../shared/home/feishu-cli';
 import { t } from '../../locales/home';
 import { botAccessDenied, feishuError } from '../models/feishu';
 
 export type BotRequest = (action?: FeishuAction, signal?: AbortSignal) => Promise<FeishuBot>;
 
+type RunOptions = { background?: boolean; confirmed?: FeishuBot };
+
 export function useFeishuBot(
   resources: ConnectorResources,
+  active: boolean,
   openBrowser?: (url: string) => Promise<void>,
+  expectedBeingId?: string,
 ) {
   const [bot, setBot] = useState<FeishuBot>();
   const [error, setError] = useState<{
@@ -28,6 +39,14 @@ export function useFeishuBot(
   const lifetime = useRef<AbortController | null>(null);
   const context = useRef<ConnectorContext | undefined>(undefined);
   const flight = useRef<{ refresh?: AbortController } | null>(null);
+  const state = bot?.state;
+  const bound =
+    state === 'connected' ||
+    state === 'offline' ||
+    state === 'disabled' ||
+    (state === 'starting' && !!(bot?.settings || bot?.app_id));
+  const lookupBeing = active && bound && !bot?.app_id && !busy ? bot?.being_id : undefined;
+  const [linkedApp, setLinkedApp] = useState<string | null>();
 
   useEffect(() => {
     if (error?.kind !== 'toast') return;
@@ -53,6 +72,7 @@ export function useFeishuBot(
       );
       signal.throwIfAborted();
       if (
+        (expectedBeingId && expectedBeingId !== result.being_id) ||
         (target && target.being_id !== result.being_id) ||
         (typeof action === 'object' &&
           'reopen' in action &&
@@ -79,11 +99,19 @@ export function useFeishuBot(
     },
   );
 
-  const run = useMemoizedFn(async (action?: FeishuAction, background = false) => {
+  const run = useMemoizedFn(async (action?: FeishuAction, options?: RunOptions) => {
+    const { background, confirmed } = options ?? {};
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || (action && !bot)) return;
     const registrationId = feishuRegistrationId(action);
     // The application can change while the confirmation dialog is open.
+    if (
+      confirmed &&
+      (!bound || confirmed.being_id !== bot?.being_id || confirmed.app_id !== bot?.app_id)
+    ) {
+      setError({ kind: 'toast', message: t('fsChanged') });
+      return;
+    }
     if (registrationId && registrationId !== bot?.registration_id) {
       setError({ kind: 'toast', message: t('fsRegistrationChanged') });
       return;
@@ -218,28 +246,90 @@ export function useFeishuBot(
     flight.current = null;
     void run();
     return () => controller.abort();
-  }, [resources, run]);
+  }, [resources, run, expectedBeingId]);
+
+  // Some Homes omit app_id while reconnecting. Only the explicit bot binding
+  // can supply a chat link. The personal app may be a different application.
+  useEffect(() => {
+    const ctx = context.current;
+    setLinkedApp(undefined);
+    if (!lookupBeing || !ctx) return;
+    const controller = new AbortController();
+    void resources
+      .request<PersonalView>(ctx, personalPath, 'GET', undefined, controller.signal)
+      .catch(() => undefined)
+      .then((view) => {
+        if (controller.signal.aborted) return;
+        const appId =
+          view &&
+          validPersonalView(view) &&
+          view.being_id === lookupBeing &&
+          isPersonalId(view.bot_channel_id) &&
+          view.bot_app_id &&
+          feishuAppId.test(view.bot_app_id)
+            ? view.bot_app_id
+            : null;
+        setLinkedApp(appId);
+      });
+    return () => controller.abort();
+  }, [lookupBeing, resources, expectedBeingId]);
 
   const refresh = useMemoizedFn((background = false) => {
     if (bot?.state === 'pending' && !bot.registration_id) return run('poll');
-    return run(undefined, background && !!bot?.registration_id);
+    return run(undefined, { background });
   });
+  const paused = useRef(false);
   useEffect(() => {
-    const waiting = (bot?.state === 'pending' && !timedOut) || bot?.state === 'starting';
-    if (!waiting) return;
-    const tick = () => void refresh(true);
-    const visible = () => {
-      if (document.visibilityState === 'visible') tick();
+    const waiting = (state === 'pending' && !timedOut) || state === 'starting';
+    if (!waiting || !active) {
+      paused.current = waiting;
+      return;
+    }
+    // Only legacy registrations need the client to drive approval via PUT poll.
+    // A bot can stay in starting indefinitely, so limit automatic status reads.
+    const legacy = state === 'pending' && !bot?.registration_id;
+    let delay = 6000;
+    let startingChecks = 0;
+    let timer: number;
+    const schedule = () => {
+      if (document.hidden || startingChecks >= 4) return;
+      timer = window.setTimeout(() => {
+        if (document.hidden) return;
+        void refresh(true);
+        if (state === 'starting') startingChecks++;
+        else if (!legacy) delay = Math.min(delay * 2, 30000);
+        schedule();
+      }, delay);
     };
-    const timer = window.setInterval(tick, 6000);
-    window.addEventListener('focus', tick);
-    document.addEventListener('visibilitychange', visible);
+    const resume = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      void refresh(true);
+      schedule();
+    };
+    if (paused.current) resume();
+    else schedule();
+    paused.current = false;
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', tick);
-      document.removeEventListener('visibilitychange', visible);
+      clearTimeout(timer);
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
     };
-  }, [bot?.state, refresh, timedOut]);
+  }, [active, state, bot?.registration_id, refresh, timedOut]);
 
-  return { bot, busy, error, toolError, run, request, refresh, timedOut, openPage };
+  return {
+    bot,
+    bound,
+    chatAppId: bot?.app_id ?? linkedApp,
+    busy,
+    error,
+    toolError,
+    run,
+    request,
+    refresh,
+    timedOut,
+    openPage,
+  };
 }

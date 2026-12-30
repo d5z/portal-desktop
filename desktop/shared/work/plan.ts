@@ -1,6 +1,7 @@
 import {
   workDispatchStatus,
   type WorkItem,
+  type WorkItemFields,
   type WorkGoalFields,
   type WorkRuleInput,
   type WorkWakeupTrigger,
@@ -17,12 +18,16 @@ export function editableTrigger(rule: WorkWakeupTrigger): EditableTrigger {
 export interface PlanStep {
   id: string;
   expectedUpdatedAt?: number;
+  parentId?: string;
   title: string;
   description: string;
   role: string;
   specification: string;
   acceptanceCriteria: string[];
   executor: string;
+  modelSelection?: WorkItemFields['modelSelection'];
+  isolated?: boolean;
+  useWorkDirectory?: boolean;
   dependsOn: string[];
   // Omission retains the actual rule, including its original conversation and state.
   wakeup?: (WorkRuleInput & EditableTrigger & { enabled: boolean }) | null;
@@ -38,7 +43,28 @@ export interface GoalPlan {
 
 export interface PlanChange extends GoalPlan {
   targetId: string;
+  expectedUpdatedAt?: number;
   goal?: Partial<WorkGoalFields> & { expectedVersion?: number };
+}
+
+export function workChildrenByParent<T extends { parentId?: string }>(items: readonly T[]) {
+  const childrenByParent = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const children = childrenByParent.get(item.parentId);
+    if (children) children.push(item);
+    else childrenByParent.set(item.parentId, [item]);
+  }
+  return childrenByParent;
+}
+
+export function taskPlanMembers(items: WorkItem[], taskId: string) {
+  const root = items.find((row) => row.id === taskId);
+  if (!root) return [];
+  const children = workChildrenByParent(items);
+  const family = new Set([root]);
+  for (const item of family) for (const child of children.get(item.id) ?? []) family.add(child);
+  return [...family];
 }
 
 export function editableStep(item: WorkItem) {

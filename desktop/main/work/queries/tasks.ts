@@ -1,4 +1,5 @@
 import type { WorkProject } from '../../../shared/work/types';
+import { workChildrenByParent } from '../../../shared/work/plan';
 import { workPageLimit, workResultFileUrl } from '../../../shared/work/location';
 import { t } from '../../locales/work';
 import type { SceneTask } from '../../../shared/subagent/tasks';
@@ -11,6 +12,7 @@ import {
   workReviewing,
   workCompletion,
   workPendingDependency,
+  workPlanVersionToken,
   workRunCheckReason,
   workGoalProgress,
   workReviewExecution,
@@ -75,17 +77,6 @@ export function rootTaskId(taskId: string, tasks: Map<string, SceneTask>, stopAt
   return task?.id || taskId;
 }
 
-export function workChildrenByParent(items: WorkItem[]) {
-  const childrenByParent = new Map<string, WorkItem[]>();
-  for (const item of items) {
-    if (!item.parentId) continue;
-    const children = childrenByParent.get(item.parentId);
-    if (children) children.push(item);
-    else childrenByParent.set(item.parentId, [item]);
-  }
-  return childrenByParent;
-}
-
 export function recordedTaskStatus(results: WorkResult[]) {
   const byTurn = new Map(results.map((row) => [row.id, row]));
   return (task: SceneTask): SceneTask => {
@@ -104,7 +95,7 @@ export function withCurrentLaunch(ctx: WorkState, endpoint: string, item: WorkIt
   const launch = item.launches?.at(-1);
   if (
     launch?.status !== 'starting' ||
-    ctx.startingItems.get(endpoint + ':' + item.id) === launch.id
+    ctx.startingItems.get(endpoint + ':' + item.id)?.id === launch.id
   )
     return item;
   return {
@@ -323,7 +314,7 @@ export async function sceneProgress(
   const taskNames = new Map(data.items.map((row) => [row.id, row.title]));
   const childrenByParent = workChildrenByParent(data.items);
   const { records, scoped } = sceneWork(data, projects, scene);
-  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
+  const blockers = new Map(openBlockers(data, projects).map((row) => [row.itemId, row]));
   const reviews = new Map(
     data.items
       .filter(
@@ -456,7 +447,7 @@ export async function sceneProgress(
   return { records, targets };
 }
 
-export function openBlockers(data: WorkData) {
+export function openBlockers(data: WorkData, projects?: WorkProject[]) {
   return (data.blockers || []).flatMap<WorkBlocker>((row) => {
     if (row.checkOnly && row.taskId)
       return data.pending.some(
@@ -477,6 +468,13 @@ export function openBlockers(data: WorkData) {
         ? [row]
         : [];
     if (item.stage !== 'blocked') return [];
+    // The question survives edits. Pair it with the plan shown by this reader, never its launch plan.
+    if (row.inputRequest && projects) {
+      const project = projects.find((project) => project.id === item.projectId);
+      const goal = data.goals?.find((goal) => goal.id === project?.goalId);
+      const planVersion = workPlanVersionToken(item.planHistory?.at(-1)?.version ?? 1, goal);
+      row = { ...row, inputRequest: { ...row.inputRequest, planVersion } };
+    }
     // Derive this from the receipt so saved blockers from older clients are quiet too.
     const run = item.executions?.at(-1);
     return run?.progressOnly && run.taskId === row.taskId

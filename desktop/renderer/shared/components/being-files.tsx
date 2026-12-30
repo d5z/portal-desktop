@@ -9,6 +9,7 @@ import { t } from '../locales/common';
 import { ErrorIndicator } from './error-indicator';
 import { createContext, useContext, type ReactNode } from 'react';
 import type { BeingFiles } from '../../../shared/files/being';
+import type { DeliveryVersion } from '../services/delivery-preview';
 import { Icon } from '../icons/icon';
 import { IconButton } from './icon-button';
 import { FileCard } from './file-card';
@@ -16,9 +17,12 @@ import { ChatActionMenu } from './chat-action-menu';
 import cardStyles from './file-card.module.scss';
 import styles from './being-files.module.scss';
 
-export const HomeFileAction = createContext<
-  ((path: string, action?: 'preview' | 'download' | 'reveal') => void) | undefined
->(undefined);
+export type OpenHomeFile = (
+  path: string,
+  action?: 'preview' | 'download' | 'reveal',
+  version?: DeliveryVersion,
+) => void;
+export const HomeFileAction = createContext<OpenHomeFile | undefined>(undefined);
 
 export function HomeFileLink({ path, children }: { path?: string; children: ReactNode }) {
   const open = useContext(HomeFileAction);
@@ -123,15 +127,18 @@ export function BeingFilesMessage({
   const cards = files.map((file, index) => {
     return (
       <FileCard
-        key={`${file.path}:${index}`}
+        key={JSON.stringify([file.path, file.sha256, index])}
         path={file.path}
         name={file.name}
         size={file.size}
+        sha256={file.sha256}
         disabled={!open}
         title={[file.path, file.caption, open ? t('clickToPreview') : t('openInTheDesktopClient')]
           .filter(Boolean)
           .join('\n')}
-        onOpen={() => open?.(file.path)}
+        onOpen={() =>
+          open?.(file.path, 'preview', file.sha256 ? { sha256: file.sha256 } : undefined)
+        }
       >
         {open &&
           (desktop ? (
@@ -141,7 +148,7 @@ export function BeingFilesMessage({
             >
               <button type="button" role="menuitem" onClick={() => open(file.path, 'download')}>
                 <Icon name="chat-download" />
-                {t('downloadOriginal')}
+                {t(file.sha256 ? 'downloadCurrent' : 'downloadOriginal')}
               </button>
             </ChatActionMenu>
           ) : (

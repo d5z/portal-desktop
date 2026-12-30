@@ -4,6 +4,7 @@ import base64
 import json
 import socket
 import threading
+import time
 from concurrent.futures import Future
 
 from being_cu.config import UserError
@@ -136,8 +137,8 @@ class Mouse:
         self._post("drag" if self.dragging else "move")
 
     def press(self, button):
-        self._post("down")
-        self.dragging = True
+        self._post("right_down" if button == "right" else "down")
+        self.dragging = button == "left"
 
     def release(self, button):
         self.dragging = False
@@ -145,7 +146,18 @@ class Mouse:
             self._post("up")
 
     def click(self, button, count):
-        self._post("right_click" if button == "right" else "double_click" if count == 2 else "click")
+        # Upstream uses click() only for a double-click. Sleep on the input worker,
+        # leaving the host free to release the button on Escape or disconnect.
+        for index in range(count):
+            if index:
+                time.sleep(0.04)
+                self._post("second_down")
+            else:
+                self.press(button)
+            try:
+                time.sleep(0.025)
+            finally:
+                self.release(button)
 
     def scroll(self, dx, dy):
         self._post("scroll", dx=dx, dy=dy)

@@ -216,6 +216,7 @@
 
     &:hover:enabled {
       background: var(--dialogue-hover);
+      color: var(--dialogue-on-primary);
     }
 
     &:active:enabled {

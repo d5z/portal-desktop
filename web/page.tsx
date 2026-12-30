@@ -1,3 +1,6 @@
+import { SearchMatches } from './search-matches';
+import { searchView } from './search';
+import { useWebSearch } from './use-web-search';
 import { useSwipe } from './swipe';
 import type { LetterEntry } from '../desktop/renderer/chat/components/letter-card';
 import {
@@ -30,6 +33,7 @@ import { definitions } from '../desktop/renderer/town/models/views';
 import { TownAuth } from '../desktop/renderer/town/components/auth';
 import { TownComposer } from '../desktop/renderer/town/components/composer';
 import { SceneStore } from '../desktop/renderer/shared/models/scene';
+import { validPlaceTarget } from '../desktop/renderer/shared/lib/navigation';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
@@ -38,7 +42,7 @@ import { createTownAPI, savedTownName } from './town-api';
 import type { WebConnection } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import { SceneCreationForm } from '../desktop/renderer/app/components/scene-creation-form';
-import { editScenes, openScenes, type WebScenes } from './scenes';
+import { editScenes, openScenes, searchableScene, type WebScenes } from './scenes';
 import { SbsControl } from '../desktop/renderer/shared/components/sbs-control';
 import { ChatHistoryPicker } from '../desktop/renderer/shared/components/chat-history-picker';
 import { ChatSceneStatuses } from '../desktop/renderer/shared/models/chat-scene-statuses';
@@ -200,12 +204,9 @@ function Workspace({
       active = false;
     };
   }, [phone, connection, townEnabled]);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [refreshId, setRefreshId] = useState('');
   const refreshRef = useRef('');
   refreshRef.current = refreshId;
-  const [search, setSearch] = useState('');
-  const [entries, setEntries] = useState<{ id: string; text: string; sceneId: string }[]>([]);
   const [status, setStatus] = useState('connecting');
   const [chatName, setChatName] = useState('');
   const [creatingScene, setCreatingScene] = useState(false);
@@ -278,10 +279,10 @@ function Workspace({
     }, 30000);
     return () => clearTimeout(timer);
   }, [refreshId, setToast]);
+  const historySearch = useWebSearch((query) => post({ type: 'beings:search-request', query }));
+  const { open: searchOpen, query: search, result: searchResult } = historySearch;
   useEffect(() => {
-    setEntries([]);
-    if (searchOpen || search)
-      post({ type: 'beings:search-request', query: searchOpen ? search : '' });
+    if (!searchOpen && search) post({ type: 'beings:search-request', query: '' });
   }, [searchOpen, search, chatSource]);
   const selectScene = (group: WebScenes, historySeq?: number) => {
     setSceneSwitching(true);
@@ -304,6 +305,8 @@ function Workspace({
     const group = sceneRef.current;
     if (group?.scenes.some((scene) => scene.scene_id === id))
       showScene({ ...group, active: id, scope: 'current' }, historySeq);
+    else if (historySeq !== undefined && searchableScene(group, id))
+      post({ type: 'beings:search-jump', id: `history-${historySeq}` });
   };
   const updateScenes = async (change: { create: string } | { remove: string }) => {
     if (
@@ -317,7 +320,7 @@ function Workspace({
     const next = await editScenes(connection.endpoint, current.active, change);
     if (sourceConnection.current === connection && sceneRef.current === current) showScene(next);
   };
-  const openSearch = () => setSearchOpen(true);
+  const openSearch = () => historySearch.setOpen(true);
   useKeyboard((event) => {
     if (document.querySelector('dialog[open], :popover-open')) return;
     dispatchShortcuts(event, {
@@ -332,10 +335,15 @@ function Workspace({
       openHistory(group.scenes[0].scene_id);
     navigate(view);
   };
+  const resetSearch = useEffectEvent(() => {
+    historySearch.close();
+    historySearch.changeQuery('');
+  });
   useEffect(() => {
     setHomeOpen(undefined);
     setChatName('');
     setStatus('connecting');
+    resetSearch();
     setChatSource('');
     setRefreshId('');
     setCreatingScene(false);
@@ -501,6 +509,7 @@ function Workspace({
     const timer = setTimeout(() => setToast(''), 4500);
     return () => clearTimeout(timer);
   }, [toast, setToast]);
+  const [workNoticeOpen, setWorkNoticeOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const canOpenMenu =
     size === 'phone' && !settingsOpen && !panelOpen && !searchOpen && !creatingScene;
@@ -597,8 +606,13 @@ function Workspace({
     ) {
       setChatName(data.name.trim());
     }
-    if (data.type === 'beings:open-place' && typeof data.view === 'string')
+    if (data.type === 'beings:open-place' && typeof data.view === 'string') {
+      if (data.view === 'work') {
+        if (validPlaceTarget(data)) setWorkNoticeOpen(true);
+        return;
+      }
       navigate(data.view, typeof data.id === 'string' ? data.id : undefined);
+    }
     if (
       data.type === 'beings:connection' &&
       ['online', 'connecting', 'reconnecting', 'degraded', 'offline'].includes(data.state)
@@ -640,6 +654,8 @@ function Workspace({
       data.type === 'beings:search-index' &&
       searchOpen &&
       data.query === search &&
+      typeof data.loading === 'boolean' &&
+      typeof data.error === 'string' &&
       Array.isArray(data.entries) &&
       data.entries.length <= 2000 &&
       data.entries.every(
@@ -652,13 +668,14 @@ function Workspace({
           entry.text.length <= 1100,
       )
     )
-      setEntries(
-        data.entries.filter(
-          (entry: { sceneId: string }) =>
-            !entry.sceneId ||
-            sceneRef.current?.scenes.some((scene) => scene.scene_id === entry.sceneId),
+      historySearch.receive({
+        query: data.query,
+        loading: data.loading,
+        error: data.error,
+        entries: data.entries.filter((entry: { sceneId: string }) =>
+          searchableScene(sceneRef.current, entry.sceneId),
         ),
-      );
+      });
     if (data.type === 'beings:scene-draft-result' && !town?.receiveContactDraft(data))
       notify(data.ok ? t('quoteAddedToYourDraft') : t('finishYourCurrentDraftBeforeAdding'));
     if (
@@ -730,7 +747,8 @@ function Workspace({
     navigate('chat');
     post({ type: 'beings:chat-action', action });
   };
-  const searchTerm = search.trim().toLocaleLowerCase();
+  const view = searchView(search, searchResult);
+  const { entries } = view;
   return (
     <div
       className="web-app"
@@ -918,6 +936,7 @@ function Workspace({
               sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
               onLoad={() => {
                 sendPreferences();
+                if (searchOpen) post({ type: 'beings:search-request', query: search });
                 post({ type: 'beings:sbs-request' });
                 post({ type: 'beings:scene-sbs-request' });
                 post({ type: 'beings:history-scope-request' });
@@ -1022,55 +1041,92 @@ function Workspace({
       )}
       {town && <TownComposer model={town} />}
       <Dialog
+        open={workNoticeOpen}
+        onClose={() => setWorkNoticeOpen(false)}
+        aria-labelledby="web-work-title"
+        aria-describedby="web-work-guidance"
+      >
+        <div className="dialog-heading">
+          <h2 id="web-work-title">{t('workDesktopOnly')}</h2>
+          <button
+            className="close"
+            aria-label={commonText('close')}
+            onClick={() => setWorkNoticeOpen(false)}
+          />
+        </div>
+        <div className="dialog-body" id="web-work-guidance">
+          {t('workDesktopGuidance')}
+        </div>
+      </Dialog>
+      <Dialog
         open={searchOpen}
-        onClose={() => setSearchOpen(false)}
+        onClose={historySearch.close}
         aria-labelledby="web-search-title"
         id="web-search"
       >
         <div className="dialog-heading">
           <h2 id="web-search-title">{t('searchChats')}</h2>
-          <button
-            className="close"
-            aria-label={t('closeSearch')}
-            onClick={() => setSearchOpen(false)}
-          />
+          <button className="close" aria-label={t('closeSearch')} onClick={historySearch.close} />
         </div>
-        <div className="dialog-body">
+        <div className="dialog-body" ref={historySearch.body}>
           <input
             aria-label={t('searchMessages')}
             maxLength={500}
             autoFocus
             placeholder={t('searchChatHistory')}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => historySearch.changeQuery(event.target.value)}
           />
           <p className="field-help">{t('searchResultHint')}</p>
           <div className="web-search-results">
-            {entries.map((entry) => (
-              <button
-                key={entry.id}
-                onClick={() => {
-                  navigate('chat');
-                  setSearchOpen(false);
-                  if (sceneGroup?.scenes.some((scene) => scene.scene_id === entry.sceneId))
-                    openHistory(entry.sceneId, Number(entry.id.slice('history-'.length)));
-                  else post({ type: 'beings:search-jump', id: entry.id });
+            <SearchMatches
+              current={historySearch.position}
+              entries={entries}
+              group={sceneGroup}
+              mainTitle={sharedText('mainChat')}
+              onSelect={(sceneId, seq) => {
+                navigate('chat');
+                historySearch.select(sceneId, seq);
+                openHistory(sceneId, seq);
+              }}
+            />
+            {view.status === 'loading' && (
+              <p role="status">
+                {appText('searchingAllHistoryFoundLength', { length: entries.length })}
+              </p>
+            )}
+            {view.status === 'partial' && (
+              <p role="status">
+                {view.error}
+                <button
+                  onClick={() => {
+                    historySearch.receive({
+                      query: search,
+                      entries: view.entries,
+                      loading: true,
+                      error: '',
+                    });
+                    post({ type: 'beings:search-request', query: search });
+                  }}
+                >
+                  {commonText('retry')}
+                </button>
+              </p>
+            )}
+            {view.status === 'empty' && (
+              <EmptyResults
+                compact
+                title={t('noMatchingMessages')}
+                description={t('tryOtherWordsFromTheMessage')}
+                action={{
+                  label: commonText('clearSearch'),
+                  onClick: () => historySearch.changeQuery(''),
                 }}
-              >
-                {entry.text}
-              </button>
-            ))}
-            {!entries.length &&
-              (searchTerm ? (
-                <EmptyResults
-                  compact
-                  title={t('noMatchingMessages')}
-                  description={t('tryOtherWordsFromTheMessage')}
-                  action={{ label: commonText('clearSearch'), onClick: () => setSearch('') }}
-                />
-              ) : (
-                <EmptyResults compact title={t('searchMessages')} description={t('searchPrompt')} />
-              ))}
+              />
+            )}
+            {view.status === 'prompt' && (
+              <EmptyResults compact title={t('searchMessages')} description={t('searchPrompt')} />
+            )}
           </div>
         </div>
       </Dialog>

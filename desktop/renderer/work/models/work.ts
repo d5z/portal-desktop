@@ -19,8 +19,10 @@ import type {
 } from '../../../shared/work/types';
 import { Store } from '../../shared/models/store';
 import type {
+  WorkDispatchFailure,
   WorkGoalFields,
   WorkGoal,
+  WorkInputRequest,
   WorkItem,
   WorkItemFields,
   WorkStage,
@@ -87,12 +89,30 @@ export class WorkModel extends Store {
   readonly send = this.runs.send;
   readonly retry = this.runs.retry;
   readonly stopSessionRun = this.runs.stopSessionRun;
-  async answerInput(id: string, answers: string[]) {
-    const endpoint = this.endpoint;
-    await this.workRequest('blockers', 'POST', { id, action: 'retry', answers });
-    if (this.endpoint !== endpoint) return;
-    this.choices.delete(id);
-    await this.refresh({ changed: true });
+  private answering = new Set<string>();
+  async answerInput(
+    { id, planVersion }: WorkInputRequest,
+    answers: string[],
+    reloadQuestion?: () => Promise<void>,
+  ) {
+    // The dialog, task and chat can submit the same question.
+    const answering = this.answering;
+    if (answering.has(id)) throw new Error(t('answerInProgress'));
+    answering.add(id);
+    try {
+      await this.workRequest('blockers', 'POST', { id, action: 'retry', answers }, 'work', {
+        planVersion,
+      });
+      if (answering !== this.answering) return;
+      this.choices.delete(id);
+      await this.refresh({ changed: true });
+    } catch (error) {
+      // Refresh the presenting view before a manual retry. The form retains the original draft.
+      if (planVersion && answering === this.answering) await reloadQuestion?.();
+      throw error;
+    } finally {
+      answering.delete(id);
+    }
   }
 
   async answerQuestion(
@@ -176,6 +196,7 @@ export class WorkModel extends Store {
   attentionStage: 'all' | 'questions' | 'review' | 'blocked' | 'check' | 'deferred' = 'all';
   attentionReturnItem = '';
   blockerItemId = '';
+  dispatchFailure?: WorkDispatchFailure;
   private viewHistory: WorkViewState[] = [];
   private readonly viewDisclosures = new Map<string, boolean>();
   readonly viewScroll = new Map<string, { top: number; left: number }>();
@@ -220,6 +241,7 @@ export class WorkModel extends Store {
   loading = false;
   refreshingSession = false;
   detailLoading = false;
+  detailFailed = false;
   sending = false;
   error = '';
   syncError = '';
@@ -229,7 +251,9 @@ export class WorkModel extends Store {
     title: string;
     reason: string;
     taskId?: string;
+    inputTurnId?: string;
     retry?: () => Promise<void>;
+    canRetry?: () => boolean;
   };
   sidebarCollapsed = false;
   importing = false;
@@ -260,6 +284,13 @@ export class WorkModel extends Store {
   }
   canExecute(id: string | undefined) {
     return this.agents.some((agent) => agent.id === id && canRunWork(agent));
+  }
+  canRetryTurn(task: SceneTask | undefined, fallbackExecutor = 'internal') {
+    const executor = task?.runtimeExecutor || task?.executor || fallbackExecutor;
+    return (
+      task?.supportsTurnTarget !== false &&
+      this.agents.find((agent) => agent.id === executor)?.capabilities?.retry !== false
+    );
   }
   get executorChoices() {
     return this.agents.filter(canRunWork);
@@ -467,8 +498,10 @@ export class WorkModel extends Store {
     this.finishNavigation();
   }
   private finishNavigation() {
+    this.dispatchFailure = undefined;
     this.offlineSelection = undefined;
     this.details = this.selected ? this.history.cached(this.selected.tasks) : [];
+    this.detailFailed = false;
     this.detailLoading = !!this.selected && this.details.length < this.selected.tasks.length;
     this.error = '';
     this.changed();
@@ -478,6 +511,7 @@ export class WorkModel extends Store {
     if (this.endpoint === endpoint) return;
     this.endpoint = endpoint;
     this.choices = new Map();
+    this.answering = new Set();
     this.connectionNotice = '';
     this.submissionIssue = undefined;
     this.viewHistory = [];
@@ -499,6 +533,7 @@ export class WorkModel extends Store {
     this.attentionStage = 'all';
     this.attentionReturnItem = '';
     this.blockerItemId = '';
+    this.dispatchFailure = undefined;
     this.sync.configure();
     this.selectionRevision++;
     this.syncError = '';
@@ -525,6 +560,7 @@ export class WorkModel extends Store {
     this.loading = false;
     this.refreshingSession = false;
     this.detailLoading = false;
+    this.detailFailed = false;
     this.creating = false;
     this.newProjectId = '';
     this.executor = 'internal';
@@ -741,33 +777,41 @@ export class WorkModel extends Store {
   ) {
     const endpoint = this.endpoint;
     const goalFields = { ...fields, expectedVersion };
-    let goal: WorkGoal;
-    if (plan) {
-      const saved = new Map(this.snapshot?.items?.map((item) => [item.id, item]));
-      const body: PlanChange = {
-        ...plan,
-        targetId: id,
-        goal: goalFields,
-        steps: plan.steps.map((step) => {
-          const item = saved.get(step.id);
-          const before = item && readStep(item);
-          const next = { ...step };
-          if (JSON.stringify(before?.wakeup) === JSON.stringify(step.wakeup)) delete next.wakeup;
-          if (JSON.stringify(before?.handoff) === JSON.stringify(step.handoff)) delete next.handoff;
-          return next;
-        }),
-      };
-      goal = (await this.workRequest<{ goal: WorkGoal }>('items/plan', 'POST', body)).goal;
-    } else {
-      goal = await this.workRequest<WorkGoal>(
-        id ? 'goals/' + id : 'goals',
-        id ? 'PATCH' : 'POST',
-        goalFields,
-      );
-    }
+    if (plan) return this.savePlan({ ...plan, targetId: id, goal: goalFields });
+    const goal = await this.workRequest<WorkGoal>(
+      id ? 'goals/' + id : 'goals',
+      id ? 'PATCH' : 'POST',
+      goalFields,
+    );
     if (endpoint !== this.endpoint) return;
     await this.refresh({ changed: true });
     if (!id && endpoint === this.endpoint) this.openGoals(goal.id);
+  }
+  async savePlan(change: PlanChange) {
+    const endpoint = this.endpoint;
+    const saved = new Map(this.snapshot?.items?.map((item) => [item.id, item]));
+    const steps = change.steps.map((step) => {
+      const item = saved.get(step.id);
+      if (!item) return step;
+      const before = readStep(item);
+      const next = { ...step };
+      // Keep existing rule identities and model settings when editing other fields.
+      for (const key of ['wakeup', 'handoff'] as const)
+        if (JSON.stringify(before[key]) === JSON.stringify(step[key])) delete next[key];
+      if (
+        before.executor === step.executor &&
+        JSON.stringify(before.modelSelection) === JSON.stringify(step.modelSelection)
+      )
+        delete next.modelSelection;
+      return next;
+    });
+    const { goal } = await this.workRequest<{ goal?: WorkGoal }>('items/plan', 'POST', {
+      ...change,
+      steps,
+    });
+    if (endpoint !== this.endpoint) return;
+    await this.refresh({ changed: true });
+    if (goal && !change.targetId && endpoint === this.endpoint) this.openGoals(goal.id);
   }
   async linkProject(projectId: string, goalId: string, expectedGoalId?: string) {
     const endpoint = this.endpoint;
@@ -806,10 +850,10 @@ export class WorkModel extends Store {
     const imported = previous && this.snapshot?.importedTaskIds?.includes(previous.id);
     const wasOffline = !!this.offlineSelection;
     this.offlineSelection = undefined;
+    this.runs.rememberDraftTurn();
     this.results.retainDisplaced(snapshot.results);
     this.snapshot = snapshot;
     this.runs.reconcile(snapshot.tasks);
-    this.syncError = '';
     const current = this.selected;
     if (!current && previous) {
       this.selectionRevision++;
@@ -850,12 +894,13 @@ export class WorkModel extends Store {
     if (
       session ||
       revalidate ||
+      this.detailFailed ||
       !this.details.length ||
       isActiveTaskStatus(latest.status) ||
       latest.status === 'unknown' ||
       !this.history.matches(latest)
     ) {
-      await this.loadDetails(session, revalidate);
+      await this.loadDetails(session, revalidate, !!this.syncError);
     }
   }
   openTask(id: string, remember = true) {
@@ -1041,7 +1086,7 @@ export class WorkModel extends Store {
       ''
     );
   }
-  async loadDetails(fresh = false, revalidateNative = false) {
+  async loadDetails(fresh = false, revalidateNative = false, recovering = false) {
     const revision = ++this.selectionRevision;
     const selected = this.selected;
     if (!selected) {
@@ -1061,6 +1106,8 @@ export class WorkModel extends Store {
         revalidateNative,
       );
       if (revision !== this.selectionRevision) return;
+      this.runs.rememberDraftTurn();
+      this.detailFailed = false;
       this.error = '';
       if (
         details.length !== this.details.length ||
@@ -1069,7 +1116,8 @@ export class WorkModel extends Store {
         this.details = details;
     } catch (error) {
       if (revision !== this.selectionRevision) return;
-      if (fresh) throw error;
+      this.detailFailed = true;
+      if (fresh || recovering) throw error;
       this.error = (error as Error).message;
     } finally {
       if (revision === this.selectionRevision) {

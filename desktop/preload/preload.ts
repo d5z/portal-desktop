@@ -167,9 +167,10 @@ const api: DesktopAPI = {
           request_id: requestId,
         }),
     },
+    checkFileAccess: () => invoke('beings:home-files-access'),
     files: {
       list: (path) => invoke('beings:home-files-list', path),
-      preview: (path) => invoke('beings:home-files-preview', path),
+      preview: (...args) => invoke('beings:home-files-preview', ...args),
       download: (path, reveal) => invoke('beings:home-files-download', path, reveal),
     },
     state: () => invoke('beings:home-state'),
@@ -192,8 +193,12 @@ const api: DesktopAPI = {
   },
   checkLocalFiles: (paths) => invoke('beings:local-files-check', paths),
   revealLocalFile: (path) => invoke('beings:local-file-reveal', path),
-  previewLocalFile: (path) => invoke('beings:local-file-preview', path),
+  previewLocalFile: (path, withHash) => invoke('beings:local-file-preview', path, withHash),
+  hashLocalFilePreview: (id) => invoke('beings:local-file-hash', id),
+  readLocalFileChunk: (id, offset, length) => invoke('beings:local-file-chunk', id, offset, length),
   releaseLocalFilePreview: (id) => invoke('beings:local-file-release', id),
+  onLocalPreviewFailed: subscribe('beings:local-preview-failed'),
+  onLocalPreviewNavigated: subscribe('beings:local-preview-navigated'),
   downloadDirectory: (change) => invoke('beings:download-directory', change === true),
   registerAttachmentSource: (file) =>
     invoke('beings:attachment-source', webUtils.getPathForFile(file)),
@@ -230,8 +235,8 @@ const api: DesktopAPI = {
   clientStartup: (enabled) => invoke('beings:client-startup', enabled),
   notifications: (patch) => invoke('beings:notifications', patch),
   testNotification: () => invoke('beings:notification-test'),
-  notifySceneActivity: (endpoint, activity) =>
-    invoke('beings:scene-notification', endpoint, activity),
+  notifySceneActivity: (endpoint, activity, sends) =>
+    invoke('beings:scene-notification', endpoint, activity, sends),
   takeNotificationTarget: () => invoke('beings:notification-target'),
   onNotificationOpen: subscribe('beings:notification-open'),
   quit: () => invoke('beings:quit'),

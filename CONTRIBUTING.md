@@ -20,7 +20,13 @@ Use the Node.js and pnpm versions specified in [package.json](package.json). Sta
 
 Run `pnpm run format` to apply the [shared format](.prettierrc.json) to desktop and Web sources. Use type-only imports for types. The [lint rules](eslint.config.mjs) disallow explicit `any` in Chat, shared protocols and preload. Handle promises in the chat runtime and history modules, shared protocols and preload. Use `void` only for intentional background work that handles its own failures.
 
-In [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44), use **File → Export** and select the 34 platform PNGs at 1× (10 Windows, 7 macOS, 11 iOS, 6 Android). Extract the ZIP with the platform directories intact. Run `pnpm run build:icons "<extracted directory>"` on macOS to package the original sizes for Desktop and Web. Only the monochrome and maskable variants use [app.svg](resources/branding/app.svg). When updating that SVG, preserve the `Background` path and `mark` group. Commit the resulting assets together.
+To refresh the Desktop and Web icons, collect these Figma exports in a single directory outside the repository.
+
+1. Save the [Brand master components](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=302-227) as `app.svg` and `mark.svg` using **Export** or **Copy as SVG**.
+2. Select the [Icon Library](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227) and use **File → Export** at 1×. Extract into `platforms/` with the platform directories intact (10 Windows, 7 macOS, 11 iOS and 6 Android PNGs).
+3. In Dev Mode, use **Assets → Icons → Icon download settings** for the dark Mark and the light Mark inside App Icon. Export each at PNG widths 16, 18, 20, 24, 32, 36, 40, 48, 64, 96, 128, 256 and 1024 px. Extract into `black/` and `white/` respectively. Restore the previous download settings.
+
+Run `pnpm run build:icons "<directory>"` on macOS. The script packages the exported sizes without resampling. Update the favicon version in both Web entry points. Use Android legacy launcher exports with `purpose: any`. Only declare `maskable` when the designer supplies dedicated artwork that fits the [safe zone](https://www.w3.org/TR/appmanifest/#icon-masks).
 
 ### Localizing the client
 
@@ -46,7 +52,13 @@ Run `pnpm test tests/i18n.test.ts` to check for missing bundled translations, un
 
 运行 `pnpm run format` 按[统一配置](.prettierrc.json)格式化桌面和 Web 源码，类型使用 `import type` 或行内 `type`。[静态检查](eslint.config.mjs)禁止在聊天模块、共享协议和 preload 使用显式 `any`。聊天运行时与历史模块、共享协议和 preload 还会检查未处理的 Promise。只有自行处理失败的后台任务才用 `void` 标识。
 
-在 [Being / Icon Library · 04](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=169-44) 中通过 **File → Export** 选择 34 张 1× PNG（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张）。解压时保留平台目录，在 macOS 上运行 `pnpm run build:icons "<解压目录>"`，按原尺寸封装 Desktop 和 Web 图标。仅单色和自适应遮罩图标使用 [app.svg](resources/branding/app.svg)，更新时请保留 `Background` 路径和 `mark` 分组。请一并提交生成的资源。
+更新 Desktop 和 Web 图标时，在仓库外建一个目录，收集以下 Figma 原件。
+
+1. 在[品牌原稿](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=302-227)中用 **Export** 或 **Copy as SVG** 将两个主组件分别保存为 `app.svg` 和 `mark.svg`。
+2. 选中[图标库](https://www.figma.com/design/MCwmD8LvKmPAfIW2Y1PW0p/Being-Common-Components?node-id=312-227)，通过 **File → Export** 按 1× 导出，解压到 `platforms/` 并保留平台目录（Windows 10 张、macOS 7 张、iOS 11 张、Android 6 张 PNG）。
+3. 在 Dev Mode 选中深色 Mark 和 App Icon 内的浅色 Mark，通过 **Assets → Icons → Icon download settings** 分别按 16、18、20、24、32、36、40、48、64、96、128、256、1024 像素宽度导出 PNG，解压到 `black/` 和 `white/`。完成后恢复原下载设置。
+
+在 macOS 运行 `pnpm run build:icons "<目录>"`，脚本按原尺寸封装图标。同步更新 Web 两个入口的 favicon 版本号。Android 普通启动图标使用 `purpose: any`，仅当设计师提供符合[安全区](https://www.w3.org/TR/appmanifest/#icon-masks)要求的专用图标时才声明 `maskable`。
 
 ### 客户端国际化
 
@@ -92,9 +104,9 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Public plugin guide / 插件文档示例 | `pnpm run build:chat`, `node tests/plugins/plugins-electron.mjs --quickstart`, `node tests/plugins/plugins-electron.mjs --packaged --quickstart` |
 | Web and SDK archives / Web 和 SDK 发行包 | `pnpm run test:distribution` |
 | Chat and Work / 对话与事项 | `pnpm run build:chat`, `node tests/chat/chat-sessions-electron.mjs`, `node tests/chat/desktop-history-migration.mjs`, `node tests/chat/desktop-stream-electron.mjs` (packaged / 打包后), `node tests/work/work-electron.mjs --book-exchange` |
-| Task orchestration / 任务编排 | `pnpm run build:chat`, `pnpm test tests/work/work-plan-editor.test.ts`, `node tests/work/work-electron.mjs --work-plan-editor`, `node tests/work/work-electron.mjs --attention-delivery` |
+| Task orchestration / 任务编排 | `pnpm run build:chat`, `pnpm test tests/work/work-plan-editor.test.ts`, `node tests/work/work-electron.mjs --work-plan-editor`, `node tests/work/work-electron.mjs --attention-delivery`, `node tests/work/work-session-recheck.mjs` |
 | Portal directory changes and migration / Portal 工作目录与迁移 | `node tests/app/settings-navigation.mjs`, `pnpm test tests/app/settings.test.ts tests/subagent/subagent-apply.test.ts` |
-| Work directories and delivery files / 事项工作区和交付文件 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-default-directory`, `node tests/work/work-electron.mjs --work-artifact-source`, `node tests/work/work-electron.mjs --work-results`, `node tests/work/work-electron.mjs --work-file-links`, `node tests/preview/local-file-preview-electron.mjs` |
+| Work directories and delivery files / 事项工作区和交付文件 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-default-directory`, `node tests/work/work-electron.mjs --work-artifact-source`, `node tests/work/work-electron.mjs --work-delivery-declarations`, `node tests/work/work-electron.mjs --work-delivery-preview`, `node tests/work/work-electron.mjs --work-results`, `node tests/work/work-electron.mjs --work-file-links`, `node tests/preview/local-file-preview-electron.mjs` |
 | Work layouts / 事项布局 | `pnpm run build:chat`, `node tests/work/work-electron.mjs --work-layout`, `node tests/work/work-electron.mjs --work-task-views`, `node tests/work/work-electron.mjs --work-item-lifecycle` |
 | Tool approvals / 工具审批 | `node tests/work/work-electron.mjs --work-codex-approvals`, `pnpm run build:portal`, `node tests/portal/approval-wait-native.mjs`, `node tests/chat/approval-dialog-electron.mjs` (fresh desktop package / 最新桌面测试包) |
 | Portal tools / Portal 工具 | `pnpm run build:portal`, `node tests/portal/pi-tool-bridge.mjs` |
@@ -132,17 +144,17 @@ After packaging the desktop client, run `node tests/work/work-plugin-install-ele
 
 [桌面端 CI](.github/workflows/desktop-tests.yml) 验证 PR 合并结果及其记录的 Heart Portal 提交。涉及子模块改动时，先推送子模块提交，再更新客户端引用。复现 PR 构建时，检出相同的合并提交，运行 `git submodule update --init --recursive`。
 
-Automatic tests on pushes to `main` are paused. You can run [Desktop CI](.github/workflows/desktop-tests.yml) and [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually from Actions. PR checks remain enabled. For desktop releases, merge into `main` and push a new version tag. During the migration, [GitHub Actions](.github/workflows/release.yml) starts on the tag push and GitLab picks up the same tag on its next scheduled check. Both test and build all three targets using the tagged commit and its pinned Heart Portal submodule. GitHub retains RC packages as workflow artifacts. GitLab also verifies and signs the packages, uploads them to OSS and registers a release draft.
+Automatic tests on pushes to `main` are paused. PRs and manual [Desktop CI](.github/workflows/desktop-tests.yml) runs cover static checks, Web and SDK packaging, Vitest, Rust and desktop regression tests. On Windows, CI sets `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1` to test task registration, upgrades and rollback. On macOS, the full subagent runtime suite includes context compaction. You can also run [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually.
 
-已暂停推送到 `main` 时的自动测试。可在 Actions 中手动运行[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。PR 检查保持启用。桌面版本合入 `main` 后推送新版本标签。迁移期间，[GitHub Actions](.github/workflows/release.yml) 在推送标签时启动，GitLab 在下一次定时检查时发现同一标签。两边使用标签对应的提交和锁定的 Heart Portal 子模块，分别完成三个平台的测试和构建。GitHub 保留 RC 构建产物，GitLab 还负责验包、签名、上传 OSS 和登记发布草稿。
+推送到 `main` 时的自动测试已暂停。PR 和手动触发的[桌面端 CI](.github/workflows/desktop-tests.yml) 负责静态检查、Web 和 SDK 打包、Vitest、Rust 和桌面回归测试。Windows 设置 `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1`，验证计划任务注册、升级和回滚。macOS 的子代理完整运行时测试已覆盖上下文压缩。也可手动运行 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。
 
-For tag builds, the shared checks job runs TypeScript once before packaging. On Windows, the release workflow sets `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1` for the main Vitest run so task registration, upgrade and rollback tests run once. The NSIS installer test remains separate.
-
-标签打包时，共享检查作业统一运行 TypeScript 检查。Windows 打包后在同一轮 Vitest 中设置 `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1`，一次完成计划任务注册、升级和回滚测试。NSIS 安装程序测试仍单独运行。
-
-Manual runs use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
+Manual runs of these two test workflows use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
 
 手动运行这两项测试时，CI 使用两个仓库的 `main` 分支。要复现这一配置，在干净的客户端 `main` 分支运行 `git submodule update --init --remote -- heart-portal`。子模块跟踪的分支由 [.gitmodules](.gitmodules) 指定。
+
+For desktop releases, merge into `main` and push a new version tag. After tag validation, [GitHub Actions](.github/workflows/release.yml) builds all three targets in parallel from the tagged commit and pinned Heart Portal revision. It checks macOS DMG installation and ZIP upgrades, Windows NSIS installation and upgrades, then validates the combined artifacts and checksums. Tag builds skip the general regression suite. GitHub retains RC packages as workflow artifacts. During migration, GitLab picks up the same tag on its next scheduled check, builds, verifies and signs the packages, uploads them to OSS and registers a release draft.
+
+桌面版本合入 `main` 后推送新版本标签。[GitHub Actions](.github/workflows/release.yml) 在标签预检通过后，直接用标签对应的提交和锁定的 Heart Portal 子模块并行构建三个平台，跳过通用回归测试。各平台分别验证 macOS DMG 安装和 ZIP 升级、Windows NSIS 安装和升级，随后统一核对三端产物和校验和。GitHub 保留 RC 构建产物。迁移期间，GitLab 在下一次定时检查时发现同一标签，负责构建、验包、签名、上传 OSS 和登记发布草稿。
 
 The desktop suite runs on macOS and Windows. Use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all` on macOS and `pnpm run test:all` on Windows. Hosted macOS runners skip the login service tests. Check `test-results/summary.md` for failures and skipped steps.
 

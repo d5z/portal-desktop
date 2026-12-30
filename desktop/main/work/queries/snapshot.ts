@@ -16,7 +16,7 @@ import { linkedWorktreeCommonDir } from '../worktree';
 import { codexProjectAliases, namedWorkProject } from '../projects';
 import { directoryProject } from '../../agent-bridge/project-identity';
 import { managedNativeSessions, nativeSourceScenes } from '../items';
-import { AgentError } from '../../agent-bridge/protocol';
+import { AgentError, workTurnChanged, workTurnUnsupported } from '../../agent-bridge/protocol';
 import { mergeProjects } from '../../agent-bridge/registry';
 import { compareWorkResults, isRecentWorkArtifact } from '../../../shared/work/view';
 import {
@@ -237,7 +237,7 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       : data;
   const savedItems = savedData.items;
   const associated = nativeSourceScenes(data);
-  const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
+  const blockers = new Map(openBlockers(savedData, projects).map((row) => [row.itemId, row]));
   const resultsById = new Map(data.results.map((result) => [result.id, result]));
   const runDirectories = new Map(
     [...snapshot.tasks, ...tasks].map((task) => [task.id, task.workdir]),
@@ -441,6 +441,45 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
           (task.workdir ? directoryProject(projects, task.workdir)?.id : undefined),
     })),
   };
+}
+
+export function assertTurnTargetSupported(ctx: WorkState, task: SceneTask) {
+  if (
+    task.supportsTurnTarget === false ||
+    (task.executor && ctx.host.bridge?.adapter(task.executor).supportsTurnTarget === false)
+  )
+    throw workTurnUnsupported();
+}
+
+/** Pi gives every turn its own task ID. Some native summaries omit the active turn. */
+export async function runningTurnId(ctx: WorkState, task: SceneTask, endpoint: string) {
+  if (task.status !== 'running') return;
+  if (!task.executor) return task.id;
+  if (ctx.host.bridge?.adapter(task.executor).supportsTurnTarget === false) return;
+  let turnId = task.activeTurnId;
+  if (!turnId) {
+    const turn = (await taskDetail(ctx, task, endpoint)).turns?.at(-1)?.task;
+    if (turn?.status !== 'running') return;
+    turnId = turn.id;
+  }
+  if (!task.latestTurnId || task.latestTurnId === turnId) return turnId;
+}
+
+export async function requireSteerTurn(
+  ctx: WorkState,
+  task: SceneTask,
+  endpoint: string,
+  requested: unknown,
+) {
+  assertTurnTargetSupported(ctx, task);
+  const expected = requested === undefined && !task.executor ? task.id : requested;
+  if (
+    typeof expected !== 'string' ||
+    !expected ||
+    (await runningTurnId(ctx, task, endpoint)) !== expected
+  )
+    throw workTurnChanged();
+  return expected;
 }
 
 export async function taskDetail(

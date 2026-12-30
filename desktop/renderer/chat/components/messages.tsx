@@ -132,9 +132,7 @@ export function SystemStatusRow({
       ? t('networkErrorDeliveryUnconfirmed')
       : timeout
         ? t('noNewReplyYet')
-        : stopPending
-          ? t('stopRequestUnconfirmed')
-          : modelError || text || t('conversationError');
+        : modelError || text || t('conversationError');
   const error = rejected || warning || networkFailure || stopPending || timeout;
   const detail = stopPending
     ? t('stillReceivingAReplyYouCan')
@@ -246,7 +244,7 @@ export function ChatMessages({
   const chatConnectorCards = useMemo(() => {
     if (webRenderer) return webRenderer.prepare(timelineItems, state.currentScene);
     if (enableDesktopCards)
-      return { cards: connectorCards(timelineItems, state.currentScene), bodies: undefined };
+      return { cards: connectorCards(timelineItems, state.currentScene, true), bodies: undefined };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.historyRevision, enableDesktopCards, webRenderer, state.currentScene]);
   const [cancelledConnectorCards, setCancelledConnectorCards] = useState(() => new Set<string>());
@@ -1108,9 +1106,21 @@ function VirtualTranscript({
       for (const key of virtual.itemSizeCache.keys())
         if (!current.has(key)) virtual.itemSizeCache.delete(key);
     }
+    // Removing the sending label can clamp scrollTop before the first reply
+    // grows the transcript in the same frame. Record that shorter floor now,
+    // even if the row IDs did not change, before it looks like an upward scroll.
     previousKeys.current = keys;
     commitRange(first?.index ?? 0, (last?.index ?? -1) + 1, beforeShift);
-  }, [first?.index, last?.index, keys, commitRange, beforeShift, archived, virtual]);
+  }, [
+    first?.index,
+    last?.index,
+    keys,
+    commitRange,
+    beforeShift,
+    archived,
+    virtual,
+    state.sendingMessageId,
+  ]);
   return (
     <>
       <div ref={edge} aria-hidden="true" />

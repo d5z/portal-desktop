@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { waitForPluginResult } from './plugin-fixture.mjs';
 
@@ -92,6 +93,15 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   assert.deepEqual(launch, { request_id: launch.request_id, scene_id: 'scene-main' });
   assert.equal(first.request().headers().authorization, undefined);
   assert.equal((await currentTask(primary.id)).runIds[0], firstRun);
+  // Derive the first run's output path independently of the intercepted request.
+  const profile = createHash('sha256').update('fixture-being').digest('hex');
+  const outputRoot = path.join(path.dirname(projectDirectory), 'work-projects', 'outputs', profile, primary.id);
+  const allocated = await readdir(outputRoot, { withFileTypes: true });
+  assert.equal(allocated.length, 1);
+  assert(allocated[0].isDirectory());
+  assert.match(allocated[0].name, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const firstOutput = path.join(outputRoot, allocated[0].name);
+  assert.equal(await realpath(firstOutput), firstOutput);
   const lookup = await observe('GET', resource(primary.id, 'dispatch'), () =>
     plugin.evaluate((_, { id, request }) => grove.work.runs.status(id, request), { id: primary.id, request: launch.request_id }));
   assert.equal(new URL(lookup.url()).searchParams.get('request_id'), launch.request_id);
@@ -161,16 +171,39 @@ export async function runWorkPluginJourney({ page, callWork, tasks, details, rec
   const awakened = await currentTask(follower.id);
   assert.equal(awakened.wakeup.status, 'started');
   assert.equal(awakened.runIds.length, 1);
-  const actual = received.filter(row => row.path === '/api/subagent/tasks' && row.method === 'POST').map(row => JSON.parse(row.body));
-  assert.deepEqual(actual.map(row => row.brief.split('\n')[0]), [primaryTitle, primaryTitle, followerTitle]);
-  assert.equal(actual[0].brief, primaryTitle + '\n整理活动清单');
-  assert(actual.every(row => row.workdir === projectDirectory && row.scene_id === 'scene-main'));
-  assert(actual[1].brief.includes('增加紧急联系人'));
-  const acceptedFile = (await currentTask(primary.id)).executions.find(run => run.resultId === secondRun).files[0];
-  assert(actual[2].brief.includes(acceptedFile.path) && actual[2].brief.includes(instruction));
-  assert.deepEqual(Object.keys(actual[2]).sort(), ['brief', 'scene_id', 'workdir']);
-
   const followerRun = awakened.runIds[0];
+  const actual = received.filter(row => row.path === '/api/subagent/tasks' && row.method === 'POST').map(row => JSON.parse(row.body));
+  const store = path.join(path.dirname(projectDirectory), 'work-projects');
+  const launches = new Set();
+  const expectedLaunch = async (itemId, runId, lines) => {
+    // The Portal fixture records X-Work-Launch in the session independently of the prompt.
+    const { session } = tasks.find(task => task.id === runId);
+    assert.match(session, /^work-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert(!launches.has(session));
+    launches.add(session);
+    const directory = path.join(store, 'outputs', profile, itemId, session.slice('work-'.length));
+    if (runId === firstRun) assert.equal(directory, firstOutput);
+    assert.equal(await realpath(directory), directory);
+    assert((await stat(directory)).isDirectory());
+    const hint = '新增交付文件请保存到本轮交付目录，项目变更保留在工作目录。最终回复用 Markdown 绝对路径链接列出本轮交付文件。本轮交付目录：';
+    return { brief: [...lines, '', hint + JSON.stringify(directory)].join('\n'), workdir: projectDirectory, scene_id: 'scene-main' };
+  };
+  const acceptedFile = (await currentTask(primary.id)).executions.find(run => run.resultId === secondRun).files[0];
+  const secondHtml = '<!doctype html><h1>活动清单第二版</h1>';
+  const digest = createHash('sha256').update(secondHtml).digest('hex');
+  const snapshot = path.join(store, 'deliveries', digest, 'second.html');
+  assert.equal(acceptedFile.path, snapshot);
+  assert.equal(await readFile(snapshot, 'utf8'), secondHtml);
+  assert.deepEqual(actual, [
+    await expectedLaunch(primary.id, firstRun, [primaryTitle, '整理活动清单']),
+    await expectedLaunch(primary.id, secondRun, [
+      primaryTitle, '整理活动清单', '交付：增加紧急联系人', path.join(projectDirectory, 'first.html'),
+    ]),
+    await expectedLaunch(follower.id, followerRun, [
+      followerTitle, instruction, '编写交接说明', '前置任务「' + primaryTitle + '」交付：', snapshot, '活动清单第二版',
+    ]),
+  ]);
+
   await finish(followerRun, 'handoff.html', '已生成交接说明');
   const runResource = `beings://desktop/api/subagent/tasks/${followerRun}`;
   await followerRow.click();

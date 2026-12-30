@@ -139,6 +139,10 @@ export const messages = {
     en: 'The plan changed or a step started. Reload before editing.',
     zh: '编排已变化或步骤已启动，请重新加载后再编辑。',
   },
+  invalidPlanParent: {
+    en: 'Choose an unfinished parent in this plan and project. Parent links cannot form a cycle.',
+    zh: '请选择本编排同一项目内未完成的父任务，父子关系不能成环。',
+  },
   stepInUse: {
     en: 'Unlink dependent tasks and subtasks first.',
     zh: '请先移除下游依赖或移走子任务。',
@@ -148,6 +152,10 @@ export const messages = {
   useDeliverySnapshot: {
     en: 'Project file missing. Use the archived snapshot? Linked assets may be missing.',
     zh: '找不到项目原件，是否使用归档快照？快照可能缺少关联资源。',
+  },
+  useAcceptedSnapshot: {
+    en: 'The project file differs from the accepted snapshot. Open the accepted snapshot?',
+    zh: '项目原件与已验收快照不同，是否打开验收快照？',
   },
   fileVersionNotFound: { en: 'File version not found.', zh: '找不到指定的文件版本。' },
   localCatalogMissing: {
@@ -434,8 +442,8 @@ export const messages = {
     zh: '分页查看该任务的运行和结果，包括执行器、状态、失败原因和对应的交付版本。',
   },
   runHistoryHelp: {
-    en: 'Use the run ID as task_id to read paginated logs. For multi-turn external sessions, pass the turn_id from run.list.',
-    zh: '把运行 ID 填入 task_id，分页读取执行日志。外部会话有多轮时可传 run.list 返回的 turn_id。',
+    en: 'Read logs by task_id, including standalone sessions. External sessions return run_id, turn_id and status for the latest turn. Pass turn_id to read a specific turn or continue its pages.',
+    zh: '用 task_id 分页读取日志，支持独立会话。外部会话默认返回最新一轮的 run_id、turn_id 和 status。传 turn_id 可指定轮次或续读同一轮。',
   },
   runPageHelp: {
     en: 'Continue a legacy context snapshot by passing both snapshot and offset from next. Use the original operation’s cursor for structured pagination.',
@@ -448,12 +456,24 @@ export const messages = {
   },
   followUpExample: { en: 'Add a summary to the report.', zh: '请为原报告补充摘要。' },
   runSteerHelp: {
-    en: 'Add instructions to an active session.',
-    zh: '向仍在运行的执行会话补充指令。',
+    en: 'Steer a running turn with expected_turn_id for external sessions. Copy the full turn_id from run.list or run.history. If the turn changed, ask the user to confirm before sending.',
+    zh: '补充运行中的指令，外部会话须传 expected_turn_id。填写 run.list 或 run.history 中该轮完整的 turn_id。轮次变化时先请用户确认。',
   },
   runRetryHelp: {
-    en: 'Retry a failed turn with the original requirements and session.',
-    zh: '沿用原任务要求和执行会话，重试已经失败的一轮。',
+    en: 'Retry a failed turn with input_turn_id for external sessions. Copy run_id as task_id and the full turn_id as input_turn_id from the same failed entry in run.list or run.history. Ask before switching turns. Only internal sessions support modelSelection, with null restoring the default.',
+    zh: '重试失败轮次，外部会话须传 input_turn_id。取 run.list 或 run.history 中同一条失败记录的 run_id 和完整 turn_id，分别填入 task_id 和 input_turn_id。换轮前先请用户确认。仅内置执行器可传 modelSelection，传 null 恢复默认。',
+  },
+  steerTargetOnly: {
+    en: 'expected_turn_id applies only to steer. Review the action and turn before submitting.',
+    zh: 'expected_turn_id 仅用于追加指令。请核对操作和轮次后再提交。',
+  },
+  retryTurnRequired: {
+    en: 'External retries require input_turn_id. Check the failed entry in run.list or run.history and use its full turn_id.',
+    zh: '重试外部会话时缺少 input_turn_id。请在 run.list 或 run.history 核对要重试的失败记录，填写该记录完整的 turn_id。',
+  },
+  retryTurnChanged: {
+    en: 'The failed turn no longer matches input_turn_id. Review run.list or run.history and confirm the target with the user before retrying.',
+    zh: '失败轮次与 input_turn_id 不一致。请重新查看 run.list 或 run.history，向用户确认要重试的轮次后再操作。',
   },
   runCancelHelp: { en: 'Stop an active session.', zh: '停止仍在运行的执行会话。' },
   deliveryHelp: {
@@ -984,6 +1004,14 @@ export const messages = {
     en: 'The run is starting. Add the blocking question later.',
     zh: '执行正在启动，请稍后登记阻塞问题。',
   },
+  answerDuringDispatch: {
+    en: 'The instructions for this run are final. Your answer was not saved. Try again after startup.',
+    zh: '本轮指令已确定，答复未保存。请在启动完成后重试。',
+  },
+  dispatchTooLong: {
+    en: 'The instructions, including saved answers and delivery details, exceed {limit} bytes. Shorten the task description or additional instructions by at least {excess} UTF-8 bytes and try again.',
+    zh: '执行指令（含已保存的答复和交付要求）超过 {limit} 字节。请将任务描述或附加指令至少缩短 {excess} 个 UTF-8 字节后重试。',
+  },
   questionNotFound: { en: 'Question not found.', zh: '找不到此问题。' },
   delegateChoiceMessage: {
     en: 'Please choose an answer for “{title}” and let the agent continue.',
@@ -1302,10 +1330,6 @@ export const messages = {
     zh: '请使用执行器原生附件接口或事项的选文件命令。',
   },
   enterAFollowUpMessage: { en: 'Enter a follow-up message.', zh: '请提供续聊内容。' },
-  runEnded: {
-    en: 'This run has ended. Send a follow-up instead.',
-    zh: '这次运行已经结束，请改用续聊。',
-  },
   missingTurnId: {
     en: 'Portal did not return a turn ID. Check the original task’s run history.',
     zh: 'Portal 未返回执行轮次 ID，请查看原任务的运行记录。',
@@ -1598,8 +1622,8 @@ export const messages = {
   // Run history and deliverables
   bothVersionsAreIdentical: { en: 'Both versions are identical.', zh: '两版文件内容相同。' },
   deliveryInvalidPath: {
-    en: 'Invalid file path “{file}”. Link to a file with an extension.',
-    zh: '文件路径「{file}」无效，请提供带扩展名的文件链接。',
+    en: 'Invalid file path “{file}”. Use a local file link. Enclose paths containing spaces in angle brackets.',
+    zh: '文件路径「{file}」无效，请提供本地文件链接，含空格的路径用尖括号包裹。',
   },
   deliveryFileMissing: {
     en: 'File does not exist — {file}',

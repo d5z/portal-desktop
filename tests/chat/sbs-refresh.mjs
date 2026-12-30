@@ -14,6 +14,7 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   import { AppModel } from './desktop/renderer/app/models/app';
   import { useModel } from './desktop/renderer/shared/hooks/use-model';
   import { BeingInfo, WorkspaceNavigation } from './desktop/renderer/app/components/workspace-navigation';
+  import { useBeingStatus } from './desktop/renderer/app/components/being-orb';
   import { Topbar } from './desktop/renderer/app/components/topbar';
   import { ClientSettings } from './desktop/renderer/app/components/settings';
   const app = new AppModel({ copyText: async text => { window.copiedScene = text; }, appearance: async theme => theme,
@@ -36,6 +37,7 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
       window.scopeStates.push(message.scope);
       app.setChatHistoryScope(message.scope);
     }
+    if (message.type === 'beings:chat-refreshed') window.lastRefresh = message;
     if (message.type === 'beings:sbs-state') {
       window.sbsStates.push(message);
       if (typeof message.enabled === 'boolean') app.setSbsEnabled(message.enabled);
@@ -44,8 +46,9 @@ const { outputFiles } = await build({ plugins: [browserAssets()], stdin: { resol
   });
   function Fixture() {
     useModel(app);
-    return <><ClientSettings model={app} /><div className="workspace-body"><WorkspaceNavigation app={app} /><div className="workspace-stage"><Topbar model={app} /><div className="workspace-content"><section id="chat-view" className="view"><iframe id="chat-frame" title="Loom fixture"
-      src={'/loom' + new URL(app.chatSource).search} onLoad={() => app.frameLoaded()} /></section></div></div><BeingInfo app={app} /></div></>;
+    const beingStatus = useBeingStatus(true, false);
+    return <><ClientSettings model={app} /><div className="workspace-body"><WorkspaceNavigation app={app} /><div className="workspace-stage"><Topbar model={app} beingStatus={beingStatus} /><div className="workspace-content"><section id="chat-view" className="view"><iframe id="chat-frame" title="Loom fixture"
+      src={'/loom' + new URL(app.chatSource).search} onLoad={() => app.frameLoaded()} /></section></div></div><BeingInfo app={app} beingStatus={beingStatus} /></div></>;
   }
   app.applySnapshot(snapshot);
   app.beingInfoOpen = true;
@@ -212,8 +215,10 @@ try {
     await page.evaluate(scope => window.sbsApp.changeChatHistoryScope(scope), scope);
     await page.waitForFunction(scope => window.sbsApp.chatHistoryScopeKnown && window.sbsApp.chatHistoryScope === scope, scope);
     const source = await page.locator('#chat-frame').getAttribute('src');
+    const previous = await page.evaluate(() => window.lastRefresh?.id);
     await page.getByRole('button', { name: '刷新 Being 对话', exact: true }).click();
-    await page.waitForFunction(source => document.querySelector('#chat-frame').getAttribute('src') !== source && window.sbsApp.chatHistoryScopeKnown && !window.sbsApp.chatLoading, source);
+    await page.waitForFunction(id => window.lastRefresh?.ok && window.lastRefresh.id !== id, previous);
+    assert.equal(await page.locator('#chat-frame').getAttribute('src'), source);
     assert.equal(await page.evaluate(() => window.sbsApp.chatHistoryScope), scope);
     await chat.getByText('当前桌面的对话', { exact: true }).waitFor();
     if (scope === 'all') await chat.getByText('这是来自 Loom 网页的对话', { exact: true }).waitFor();
@@ -221,7 +226,7 @@ try {
     await confirmed(false);
   }
 
-  // External SBS change + real refresh button reloads the frame and issues a new GET.
+  // External SBS change + the refresh button requests the new setting in place.
   enabled = true; holdReads = true;
   const beforeRefresh = reads.length;
   await page.getByRole('button', { name: '刷新 Being 对话', exact: true }).click();

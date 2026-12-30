@@ -3,6 +3,10 @@ import { translator } from '../../../shared/i18n';
 export const messages = {
   feedback: { zh: '问题反馈', en: 'Send feedback' },
   beingBrand: { en: 'Being', zh: 'Being' },
+  sourceUnavailableOnDevice: {
+    en: 'The source conversation is unavailable on this device.',
+    zh: '来源对话在本机暂不可用。',
+  },
   rereadLetter: { en: 'Read letter again', zh: '重读来信' },
   deliveryFolder: { en: 'Folder · View contents', zh: '文件夹 · 查看内容' },
   deliveryPages: { en: '{count} pages', zh: '{count} 页' },
@@ -12,6 +16,19 @@ export const messages = {
   deliveryExpand: { en: 'Expand', zh: '展开' },
   deliveryGenerating: { en: 'Being is creating this file…', zh: 'Being 正在生成这个文件…' },
   deliveryFailed: { en: 'Preview unavailable', zh: '暂时无法预览' },
+  deliveryChanged: { en: 'Source file changed', zh: '源文件已变更' },
+  deliveryCurrent: { en: 'View current', zh: '查看现稿' },
+  downloadCurrent: { en: 'Download current file', zh: '下载当前文件' },
+  downloadCurrentVersion: { en: 'Download current version', zh: '下载当前版本' },
+  deliveryVersion: { en: 'Delivered version · {hash}', zh: '交付版本 · {hash}' },
+  deliveryNoDigest: {
+    en: 'No delivery checksum. Showing the current file.',
+    zh: '交付时未提供摘要，当前显示的是现稿。',
+  },
+  deliveryShowingCurrent: {
+    en: 'The source file has changed. Showing the current file ({actual}). The delivered version was {expected}.',
+    zh: '源文件已变更。当前显示的是现稿（{actual}），交付版本为 {expected}。',
+  },
   deliveryReveal: { en: 'Save and show in folder', zh: '保存并在文件夹中显示' },
   deliverySave: { en: 'Download and open with a local app', zh: '下载后用本机应用打开' },
   galleryKeys: {

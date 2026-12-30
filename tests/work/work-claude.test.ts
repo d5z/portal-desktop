@@ -336,6 +336,11 @@ it('preserves workspace copies and verifies originals before replaying a Claude 
   await writeFile(path.join(f.project, file), 'xyz');
   await expect(adapter.send(id, 'changed', second.task.id)).rejects.toMatchObject({ status: 409 });
   expect(await calls()).toHaveLength(2);
+  await expect(adapter.send(id, 'old answer', { inputTurnId: first.task.id })).rejects.toMatchObject({ status: 409 });
+  await adapter.send(id, 'new answer', { inputTurnId: second.task.id });
+  await wait();
+  expect((await calls()).slice(2).map(({ prompt }) => prompt)).toEqual(['new answer']);
+  expect((await adapter.read(id)).turns!.at(-1)!.steps[0].attachments).toBeUndefined();
 });
 
 it('honors cancellation during session registration before any command is launched', async () => {

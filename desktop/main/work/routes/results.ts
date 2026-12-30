@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { workResultFileUrl, workResultPath } from '../../../shared/work/location';
-import { workInputs } from '../../../shared/work/domain';
+import { workAcceptedDelivery, workInputs } from '../../../shared/work/domain';
 import { t } from '../../locales/work';
 import { pluginWorkResult } from '../plugin-views';
 import { AgentError } from '../../agent-bridge/protocol';
@@ -36,6 +36,9 @@ export async function resultRequest(
     if (resultPath[2] !== undefined) {
       const file = result.files?.[Number(resultPath[2])];
       if (!file) throw new AgentError(t('archivedFileNotFound'), 404);
+      const owner = data.items.find((item) => item.id === result.workItemId);
+      const acceptedSha256 =
+        workAcceptedDelivery(owner)?.resultId === result.id ? file.sha256 : undefined;
       // Snapshots are stored by content hash. Rebuild links from this delivery only.
       const links: [string, string][] = [];
       if (file.source && /\.(md|markdown)$/i.test(file.name)) {
@@ -55,7 +58,7 @@ export async function resultRequest(
         });
       }
       return Response.json(
-        { path: file.path, links: links.length ? links : undefined },
+        { path: file.path, acceptedSha256, links: links.length ? links : undefined },
         { headers },
       );
     }

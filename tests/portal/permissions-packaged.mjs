@@ -32,7 +32,7 @@ sockets.on('connection',socket => {
   });
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-function call(command, name = 'portal_exec', args = {command}) {
+function call(name, args = {}) {
   return new Promise((resolve,reject)=>{
     const id=++nextId;
     const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Tool call timed out'));},30000);
@@ -68,72 +68,94 @@ try {
   });
   await waitForChatReady(page);
   const changeMode = async (current, next, mode) => {
+    const before = relayGeneration;
     await page.locator('#options-trigger').click();
     await clickWhenPointerReady(page, page.locator('#client-settings-button'));
-    await page.getByRole('tab',{name:'Portal',exact:true}).click();
-    await page.getByRole('button',{name:'本机配置',exact:true}).click();
-    const picker = page.getByRole('radiogroup',{name:'电脑操作权限'});
-    assert.equal(await picker.getByRole('radio',{name:current}).getAttribute('aria-checked'),'true');
-    await picker.getByRole('radio',{name:next}).click();
-    const before = relayGeneration;
-    await page.locator('#save-settings').click();
-    await page.waitForFunction(async value => (await window.beings.snapshot()).settings.permissionMode === value && !document.querySelector('#save-settings').disabled, mode);
+    await page.locator('#settings-tab-permissions').click();
+    const panel = page.locator('#settings-panel-permissions');
+    await panel.getByRole('radio', { name: current, checked: true }).waitFor();
+    await panel.getByRole('radio', { name: next }).click();
+    if (mode === 'full-access')
+      await page.getByRole('button', { name: '开启完全访问', exact: true }).click();
+    await panel.getByRole('radio', { name: next, checked: true }).waitFor();
+    await page.waitForFunction(async value => (await window.beings.snapshot()).settings.permissionMode === value, mode);
     await page.locator('#close-client-settings').click();
-    await reconnectedAfter(before);
+    assert.equal(relayGeneration, before, 'Changing permissions must not reconnect Portal');
+  };
+  const status = async () => {
+    const reply = await call('portal_status');
+    assert.ok(reply.result && !reply.result.isError, JSON.stringify(reply));
+    return JSON.parse(reply.result.content[0].text).authorization;
+  };
+  const outside = path.join(directory, 'outside');
+  await mkdir(outside);
+  // Use the same portable command in both directories, including on Windows.
+  for (const folder of [workspace, outside])
+    await writeFile(path.join(folder, 'probe.cjs'), "const name = process.argv[2]; require('node:fs').writeFileSync(name + '.txt', name);");
+  const run = (name, workdir) => call('portal_exec', { command: 'node probe.cjs ' + name, workdir });
+  const checkWrite = async (reply, folder, name) => {
+    assert.ok(reply.result && !reply.result.isError, JSON.stringify(reply));
+    assert.equal(await readFile(path.join(folder, name + '.txt'), 'utf8'), name);
+  };
+  const deny = async (request) => {
+    await page.locator('dialog#tool-approval-dialog [data-approval-action="deny"]').click();
+    const reply = await request;
+    assert.ok(reply.error || reply.result?.isError, JSON.stringify(reply));
+    assert.match(reply.error?.message ?? reply.result.content[0].text, /denied by user/i);
   };
   await reconnectedAfter(0);
-  const ordinaryCall=call('echo sandbox>sandbox.txt');
-  await page.getByRole('button',{name:'允许这一次',exact:true}).click();
-  const ordinary=await ordinaryCall;
-  assert.notEqual(ordinary.result?.isError,true,JSON.stringify(ordinary));
-  const denied=call('', 'portal_exec', {command:'echo denied>denied.txt',sandbox_permissions:'require_escalated',justification:'Test host approval'});
-  await page.getByRole('button',{name:'拒绝',exact:true}).click();
-  assert.match(JSON.stringify(await denied),/approval|denied|rejected/i);
-  await assert.rejects(access(path.join(workspace,'denied.txt')));
-  const approved=call('', 'portal_exec', {command:'echo approved>approved.txt',sandbox_permissions:'require_escalated',justification:'Test host approval'});
-  await page.getByRole('button',{name:'允许这一次'}).waitFor();
-  await page.getByText('本机工具',{exact:false}).waitFor();
-  await page.screenshot({path:'output/playwright/permissions-approved-sandbox.png'});
-  await page.getByRole('button',{name:'允许这一次'}).click();
-  const result=await approved;
-  assert.equal(result.error,undefined,JSON.stringify(result));
-  assert.notEqual(result.result?.isError,true,JSON.stringify(result));
-  assert.match(await readFile(path.join(workspace,'approved.txt'),'utf8'),/approved/);
-  const readOutside = () => call('cat ../outside-secret');
-  if(process.platform==='darwin') {
-    await writeFile(path.join(directory,'outside-secret'), 'private-test-content');
-    const outside=readOutside();
-    await page.getByRole('button',{name:'允许这一次',exact:true}).click();
-    const blocked=await outside;
-    assert.equal(blocked.result?.isError,true,JSON.stringify(blocked));
-    assert.doesNotMatch(JSON.stringify(blocked),/private-test-content/);
+  assert.equal((await status()).os_sandbox, true);
+  await checkWrite(await run('sandbox'), workspace, 'sandbox');
+  // A command cannot request host escalation. Outside workdirs require a separate decision.
+  const escalated = await call('portal_exec', {
+    command: 'node probe.cjs escalated', sandbox_permissions: 'require_escalated', justification: 'Test host approval',
+  });
+  assert.ok(escalated.error || escalated.result?.isError, JSON.stringify(escalated));
+  await assert.rejects(access(path.join(workspace, 'escalated.txt')), { code: 'ENOENT' });
+  assert.equal(prompts, 0);
+  await deny(run('denied', outside));
+  await assert.rejects(access(path.join(outside, 'denied.txt')), { code: 'ENOENT' });
+  const approved = run('approved', outside);
+  const dialog = page.locator('dialog#tool-approval-dialog');
+  await dialog.getByRole('heading').filter({ hasText: path.basename(outside) }).waitFor();
+  await dialog.getByRole('combobox').selectOption('request');
+  await page.screenshot({ path: 'output/playwright/permissions-approved-sandbox.png' });
+  await dialog.locator('[data-approval-action="allow"]').click();
+  await checkWrite(await approved, outside, 'approved');
+  const readOutside = () => call('portal_exec', { command: 'cat ../outside-secret' });
+  if (process.platform === 'darwin') {
+    await writeFile(path.join(directory, 'outside-secret'), 'private-test-content');
+    const blocked = await readOutside();
+    assert.equal(blocked.result?.isError, true, JSON.stringify(blocked));
+    assert.doesNotMatch(JSON.stringify(blocked), /private-test-content/);
   }
   const supervisedPrompts = prompts;
-  assert.equal(supervisedPrompts, process.platform === 'darwin' ? 4 : 3);
-  await changeMode(/每次询问/, /完全访问/, 'full-access');
+  assert.equal(supervisedPrompts, 2);
+  await changeMode(/标准访问/, /完全访问/, 'full-access');
+  assert.equal((await status()).os_sandbox, false);
   if (process.platform === 'darwin') assert.match(JSON.stringify(await readOutside()), /private-test-content/);
-  const full=await call('echo full>full.txt');
-  assert.equal(full.error,undefined,JSON.stringify(full));
-  assert.notEqual(full.result?.isError,true,JSON.stringify(full));
-  assert.match(await readFile(path.join(workspace,'full.txt'),'utf8'),/full/);
+  await checkWrite(await run('full', outside), outside, 'full');
   await application.close();
   const beforeRestart = relayGeneration;
   await launch();
   await waitForChatReady(page);
   await reconnectedAfter(beforeRestart);
+  assert.equal((await status()).permission_mode, 'FullAccess');
   if (process.platform === 'darwin') assert.match(JSON.stringify(await readOutside()), /private-test-content/);
-  for (const content of ['first','second']) {
-    const write = await call('', 'portal_file_write', {path:'after-restart.txt',content});
-    assert.equal(write.error,undefined,JSON.stringify(write));
-    assert.equal(await readFile(path.join(workspace,'after-restart.txt'),'utf8'),content);
+  const target = path.join(outside, 'after-restart.txt');
+  const write = (file, content) => call('portal_file_write', { path: file, content });
+  for (const content of ['first', 'second']) {
+    const reply = await write(target, content);
+    assert.ok(reply.result && !reply.result.isError, JSON.stringify(reply));
+    assert.equal(await readFile(target, 'utf8'), content);
   }
-  assert.equal(prompts - supervisedPrompts, 0, 'Full access must not open an approval before or after restart');
-  console.log('Full access approval dialogs:', prompts - supervisedPrompts);
-  await changeMode(/完全访问/, /每次询问/, 'supervised');
-  const finalWrite=call('', 'portal_file_write', {path:'refused.txt',content:'blocked'});
-  await page.getByRole('button',{name:'拒绝',exact:true}).click();
-  assert.match(JSON.stringify(await finalWrite),/approval|denied|rejected/i);
-  await assert.rejects(access(path.join(workspace,'refused.txt')));
+  assert.equal(prompts, supervisedPrompts, 'Full access must not open an approval before or after restart');
+  await changeMode(/完全访问/, /标准访问/, 'supervised');
+  assert.equal((await status()).os_sandbox, true);
+  await checkWrite(await write('local.txt', 'local'), workspace, 'local');
+  assert.equal(prompts, supervisedPrompts, 'Standard access must allow ordinary workspace writes');
+  await deny(write(target, 'blocked'));
+  assert.equal(await readFile(target, 'utf8'), 'second');
   assert.equal(prompts, supervisedPrompts + 1);
   console.log('PASS packaged app: supervised approvals, full access across restart, repeated writes and return to supervised mode.');
 } finally {

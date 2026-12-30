@@ -13,6 +13,10 @@ export const messages = {
   receiving: { en: 'Receiving', zh: '正在接收' },
   uploadedWaitingToParse: { en: 'Uploaded. Waiting to parse.', zh: '已上传，等待解析' },
   parsing: { en: 'Parsing', zh: '正在解析' },
+  webAttachmentUnavailable: {
+    en: 'Could not load this attachment. Retry or open the original conversation on the desktop that sent it.',
+    zh: '附件暂时无法加载。请重试，或在发送附件的电脑上打开原对话查看原件。',
+  },
   attachmentUnavailable: { en: 'Attachment unavailable', zh: '附件不可用' },
   waitingToProcess: { en: 'Waiting to process', zh: '等待处理' },
   imageName: { en: 'Image {name}', zh: '图片 {name}' },

@@ -1,3 +1,4 @@
+import { localPersonalPath, personalPath } from './feishu-cli';
 import { feishuBotPath } from './feishu';
 import { workspacePath } from '../files/being';
 import type { HomeConnectorEnableState } from './api';
@@ -68,6 +69,7 @@ export interface ConnectorAccess {
 }
 export type ConnectorResourceMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export interface ConnectorResources {
+  localFeishu?: boolean;
   context(): Promise<ConnectorContext>;
   confirmDelete?(): Promise<boolean>;
   request<T>(
@@ -86,7 +88,13 @@ export const isWeixinAutoChannelPath = (path: string) =>
   );
 /** These fixed resources preserve the Home paths; no arbitrary forwarding. */
 export function connectorResourceMethods(path: string): readonly string[] | undefined {
-  if (path === feishuBotPath || isWeixinAutoChannelPath(path)) return ['GET', 'PUT'];
+  if (
+    path === personalPath ||
+    path === localPersonalPath ||
+    path === feishuBotPath ||
+    isWeixinAutoChannelPath(path)
+  )
+    return ['GET', 'PUT'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr$/.test(path))
     return ['GET', 'POST', 'DELETE'];
   if (/^\/v1\/me\/kit-connector-enables\/[^/]+\/weixin-qr\/(advance|verify)$/.test(path))

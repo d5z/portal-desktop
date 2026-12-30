@@ -203,8 +203,12 @@ export const messages = {
   },
   settingsUpdated: { en: 'Settings updated', zh: '设置已更新' },
   checkHistoryBeforeRemoval: {
-    en: 'Delivery unconfirmed. Check history before removing this queued message.',
-    zh: '发送状态待确认，请核对历史后移除待发记录',
+    en: 'Delivery unconfirmed. Check history before removing the local entry. Checking never resends the message.',
+    zh: '请核对历史后再移除本地待发记录。重新核对不会重发消息。',
+  },
+  queueCheckFailed: {
+    en: 'Could not check history. The message was not resent.',
+    zh: '未能读取历史，消息没有重发。',
   },
   unableToSaveEditsTryAgain: { en: 'Unable to save edits. Try again.', zh: '无法保存编辑，请重试' },
   canceledLocallyServerSyncPending: {
@@ -257,6 +261,15 @@ export const messages = {
   retrySavingQueuedMessage: { en: 'Retry saving queued message', zh: '重试保存待发消息' },
   thinkingStatus: { en: 'Thinking…', zh: '思考中' },
   stopped: { en: 'Stopped', zh: '已停止' },
+  uncertainReply: {
+    en: 'Could not match this reply to a question',
+    zh: '无法确认回复对应哪条提问',
+  },
+  checkReplyHistory: {
+    en: 'Check history before sending the next message.',
+    zh: '请核对历史，再决定是否发送下一条消息。',
+  },
+  queuePausedForReply: { en: 'Paused. Check the previous reply.', zh: '已暂停，请核对上一条回复' },
   noReplyProduced: { en: 'This turn ended without a reply', zh: '这一轮没有产出回复' },
   checkBeforeResending: {
     en: 'You can send the message again. Check the results first. Actions already taken by tools are not undone.',
@@ -297,10 +310,17 @@ export const messages = {
     en: '· Paused to respond to you · {value} ·',
     zh: '· 放下手头的事，转向你 · {value} ·',
   },
-  connectingRetrying: { en: 'Connecting. Retrying…', zh: '连接中，正在重试...' },
   sendTimeout: {
-    en: 'Request timed out. Refresh chat history before resending to avoid duplicates.',
-    zh: '发送请求超时。请先刷新聊天记录，确认消息未送达后再重发。',
+    en: 'Request timed out. Delivery is unconfirmed. Check chat history to avoid sending twice.',
+    zh: '发送请求超时，送达未确认。请先核对聊天记录，避免重复发送。',
+  },
+  sendStorageFull: {
+    en: 'There is not enough storage to save the message. Free up space and check the chat before resending.',
+    zh: '存储空间不足，无法保存消息。请清理空间并核对聊天记录后再重发。',
+  },
+  sendUnavailable: {
+    en: 'The service is temporarily unavailable (HTTP 503). Check the chat before resending to avoid duplicates.',
+    zh: '服务暂不可用（HTTP 503）。请先核对聊天记录，确认未送达后再重发。',
   },
   sendNetworkError: {
     en: 'Network connection failed. Check your network and proxy, then refresh chat history before resending.',
@@ -371,6 +391,26 @@ export const messages = {
     en: 'No server updates. Checking again in {value}s.',
     zh: '服务端也没有新进展，{value} 秒后再检查一次',
   },
+  documentPermission: {
+    en: 'I couldn’t read the document. Ask the owner for viewing access, then send the link again.',
+    zh: '无法读取文档。请向文档所有者申请查看权限，再发送链接。',
+  },
+  documentReconnect: {
+    en: 'I couldn’t read the document. Reconnect the app in Settings, then send the link again.',
+    zh: '无法读取文档。请在设置中重新连接应用，再发送链接。',
+  },
+  documentMissing: {
+    en: 'I couldn’t find the document. Check that it still exists and send the latest link.',
+    zh: '找不到文档。请确认文档仍然存在，再发送最新链接。',
+  },
+  documentRetry: {
+    en: 'I couldn’t read the document. Check the link and try again, or paste the relevant text here.',
+    zh: '暂时无法读取文档。请核对链接后重试，或直接粘贴需要处理的内容。',
+  },
+  replyRetry: {
+    en: 'I couldn’t complete the reply. Check the conversation and try again.',
+    zh: '回复未完成。请核对对话内容后重试。',
+  },
   replyFailed: { en: 'Reply failed', zh: '回复失败' },
   replyStalled: {
     en: 'Timed out waiting for the next part of the reply.',
@@ -409,9 +449,10 @@ export const messages = {
     en: 'Stopped waiting before receiving a run ID. Check whether the server received the message.',
     zh: '已取消本次等待；尚未取得执行标识，服务端是否已接收消息仍待核对。',
   },
-  stopUnconfirmedStillReceivingTheReply: {
-    en: 'Stop unconfirmed. Still receiving the reply.',
-    zh: '停止尚未确认，仍在接收回复',
+  stopRequestUnconfirmed: { en: 'Stop request unconfirmed', zh: '停止请求尚未确认' },
+  computerStopUnconfirmed: {
+    en: 'Computer actions may still be running',
+    zh: '电脑操作可能仍在进行',
   },
   stopAgain: { en: 'Stop again', zh: '再次停止' },
   turnAlreadyEnded: {

@@ -9,13 +9,14 @@ import pendingPdf from '../../../shared/assets/delivery/pending.svg';
 import { Icon } from '../../../shared/icons/icon';
 import { formatBytes } from '../../../shared/lib/format-bytes';
 import type { Attachment, PendingAttachment } from '../../models/chat';
+import { directImage, imagesFirst } from '../services/image-previews';
 
 // Both composers share a single preview, opened in the document that owns the thumbnail.
 export function useAttachmentPreview(files: Attachment[], floatingDocument?: Document) {
   const [pendingPreview, setPendingPreview] = useState<Attachment | null>(null);
   const previewOwner = useRef<Document | undefined>(undefined);
   const pendingImages = files.flatMap((file) => {
-    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return [];
+    if (!directImage(file)) return [];
     const src = file.previewUrl || (file.base64 && `data:${file.type};base64,${file.base64}`);
     return src ? [{ file, src, name: file.name }] : [];
   });
@@ -98,7 +99,7 @@ export function PendingAttachments({
               i,
               thumbnail: preview.images.find((image) => image.file === file)?.src,
             }))
-            .sort((a, b) => Number(!!b.thumbnail) - Number(!!a.thumbnail))
+            .sort((a, b) => imagesFirst(a.file, b.file))
             .map(({ file, i, thumbnail }, position) => {
               const ext = file.name.split('.').pop()?.toLowerCase() || '';
               return (

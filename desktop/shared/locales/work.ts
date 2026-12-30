@@ -158,6 +158,10 @@ export const messages = {
     en: '{agent} request failed ({status}): {body}',
     zh: '{agent} 请求失败（{status}）：{body}',
   },
+  turnChanged: {
+    en: 'The turn has changed. Your draft is saved. Check the current turn before sending.',
+    zh: '轮次已变化，草稿已保留。请核对当前轮次后再发送。',
+  },
   refreshBeforeAttaching: {
     en: 'The current Codex run hasn’t synced yet. Refresh the session before adding attachments.',
     zh: '尚未同步当前 Codex 运行，请刷新会话后再追加附件。',

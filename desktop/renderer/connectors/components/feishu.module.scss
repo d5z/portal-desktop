@@ -5,6 +5,7 @@
 }
 
 .header,
+.summary,
 .actions,
 .status,
 .ownership,
@@ -15,7 +16,7 @@
 }
 .header {
   gap: 14px;
-  margin: 8px 0 30px;
+  margin: 8px 0 20px;
   :global([class~='connector-runtime-tab']) {
     white-space: nowrap;
   }
@@ -24,15 +25,23 @@
   flex: 1;
   min-width: 0;
 }
+.summary {
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+  .status {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+}
 .status {
   gap: 7px;
-  margin-top: 4px;
   font-size: var(--font-sm);
   color: var(--secondary);
   flex-wrap: wrap;
   overflow-wrap: anywhere;
-  &::before {
+  &:not([data-state='starting'])::before {
     content: '';
+    flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -41,11 +50,10 @@
   &[data-state='connected']::before {
     background: var(--green);
   }
-  &[data-state='pending']::before,
-  &[data-state='starting']::before {
+  &[data-state='pending']::before {
     background: var(--accent);
   }
-  span {
+  .beingId {
     border-inline-start: 1px solid var(--line);
     padding-inline-start: 9px;
     line-height: 1.1;
@@ -57,7 +65,7 @@
     display: none;
   }
 }
-.header .actions button {
+.summary .actions button {
   white-space: nowrap;
 }
 .primary,
@@ -123,7 +131,7 @@
     height: 50px;
     flex-basis: 50px;
   }
-  .header :global([class~='connector-refresh']) {
+  .refresh {
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -229,6 +237,7 @@
     gap: 7px;
     &::before {
       content: '';
+      flex: none;
       width: 7px;
       height: 7px;
       background: var(--green);
@@ -345,21 +354,21 @@
 @container feishu (max-width:680px) {
   .header {
     flex-wrap: wrap;
-    margin-bottom: 22px;
+    margin-bottom: 16px;
     gap: 12px;
   }
-  .header .actions {
+  .summary .actions {
     order: 1;
     width: 100%;
   }
 }
 @container feishu (max-width:490px) {
-  .header .actions > button,
+  .summary .actions > button,
   .setup .actions > button {
     min-height: 44px;
     flex: 1 1 auto;
   }
-  .header .actions > .primary,
+  .summary .actions > .primary,
   .setup .actions > .primary:first-child:nth-last-child(3) {
     flex-basis: 100%;
   }
@@ -372,11 +381,7 @@
       height: 40px;
       flex-basis: 40px;
     }
-    :global([class~='connector-refresh']) {
-      width: 44px;
-      height: 44px;
-      flex: none;
-    }
+
     :global([class~='connector-detail-name']) {
       flex-wrap: wrap;
       gap: 4px 8px;
@@ -384,6 +389,11 @@
         font-size: var(--font-lg);
       }
     }
+  }
+  :global(#client-settings-dialog) .detail .refresh {
+    width: 44px;
+    height: 44px;
+    flex: none;
   }
   .rows,
   .setup {

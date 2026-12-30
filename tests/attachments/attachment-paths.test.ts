@@ -171,9 +171,34 @@ it('forwards only verified paths for local and mixed messages after lost upload 
     const sent = await mixed(token);
     expect(sent.message).toBeUndefined();
     expect(sent.content[1]).toEqual(image);
-    expect(sent.content[0].text).toContain(JSON.stringify({ 1: local }));
+    expect(sent.content[0].text).toContain(JSON.stringify({ 2: local }));
+    expect(sent.scene_meta.guide).toContain(JSON.stringify({ 2: local }));
     expect(readLocalAttachmentNote(sent.content[0].text)).toEqual({ text: '对照图片', ref: localRef });
-    expect((await mixed('unverified')).content[0].text).toBe('对照图片');
+    const unverified = await mixed('unverified');
+    expect(unverified.content[0].text).toBe('对照图片');
+    expect(unverified.scene_meta.guide).toContain('{"2":null}');
+
+    const pair = await proxy.handle(new Request('beings://chat/api/chat/stream', {
+      method: 'POST',
+      body: JSON.stringify({
+        content: [image, image],
+        scene_meta: {
+          client_ref,
+          attachment_sources: [
+            { id: 'att_done', token: 'wrong', position: 1 },
+            { id: 'att_done', token: uploadedToken, position: 1 },
+            { token, localOnly: true },
+          ],
+        },
+      }),
+    }));
+    const body = await pair.json();
+    const paths = JSON.stringify({ 4: uploaded, 5: local });
+    expect(body.content.slice(1)).toEqual([image, image]);
+    expect(body.content[0].text).toContain(paths);
+    expect(body.scene_meta.guide).toContain(paths);
+    expect(body.scene_meta).not.toHaveProperty('attachment_sources');
+    expect(readLocalAttachmentNote(body.content[0].text)).toEqual({ text: '', ref: client_ref });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

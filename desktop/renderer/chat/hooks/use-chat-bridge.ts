@@ -43,6 +43,7 @@ export function useChatBridge(
     );
     const abort = new AbortController();
     let searchQuery = '';
+    let searchCache: ReturnType<typeof runtime.historySearchCache> | undefined;
     let searching = new AbortController();
     let navigation = 0;
     const publishSearch = (loading: boolean, error = '') =>
@@ -53,9 +54,14 @@ export function useChatBridge(
         loading,
         error,
       });
-    resetSearchIndex.current = () => {
-      if (searchQuery.trim()) publishSearch(false);
+    const invalidateSearch = () => {
+      if (searchCache && searchCache !== runtime.historySearchCache()) {
+        searching.abort();
+        searchCache = undefined;
+        publishSearch(false, t('historyPartial'));
+      }
     };
+    resetSearchIndex.current = invalidateSearch;
     let historyReady: Promise<void>;
     bridge.start(
       runtime,
@@ -88,6 +94,7 @@ export function useChatBridge(
           searching = new AbortController();
           const signal = AbortSignal.any([abort.signal, searching.signal]);
           searchQuery = query;
+          searchCache = undefined;
           bridge.send({
             type: 'beings:search-index',
             query,
@@ -100,17 +107,20 @@ export function useChatBridge(
           void runtime
             .refreshHistory()
             .then(() => {
-              if (current())
-                return search.sync(
-                  signal,
-                  () => {
-                    if (current()) publishSearch(true);
-                  },
-                  query,
-                );
+              if (!current()) return;
+              searchCache = runtime.historySearchCache();
+              return search.sync(
+                signal,
+                () => {
+                  if (current()) publishSearch(true);
+                },
+                query,
+              );
             })
             .then(
               () => {
+                if (!current()) return;
+                invalidateSearch();
                 if (current()) publishSearch(false);
               },
               () => {

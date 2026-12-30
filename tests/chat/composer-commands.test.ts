@@ -64,7 +64,7 @@ it('expands Work references into scoped commands only while sending', () => {
     [`帮我为 ${workDraftLink('目标', goal, { kind: 'plan' })} 编排`, [`goal.get id=${goal}`, '可编辑的 work-plan', '复用已有任务']],
     [`帮我为 ${workDraftLink('报表', item, { kind: 'plan' })} 编排`, [`task.get id=${item}`, `parentId 固定为 ${item}`, '单项交付沿用该任务']],
     [`双击说明也加到 ${workDraftLink('目标', goal, { kind: 'continue' })}`, [`goal.get id=${goal}`, 'goal.update', 'expectedVersion']],
-    [`请解决 ${workDraftLink('报表', item, { kind: 'continue' })} 的阻塞并继续。`, [`task.get id=${item}`, 'run.retry', 'run.send', '操作后用 task.get 读回状态']],
+    [`请解决 ${workDraftLink('报表', item, { kind: 'continue' })} 的阻塞并继续。`, [`task.get id=${item}`, 'run.retry 的 input_turn_id', 'run.steer 的 expected_turn_id', '不自动改投或改用 run.send', '操作后用 task.get 读回状态']],
     [`一起看看 ${workDraftLink('目标', goal)} 的进度。`, [`goal.get id=${goal}`]],
     [`帮我在 ${workDraftLink('项目', project, { kind: 'project' })} 创建一个任务：生成 HTML 看板`, [`project.get id=${project}`, `projectId 固定为 ${project}`, 'task.create', '用户明确要求开工时']],
     [`请把 ${assignment} 的指派私信发给「协作者」。\n\n> 任务正文`, ['完整 Town ID t_fixture_collaborator', '正文取该指派语句下面的引用块']],
@@ -426,6 +426,11 @@ it.each([
   try {
     await runtime.start();
     await vi.advanceTimersByTimeAsync(100);
+    expect(posted).toHaveLength(0);
+    const held = state.items.find((item): item is Message => item.kind === 'message' && item.queuePhase === 'sending')!;
+    expect(held.retry).toBeUndefined();
+    await held.cancelQueued!();
+    await vi.advanceTimersByTimeAsync(100);
     expect(SceneQueueStore.prototype.write).toHaveBeenCalledWith('uncertain');
     expect(posted.map(item => item.message)).toEqual([expected]);
     const guide = posted[0].scene_meta.guide;
@@ -545,7 +550,10 @@ it.each(['work', 'sub', 'goal', 'agent_codex'])('does not infer Work intent from
   } finally { runtime.dispose(); }
 });
 
-it.each([true, false])('expands direct, interrupted and queued sends and freezes context (has snapshot: %s)', async hasSnapshot => {
+it.each([
+  {hasSnapshot:true, continuation:true}, {hasSnapshot:false, continuation:true},
+  {hasSnapshot:true, continuation:false}, {hasSnapshot:false, continuation:false},
+])('expands direct, interrupted and queued sends and freezes context (has snapshot: $hasSnapshot, continuation: $continuation)', async ({hasSnapshot, continuation}) => {
   const sends: string[] = [], guides: string[] = [], history: any[] = [];
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
@@ -576,9 +584,19 @@ it.each([true, false])('expands direct, interrupted and queued sends and freezes
     await runtime.send('/ui 预算');
     expect(state.items.some(item => item.kind === 'message' && item.queued && item.text === '/ui 预算')).toBe(true);
     state.intelligentUISnapshots.a = '{"title":"后来切换的界面"}';
+    if (continuation)
+      stream?.enqueue(new TextEncoder().encode('event: meta\ndata: {"continuation":true}\n\n'));
     stream?.enqueue(new TextEncoder().encode('event: content_block_delta\ndata: {"delta":{"text":"完成"}}\n\nevent: message_stop\ndata: {}\n\n'));
     stream?.close(); stream = undefined;
     await vi.advanceTimersByTimeAsync(2500);
+    if (!continuation) {
+      expect(sends).toEqual(['/image 猫','/subagent 调研']);
+      const held = state.items.find((item): item is Message => item.kind === 'message' && !!item.queued)!;
+      expect(held.text).toBe('/ui 预算');
+      expect(held.canInterruptQueued).toBe(false);
+      await held.resumeQueued!();
+      await vi.advanceTimersByTimeAsync(2500);
+    }
     expect(sends).toEqual(['/image 猫','/subagent 调研','/ui 预算']);
     expect(guides[2]).toContain('智能 UI 协议');
     if (hasSnapshot) expect(guides[2]).toContain('发送时的界面');

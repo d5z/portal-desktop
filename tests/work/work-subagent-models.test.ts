@@ -115,6 +115,22 @@ it('lists only the active Being’s models without a native bridge and discards 
   expect((await pending).status).toBe(409);
 });
 
+it('keeps legacy Pi retries and strips only the verified local turn before calling Portal', async () => {
+  const { tasks, command, calls } = await fixture();
+  for (const id of ['sub_old', 'sub_next'])
+    tasks.push({ id, sceneId: 'scene', createdAt: 1, status: 'failed' });
+  await expect(command('run retry', { task_id: 'sub_next', input_turn_id: 'sub_old' }))
+    .rejects.toThrow('work_turn_changed');
+  expect(calls).toEqual([]);
+  expect(await command('run retry', { task_id: 'sub_old' })).toEqual({ task_id: 'sub_reply_0' });
+  expect(await command('run retry', { task_id: 'sub_next', input_turn_id: 'sub_next', modelSelection: alternative }))
+    .toEqual({ task_id: 'sub_reply_1' });
+  expect(calls).toEqual([
+    { path: '/api/subagent/tasks/sub_old/retry', taskId: 'sub_reply_0', body: {} },
+    { path: '/api/subagent/tasks/sub_next/retry', taskId: 'sub_reply_1', body: { modelSelection: alternative } },
+  ]);
+});
+
 it('reads local scene progress independently of the model catalog and rejects a late Being switch', async () => {
   const { network, runtime, transport, command } = await fixture();
   const task = await command('task create', { title: 'Local progress' });
@@ -461,7 +477,9 @@ it('keeps the next model per session through steering, failed submissions and sw
   expect(work.runs.sessionModel).toEqual(alternative);
   expect(work.drafts[task.id]).toBe('New turn');
   reject = false;
-  await work.retry(task, 'scene');
+  await expect(work.retry(task, 'scene')).rejects.toThrow();
+  expect(posts).toHaveLength(2);
+  await work.retry(work.selected!.tasks.at(-1)!, 'scene');
   expect(posts[2]).toEqual({ modelSelection: alternative });
   work.runs.selectSessionModel(null);
   await work.send();

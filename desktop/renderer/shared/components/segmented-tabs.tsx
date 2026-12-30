@@ -8,6 +8,7 @@ interface Segment<Value extends string | number> {
   controls?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  describedBy?: string;
   title?: string;
 }
 
@@ -53,6 +54,7 @@ export function SegmentedTabs<Value extends string | number>({
             type="button"
             role={choice ? 'radio' : 'tab'}
             aria-label={option.ariaLabel}
+            aria-describedby={option.describedBy}
             title={option.title}
             aria-controls={option.controls}
             aria-selected={choice ? undefined : selected}

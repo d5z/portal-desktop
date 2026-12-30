@@ -1,5 +1,5 @@
 import { t } from '../../locales/work';
-import { workRunExecution } from '../../../shared/work/domain';
+import { workPlanVersionHeader, workRunExecution } from '../../../shared/work/domain';
 import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
 import { AgentError } from '../../agent-bridge/protocol';
 import { setWorkStage } from '../execution';
@@ -74,9 +74,12 @@ export async function answerBlocker(
         // A native session can advance outside Work, even to another failed turn.
         const execution = item && workRunExecution(item, row.taskId);
         const previous = data.results.findLast((result) => result.taskId === row.taskId);
-        const inputTurn = row.taskId?.startsWith('agent_')
-          ? (execution?.resultId ?? previous?.id)
-          : undefined;
+        const native = row.taskId?.startsWith('agent_');
+        const inputTurn = native ? (execution?.resultId ?? previous?.id) : undefined;
+        // Older blockers have only the execution receipt. Never substitute a
+        // newer receipt when the blocker already names its original turn.
+        if (native && (!inputTurn || (row.inputTurnId && inputTurn !== row.inputTurnId)))
+          throw new AgentError(t('blockerStatusChanged'), 409);
         const repeat = !reply && (execution ?? previous)?.status === 'done';
         // A completed turn cannot use the failed-turn retry endpoint. An explicit
         // retry without a note resends the original request in the same session.
@@ -111,6 +114,7 @@ export async function answerBlocker(
           message = withoutWorkReceiptInstructions(message);
           if (!message) throw new AgentError(t('originalInstructionsMissing'), 409);
         }
+        const selected = request.headers.get(workPlanVersionHeader);
         response = await ctx.host.handle(
           new Request(
             `beings://desktop/api/subagent/tasks/${row.taskId}/${message ? 'messages' : 'retry'}`,
@@ -119,6 +123,7 @@ export async function answerBlocker(
               headers: {
                 'X-Being-Endpoint': endpoint,
                 'X-Work-Scene': row.sceneId,
+                ...(selected !== null && { [workPlanVersionHeader]: selected }),
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify({ message: message || undefined, input_turn_id: inputTurn }),

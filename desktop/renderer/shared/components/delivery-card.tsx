@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react';
 import type { BeingFile } from '../../../shared/files/being';
+import type { OpenHomeFile } from './being-files';
 import { MAX_HOME_PREVIEW } from '../../../shared/home/api';
 import { t } from '../locales/common';
 import { formatBytes } from '../lib/format-bytes';
@@ -25,7 +26,7 @@ export function DeliveryCard({
   compact: boolean;
   showDirectory?: (path: string) => void;
   file: BeingFile;
-  open: (path: string, action?: 'preview' | 'download' | 'reveal') => void;
+  open: OpenHomeFile;
 }) {
   const browser = useContext(HomeFilePreview)?.browser;
   const ext = showDirectory ? 'folder' : file.name.split('.').pop()?.toLowerCase() || '';
@@ -40,7 +41,7 @@ export function DeliveryCard({
   const [count, report] = useState<number>();
   const [playing, onPlaying] = useState(false);
   const { ref, visible } = useDeliveryViewport<HTMLDivElement>();
-  const { blob, error, retry } = useDeliveryFile(
+  const { blob, changedTo, error, retry } = useDeliveryFile(
     file,
     !compact && (visible || playing) && (preview || (audio && !large)),
   );
@@ -62,6 +63,7 @@ export function DeliveryCard({
         .filter(Boolean)
         .join(' · ');
   const action = preview ? 'preview' : 'download';
+  const version = preview ? { sha256: file.sha256 } : undefined;
   return (
     <div
       className={styles.delivery}
@@ -71,7 +73,7 @@ export function DeliveryCard({
       data-format={ext}
       data-slot="file-card"
     >
-      {!compact && audio && !large && !failed ? (
+      {!compact && audio && !large && !failed && !changedTo ? (
         blob ? (
           <DeliveryAudio
             name={file.name}
@@ -93,24 +95,37 @@ export function DeliveryCard({
             (blob && !failed ? (
               <BeingFileCover blob={blob} file={file} ext={ext} count={count} report={report} />
             ) : (
-              <div className={styles.cover} />
+              <div className={styles.cover}>
+                {changedTo && <span className={styles.changed}>{t('deliveryChanged')}</span>}
+              </div>
             ))}
           <button
             type="button"
             className={styles.row}
             data-slot="file-card-open"
-            title={file.caption || file.name}
-            onClick={() => (showDirectory ? showDirectory(file.path) : open(file.path, action))}
+            title={[file.caption || file.name, file.sha256].filter(Boolean).join('\n')}
+            onClick={() =>
+              showDirectory ? showDirectory(file.path) : open(file.path, action, version)
+            }
           >
             <img alt="" src={deliveryGlyph(ext)} />
             <span>
               <FileName name={file.name} />
-              <small>{failed ? t('deliveryFailed') : metadata}</small>
+              <small>
+                {file.sha256 && !showDirectory && `${file.sha256.slice(0, 8)} · `}
+                {changedTo && !preview
+                  ? t('deliveryChanged')
+                  : failed
+                    ? t('deliveryFailed')
+                    : metadata}
+              </small>
             </span>
             {!compact &&
               !failed &&
               (preview ? (
-                <span className={styles.open}>{text ? t('deliveryExpand') : t('open')}</span>
+                <span className={styles.open}>
+                  {changedTo ? t('deliveryCurrent') : text ? t('deliveryExpand') : t('open')}
+                </span>
               ) : (
                 <img alt="" src={external} />
               ))}
@@ -135,7 +150,7 @@ export function DeliveryCard({
           label={t('fileActionsForName', { name: file.name })}
         >
           <button type="button" role="menuitem" onClick={() => open(file.path, 'download')}>
-            {t('downloadOriginal')}
+            {t(file.sha256 ? 'downloadCurrent' : 'downloadOriginal')}
           </button>
           {!browser && (
             <button type="button" role="menuitem" onClick={() => open(file.path, 'reveal')}>

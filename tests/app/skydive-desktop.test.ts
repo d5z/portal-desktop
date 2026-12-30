@@ -122,7 +122,7 @@ it('uses the actual helper PID for filtered capture and separates observation fr
   expect(native.skydiveCapture).toHaveBeenCalledExactlyOnceWith(12500, 32, 20, 760, 480, 960, 80);
   expect((await ask('capture', { turn, ...region, width: 0 })).error).toBeTruthy();
   expect(native.skydiveCapture).toHaveBeenCalledOnce();
-  expect((await ask('pointer', { turn, kind: 'click', x: 100, y: 200 })).error).toBeTruthy();
+  expect((await ask('pointer', { turn, kind: 'down', x: 100, y: 200 })).error).toBeTruthy();
   expect(native.skydivePointer).not.toHaveBeenCalled();
   await ask('takeover', { turn });
   await ask('pointer', { turn, kind: 'scroll', x: 100, y: 200, dx: -4, dy: 0 });
@@ -130,6 +130,43 @@ it('uses the actual helper PID for filtered capture and separates observation fr
   await rm(marker);
   expect((await ask('key', { turn, key: 'a', down: true })).error).toBe(t('skydiveDisabled'));
   expect(native.skydiveKey).not.toHaveBeenCalled();
+});
+
+it('rechecks focus on renewed key presses and releases each held key once', async () => {
+  const turn = await takeover();
+  const right = { turn, key: 'right', down: true };
+  await ask('key', { turn, key: 'shift', down: true });
+  await ask('key', right);
+  expect((await ask('key', right)).result).toBeNull();
+  native.skydiveCanType.mockReturnValueOnce(false);
+  expect((await ask('key', right)).error).toBe(t('skydiveFocus'));
+  await ask('disarm', { turn });
+  expect(native.skydiveKey.mock.calls).toEqual([
+    ['shift', true, 1],
+    ['right', true, 1],
+    ['right', true, 1],
+    ['right', false, 1],
+    ['shift', false, 0],
+  ]);
+});
+
+it('pairs double-click events and releases a held right button on Escape', async () => {
+  const turn = await takeover();
+  const point = { turn, x: 100, y: 200 };
+  for (const kind of ['down', 'up', 'second_down', 'up', 'right_down']) {
+    expect((await ask('pointer', { ...point, kind })).result).toBeNull();
+  }
+  native.skydiveEscape.mockReturnValueOnce(true);
+  await vi.waitFor(() => expect(replies).toContainEqual({ escape: turn }));
+  expect((await ask('pointer', { ...point, kind: 'up' })).error).toBe(t('skydiveStopped'));
+  expect(native.skydivePointer.mock.calls).toEqual([
+    ['down', 100, 200, 0, 0, 0],
+    ['up', 100, 200, 0, 0, 0],
+    ['second_down', 100, 200, 0, 0, 0],
+    ['second_up', 100, 200, 0, 0, 0],
+    ['right_down', 100, 200, 0, 0, 0],
+    ['right_up', 100, 200, 0, 0, 0],
+  ]);
 });
 
 it('releases held input on Escape and discards a late JPEG after the next turn starts', async () => {

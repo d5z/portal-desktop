@@ -9,6 +9,7 @@ import {
 import { ConnectorResourceAction } from '../shared/components/connector-workspace-file';
 import { chatConnectorResources } from '../shared/services/connector-resources';
 import { HomeFileAction } from '../shared/components/being-files';
+import { HomeFilePreview } from '../shared/components/being-file-cover';
 import { requestHomeFilePreview } from '../shared/services/home-file-preview';
 import { Toast } from '../shared/components/toast';
 import { ChatTooltipGroup } from '../shared/components/chat-action-tooltip';
@@ -31,6 +32,7 @@ import {
   Component,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -113,9 +115,12 @@ export function ChatView({
 }: ChatViewProps & { inlineExamples?: typeof IntelligentUIExamples }) {
   const inheritedConnectorResourceAction = useContext(ConnectorResourceAction);
   const inheritedHomeFileAction = useContext(HomeFileAction);
+  const closePreview = useContext(HomeFilePreview)?.closePreview;
   const inheritedLocalFileAction = useContext(LocalFileAction);
   const { state, runtime, bridge, mobileWeb } = view;
   useModel(state);
+  // The Web preview lives outside the conversation and survives a room switch.
+  useLayoutEffect(() => closePreview, [state.currentScene.sceneId, closePreview]);
   const homeChat = state.desktop
     ? state.params.has('home_session')
     : state.params.has('portal_session');
@@ -194,10 +199,22 @@ export function ChatView({
   const { releaseAnchor } = reader;
   const bindings = useShortcutBindings();
   const quoteKeys = shortcutKeys('quote', bindings);
+  const webHome = homeChat && !state.desktop;
+  const [uploadNotice, setUploadNotice] = useState(false);
+  useEffect(() => {
+    if (!uploadNotice) return;
+    const timer = setTimeout(() => setUploadNotice(false), 6000);
+    return () => clearTimeout(timer);
+  }, [uploadNotice]);
+  function receiveFiles(files: FileList | File[]) {
+    if (!files.length) return;
+    if (webHome) setUploadNotice(true);
+    else runtime.handleFiles(files);
+  }
   const { dragging, dropHandlers } = useFileDrop(
     JSON.stringify([state.currentScene.sceneId, state.historyScope]),
-    (files) => runtime.handleFiles(files),
-    !homeChat,
+    receiveFiles,
+    !homeChat || webHome,
   );
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const messageMenu = useMessageMenu(
@@ -240,6 +257,8 @@ export function ChatView({
     peek && peek.sceneId === state.currentScene.sceneId
       ? progress?.targets.find((row) => row.id === peek.id)
       : undefined;
+  const source = peekTask?.chatSource;
+  const sourceAvailable = source && state.host?.actions.hasChatSession?.(source.sceneId);
   const openFromFlow = useMemoizedFn((target: PlaceTarget) => {
     if (
       !state.workPluginActive &&
@@ -321,15 +340,15 @@ export function ChatView({
                         .filter((item) => item.kind === 'file')
                         .map((item) => item.getAsFile())
                         .filter((file): file is File => !!file);
-                      if (files.length && !homeChat) {
+                      if (files.length && (!homeChat || webHome)) {
                         event.preventDefault();
-                        runtime.handleFiles(files);
+                        receiveFiles(files);
                       }
                     }}
                   >
                     {!mobileWeb && <TemperatureGlow items={visibleItems} />}
                     <div id="drop-zone" className={dragging ? 'active' : ''}>
-                      {t('dropToAddAttachments')}
+                      {webHome ? t('webUploadsUnavailable') : t('dropToAddAttachments')}
                     </div>
                     <div
                       id="app"
@@ -401,6 +420,7 @@ export function ChatView({
                             bridge.submitWorkDecision(peekTask.id, {
                               kind: 'input',
                               requestId,
+                              planVersion: peekTask.inputRequest?.planVersion,
                               answers,
                             })
                           }
@@ -439,13 +459,13 @@ export function ChatView({
                           }}
                           discuss={(note) => continueWork(peekTask.title, peekTask.id, note)}
                           openSource={
-                            peekTask.chatSource
+                            sourceAvailable
                               ? async () => {
-                                  const source = peekTask.chatSource!;
                                   if (source.sceneId !== state.currentScene.sceneId) {
                                     bridge.send({
                                       type: 'beings:work-source',
                                       itemId: peekTask.id,
+                                      sceneId: state.currentScene.sceneId,
                                     });
                                     setPeek(undefined);
                                     return;
@@ -465,7 +485,13 @@ export function ChatView({
                           }
                         />
                       )}
-                      {!toastHosted && <Toast message={connectionNotice} />}
+                      {!toastHosted && (
+                        <Toast
+                          message={
+                            webHome && uploadNotice ? t('webUploadsUnavailable') : connectionNotice
+                          }
+                        />
+                      )}
                       <ChatIndex
                         items={visibleTimeline}
                         revision={state.historyRevision}

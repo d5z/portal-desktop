@@ -24,6 +24,7 @@ export interface StreamOptions extends RuntimeOptions, HistoryOptions {
   recoverScenes(details: { restarted: boolean }): Promise<void>;
   historyOwner(): StreamRuntime | null;
   completedReplyCursors: Map<string, number>;
+  pauseQueue(): void;
   routeEvent(
     type: string,
     data: RoutedEvent,

@@ -32,7 +32,12 @@ export type FeishuAction =
   | { reopen: { registration_id: string } }
   | { cancel: { registration_id: string } }
   | { connect: { app_id: string; app_secret: string } }
-  | { configure: { setting: FeishuSetting | 'pair_owner'; enabled: boolean } }
+  | {
+      configure: {
+        setting: FeishuSetting | 'pair_owner' | 'allow_other_mentions_with_cli';
+        enabled: boolean;
+      };
+    }
   | {
       tool: {
         channel_id: string;
@@ -49,6 +54,7 @@ export function feishuRegistrationId(action?: FeishuAction) {
 export interface FeishuBot {
   being_id: string;
   state: (typeof states)[number];
+  previously_connected?: boolean;
   registration_id?: string;
   verification_url?: string;
   app_id?: string;
@@ -112,7 +118,9 @@ export function validFeishuRequest(
       only(configure, 'setting', 'enabled') &&
       typeof configure.enabled === 'boolean' &&
       (oneOf(switches, configure.setting) ||
-        (configure.setting === 'pair_owner' && configure.enabled))
+        ((configure.setting === 'pair_owner' ||
+          configure.setting === 'allow_other_mentions_with_cli') &&
+          configure.enabled))
     );
   if (
     !record(tool) ||
@@ -202,5 +210,7 @@ export function parseFeishuBot(v: unknown): FeishuBot | undefined {
     )
       return;
   }
+  if (state === 'not_connected' && typeof v.previously_connected === 'boolean')
+    return { being_id, state, previously_connected: v.previously_connected };
   return { being_id, state, app_id, settings, tools } as FeishuBot;
 }

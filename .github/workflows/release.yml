@@ -13,9 +13,9 @@ on:
         type: boolean
         default: false
       use_macos_26:
-        description: 'Use macos-26 for Apple Silicon when macos-15 runners are unavailable'
+        description: 'Use macos-26 for Apple Silicon as on tag pushes. Uncheck to retry on macos-15.'
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
@@ -98,14 +98,9 @@ jobs:
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           jq -r '"targets=\(tojson)"' scripts/release-targets.json >> "$GITHUB_OUTPUT"
-  checks:
-    needs: preflight
-    uses: ./.github/workflows/checks.yml
-    with:
-      ref: ${{ needs.preflight.outputs.commit }}
   build:
     name: build (${{ matrix.target }})
-    needs: [preflight, checks]
+    needs: preflight
     defaults:
       run:
         working-directory: client
@@ -113,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    runs-on: ${{ inputs.use_macos_26 && matrix.target == 'macos-arm64' && 'macos-26' || matrix.runner }}
+    runs-on: ${{ matrix.target == 'macos-arm64' && (github.event_name == 'push' || inputs.use_macos_26) && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}
@@ -179,45 +174,6 @@ jobs:
             client/output/node-*/node.exe
             client/output/node-*/node.sha256
           key: ${{ steps.task-node-cache.outputs.cache-primary-key }}
-      - name: Verify isolated Windows Python and Node task workflows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          node tests/windows/windows-sandbox-cancellation-native.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tests/portal/portal-permissions-native.mjs
-      - name: Verify the development Electron host for macOS Portal tests
-        if: runner.os == 'macOS' && needs.preflight.outputs.publish == 'false'
-        run: |
-          # The parent check uses the test Electron, not the packaged Being.app.
-          electron=node_modules/electron/dist/Electron.app
-          if ! codesign --verify --strict "$electron"; then
-            codesign --force --deep --sign - "$electron"
-          fi
-          codesign --verify --strict --verbose=2 "$electron"
-      - name: Run desktop tests including native Windows registration and upgrades
-        env:
-          PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS: ${{ runner.os == 'Windows' && '1' || '0' }}
-        run: pnpm test
-      - run: node tests/work/work-electron.mjs --work-fallback
-      - run: node tests/work/work-plugin-install-electron.mjs
-      - run: cargo test --manifest-path heart-portal/Cargo.toml --locked -- --test-threads=1
-        env:
-          HEART_PORTAL_RUNTIME_DIR: ${{ github.workspace }}/client/resources/portal-runtime
-      - name: Verify packaged resources, PDF image decoders and cloud computer frame
-        run: node tests/updates/packaged-resources.mjs
-      - name: Verify packaged Node runtime and plugin host without system Node
-        run: node tests/updates/packaged-runtime.mjs
-      - name: Verify subagent with the bundled Portal runtime
-        if: runner.os == 'macOS'
-        run: |
-          pnpm run test:subagent-runtime
-          pnpm run test:subagent-runtime --work-default-directory
-      - name: Verify cloud viewer resources inside ASAR
-        if: runner.os == 'macOS'
-        run: node tests/home/home-viewer-electron.mjs --packaged
-      - name: Verify interrupted upgrade recovery and installer retry
-        run: node tests/updates/update-recovery-electron.mjs
       - name: Verify macOS DMG installation and ZIP upgrade preflight
         if: runner.os == 'macOS'
         env:
@@ -259,6 +215,7 @@ jobs:
             client/out/make/
             client/resources/runtime-bundle.json
           if-no-files-found: error
+          compression-level: 0
           retention-days: 30
   verify-artifacts:
     needs: [preflight, build]

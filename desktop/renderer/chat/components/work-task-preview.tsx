@@ -148,6 +148,9 @@ export function WorkTaskPreview({
       </header>
       <div className={styles.previewBody}>
         {unavailable && <p role="status">{t('cachedTasks')}</p>}
+        {task.chatSource && !openSource && (
+          <p role="status">{commonText('sourceUnavailableOnDevice')}</p>
+        )}
         {state?.kind === 'delivery_failed' && <p role="status">{state.detail}</p>}
         {(state?.kind === 'queued' || (state?.kind === 'check' && !task.decision)) && (
           <p role="status">{state.detail}</p>

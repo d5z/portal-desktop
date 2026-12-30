@@ -33,6 +33,7 @@ import detail from './goal-details.module.scss';
 
 import { GoalSection } from './goal-section';
 import { GoalHistory } from './goal-history';
+import { PlanButton } from '../plan/editor';
 import { GoalDeliveries } from './goal-deliveries';
 import { GoalLinkPicker } from './goal-link-picker';
 
@@ -42,6 +43,7 @@ type MenuProps = Pick<
 >;
 
 export function WorkGoalDetail({
+  canOpenSource,
   openSource,
   work,
   goal,
@@ -60,6 +62,7 @@ export function WorkGoalDetail({
   rowRuns,
   attentionById,
 }: {
+  canOpenSource: (scene: string) => boolean;
   openSource: (scene: string, seq?: number) => void;
   work: WorkModel;
   goal: WorkGoal;
@@ -81,6 +84,7 @@ export function WorkGoalDetail({
   rowRuns: ReadonlyMap<string, SceneTask>;
   attentionById: ReadonlyMap<string, WorkAttentionEntry>;
 }) {
+  const sourceSceneId = goal.chatSource?.sceneId || goal.sourceSceneId;
   const goalProjects = projects.filter((project) => project.goalId === goal.id);
   const allItems = work.snapshot?.items || [];
   const {
@@ -282,6 +286,7 @@ export function WorkGoalDetail({
                 </div>
               )}
               <div className={detail.projectTools} aria-label={t('goalTasksToolbar')} role="group">
+                <PlanButton work={work} target={goal} sceneId={sceneId} />
                 {goal.status === 'active' && (
                   <WorkButton
                     compact
@@ -508,20 +513,18 @@ export function WorkGoalDetail({
               >
                 {t('reviewWithBeing')}
               </WorkButton>
-              {(goal.chatSource || goal.sourceSceneId) && (
-                <WorkButton
-                  compact
-                  variant="secondary"
-                  onClick={() =>
-                    openSource(
-                      goal.chatSource?.sceneId || goal.sourceSceneId!,
-                      goal.chatSource?.seq,
-                    )
-                  }
-                >
-                  {goal.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
-                </WorkButton>
-              )}
+              {sourceSceneId &&
+                (canOpenSource(sourceSceneId) ? (
+                  <WorkButton
+                    compact
+                    variant="secondary"
+                    onClick={() => openSource(sourceSceneId, goal.chatSource?.seq)}
+                  >
+                    {goal.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
+                  </WorkButton>
+                ) : (
+                  <span>{commonText('sourceUnavailableOnDevice')}</span>
+                ))}
             </div>
           </GoalHistory>
         </div>

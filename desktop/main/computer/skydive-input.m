@@ -32,8 +32,8 @@ static CGEventFlags inputFlags(int flags) {
          ((flags & 8) ? kCGEventFlagMaskCommand : 0);
 }
 
-static void postEvent(CGEventRef event, int flags) {
-  CGEventSetFlags(event, inputFlags(flags));
+static void postEvent(CGEventRef event, CGEventFlags flags) {
+  CGEventSetFlags(event, flags);
   CGEventPost(kCGHIDEventTap, event);
   CFRelease(event);
 }
@@ -135,7 +135,17 @@ napi_value skydiveKey(napi_env env, napi_callback_info info) {
   if (!code) return inputError(env, "unsupported_key");
   CGEventRef event = CGEventCreateKeyboardEvent(NULL, code.unsignedShortValue, down);
   if (!event) return inputError(env, "key_event_failed");
-  postEvent(event, flags);
+  // Match the flags macOS emits for physical arrows and navigation keys.
+  CGEventFlags mask = inputFlags(flags);
+  switch (code.unsignedShortValue) {
+    case kVK_LeftArrow: case kVK_RightArrow: case kVK_UpArrow: case kVK_DownArrow:
+      mask |= kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNumericPad;
+      break;
+    case kVK_Home: case kVK_PageUp: case kVK_ForwardDelete: case kVK_End: case kVK_PageDown:
+      mask |= kCGEventFlagMaskSecondaryFn;
+      break;
+  }
+  postEvent(event, mask);
   if (down) pressed[key] = code;
   else [pressed removeObjectForKey:key];
   return NULL;
@@ -151,30 +161,12 @@ napi_value skydivePointer(napi_env env, napi_callback_info info) {
       !inputInteger(env, args[5], 0, 15, &flags)) return inputError(env, "invalid_pointer");
   NSString *kind = inputName(env, args[0]);
   CGPoint point = CGPointMake(x, y);
-  // A pending drag must be releasable even after a display or privilege change.
-  if (![kind isEqualToString:@"up"]) {
+  bool up = [kind isEqualToString:@"up"] || [kind isEqualToString:@"right_up"] || [kind isEqualToString:@"second_up"];
+  // A held button must be releasable even after a display or privilege change.
+  if (!up) {
     if (x < 50 && y < 34) return inputError(env, "protected_system_menu");
     if (!CGRectContainsPoint(CGDisplayBounds(CGMainDisplayID()), point)) return inputError(env, "out_of_range");
     if (!AXIsProcessTrusted()) return inputError(env, "accessibility_required");
-  }
-  bool right = [kind isEqualToString:@"right_click"];
-  bool twice = [kind isEqualToString:@"double_click"];
-  if (right || twice || [kind isEqualToString:@"click"]) {
-    CGMouseButton button = right ? kCGMouseButtonRight : kCGMouseButtonLeft;
-    for (int click = 1; click <= (twice ? 2 : 1); ++click) {
-      CGEventRef press = CGEventCreateMouseEvent(NULL, right ? kCGEventRightMouseDown : kCGEventLeftMouseDown, point, button);
-      CGEventRef release = CGEventCreateMouseEvent(NULL, right ? kCGEventRightMouseUp : kCGEventLeftMouseUp, point, button);
-      if (!press || !release) {
-        if (press) CFRelease(press);
-        if (release) CFRelease(release);
-        return inputError(env, "mouse_event_failed");
-      }
-      CGEventSetIntegerValueField(press, kCGMouseEventClickState, click);
-      CGEventSetIntegerValueField(release, kCGMouseEventClickState, click);
-      postEvent(press, flags);
-      postEvent(release, flags);
-    }
-    return NULL;
   }
   CGEventRef event;
   if ([kind isEqualToString:@"scroll"]) {
@@ -182,16 +174,20 @@ napi_value skydivePointer(napi_env env, napi_callback_info info) {
     event = CGEventCreateScrollWheelEvent2(NULL, kCGScrollEventUnitPixel, 2, dy * 10, dx * 10, 0);
     if (event) CGEventSetLocation(event, point);
   } else {
+    bool right = [kind isEqualToString:@"right_down"] || [kind isEqualToString:@"right_up"];
+    bool second = [kind isEqualToString:@"second_down"] || [kind isEqualToString:@"second_up"];
     CGEventType type;
     if ([kind isEqualToString:@"move"]) type = kCGEventMouseMoved;
-    else if ([kind isEqualToString:@"down"]) type = kCGEventLeftMouseDown;
     else if ([kind isEqualToString:@"drag"]) type = kCGEventLeftMouseDragged;
-    else if ([kind isEqualToString:@"up"]) type = kCGEventLeftMouseUp;
+    else if (up) type = right ? kCGEventRightMouseUp : kCGEventLeftMouseUp;
+    else if (right || second || [kind isEqualToString:@"down"]) type = right ? kCGEventRightMouseDown : kCGEventLeftMouseDown;
     else return inputError(env, "unsupported_pointer");
-    event = CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
+    event = CGEventCreateMouseEvent(NULL, type, point, right ? kCGMouseButtonRight : kCGMouseButtonLeft);
+    if (event && type != kCGEventMouseMoved && type != kCGEventLeftMouseDragged)
+      CGEventSetIntegerValueField(event, kCGMouseEventClickState, second ? 2 : 1);
   }
   if (!event) return inputError(env, "mouse_event_failed");
-  postEvent(event, flags);
+  postEvent(event, inputFlags(flags));
   return NULL;
 }
 

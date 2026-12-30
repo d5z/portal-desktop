@@ -1,8 +1,9 @@
 import { ChatOverlayRoot } from './chat-host';
 import { useLocale } from '../hooks/use-locale';
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { marked, type Token, type Tokens } from 'marked';
+import type { Token, Tokens } from 'marked';
 import { beingFileBlocks } from '../../../shared/files/being';
+import { lexFileMarkdown } from '../../../shared/files/markdown';
 import { t } from '../locales/common';
 import { StreamingMarkdown } from '../lib/streaming-markdown';
 import { detectStructuredText, hasStructuredTextSuffix } from '../lib/structured-text';
@@ -13,7 +14,7 @@ import { MarkdownReferences, MarkdownReferenceScope } from './markdown-reference
 import { renderMarkdown, type MarkdownProps, type CachedBlock } from './markdown/render';
 
 export { CodeClipboard } from './clipboard';
-export { WorkTaskTitles } from './markdown/links';
+export { WorkResultFiles, WorkTaskTitles } from './markdown/links';
 export { HighlightedCode } from './markdown/highlight';
 export { markdownText, safeLink, isImageOnlyMarkdown } from './markdown/text';
 
@@ -204,11 +205,7 @@ const MarkdownBody = memo(function MarkdownBody({
   const previewLocalFile = useContext(LocalFileAction);
   const references = useContext(MarkdownReferences);
   const lex = useMemo(
-    () => (source: string) => {
-      const lexer = new marked.Lexer({ gfm: true, breaks: chat });
-      lexer.tokens.links = { ...references };
-      return lexer.lex(source);
-    },
+    () => (source: string) => lexFileMarkdown(source, chat, references),
     [chat, references],
   );
   const parser = useMemo(() => (streaming ? new StreamingMarkdown(lex) : null), [lex, streaming]);

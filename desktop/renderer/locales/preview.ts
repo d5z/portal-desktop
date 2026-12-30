@@ -2,9 +2,35 @@ import { translator } from '../../shared/i18n';
 
 export const messages = {
   workResultFile: { en: 'Work result file', zh: '事项成果文件' },
+  originalMatches: {
+    en: 'Project file · Matches the accepted snapshot',
+    zh: '项目原件 · 与已验收快照一致',
+  },
+  originalChanged: {
+    en: 'Project file · Differs from the accepted snapshot',
+    zh: '项目原件 · 与已验收快照不同',
+  },
+  originalUnverified: {
+    en: 'Unable to verify the project file',
+    zh: '无法核对项目原件',
+  },
+  acceptedSnapshot: { en: 'Accepted snapshot', zh: '已验收快照' },
+  snapshotMismatch: {
+    en: 'The archived file differs from the acceptance record. Restore the snapshot and try again.',
+    zh: '归档文件与验收记录不一致。请恢复快照后重试。',
+  },
+  snapshotUnverified: {
+    en: 'Unable to verify the archived snapshot.',
+    zh: '无法核对归档快照。',
+  },
+  viewAcceptedSnapshot: { en: 'View accepted snapshot', zh: '查看验收快照' },
   localPreviewUnavailable: {
     en: 'Local file preview is unavailable in this client.',
     zh: '当前客户端不支持本地文件预览。',
+  },
+  localReadFailed: {
+    en: 'The file changed or could not be read. Refresh the preview.',
+    zh: '文件已变化或无法继续读取，请刷新预览。',
   },
   fileMissingUnreadableOrUnsupported: {
     en: 'File missing, unreadable, or unsupported.',
@@ -15,6 +41,10 @@ export const messages = {
   contentPreviewOriginalFormattingMayDiffer: {
     en: 'Content preview · Original formatting may differ',
     zh: '内容预览 · 不保留原版排版',
+  },
+  wordTrackedChanges: {
+    en: 'This document has pending tracked changes. The preview shows the edited text. Open the original to review the changes.',
+    zh: '文档含有待审修订。预览显示修改后的内容，请打开原件审阅。',
   },
   archiveEntries: { en: 'Archive contents', zh: '压缩包文件清单' },
   originalFilePreview: { en: 'Original file preview', zh: '原文件预览' },
@@ -63,6 +93,14 @@ export const messages = {
   slideThumbnails: { en: 'Slide thumbnails', zh: '幻灯片缩略图' },
   loadingSlides: { en: 'Loading slides…', zh: '正在加载幻灯片…' },
   slideNumber: { en: 'Slide {number}', zh: '第 {number} 张幻灯片' },
+  hiddenSlide: { en: 'Hidden slide', zh: '隐藏页' },
+  viewHiddenSlide: { en: 'View hidden slide {number}', zh: '查看隐藏的第 {number} 张幻灯片' },
+  skipHiddenSlides: {
+    en: 'Next skips hidden slides and goes to slide {number}',
+    zh: '将跳过隐藏页，前往第 {number} 张',
+  },
+  remainingSlidesHidden: { en: 'All remaining slides are hidden', zh: '后续幻灯片均已隐藏' },
+  allSlidesHidden: { en: 'All slides are hidden', zh: '所有幻灯片均已隐藏' },
   slidePreviewFailed: {
     en: 'Unable to preview slides. Open the original file.',
     zh: '幻灯片无法预览，请打开原文件。',

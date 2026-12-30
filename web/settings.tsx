@@ -291,7 +291,13 @@ export function WebSettings({
                 />
               )}
               {selected === 'apps' && (
-                <HomePanel embedded town={town} connection={connection} close={close} />
+                <HomePanel
+                  embedded
+                  town={town}
+                  connection={connection}
+                  close={close}
+                  onDetailChange={setDetail}
+                />
               )}
               {town && selected === 'plugins' && <GroveDirectory town={town} plugins />}
               {selected === 'general' && (

@@ -1,5 +1,6 @@
 import { BeingReceipt } from '../components/being-notification';
 import { t } from '../../locales/work';
+import { t as commonText } from '../../shared/locales/common';
 import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkSplit } from '../../shared/components/work-split';
 import { useState, type ReactNode } from 'react';
@@ -23,6 +24,7 @@ import {
 import { inputQuestion } from '../components/input-question';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
+import { PlanButton } from '../plan/editor';
 import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { useDeliverySummary } from '../hooks/use-delivery-summary';
@@ -76,6 +78,7 @@ export function WorkTaskDetail({
   attentionById,
   openItem,
   openSubtask,
+  canOpenSource,
   openSource,
   openArtifact,
   copyDirectory,
@@ -186,7 +189,9 @@ export function WorkTaskDetail({
     });
   }
 
+  const sourceSceneId = item.chatSource?.sceneId || item.sourceSceneId;
   const latestUpdate = item.chatUpdates?.at(-1);
+  const dispatchSceneId = item.dispatch?.sceneId;
   const input = item.inputRequest;
   const awaitingReply =
     input ||
@@ -221,7 +226,7 @@ export function WorkTaskDetail({
       trailing={
         <>
           {item.latestCallback && <BeingReceipt latest state={item.latestCallback} />}
-          {latestUpdate && (
+          {latestUpdate && canOpenSource(latestUpdate.sceneId) && (
             <button
               type="button"
               className={detailStyles.textAction}
@@ -230,18 +235,19 @@ export function WorkTaskDetail({
               {t('viewLatestUpdate')}
             </button>
           )}
-          {(item.chatSource || item.sourceSceneId) && (
-            <button
-              type="button"
-              className={detailStyles.textAction}
-              onClick={() =>
-                openSource(item.chatSource?.sceneId || item.sourceSceneId!, item.chatSource?.seq)
-              }
-            >
-              <WorkIcon name="open" width="14" height="14" />
-              {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
-            </button>
-          )}
+          {sourceSceneId &&
+            (canOpenSource(sourceSceneId) ? (
+              <button
+                type="button"
+                className={detailStyles.textAction}
+                onClick={() => openSource(sourceSceneId, item.chatSource?.seq)}
+              >
+                <WorkIcon name="open" width="14" height="14" />
+                {item.chatSource ? t('viewOriginalMessage') : t('openSourceConversation')}
+              </button>
+            ) : (
+              <span>{commonText('sourceUnavailableOnDevice')}</span>
+            ))}
         </>
       }
     />
@@ -296,7 +302,9 @@ export function WorkTaskDetail({
           {...work.choiceProps(item.id, input.id)}
           drafts={work.items.answerDrafts}
           readOnly={busy}
-          submit={(answers) => work.answerInput(input.id, answers)}
+          submit={(answers) =>
+            work.answerInput(input, answers, () => work.refresh({ changed: true }))
+          }
         />
       )}
       {attentionQuestions.map(renderQuestion)}
@@ -382,6 +390,7 @@ export function WorkTaskDetail({
         complete={() => void perform(() => work.moveItems([item.id], 'done'))}
         titleAction={
           <div className={detailStyles.titleTools}>
+            <PlanButton work={work} target={item} sceneId={sceneId} disabled={busy} />
             <WorkTaskAdd
               item={item}
               work={work}
@@ -450,7 +459,11 @@ export function WorkTaskDetail({
             launchNotice ||
             undefined
           }
-          openDispatch={item.dispatch && (() => openSource(item.dispatch!.sceneId))}
+          openDispatch={
+            dispatchSceneId && canOpenSource(dispatchSceneId)
+              ? () => openSource(dispatchSceneId)
+              : undefined
+          }
           reviewNotice={
             reviewReceipt
               ? reviewReceipt.delivered

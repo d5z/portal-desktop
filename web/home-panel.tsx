@@ -24,6 +24,7 @@ import { t as common } from '../desktop/renderer/shared/locales/common';
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -40,6 +41,7 @@ import { ComputerPresence } from '../desktop/renderer/home/components/computer-p
 import { GroveDirectory } from './grove-directory';
 import type { TownModel } from '../desktop/renderer/town/models/town';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
+import type { SettingsDetail } from '../desktop/renderer/shared/components/settings-surface';
 import { Icon } from '../desktop/renderer/shared/icons/web';
 import type { WebConnection } from './connection';
 import {
@@ -71,6 +73,7 @@ export function HomePanel({
   openApps,
   overlay = false,
   onSectionChange,
+  onDetailChange,
   town,
   embedded = false,
 }: {
@@ -83,6 +86,7 @@ export function HomePanel({
   embedded?: boolean;
   overlay?: boolean;
   onSectionChange?(): void;
+  onDetailChange?(detail: SettingsDetail | null): void;
   details?: ReactNode;
   connection: WebConnection;
   beingName?: string;
@@ -197,6 +201,7 @@ export function HomePanel({
               ])}
               connection={connection}
               town={town}
+              onDetailChange={onDetailChange}
             />
           </div>
         ) : (
@@ -322,7 +327,15 @@ function WebCloudData({ connection }: { connection: WebConnection }) {
   return <CloudDataPanel source={source} />;
 }
 
-function Apps({ connection, town }: { connection: WebConnection; town?: TownModel }) {
+function Apps({
+  connection,
+  town,
+  onDetailChange,
+}: {
+  connection: WebConnection;
+  town?: TownModel;
+  onDetailChange?(detail: SettingsDetail | null): void;
+}) {
   const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'local' | 'cloud'>('all');
   const [missing, setMissing] = useState(false);
   const [selected, setSelected] = useState<HomeConnectorCatalogItem>();
@@ -377,10 +390,26 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
       controller.abort();
     };
   }, [search, missing, revision, connection]);
-  const load = () => {
+  const load = useCallback(() => {
     setMissing(false);
     setRevision((value) => value + 1);
-  };
+  }, []);
+  const back = useCallback(
+    (changed: boolean) => {
+      setSelected(undefined);
+      if (changed) load();
+    },
+    [load],
+  );
+  useLayoutEffect(() => {
+    if (!selected || !isFeishuEntry(selected) || !onDetailChange) return;
+    onDetailChange({
+      id: selected.release_id,
+      title: homeText('appDetails'),
+      back: () => back(true),
+    });
+    return () => onDetailChange(null);
+  }, [selected, onDetailChange, back]);
   const { visible } = useFeishuCatalog(
     page?.kits?.enabled ? page.feishu.resources : undefined,
     page?.kits?.items ?? [],
@@ -388,10 +417,6 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
     selected,
   );
   if (selected && page) {
-    const back = (changed: boolean) => {
-      setSelected(undefined);
-      if (changed) load();
-    };
     return (
       <div data-no-swipe>
         <div className="connector-settings web-app-detail">
@@ -400,7 +425,7 @@ function Apps({ connection, town }: { connection: WebConnection; town?: TownMode
               kit={selected}
               resources={page.feishu.resources}
               api={page.feishu.api}
-              back={<AppBack onClick={() => back(true)} />}
+              back={!onDetailChange && <AppBack onClick={() => back(true)} />}
             />
           ) : (
             <AppTools

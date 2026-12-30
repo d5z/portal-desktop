@@ -1,15 +1,26 @@
 import { t } from '../locales/work';
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
-import { marked, type Token } from 'marked';
-import { localFileReference } from '../../shared/files/local';
+import { deliveryManifest } from './delivery-manifest';
+import { deliveryFileReference } from '../../shared/files/local';
 import { AgentError } from '../agent-bridge/protocol';
 import {
   workDirectoryKey,
   type WorkPlanVersion,
+  type WorkExecutionVersion,
   type WorkDeliveryFile,
   type WorkFileDiff,
   type WorkItem,
@@ -44,7 +55,7 @@ function requiredOutputs(plan?: DeliveryPlan) {
       for (const [word, quoted] of clause.matchAll(/[`"“]([^`"”]+)[`"”]|[^\s、，,`"'“”]+/g)) {
         if (/^(?:using|from|based|参考|使用|基于)$/i.test(word)) break;
         if (/^(?:和|及|与|and)$/i.test(word)) continue;
-        const file = localFileReference(quoted ?? word.replace(/\.$/, ''));
+        const file = deliveryFileReference(quoted ?? word.replace(/\.$/, ''));
         if (file) {
           outputs.add(file);
           found = true;
@@ -55,113 +66,12 @@ function requiredOutputs(plan?: DeliveryPlan) {
   return outputs;
 }
 
-function deliveryReferences(summary: string) {
-  const links = new Set<string>();
-  const paths = new Set<string>();
-  const declared = new Set<string>();
-  const standalone = new Set<string>();
-  let hasDeclaration = false;
-  const extension =
-    /\.(?:html?|md|markdown|txt|pdf|pptx?|docx?|xlsx?|csv|json|png|jpe?g|gif|webp|svg|zip|css|[jt]sx?|py|rs|ya?ml|log|sh|sql)$/i;
-  // Pi can hand back workspace-relative paths on their own lines without Markdown.
-  const recordLines = (text: string, target: Set<string>) => {
-    for (const line of text.split('\n')) {
-      const entries = target === declared ? line.split(/[，、,；;]|\s+(?:和|及|and)\s+/i) : [line];
-      for (const entry of entries) {
-        const value = entry.trim();
-        if (target !== declared && !extension.test(value) && !path.isAbsolute(value)) continue;
-        const file = localFileReference(value);
-        if (file) target.add(file);
-      }
-    }
-  };
-  const recordLink = (href: string, target: Set<string>) => {
-    const file = localFileReference(href, true);
-    if (file) target.add(file);
-    else if (target === declared && !/^(?:[a-z][a-z0-9+.-]+:\/\/|#)/i.test(href))
-      throw new AgentError(t('deliveryInvalidPath', { file: href }), 400);
-  };
-  const recordDeclared = (entry: Token) => {
-    if (entry.type === 'codespan' && localFileReference(entry.text)) declared.add(entry.text);
-    if (entry.type === 'link') recordLink(entry.href, declared);
-    if (entry.type === 'text' && entry.tokens) recordLines(entry.text, declared);
-  };
-  const label = /^(新增文件|交付文件|交付物|本轮交付|Deliverables?)\s*[:：]?$/i;
-  const prefix = /^(?:(?:新增文件|交付文件|交付物|本轮交付|Deliverables?)\s*[:：]|已新建\s)/i;
-  const blocks = marked.lexer(summary).filter((token) => token.type !== 'space');
-  const labelledParagraphs = new Set<Token>();
-  for (const [index, block] of blocks.entries()) {
-    const previous = blocks[index - 1];
-    if (
-      (previous?.type === 'paragraph' || previous?.type === 'heading') &&
-      label.test(previous.text.replace(/\*\*/g, '').trim())
-    ) {
-      if (block.type === 'paragraph') labelledParagraphs.add(block);
-      if (block.type === 'list') {
-        hasDeclaration = true;
-        marked.walkTokens([block], recordDeclared);
-      }
-    }
-  }
-  marked.walkTokens(blocks, (token) => {
-    if (token.type === 'paragraph' || (token.type === 'text' && token.tokens)) {
-      const text = token.text.replace(/\*\*/g, '').trim();
-      // A paragraph can continue with links or code from an unrelated task.
-      let collecting = labelledParagraphs.has(token) || prefix.test(text);
-      if (collecting) hasDeclaration = true;
-      else recordLines(text, standalone);
-      for (const entry of token.tokens!) {
-        if (entry.type !== 'text') {
-          if (collecting) marked.walkTokens([entry], recordDeclared);
-          continue;
-        }
-        const parts = entry.text.split(/(\.\s|[。，,；;\n])/);
-        for (let index = 0; index < parts.length; index += 2) {
-          const value = parts[index].trim();
-          // A separator can continue the file list, but a new field starts its own scope.
-          if ((index && /^[。.]/.test(parts[index - 1])) || /^[^:：]{2,16}[:：]/.test(value))
-            collecting = false;
-          if (prefix.test(value) || (declared.size && /^另附/.test(value))) {
-            collecting = true;
-            hasDeclaration = true;
-          }
-          if (collecting) recordLines(value.replace(prefix, ''), declared);
-        }
-      }
-    }
-    if (token.type === 'table') {
-      for (const [key, value] of token.rows) {
-        if (value && label.test(key.text.trim())) {
-          hasDeclaration = true;
-          recordLines(value.text, declared);
-          marked.walkTokens(value.tokens, recordDeclared);
-        }
-      }
-    }
-    if (token.type === 'link') recordLink(token.href, links);
-    else if (token.type === 'codespan' && extension.test(token.text)) paths.add(token.text);
-  });
-  if (hasDeclaration) return { references: [...declared], inferred: false };
-  const explicit = new Set([...links, ...standalone]);
-  return { references: [...(explicit.size ? explicit : paths)], inferred: !explicit.size };
-}
-
-/** Dispatch snapshots separately so the accompanying text cannot point back to live outputs. */
-export function deliveryNotes(summary: string, files: WorkDeliveryFile[]) {
-  let notes = summary;
-  marked.walkTokens(marked.lexer(summary), (token) => {
-    if ((token.type === 'link' || token.type === 'image') && localFileReference(token.href, true))
-      notes = notes.replaceAll(token.raw, '');
-  });
-  for (const file of files) notes = notes.replaceAll(file.source, () => file.name);
-  return notes.trim();
-}
-
 /** Both collection and an explicit retry use the original turn's report, roots and plan. */
 export async function archiveWorkResult(
   projectDirectory: string,
   result: WorkResult,
   item?: WorkItem,
+  archive?: DeliveryArchive,
 ) {
   const version = result.planVersion ?? item?.runPlans?.[result.taskId];
   const plan = item?.planHistory?.find((row) => row.version === version) ?? item;
@@ -172,6 +82,7 @@ export async function archiveWorkResult(
       result.summary,
       plan,
       result.deliveryDirectory,
+      archive,
     );
     return { files: files.length ? files : undefined };
   } catch (error) {
@@ -180,15 +91,102 @@ export async function archiveWorkResult(
   }
 }
 
+/** Only the result bound to this execution can override its legacy file index. */
+export function executionFiles(results: WorkResult[], run: WorkExecutionVersion) {
+  return results.find((result) => result.id === run.resultId)?.files ?? run.files;
+}
+
+const maxBytes = 32 * 1024 * 1024;
+type DeliverySource = { source: string; dev: number; ino: number };
+
+// Copy outside the ledger lock. Only files attached to the committed result may
+// enter the shared content store, even when a retry or supplement loses a race.
+export class DeliveryArchive {
+  private staged = new Map<WorkDeliveryFile, string>();
+
+  async stage(directory: string, { source, dev, ino }: DeliverySource) {
+    // Other files may have been checked since realpath. Read the checked regular file only.
+    await using handle = await open(source, 'r');
+    const info = await handle.stat();
+    if (info.dev !== dev || info.ino !== ino || !info.isFile())
+      throw new AgentError(t('artifactSourceChanged'), 409);
+    if (info.size > maxBytes) throw new AgentError(t('deliveryTooLarge', { file: source }), 400);
+    const content = await handle.readFile();
+    if (content.length > maxBytes)
+      throw new AgentError(t('deliveryTooLarge', { file: source }), 400);
+    const sha256 = createHash('sha256').update(content).digest('hex');
+    const name = path.basename(source);
+    const folder = path.join(directory, sha256);
+    const file = { source, path: path.join(folder, name), name, sha256, bytes: content.length };
+    const existing = await lstat(file.path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (existing) {
+      if (
+        !existing.isFile() ||
+        existing.size !== file.bytes ||
+        !content.equals(await readFile(file.path))
+      )
+        throw new AgentError(t('deliveryArchiveFailed', { file: source }), 400);
+      return file;
+    }
+    await mkdir(folder, { recursive: true });
+    const temporary = path.join(folder, `.${randomUUID()}.tmp`);
+    this.staged.set(file, temporary);
+    await writeFile(temporary, content, { mode: 0o600, flag: 'wx' });
+    return file;
+  }
+
+  async commit(results: Pick<WorkResult, 'files'>[], persist?: () => Promise<void>) {
+    const created: string[] = [];
+    try {
+      if (this.staged.size) {
+        for (const result of results) {
+          for (const file of result.files ?? []) {
+            const temporary = this.staged.get(file);
+            if (!temporary) continue;
+            // Atomic create, never replace or roll back an existing shared snapshot.
+            try {
+              await link(temporary, file.path);
+              created.push(file.path);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+            }
+          }
+        }
+      }
+      await persist?.();
+    } catch (error) {
+      await Promise.all(created.map((file) => rm(file, { force: true })));
+      throw error;
+    }
+  }
+
+  async [Symbol.asyncDispose]() {
+    await Promise.all([...this.staged.values()].map((file) => rm(file, { force: true })));
+  }
+}
+
+function archiveError(error: unknown, file: string) {
+  if (error instanceof AgentError) return error;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT' || code === 'ENOTDIR')
+    return new AgentError(t('deliveryFileMissing', { file }), 400);
+  if (code === 'EACCES' || code === 'EPERM')
+    return new AgentError(t('deliveryFileDenied', { file }), 400);
+  return new AgentError(t('deliveryArchiveFailed', { file }), 400);
+}
+
 export async function archiveWorkDeliveries(
   directory: string,
   projectDirectory: string | undefined,
   summary: string,
   plan?: DeliveryPlan,
   deliveryDirectory?: string,
+  transaction?: DeliveryArchive,
 ) {
-  // Choose the manifest before doing I/O. A failed link must never change which files we select.
-  const { references, inferred } = deliveryReferences(summary);
+  const { references, inferred, invalid } = deliveryManifest(summary);
+  if (invalid) throw new AgentError(t('deliveryInvalidPath', { file: invalid }), 400);
   const required = requiredOutputs(plan);
   if (!projectDirectory) {
     if ((!inferred && references.length) || required.size)
@@ -199,7 +197,7 @@ export async function archiveWorkDeliveries(
   const limit = workDeliveryFileLimit;
   if (references.length > limit && !inferred)
     errors.push(t('deliveryFileLimit', { limit, files: references.slice(limit).join(', ') }));
-  const files = new Map<string, WorkDeliveryFile>();
+  const sources = new Map<string, DeliverySource>();
   // Relative links retain their working-folder meaning. A relative requirement can
   // also be satisfied by an explicit output link with the same full relative name.
   const missing = new Set(required);
@@ -216,20 +214,41 @@ export async function archiveWorkDeliveries(
     for (const name of names ?? []) missing.delete(name);
     return !!names;
   };
+  // Keep missing-file diagnostics even for an over-limit declaration. No bytes
+  // are copied until both the list and every mandatory source have passed.
   for (const value of references.slice(0, limit)) {
     try {
-      const file = await archiveWorkDelivery(directory, projectDirectory, value, deliveryDirectory);
-      files.set(workDirectoryKey(file.source), file);
-      match(file.source);
+      const checked = await deliverySource(directory, projectDirectory, value, deliveryDirectory);
+      sources.set(workDirectoryKey(checked.source), checked);
+      match(checked.source);
     } catch (error) {
-      if (!(error instanceof AgentError)) throw error;
       const mandatory = match(path.resolve(projectDirectory, value));
-      if (!inferred || mandatory) errors.push(error.message);
+      if (!inferred || mandatory) errors.push(archiveError(error, value).message);
     }
   }
-  for (const file of missing.values()) errors.push(t('requiredFileMissing', { file }));
+  for (const file of missing) errors.push(t('requiredFileMissing', { file }));
   if (errors.length) throw new AgentError(errors.join('\n'), 400);
-  return [...files.values()];
+
+  return snapshotFiles(directory, sources.values(), transaction);
+}
+
+async function snapshotFiles(
+  directory: string,
+  sources: Iterable<DeliverySource>,
+  transaction?: DeliveryArchive,
+) {
+  const archive = transaction ?? new DeliveryArchive();
+  await using local = transaction ? undefined : archive;
+  const files: WorkDeliveryFile[] = [];
+  for (const checked of sources) {
+    try {
+      files.push(await archive.stage(directory, checked));
+    } catch (error) {
+      throw archiveError(error, checked.source);
+    }
+  }
+  await local?.commit([{ files }]);
+  return files;
 }
 
 /** Check resolved files against the roots captured at dispatch, never a caller-supplied folder. */
@@ -249,47 +268,42 @@ export function inDeliveryScope(
   );
 }
 
+async function deliverySource(
+  directory: string,
+  projectDirectory: string,
+  value: string,
+  deliveryDirectory?: string,
+) {
+  const file = { file: value };
+  const source = await realpath(path.resolve(projectDirectory, value));
+  if (!inDeliveryScope(source, projectDirectory, deliveryDirectory, path.dirname(directory)))
+    throw new AgentError(
+      t(deliveryDirectory ? 'outsideDeliveryScope' : 'deliveryOutsideFolder', file),
+      400,
+    );
+  const info = await stat(source);
+  if (!info.isFile()) throw new AgentError(t('deliveryNotFile', file), 400);
+  if (deliveryFileReference(source) !== source)
+    throw new AgentError(t('deliveryInvalidPath', file), 400);
+  if (info.size > maxBytes) throw new AgentError(t('deliveryTooLarge', file), 400);
+  return { source, dev: info.dev, ino: info.ino };
+}
+
 export async function archiveWorkDelivery(
   directory: string,
   projectDirectory: string,
   value: string,
   deliveryDirectory?: string,
+  transaction?: DeliveryArchive,
 ): Promise<WorkDeliveryFile> {
-  const reference = localFileReference(value);
-  if (!reference) throw new AgentError(t('invalidArtifact'), 400);
-  const file = { file: value };
   try {
-    const source = await realpath(path.resolve(projectDirectory, reference));
-    if (!inDeliveryScope(source, projectDirectory, deliveryDirectory, path.dirname(directory)))
-      throw new AgentError(
-        t(deliveryDirectory ? 'outsideDeliveryScope' : 'deliveryOutsideFolder', file),
-        400,
-      );
-    const info = await stat(source);
-    if (!info.isFile()) throw new AgentError(t('deliveryNotFile', file), 400);
-    if (info.size > 32 * 1024 * 1024) throw new AgentError(t('deliveryTooLarge', file), 400);
-    const content = await readFile(source);
-    const sha256 = createHash('sha256').update(content).digest('hex');
-    const name = path.basename(source);
-    const folder = path.join(directory, sha256);
-    const archived = path.join(folder, name);
-    await mkdir(folder, { recursive: true });
-    const temporary = path.join(folder, `.${randomUUID()}.tmp`);
-    try {
-      await writeFile(temporary, content, { mode: 0o600 });
-      await rename(temporary, archived);
-    } finally {
-      await rm(temporary, { force: true });
-    }
-    return { source, path: archived, name, sha256, bytes: content.length };
+    const reference = deliveryFileReference(value);
+    if (!reference) throw new AgentError(t('invalidArtifact'), 400);
+    const source = await deliverySource(directory, projectDirectory, reference, deliveryDirectory);
+    const [file] = await snapshotFiles(directory, [source], transaction);
+    return file;
   } catch (error) {
-    if (error instanceof AgentError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR')
-      throw new AgentError(t('deliveryFileMissing', file), 400);
-    if (code === 'EACCES' || code === 'EPERM')
-      throw new AgentError(t('deliveryFileDenied', file), 400);
-    throw new AgentError(t('deliveryArchiveFailed', file), 400);
+    throw archiveError(error, value);
   }
 }
 

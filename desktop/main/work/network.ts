@@ -11,8 +11,11 @@ import {
   workReviewing,
   workAttentionItems,
   workPlanVersionHeader,
+  workPreparationIdHeader,
+  workTurnIdHeader,
   workReviewExecution,
   type WorkChatSource,
+  type WorkFailureTarget,
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
@@ -37,7 +40,7 @@ import {
   pendingTurn,
   recordContinuation,
   withContinuation,
-  continuationOutput,
+  followUpMessage,
   continuationVersions,
 } from './runs/continuation';
 import { itemRequest } from './routes/items';
@@ -47,7 +50,7 @@ import { portalRequest } from './portal';
 import { workContext } from './context';
 import { executionDirectory } from './runs/sessions';
 import { sessionRequest, subagentRequest } from './routes/sessions';
-import { type RunVersions, type WorkEndpoint, workErrorResponse, WorkState } from './runtime';
+import { type WorkEndpoint, workErrorResponse, WorkState } from './runtime';
 import { agentRequest, importRequest } from './routes/agents';
 import { resultRequest } from './routes/results';
 
@@ -115,6 +118,7 @@ export class WorkNetwork {
     signal: AbortSignal,
   ) => Promise<WorkChatSource | undefined>;
   onChanged?: (endpoint: string) => void;
+  onRunFailed?: (endpoint: string, sceneId: string, target: WorkFailureTarget) => void;
   onBlockersChanged?: (endpoint: string, newRequest: boolean) => void;
   readTasks!: () => Promise<SceneTaskSnapshot>;
   onAccessTaskEnded?: (endpoint: string, id: string) => void;
@@ -315,21 +319,23 @@ export class WorkNetwork {
         headers: {
           ...headers,
           'Access-Control-Allow-Methods': 'POST',
-          'Access-Control-Allow-Headers': `Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}`,
+          'Access-Control-Allow-Headers': `Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}, ${workTurnIdHeader}, ${workPreparationIdHeader}`,
         },
       });
-    const endpoint = ctx.current().endpoint;
-    if (!endpoint || request.headers.get('X-Being-Endpoint') !== endpoint)
+    const url = new URL(request.url);
+    const resource = url.hostname + url.pathname;
+    // A departed Being can only return its own unconsumed Codex writer.
+    const release = resource === 'codex/thread/unsubscribe';
+    const endpoint = request.headers.get('X-Being-Endpoint');
+    if (!endpoint || (!release && endpoint !== ctx.current().endpoint))
       return new Response(null, { status: 409, headers });
     if (request.method !== 'POST') return new Response(null, { status: 405, headers });
-    if (this.workspacePaused)
+    if (this.workspacePaused && !release)
       return Response.json({ error: t('workspaceBusy') }, { status: 409, headers });
     this.mutations++;
     try {
-      const url = new URL(request.url);
       const sceneId = request.headers.get('X-Work-Scene');
       const adapter = this.bridge!.adapter(url.hostname);
-      const resource = url.hostname + url.pathname;
       if (
         resource === 'codex/thread/start' ||
         resource === 'deepseek/api/workspace/create' ||
@@ -357,26 +363,34 @@ export class WorkNetwork {
             throw new AgentError(t('defaultFolderNotProject'), 403);
         }
       }
-      if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
+      if (!release && ctx.current().endpoint !== endpoint)
+        throw new AgentError(t('beingChanged'), 409);
       const response = await adapter.native!(request, {
+        checkRequest: () => ctx.checkRequest(endpoint, request.signal),
         created: async (nativeId) => {
           await ctx.items.rememberNative(endpoint, agentTaskId(adapter.id, nativeId));
         },
-        turn: async (nativeId, submit) => {
-          if (!sceneId || !this.sceneIds().includes(sceneId)) return (await submit()).response;
+        turn: async (nativeId, content, submit) => {
           const root = agentTaskId(adapter.id, nativeId);
-          return withContinuation(ctx, endpoint, root, async (owner, goal) => {
-            const versions: RunVersions = request.headers.has(workPlanVersionHeader)
-              ? continuationVersions(owner, goal, request)
-              : {};
-            versions.deliveryDirectory = await continuationOutput(ctx, endpoint, owner, root);
+          return withContinuation(ctx, endpoint, root, async (continuation) => {
+            const { owner } = continuation;
+            const versions = continuationVersions(continuation, request);
+            // Removing a chat does not detach its native session from the task.
+            const localScene = sceneId && this.sceneIds().includes(sceneId) ? sceneId : '';
+            if (!owner && !localScene) return (await submit()).response;
+            if (owner) {
+              if (!Array.isArray(content) || !content.length)
+                throw new AgentError(t('enterAFollowUpMessage'), 400);
+              const prompt = await followUpMessage(ctx, endpoint, continuation, root, content);
+              versions.deliveryDirectory = prompt.deliveryDirectory;
+            }
             ctx.checkRequest(endpoint, request.signal);
             const submittedAt = Date.now();
-            const { response, receipt } = await submit(versions.deliveryDirectory);
+            const { response, receipt } = await submit();
             if (receipt && response.ok) {
               await recordContinuation(ctx, endpoint, root, root, versions, {
                 taskId: root,
-                sceneId,
+                sceneId: localScene || (owner && workRunScene(owner, root)) || '',
                 submittedAt,
                 message: '',
                 ...pendingTurn(root, receipt),
@@ -510,7 +524,7 @@ export class WorkNetwork {
           ctx.projects.list(runtime.endpoint),
         ]);
         const byProject = new Map(projects.map((project) => [project.id, project]));
-        const blockers = new Map(openBlockers(data).map((row) => [row.itemId, row]));
+        const blockers = new Map(openBlockers(data, projects).map((row) => [row.itemId, row]));
         const entries = workAttentionItems(
           data.items.map((item) => {
             const row = withCurrentLaunch(ctx, runtime.endpoint, item);
@@ -581,7 +595,11 @@ export class WorkNetwork {
       if (url.pathname === '/api/work/blockers') {
         if (request.method === 'GET') {
           const scene = request.headers.get('X-Work-Scene');
-          const rows = openBlockers(await ctx.items.read(runtime.endpoint));
+          const data = await ctx.items.read(runtime.endpoint);
+          const projects = data.goals?.length
+            ? await ctx.projects.list(runtime.endpoint, data)
+            : [];
+          const rows = openBlockers(data, projects);
           return Response.json(
             scene === null ? rows : rows.filter((row) => row.sceneId === scene),
             { headers },

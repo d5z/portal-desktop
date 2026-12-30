@@ -18,6 +18,7 @@ export interface DesktopRequests {
   'beings:home-connector-network-key': Home['connectorResources']['access'];
   'beings:home-connector-context': Home['connectorResources']['context'];
   'beings:home-connector-open': Home['connectors']['openAuthorization'];
+  'beings:home-files-access': Home['checkFileAccess'];
   'beings:home-files-list': Home['files']['list'];
   'beings:home-files-preview': Home['files']['preview'];
   'beings:home-files-download': Home['files']['download'];
@@ -38,6 +39,8 @@ export interface DesktopRequests {
   'beings:local-files-check': Desktop['checkLocalFiles'];
   'beings:local-file-reveal': Desktop['revealLocalFile'];
   'beings:local-file-preview': Desktop['previewLocalFile'];
+  'beings:local-file-hash': Desktop['hashLocalFilePreview'];
+  'beings:local-file-chunk': Desktop['readLocalFileChunk'];
   'beings:local-file-release': Desktop['releaseLocalFilePreview'];
   'beings:download-directory': Desktop['downloadDirectory'];
   'beings:attachment-source': (path: string) => ReturnType<Desktop['registerAttachmentSource']>;
@@ -161,6 +164,8 @@ export type DesktopResult<K extends keyof DesktopRequests> = Awaited<
 
 /** Main-to-preload notifications. Each tuple contains only the public payload. */
 export interface DesktopEvents {
+  'beings:local-preview-failed': [id: string];
+  'beings:local-preview-navigated': [id: string];
   'beings:locale-changed': [state: import('../i18n').HostLocale];
   'beings:browser-state': [state: BrowserState];
   'beings:confirmation-changed': [];

@@ -349,8 +349,11 @@ export const messages = {
   directMessageNotifications: { en: 'Direct message notifications', zh: '私信通知' },
   firesideNotifications: { en: 'Fireside notifications', zh: '围炉通知' },
   bonfireNotifications: { en: 'Bonfire notifications', zh: '篝火通知' },
-  chatComplete: { en: 'Chat complete', zh: '对话完成' },
-  chatCompletionNotifications: { en: 'Chat completion notifications', zh: '对话完成通知' },
+  chatComplete: { en: 'Chat completion and task failures', zh: '对话完成与任务失败' },
+  chatCompletionNotifications: {
+    en: 'Chat completion and task failure notifications',
+    zh: '对话完成与任务失败通知',
+  },
   sendTestNotification: { en: 'Send test notification', zh: '发送测试通知' },
   signInAndConnectYourBeing: {
     en: 'Sign in and connect your Being to save local settings.',
@@ -498,6 +501,10 @@ export const messages = {
   managedByPlugin: { en: 'Managed by plugin', zh: '由插件管理' },
   noMatchingShortcuts: { en: 'No matching shortcuts', zh: '没有匹配的快捷键' },
   searchByActionOrKey: { en: 'Search by action or key.', zh: '试试按操作名称或键位搜索。' },
+  refreshChatFailed: {
+    en: 'Could not refresh the conversation. Try again.',
+    zh: '刷新对话失败，请重试。',
+  },
   refreshBeingChat: { en: 'Refresh Being chat', zh: '刷新 Being 对话' },
   openRightSidebar: { en: 'Open right sidebar', zh: '打开右侧栏' },
   clientSettings: { en: 'Client settings', zh: '客户端设置' },

@@ -38,7 +38,7 @@ it('shows the completed run and archive recovery without offering an old deliver
     work, item, sceneId: 'main', rowRuns: new Map(), attentionById: new Map(),
     busy: false, perform: vi.fn(), taskMenuProps: () => ({}), reportError: vi.fn(),
     openArtifact: vi.fn(), copyDirectory: vi.fn(), attachProjectDirectory: vi.fn(),
-    openItem: vi.fn(), openSubtask: vi.fn(), openSource: vi.fn(), plan: vi.fn(),
+    openItem: vi.fn(), openSubtask: vi.fn(), canOpenSource: () => false, openSource: vi.fn(), plan: vi.fn(),
     draftRework: vi.fn(), onPlace: vi.fn(),
   }));
   const html = render();

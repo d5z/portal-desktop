@@ -306,14 +306,14 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/steer',
-    args: 'message',
+    args: toolFields('steer'),
   },
   retry: {
     scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/retry',
-    args: 'modelSelection? (internal, null resets to default)',
+    args: toolFields('retry'),
   },
   cancel: { method: 'POST', path: '/api/subagent/tasks/:task_id/cancel' },
 }));

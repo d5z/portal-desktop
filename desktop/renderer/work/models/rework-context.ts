@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import { localFileReference } from '../../../shared/files/local';
+import { lexFileMarkdown } from '../../../shared/files/markdown';
 import { localeRuntime, localized } from '../../../shared/i18n';
 import { legacyReworkReceipts } from '../../../shared/work/prompts';
 import {
@@ -17,7 +18,7 @@ function reportedLocations(summary: string) {
   const record = (path?: string) => {
     if (path && /^(?:~?\/(?!\/)|[a-z]:[\\/])[^<>"|?*`\x00-\x1f\x7f]+$/i.test(path)) paths.add(path);
   };
-  marked.walkTokens(marked.lexer(summary), (token) => {
+  marked.walkTokens(lexFileMarkdown(summary), (token) => {
     // Links and inline code can name a directory, without a file extension.
     if (token.type === 'link') record(localFileReference(token.href, true) || token.href);
     if (token.type === 'codespan') record(localFileReference(token.text) || token.text);

@@ -1,0 +1,12 @@
+.parent {
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+}
+
+.execution {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}

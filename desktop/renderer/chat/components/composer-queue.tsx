@@ -325,7 +325,7 @@ function QueueRow({
     }
   }
   const desktop =
-    hasBrowserAttachments() ||
+    hasBrowserAttachments('write') ||
     (typeof document !== 'undefined' && document.documentElement.dataset.chatHost === 'desktop');
   const text = originalMessageText(item).trim();
   const label =
@@ -378,14 +378,18 @@ function QueueRow({
           (failed ? (
             <ErrorIndicator description={status} />
           ) : (
-            (unconfirmed || paused) && (
+            (unconfirmed || paused || item.resumeQueued) && (
               <span
                 className="composer-queue-status"
                 role="status"
                 title={status}
                 aria-label={status}
               >
-                {paused ? t('resumeQueueEdit') : t('deliveryUnconfirmed')}
+                {paused
+                  ? t('resumeQueueEdit')
+                  : item.resumeQueued
+                    ? status
+                    : t('deliveryUnconfirmed')}
               </span>
             )
           ))
@@ -404,13 +408,13 @@ function QueueRow({
               : undefined
         }
       />
-      {!desktop && status && !failed && !unconfirmed && !paused && (
+      {!desktop && status && !failed && !unconfirmed && !paused && !item.resumeQueued && (
         <span className="composer-queue-announcement" role="status">
           {attachmentProgress || status}
         </span>
       )}
       <div className="composer-queue-row-actions">
-        {desktop && !unconfirmed && !paused && (
+        {desktop && !unconfirmed && !paused && !item.resumeQueued && (
           <small className="queue-delivery" role="status">
             <Icon
               name={failed ? 'chat-error' : working ? 'chat-busy' : 'chat-clock'}
@@ -421,7 +425,26 @@ function QueueRow({
             {failed && item.queueHttpStatus && ` · HTTP ${item.queueHttpStatus}`}
           </small>
         )}
-        {item.retry ? (
+        {item.reviewQueued && (
+          <button
+            type="button"
+            className="composer-queue-steer"
+            disabled={item.queueBusy}
+            onClick={() => void item.reviewQueued?.()}
+          >
+            {item.queueBusy ? t('checkingSubmission') : t('checkAgain')}
+          </button>
+        )}
+        {item.resumeQueued ? (
+          <button
+            type="button"
+            className="composer-queue-steer"
+            disabled={item.queueBusy || paused}
+            onClick={() => void item.resumeQueued?.()}
+          >
+            {t('resumeSending')}
+          </button>
+        ) : item.retry ? (
           <button
             type="button"
             className="composer-queue-steer"

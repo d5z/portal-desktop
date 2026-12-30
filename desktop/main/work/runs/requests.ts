@@ -1,6 +1,6 @@
 import type { WorkAdmission } from '../requests';
 import { createHash } from 'node:crypto';
-import { AgentError } from '../../agent-bridge/protocol';
+import { AgentError, TurnNotSubmitted } from '../../agent-bridge/protocol';
 import { t } from '../../locales/work';
 import { workRequestId } from '../../../shared/work/location';
 import type { WorkData } from '../items';
@@ -138,7 +138,9 @@ export async function submitRunRequest(
       if (!reserved) throw error;
       if (
         !sent ||
-        (!created && error instanceof AgentError && error.status < 500 && error.status !== 408)
+        (!created &&
+          (error instanceof TurnNotSubmitted ||
+            (error instanceof AgentError && error.status < 500 && error.status !== 408)))
       ) {
         await clear();
         throw error;

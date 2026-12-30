@@ -1,5 +1,6 @@
 import { t } from '../../locales/work';
 import { workDependencyIds, workQueuedLaunch } from '../../../shared/work/domain';
+import { workChildrenByParent } from '../../../shared/work/plan';
 import {
   checkWorkDependencyCycle,
   linkWorkChatSource,
@@ -12,7 +13,7 @@ import { AgentError } from '../../agent-bridge/protocol';
 import { requireWorkModel, workModelFields } from '../model-selection';
 import { setWorkStage } from '../execution';
 import { hasWorkProject } from '../queries/snapshot';
-import { awaitingResult, workChildrenByParent } from '../queries/tasks';
+import { awaitingResult } from '../queries/tasks';
 import { latestItemResult } from '../queries/results';
 import { checkClose } from '../runs/lifecycle';
 import type { WorkState } from '../runtime';

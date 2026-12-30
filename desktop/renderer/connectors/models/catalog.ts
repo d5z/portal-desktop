@@ -21,6 +21,7 @@ const botEntry = Symbol('feishu-bot');
 export interface FeishuEntry extends HomeConnectorCatalogItem {
   [botEntry]: true;
   bound: boolean;
+  expectedBeingId?: string;
 }
 export const isFeishuEntry = (kit: HomeConnectorCatalogItem): kit is FeishuEntry => botEntry in kit;
 // A release that also provides personal sign-in must stay on the normal Kit path.

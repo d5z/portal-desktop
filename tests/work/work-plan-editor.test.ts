@@ -1,14 +1,17 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { mkdtemp, rm, writeFile, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { WorkNetwork } from '../../desktop/main/work/network';
+import { newWorkItem } from '../../desktop/main/work/items';
 import { portalRequest } from '../../desktop/main/work/portal';
 import { WorkState } from '../../desktop/main/work/runtime';
 import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { readStep, stepGraph } from '../../desktop/renderer/work/plan/graph';
+import { WorkModel } from '../../desktop/renderer/work/models/work';
 import { editableStep, type PlanStep } from '../../desktop/shared/work/plan';
+import type { WorkItem } from '../../desktop/shared/work/domain';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 
 async function fixture() {
@@ -51,9 +54,9 @@ async function fixture() {
       ),
     ),
   );
-  const api = (resource: string, body?: object, method = body ? 'POST' : 'GET') =>
+  const api = (resource: string, body?: object, method = body ? 'POST' : 'GET', service = 'work') =>
     network.handle(
-      new Request('beings://desktop/api/work/' + resource, {
+      new Request('beings://desktop/api/' + service + '/' + resource, {
         method,
         headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -69,9 +72,17 @@ async function fixture() {
   ).json();
   const save = (...steps: PlanStep[]) =>
     api('items/plan', { targetId: goal.id, scene_id, projectId: '', steps });
+  const saveTask = (root: WorkItem, ...steps: PlanStep[]) =>
+    api('items/plan', {
+      targetId: root.id,
+      expectedUpdatedAt: root.updatedAt,
+      projectId: root.projectId,
+      scene_id,
+      steps,
+    });
   const get = async (id: string) => (await network.snapshot()).items!.find((row) => row.id === id)!;
   const close = () => rm(directory, { recursive: true, force: true });
-  return { save, get, api, network, requests, tasks, directory, close, goal };
+  return { save, saveTask, get, api, network, requests, tasks, directory, close, goal };
 }
 const step = (title: string, ...dependsOn: string[]): PlanStep => ({
   id: 'work_' + randomUUID(),
@@ -265,7 +276,7 @@ it('commits a dependency reversal atomically and rejects cycles, stale edits, du
     const first = readStep(await get(a.id)),
       second = readStep(await get(b.id));
     first.dependsOn = [b.id];
-    expect(stepGraph([first, second], new Map()).cycle).toBe(true);
+    expect(stepGraph([first, second]).cycle).toBe(true);
     expect((await save(first, second)).status).toBe(409);
     expect((await get(a.id)).dependsOn).toBeUndefined();
     second.dependsOn = [];
@@ -377,8 +388,193 @@ it('saves the goal and its steps together, rejecting stale goals and cross-goal 
   }
 });
 
-it('keeps task notification, workspace and model settings outside goal orchestration', async () => {
-  const { api, save, get, network, close, goal } = await fixture();
+it('saves nested tasks in any order and uses dependencies separately from the task hierarchy', async () => {
+  const { api, save, saveTask, get, network, requests, close } = await fixture();
+  try {
+    const target = step('汇总');
+    expect((await save(target)).status).toBe(200);
+    const root = await get(target.id);
+    const design = step('设计');
+    const copy = step('文案');
+    const revise = { ...step('定稿', copy.id), parentId: design.id };
+    const join = {
+      ...readStep(root),
+      role: '发布负责人',
+      wakeup: {
+        kind: 'children_done' as const,
+        enabled: true,
+        executor: 'internal',
+        instruction: '核对汇总',
+      },
+    };
+    expect((await saveTask(root, join, { ...design, dependsOn: [root.id] })).status).toBe(409);
+    expect((await get(root.id)).wakeup).toBeUndefined();
+    expect((await saveTask(root, revise, join, design, copy)).status).toBe(200);
+    expect(await get(design.id)).toMatchObject({ parentId: root.id, goalIds: [] });
+    expect(await get(revise.id)).toMatchObject({ parentId: design.id, dependsOn: [copy.id] });
+    expect((await saveTask(root, step('过期提交'))).status).toBe(409);
+    const current = await get(root.id);
+    const final = { ...readStep(await get(revise.id)), role: '编辑' };
+    expect((await saveTask(current, final)).status).toBe(200);
+    expect((await get(revise.id)).role).toBe(final.role);
+    const finish = (id: string) => api('items/' + id, { stage: 'done' }, 'PATCH');
+    expect((await finish(revise.id)).status).toBe(409);
+    expect((await finish(copy.id)).status).toBe(200);
+    await network.collectResults();
+    expect(requests).toHaveLength(0);
+    expect((await finish(revise.id)).status).toBe(200);
+    expect((await finish(design.id)).status).toBe(200);
+    await network.collectResults();
+    await network.collectResults();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain(join.role);
+    const running = await get(root.id);
+    expect((await saveTask(running, readStep(running))).status).toBe(409);
+    const followUp = step('补充材料');
+    expect((await saveTask(running, followUp)).status).toBe(200);
+    expect((await get(followUp.id)).parentId).toBe(root.id);
+    expect((await get(root.id)).runIds).toEqual(running.runIds);
+  } finally {
+    await close();
+  }
+});
+
+it('does not arm a parent that would wait indefinitely for a previously cancelled child', async () => {
+  const { save, saveTask, get, network, close } = await fixture();
+  try {
+    const parent = step('汇总');
+    const previous = { ...step('原设计'), parentId: parent.id };
+    expect((await save(parent, previous)).status).toBe(200);
+    expect((await save({ ...readStep(await get(previous.id)), cancel: true })).status).toBe(200);
+    const root = await get(parent.id);
+    const replacement = step('新设计');
+    const join = {
+      ...readStep(root),
+      wakeup: {
+        kind: 'children_done' as const,
+        enabled: true,
+        executor: 'internal',
+        instruction: '汇总交付',
+      },
+    };
+    expect((await saveTask(root, join, replacement)).status).toBe(409);
+    expect((await get(root.id)).wakeup).toBeUndefined();
+    expect((await network.snapshot()).items).toHaveLength(2);
+    expect((await saveTask(root, { ...join, wakeup: null }, replacement)).status).toBe(200);
+    expect((await get(replacement.id)).parentId).toBe(root.id);
+  } finally {
+    await close();
+  }
+});
+
+it('submits the explicitly selected model again when switching executors with the same model ID', async () => {
+  const task = step('核验');
+  const item = newWorkItem(
+    task.id,
+    {
+      ...task,
+      executor: 'codex',
+      modelSelection: { model: 'shared-model' },
+      projectId: '',
+      parentId: '',
+      stage: 'todo',
+      priority: 'none',
+      labels: [],
+      dueDate: '',
+    },
+    1,
+    'user',
+  );
+  const work = new WorkModel();
+  work.snapshot = { endpoint: 'local', tasks: [], items: [item] };
+  const request = vi.spyOn(work, 'workRequest').mockResolvedValue({});
+  const save = (executor: string) =>
+    work.savePlan({
+      targetId: item.id,
+      expectedUpdatedAt: item.updatedAt,
+      scene_id: 'source',
+      projectId: '',
+      steps: [{ ...readStep(item), executor, modelSelection: { model: 'shared-model' } }],
+    });
+  await save('antigravity');
+  expect(request.mock.calls[0][2]).toMatchObject({
+    steps: [{ executor: 'antigravity', modelSelection: item.modelSelection }],
+  });
+  await save('codex');
+  expect(request.mock.calls[1][2]).not.toHaveProperty('steps.0.modelSelection');
+});
+
+it('rejects parent cycles, unrelated changes and stale or closed task roots atomically', async () => {
+  const { save, saveTask, get, api, network, goal, close } = await fixture();
+  try {
+    const first = step('主任务');
+    const sibling = step('另一个任务');
+    const leaf = { ...step('子任务'), parentId: first.id };
+    expect((await save(leaf, first, sibling)).status).toBe(200);
+    expect((await get(leaf.id)).goalIds).toEqual([goal.id]);
+    const root = await get(first.id);
+    const draft = { ...readStep(root), title: '不应保存' };
+    const a = step('步骤甲');
+    const b = { ...step('步骤乙'), parentId: a.id };
+    expect((await saveTask(root, draft, { ...a, parentId: b.id }, b)).status).toBe(409);
+    expect((await saveTask(root, draft, { ...a, parentId: '' })).status).toBe(409);
+    expect((await saveTask(root, draft, { ...a, parentId: sibling.id })).status).toBe(409);
+    expect((await saveTask(root, draft, readStep(await get(sibling.id)))).status).toBe(409);
+    const move = { ...readStep(await get(leaf.id)), parentId: sibling.id };
+    expect((await saveTask(root, draft, move)).status).toBe(409);
+    expect((await saveTask(root, { ...draft, cancel: true })).status).toBe(409);
+    expect((await saveTask({ ...root, updatedAt: 0 }, a)).status).toBe(409);
+    expect((await get(root.id)).title).toBe(first.title);
+    for (const stage of ['done', 'cancelled']) {
+      expect((await api('items/' + sibling.id, { stage }, 'PATCH')).status).toBe(200);
+      expect((await saveTask(await get(sibling.id), a)).status).toBe(409);
+      expect((await save({ ...a, parentId: sibling.id })).status).toBe(409);
+    }
+    expect((await network.snapshot()).items).toHaveLength(3);
+  } finally {
+    await close();
+  }
+});
+
+it('rechecks project membership after model validation and restricts task plans to their project', async () => {
+  const { api, get, network, directory, goal, close, saveTask } = await fixture();
+  try {
+    const project = await api('projects', { directory, goalId: goal.id }, 'POST', 'subagent');
+    expect(project.status).toBe(201);
+    const { id: projectId } = await project.json();
+    const task = await api('items', { title: '项目任务', projectId, executor: 'internal' });
+    const root = await get((await task.json()).id);
+    const child = { ...step('独立步骤'), isolated: true };
+    expect((await saveTask({ ...root, projectId: '' }, child)).status).toBe(409);
+    expect((await saveTask(root, child)).status).toBe(200);
+    expect(await get(child.id)).toMatchObject({ projectId, parentId: root.id, isolated: true });
+    const modelSelection = { provider: 'profile', model: 'model' };
+    network.subagentModels = async () => {
+      const unlink = await api(
+        'projects/' + projectId,
+        { goalId: '', expectedGoalId: goal.id },
+        'PATCH',
+        'subagent',
+      );
+      expect(unlink.status).toBe(200);
+      return [{ id: 'profile', name: 'Profile', models: [{ id: 'model', name: 'Model' }] }];
+    };
+    const edit = { ...readStep(root), title: '解绑后不应修改', modelSelection };
+    const save = await api('items/plan', {
+      targetId: goal.id,
+      projectId,
+      scene_id: 'source',
+      steps: [edit],
+    });
+    expect(save.status).toBe(409);
+    expect((await get(root.id)).title).toBe(root.title);
+  } finally {
+    await close();
+  }
+});
+
+it('validates models and workspace choices while keeping notifications and omitted settings', async () => {
+  const { api, save, saveTask, get, network, close, goal } = await fixture();
   try {
     const modelSelection = { provider: 'test-profile', model: 'test-model' };
     network.subagentModels = async () => [
@@ -392,15 +588,36 @@ it('keeps task notification, workspace and model settings outside goal orchestra
     const response = await api('items', { title: '测试', goalIds: [goal.id], ...original });
     expect(response.status).toBe(201);
     const { id } = await response.json();
-    const next = {
+    const edit = {
       ...readStep(await get(id)),
       role: '编辑',
       notifyBeing: true,
+      isolated: undefined,
+      modelSelection: undefined,
+    };
+    expect((await save(edit)).status).toBe(200);
+    expect(await get(id)).toMatchObject({ ...original, role: edit.role });
+    const root = await get(id);
+    const update = {
+      ...readStep(root),
       isolated: false,
+      useWorkDirectory: true,
       modelSelection: null,
     };
-    expect((await save(next)).status).toBe(200);
-    expect(await get(id)).toMatchObject({ ...original, role: next.role });
+    const child = { ...step('生成文案'), modelSelection };
+    const missing = { ...child, modelSelection: { ...modelSelection, model: 'missing' } };
+    expect((await saveTask(root, update, missing)).status).toBe(400);
+    expect((await saveTask(root, { ...update, isolated: true })).status).toBe(400);
+    expect((await saveTask(root, { ...child, isolated: true })).status).toBe(400);
+    expect(await get(id)).toMatchObject(original);
+    expect((await saveTask(root, update, child)).status).toBe(200);
+    expect(await get(id)).toMatchObject({
+      notifyBeing: false,
+      isolated: false,
+      useWorkDirectory: true,
+      modelSelection: null,
+    });
+    expect(await get(child.id)).toMatchObject({ executor: 'internal', modelSelection });
   } finally {
     await close();
   }

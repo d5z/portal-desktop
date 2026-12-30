@@ -21,9 +21,13 @@
 - 局部状态留在组件，共享或需跨挂载保留的状态归实例模型。用 props 和回调传递数据，渲染时派生值。Effect 只同步外部资源并清理。列表用业务 ID，流式消息复用已完成内容。
 - 优先复用控件和 `shared/styles` 变量。私有样式用同目录 `*.module.scss`。分别检查桌面壳和聊天帧，兼顾窄窗、键盘、触摸和减少动态效果。
 
-## 验证与交付
+## Git 提交与 Changelog
 
-Git 提交标题和正文统一使用英文。
+- Git 提交标题和正文统一使用英文。修复 Kaneo 工单时，使用 `fix(scope): summary` 标题，保留实际修复的 PB 编号。
+- 单个工单在标题末尾标注编号，例如 `fix(work): exclude reference files from deliveries (PB-13)`。多个关联工单合并提交时，标题概括改动，正文每个工单单独一行，写明修复内容并以 `(PB-编号)` 结尾。每个编号在同一次提交中只出现一次。
+- 整理 Changelog 时，将 `previous_tag` 设为上个版本标签，`target` 设为目标标签或 `HEAD`，用 `git log "$previous_tag..$target" --format='%B' | grep -E '\(PB-[0-9]+\)$'` 提取修复记录。按编号去重，结合 Kaneo 工单与实际改动，将面向用户的中文说明写入 [版本说明](desktop/RELEASE_NOTES.md)。
+
+## 验证与交付
 
 代码改动先跑 `pnpm run check` 和 `pnpm test`，按[检查清单](CONTRIBUTING.md#checks)补测。优先用真实客户端核对可见行为和持久化结果。
 

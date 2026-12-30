@@ -2,13 +2,13 @@ import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat-runtime';
 import type { ChatConnectorRecord } from '../../../shared/chat/connectors';
 import type { ChatState, ChatItem, Message } from '../models/chat';
-import { messageScene, stripSceneTransition } from '../models/scenes';
+import { messageScene } from '../models/scenes';
 import { beingReplyBody, savedReplyFor, streamCompletion } from '../models/being-reply';
 import { type MessageScene } from '../../shared/models/chat-activity';
 import { imageMessageId } from '../../../shared/chat/content';
 import { localAttachmentMessageId } from '../../../shared/chat/guide';
 import { messageReferences } from '../attachments/services/messages';
-import { stripClientMessageContext } from '../services/local-file-context';
+import { visibleUserText } from '../services/user-message-text';
 import { cleanContent } from '../../shared/lib/clean-content';
 import { normalizeHistoryRows, type HistoryMessage } from './history-cache';
 
@@ -46,7 +46,7 @@ type PersistedSpeech = {
   from: NonNullable<Message['persistedFrom']>;
 };
 
-export type RefreshOptions = { full?: boolean; preserve?: boolean };
+export type RefreshOptions = { full?: boolean; preserve?: boolean; receiptAfter?: number };
 
 // Only valid during one synchronous append of sorted, unique history rows.
 export interface HistoryAppend {
@@ -61,7 +61,7 @@ interface HistoryOwner {
   historyCursor(): number;
   acceptHistoryEpoch(epoch: string, canSwitch: boolean): boolean;
   reconcileHistory(options?: RefreshOptions): Promise<number>;
-  refreshHistory(): Promise<void>;
+  refreshHistory(receiptAfter?: number): Promise<void>;
   syncHistoryCursor(): Promise<void>;
   noteLocalEcho(
     role: string,
@@ -71,13 +71,14 @@ interface HistoryOwner {
     aliases: string[],
   ): void;
   registerPersistedGroup(fragments: SpeechFragment[], persisted: PersistedSpeech): void;
-  bindPersisted(message: Message, seq: number): void;
+  bindPersisted(message: Message, seq: number, matched?: Message): void;
 }
 
 export interface HistoryOptions {
   selectedScene(): MessageScene;
   historyOwner(): HistoryOwner | null;
   liveReplyIds(): ReadonlySet<string>;
+  onQueueReceipts?(rows: HistoryMessage[], homeSceneId?: string): void;
   onUserTextChanged(message: Message): void;
   nextId(): number;
   onStopMarker(marker: Extract<ChatItem, { kind: 'separator' }>): void;
@@ -110,8 +111,13 @@ function formatMessageTime(date: Date, fallback = '') {
   });
 }
 
-export function visibleMessageText(role: string, text: string, streaming = false) {
-  if (role === 'user') return stripSceneTransition(stripClientMessageContext(text)).trim();
+export function visibleMessageText(
+  role: string,
+  text: string,
+  streaming = false,
+  sceneId?: string,
+) {
+  if (role === 'user') return visibleUserText(text, sceneId).trim();
   if (role === 'being' || role === 'assistant') text = beingReplyBody(text, streaming);
   return cleanContent(text, streaming);
 }
@@ -160,7 +166,9 @@ export function createHistoryReconciler(
     return role === 'user' ? body.replace(/\r\n/g, '\n') : body.replace(/\s+/g, ' ').trim();
   }
 
-  function echoTimesMatch(message: Message, history: Partial<Message>) {
+  function matchesNewScene(message: Message, history: Partial<Message>) {
+    // Only an unknown server-assigned ID can be an alias for a local scene.
+    if (history.sceneId && Object.hasOwn(state.sceneNames, history.sceneId)) return false;
     const localTime = Number(message.createdAt);
     const historyTime = Number(history.createdAt);
     return (
@@ -225,6 +233,9 @@ export function createHistoryReconciler(
       return;
     }
     const message = candidates[0];
+    // The receipt can arrive before the last animation frame. Use all deltas
+    // when the history row already on screen is only a partial snapshot.
+    if (p.from === 'final' && current) message.text = visibleMessageText('being', streamText);
     message.persistedFrom = p.from;
     message.persistedStreamId = p.stream_id;
     message.interim = p.from !== 'final';
@@ -258,9 +269,27 @@ export function createHistoryReconciler(
       (existing && {
         seq: persisted.seq,
         role: 'assistant',
+        scene_id: existing.sceneId,
+        from: existing.persistedFrom,
         content: existing.text,
       });
-    if (row) mergePersistedHistory(row);
+    if (!row) return;
+    // A different room may already have advanced the shared cursor. A
+    // matching partial is still the prefix of this acknowledged final.
+    const [fragment] = fragments;
+    if (
+      fragments.length === 1 &&
+      persisted.from === 'final' &&
+      row.from === 'partial' &&
+      row.scene_id === fragment.message.sceneId &&
+      row.content.trim() &&
+      fragment.text.startsWith(row.content)
+    ) {
+      row.content = fragment.text;
+      row.from = 'final';
+      cacheHistory([row], cursor());
+    }
+    mergePersistedHistory(row);
   }
 
   function persistedGroupTextMatches(fragments: SpeechFragment[], content: string) {
@@ -291,6 +320,14 @@ export function createHistoryReconciler(
     return false;
   }
 
+  function receiptScenesMatch(message: Message, scene: MessageScene, from?: string) {
+    // A full server row can establish a new canonical ID. A partial cannot
+    // authorize writing the local answer into a differently named room.
+    return (
+      echoScenesMatch(message, scene) || (from !== 'partial' && matchesNewScene(message, scene))
+    );
+  }
+
   function resolvePersistedGroup(row: HistoryMessage) {
     const group = pendingPersistedGroups.get(Number(row.seq));
     if (!group || row.role === 'user') return;
@@ -301,6 +338,7 @@ export function createHistoryReconciler(
       fragments.some(
         ({ message }) =>
           !state.items.includes(message) ||
+          !receiptScenesMatch(message, messageScene(row), row.from) ||
           (message.historySeq && message.historySeq !== persisted.seq),
       ) ||
       !persistedGroupTextMatches(fragments, row.content)
@@ -329,22 +367,35 @@ export function createHistoryReconciler(
     localEchoes = localEchoes.filter((echo) => !members.has(echo.message));
   }
 
-  function bindPersisted(message: Message, seq: number): void {
+  function bindPersisted(message: Message, seq: number, matched?: Message): void {
     const owner = options.historyOwner?.();
-    if (owner) return owner.bindPersisted(message, seq);
-    const existing = state.items.find(
-      (item): item is Message =>
-        item !== message && item.kind === 'message' && item.historySeq === seq,
-    );
+    if (owner) return owner.bindPersisted(message, seq, matched);
+    const existing =
+      matched ??
+      state.items.find(
+        (item): item is Message =>
+          item !== message && item.kind === 'message' && item.historySeq === seq,
+      );
+    // A match from the page being applied is already merged. The previous
+    // cached copy can still be partial until this batch commits.
+    const row = matched ? undefined : recentHistory.get(seq);
+    // A receipt without an epoch can reuse the sequence of another room.
+    // Leave the stream unnumbered until its own history confirms it.
+    const scene = row ? messageScene(row) : existing;
+    if (scene && !receiptScenesMatch(message, scene, row ? row.from : existing?.persistedFrom))
+      return;
     message.historySeq = seq;
     if (existing) {
       moveMessageReferences(new Set([existing.id]), message.id);
       state.items = state.items.filter((item) => item !== existing);
     }
-    const row = recentHistory.get(seq);
     if (row) {
+      const from = row.from;
       mergePersistedHistory(row);
-      if (message.proactive !== undefined && row.proactive !== message.proactive)
+      if (
+        row.from !== from ||
+        (message.proactive !== undefined && row.proactive !== message.proactive)
+      )
         cacheHistory([row], cursor());
     } else if (existing) {
       applyHistoryIdentity(message, existing);
@@ -449,12 +500,25 @@ export function createHistoryReconciler(
       }
     }
     if (!message) return false;
+    // History can also arrive second. Release a conflicting stream sequence
+    // before inserting the actual row, without copying text between rooms.
+    if (message.persistedStreamId && !receiptScenesMatch(message, messageScene(row), row.from)) {
+      delete message.historySeq;
+      if (!message.streaming) noteLocalEcho(message.role, message.text, message, message);
+      return false;
+    }
+    // A final SSE receipt may be newer than both the page and IndexedDB.
+    // Keep the row passed on to the cache consistent with the bubble.
+    if (row.from === 'partial' && message.persistedFrom === 'final' && message.text.trim()) {
+      row.content = message.text;
+      row.from = 'final';
+    }
     applyHistoryIdentity(message, historyIdentity(row));
     message.historyContentError =
       row.role !== 'user' && !row.content.trim() && !message.text.trim();
     if (row.content.trim()) {
       message.archived = false;
-      message.persistedText = visibleMessageText(row.role, row.content);
+      message.persistedText = visibleMessageText(row.role, row.content, false, message.sceneId);
       if (!message.streaming && message.text !== message.persistedText) {
         message.text = message.persistedText;
         if (message.role === 'user') options.onUserTextChanged(message);
@@ -495,7 +559,7 @@ export function createHistoryReconciler(
       const saved = streamCompletion(state.items, message);
       if (!saved?.historySeq) continue;
       message.interim = false;
-      bindPersisted(message, saved.historySeq);
+      bindPersisted(message, saved.historySeq, saved);
     }
   }
 
@@ -519,7 +583,7 @@ export function createHistoryReconciler(
     // A server can assign the canonical scene id while a reply is still live.
     // Only relax scene matching for the one persisted row appended after this
     // exact recent bubble; never collapse arbitrary equal text across scenes.
-    const fallback = candidates.filter((item) => echoTimesMatch(message, item));
+    const fallback = candidates.filter((item) => matchesNewScene(message, item));
     return fallback.length === 1 ? fallback[0] : null;
   }
 
@@ -721,10 +785,10 @@ export function createHistoryReconciler(
     scene: MessageScene,
     history: Partial<Message>,
     batch: HistoryMessage[],
-    hasUploads = true,
+    append?: HistoryAppend,
   ) {
-    if (hasUploads && role === 'user') {
-      const body = visibleMessageText(role, text || '');
+    if (append?.hasUploads !== false && role === 'user') {
+      const body = visibleMessageText(role, text || '', false, scene.sceneId);
       const ids = messageReferences(body, history.attachmentRef);
       if (ids.length) {
         const matching = state.items.filter(
@@ -761,6 +825,7 @@ export function createHistoryReconciler(
       .map((echo, index) => ({ echo, index }))
       .filter(
         ({ echo }) =>
+          !echo.message.queued &&
           !echo.message.historySeq &&
           state.items.includes(echo.message) &&
           echo.role === role &&
@@ -768,9 +833,19 @@ export function createHistoryReconciler(
           // submission made after that history cursor was already observed.
           (role !== 'user' || !history.historySeq || history.historySeq > echo.historyFloor),
       );
-    const candidates = pending.filter(({ echo }) =>
-      matchesEcho(echo.message, history, echo.texts, t),
-    );
+    const candidates = pending.filter(({ echo }) => {
+      // A delayed first page or backfill can contain identical older turns.
+      // Old servers round timestamps down to the second.
+      if (
+        !append &&
+        !history.attachmentRef &&
+        history.createdAt !== undefined &&
+        echo.message.createdAt !== undefined &&
+        Math.floor(history.createdAt / 1000) < Math.floor(echo.message.createdAt / 1000)
+      )
+        return false;
+      return matchesEcho(echo.message, history, echo.texts, t);
+    });
     // A progress update and the final answer can legitimately have equal text.
     candidates.sort((a, b) => Number(!!a.echo.message.interim) - Number(!!b.echo.message.interim));
     const exact = candidates.find(({ echo }) => echoScenesMatch(scene, echo.message));
@@ -803,7 +878,7 @@ export function createHistoryReconciler(
     if (!match && role === 'being') {
       const fallback = candidates.filter(
         ({ echo }) =>
-          Date.now() - echo.notedAt <= ECHO_FALLBACK_MS && echoTimesMatch(echo.message, history),
+          Date.now() - echo.notedAt <= ECHO_FALLBACK_MS && matchesNewScene(echo.message, history),
       );
       if (fallback.length === 1) match = fallback[0];
     }
@@ -836,27 +911,22 @@ export function createHistoryReconciler(
     changed();
     return true;
   }
-  function insertCachedHistory(cached: HistoryMessage[]) {
-    if (!cached.length) return;
+  function insertHistoryRows(rows: HistoryMessage[]) {
+    if (!rows.length) return;
     // Normalization sorts and deduplicates the page. With no live rows to
     // reconcile, scanning the growing timeline for each insertion is quadratic.
     const initial = !state.items.length && !pendingPersistedGroups.size && !localEchoes.length;
-    const present = new Set(
-      state.items.flatMap((item) =>
-        item.kind !== 'run' && item.historySeq ? [item.historySeq] : [],
-      ),
-    );
+    const present = new Map<number, Exclude<ChatItem, { kind: 'run' }>>();
+    for (const item of state.items) {
+      if (item.kind !== 'run' && item.historySeq) present.set(item.historySeq, item);
+    }
     let added = false;
-    const rows = normalizeHistoryRows(cached, true);
     for (const message of rows) {
       // Cache rows can fill gaps anywhere in the timeline. Preserve live bubbles
       // using the same identity/echo reconciliation as network history.
       const marker = isHistoryMarker(message);
-      if (present.has(message.seq)) {
-        if (!marker) mergePersistedHistory(message);
-        continue;
-      }
       if (!initial && !marker && mergePersistedHistory(message)) continue;
+      if (present.get(message.seq)?.historySeq) continue;
       const identity = historyIdentity(message);
       if (!initial && marker && mergeContinuationMarker(message.content, identity)) continue;
       const role = message.role === 'user' ? 'user' : 'being';
@@ -868,7 +938,7 @@ export function createHistoryReconciler(
         continue;
       const text = marker
         ? `· ${breathMarkerLabel(message.content)} · ${identity.timestamp} ·`
-        : visibleMessageText(role, message.content);
+        : visibleMessageText(role, message.content, false, identity.sceneId);
       const historyContentError = !marker && role === 'being' && !message.content.trim();
       if (!text && !historyContentError && !message.attachmentRef && !message.missingImage)
         continue;
@@ -910,7 +980,7 @@ export function createHistoryReconciler(
       }
       if ('stopMarker' in item && item.stopMarker) options.onStopMarker?.(item);
       options.restoredHistory?.add(item);
-      present.add(message.seq);
+      present.set(message.seq, item);
       added = true;
     }
     if (!initial) reconcileTruncatedReplies();
@@ -918,7 +988,10 @@ export function createHistoryReconciler(
   }
 
   return {
-    insertCachedHistory,
+    insertHistoryRows,
+    insertCachedHistory(cached: HistoryMessage[]) {
+      insertHistoryRows(normalizeHistoryRows(cached, true));
+    },
     reconcileTruncatedReplies,
     mergeContinuationMarker,
     noteLocalEcho,

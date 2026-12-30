@@ -49,6 +49,15 @@ function sameProfile(me: HomeMe, previous: HomeMe) {
     me.being?.being_id === previous.being?.being_id
   );
 }
+function fileReadError(me: HomeMe) {
+  if (
+    me.files_enabled !== true ||
+    me.storage_enabled !== true ||
+    (me.lifecycle && me.lifecycle.filesystem !== 'enabled')
+  )
+    return 'filesUnavailable';
+  if (me.storage?.status !== 'ready') return 'storagePending';
+}
 export class HomeService {
   state: HomeState = { authenticated: false, authenticating: false, viewer: 'closed' };
   private context: Connection | null = null;
@@ -70,6 +79,7 @@ export class HomeService {
   }
   private viewIntent = 0;
   private generation = 0;
+  private fileRevision = 0;
   private refreshFlight?: Promise<HomeState>;
   private computerFlight?: Promise<HomeState>;
   private actionFlight?: Promise<HomeState>;
@@ -148,6 +158,7 @@ export class HomeService {
       : ('legacy' as const);
   }
   update(patch: Partial<HomeState> = {}) {
+    if (patch.canReadFiles === false && this.state.canReadFiles !== false) this.fileRevision++;
     const accountId = this.client.accountId || undefined;
     const contextVersion = `${this.client.sessionVersion}:${this.generation}`;
     if (contextVersion !== this.state.contextVersion) this.feedback.reset();
@@ -200,6 +211,7 @@ export class HomeService {
     this.update();
   }
   private clearAccess() {
+    this.fileRevision++;
     const closeViewer = this.state.viewer !== 'closed';
     this.me = undefined;
     this.verifiedSession = -1;
@@ -223,29 +235,51 @@ export class HomeService {
     this.contextChanged();
     const generation = this.generation;
     const session = this.client.sessionVersion;
-    const check = () => {
+    const revision = this.fileRevision;
+    const check = (profile?: HomeMe) => {
       this.current(generation);
       if (this.client.authenticating) throw new Error(t('signInForLibrary'));
       if (!this.client.authenticated) throw new Error(t('connectUnderComputer'));
-      if (session !== this.client.sessionVersion) throw new Error(t('refreshLibrary'));
-      if (this.state.lifecycle && this.state.lifecycle.filesystem !== 'enabled')
+      if (
+        session !== this.client.sessionVersion ||
+        revision !== this.fileRevision ||
+        (profile && this.me && !sameProfile(profile, this.me))
+      )
+        throw new Error(t('refreshLibrary'));
+      // A previous storage check may be stale. Keep account and lifecycle gates separate.
+      if (
+        (this.state.access && this.state.access.stage !== 'ready') ||
+        (this.state.binding && this.state.binding !== 'matched') ||
+        (this.state.lifecycle && this.state.lifecycle.filesystem !== 'enabled')
+      )
         throw new Error(t('filesUnavailable'));
     };
     check();
     const me = await this.client.request<HomeMe>('/v1/me');
-    check();
-    if (!me.being) throw new Error(t('initializeHome'));
+    check(me);
+    const account = this.connection()?.homeAccountId;
+    if (me.user?.id !== this.client.accountId || (account && account !== me.user.id))
+      throw new Error(t('refreshLibrary'));
+    if (!me.being?.id || !me.being.being_id) throw new Error(t('initializeHome'));
+    const denial = this.checkFileRevocation(me);
+    if (denial) throw new Error(t(denial));
     const heart = await this.client.request<HomeHeart>('/v1/me/heart');
-    check();
+    check(me);
     if (!matchesHomeHeart(this.connection(), heart)) throw new Error(t('linkAccount'));
-    if (
-      (me.lifecycle && me.lifecycle.filesystem !== 'enabled') ||
-      !me.storage_enabled ||
-      !me.files_enabled
-    )
-      throw new Error(t('filesUnavailable'));
-    if (me.storage?.status !== 'ready') throw new Error(t('storagePending'));
-    return check;
+    if (this.state.canReadFiles === false) this.update({ canReadFiles: true });
+    // Stamp the bytes with the same verified identity that authorized their read.
+    const owner = JSON.stringify([
+      session,
+      generation,
+      revision,
+      me.user.id,
+      me.being.id,
+      me.being.being_id,
+    ]);
+    return () => {
+      check(me);
+      return owner;
+    };
   }
   private unsavedResource?: { session: number; receipt: NonNullable<HomeClient['resource']> };
 
@@ -317,6 +351,16 @@ export class HomeService {
       if (this.refreshFlight === flight) this.refreshFlight = undefined;
     }
   }
+  // A later Heart or computer status failure must not hide an explicit withdrawal.
+  private checkFileRevocation(me: HomeMe) {
+    const denial = fileReadError(me);
+    if (denial) {
+      // Even while disabled, a retry can be verifying the Heart binding.
+      if (this.state.canReadFiles === false) this.fileRevision++;
+      else this.update({ canReadFiles: false });
+    }
+    return denial;
+  }
   private async readAccount(generation: number, readHeart: () => Promise<HomeHeart>) {
     if (!this.client.authenticated) return this.update();
     const session = this.client.sessionVersion;
@@ -330,6 +374,7 @@ export class HomeService {
       this.clearAccess();
       this.update();
     }
+    this.checkFileRevocation(me);
     const access = await accountAccess(this.client.accountId, me, async (path) => {
       check();
       return this.client.request(path);
@@ -341,6 +386,7 @@ export class HomeService {
       this.verifiedSession = session;
       return this.update({
         access,
+        canReadFiles: false,
         username: me.username || undefined,
         error: undefined,
         beingName: me.being?.display_name,
@@ -394,6 +440,8 @@ export class HomeService {
             ? 'mismatch'
             : 'missing',
       lifecycle: matched ? me.lifecycle : undefined,
+      fileProfileId: matched ? me.being?.id : undefined,
+      canReadFiles: matched && !fileReadError(me),
       canWriteFiles: this.client.scopes?.includes('files:write'),
       ...(!available && { computer: undefined, browserReady: false }),
       ...(!matched && {
@@ -482,6 +530,7 @@ export class HomeService {
         this.clearAccess();
         return this.update({ accessError: t('accountChanged') });
       }
+      this.checkFileRevocation(me);
       const heart = await request<HomeHeart>('/v1/me/heart');
       if (typeof heart?.configured !== 'boolean') throw new HomeError(502, 'invalid_response');
       if (!matchesHomeHeart(this.connection(), heart)) {
@@ -510,6 +559,7 @@ export class HomeService {
           this.clearAccess();
           return this.update({ accessError: t('accountChanged') });
         }
+        this.checkFileRevocation(latest);
         me = latest;
       }
     } else if (
@@ -581,6 +631,7 @@ export class HomeService {
     }
     return this.update({
       lifecycle: me.lifecycle,
+      canReadFiles: !fileReadError(me),
       resourceProgress: progress,
       resourceUnsaved: !!progress && !!saved && this.unsavedResource?.receipt === saved,
       enabled,

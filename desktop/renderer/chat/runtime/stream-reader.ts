@@ -4,14 +4,13 @@ import type { createStreamActivity } from './stream-activity';
 import type { ReplyWaitDiagnostics } from '../../shared/models/chat-activity';
 import type { createConnectionMonitor } from './transport';
 import { messageScene } from '../models/scenes';
-import { ChatEventDecoder } from './sse';
+import { ChatEventDecoder, PROGRESS_EVENTS } from '../../../shared/chat/sse';
 import {
   isActiveStream,
   probeStream,
   makeStallTracker,
   STALL_GIVEUP_MS,
   isProgressEvent,
-  PROGRESS_EVENTS,
   type ActiveStream,
   type ReplayCursor,
   type RoutedEvent,
@@ -293,6 +292,21 @@ export function createStreamReader(
         sawSceneEvent,
         awaitingReply: !!turn.pendingReply,
       });
+      // A reply delta proves the POST reached Heart even without a replay ID.
+      // Reconcile the partial bubble before offering any resend.
+      if (
+        !state.desktop &&
+        e instanceof TypeError &&
+        sawSceneEvent &&
+        !turn.recoveryId &&
+        !sawServerError &&
+        !turn.stopped &&
+        !lifetime.aborted
+      ) {
+        killWatchdog();
+        await recoverViaHistory();
+        return 'handed_off';
+      }
       if (e instanceof Error && e.name === 'AbortError') {
         if (watchdogAborted) throw new DOMException('Stream stalled', 'TimeoutError');
         if (cutoverRequest) return cutoverRequest;

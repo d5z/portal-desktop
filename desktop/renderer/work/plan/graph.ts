@@ -1,5 +1,5 @@
 import { workDependencyIds, type WorkItem } from '../../../shared/work/domain';
-import { editableTrigger, type PlanStep } from '../../../shared/work/plan';
+import { editableTrigger, workChildrenByParent, type PlanStep } from '../../../shared/work/plan';
 
 export function readStep(item: WorkItem): PlanStep {
   const {
@@ -11,6 +11,10 @@ export function readStep(item: WorkItem): PlanStep {
     acceptanceCriteria,
     role,
     executor,
+    parentId,
+    modelSelection,
+    isolated,
+    useWorkDirectory,
     wakeup,
     handoff,
   } = item;
@@ -22,7 +26,11 @@ export function readStep(item: WorkItem): PlanStep {
     role: role || '',
     specification: specification || '',
     acceptanceCriteria: acceptanceCriteria || [],
+    parentId,
     executor: wakeup?.executor || executor,
+    modelSelection: wakeup && wakeup.executor !== executor ? undefined : modelSelection,
+    isolated,
+    useWorkDirectory,
     dependsOn: workDependencyIds(item),
     wakeup: wakeup
       ? {
@@ -44,11 +52,13 @@ export function readStep(item: WorkItem): PlanStep {
   };
 }
 
-export function planRows(items: WorkItem[], members: WorkItem[]) {
+export function planRows(items: WorkItem[], members: WorkItem[], rootId: string) {
   const ids = new Set(members.map((item) => item.id));
   const links = new Map<string, string[]>();
   for (const item of items) {
-    for (const id of [...workDependencyIds(item), item.parentId].filter(Boolean)) {
+    // Opening a subtask must not pull its entire family into the editor.
+    const parent = item.id === rootId ? '' : item.parentId;
+    for (const id of [...workDependencyIds(item), parent].filter(Boolean)) {
       if (!links.has(id)) links.set(id, []);
       if (!links.has(item.id)) links.set(item.id, []);
       links.get(id)!.push(item.id);
@@ -59,13 +69,32 @@ export function planRows(items: WorkItem[], members: WorkItem[]) {
   return items.filter((item) => ids.has(item.id) && item.stage !== 'cancelled');
 }
 
-export function stepGraph(steps: PlanStep[], parents: Map<string, string>) {
+export type PlanView = 'order' | 'hierarchy';
+
+export function parentSteps(steps: PlanStep[], currentId: string) {
+  const excluded = new Set([currentId]);
+  const children = workChildrenByParent(steps);
+  for (const id of excluded) for (const child of children.get(id) ?? []) excluded.add(child.id);
+  return steps.filter((row) => !excluded.has(row.id));
+}
+
+export function stepGraph(steps: PlanStep[], view: PlanView = 'order') {
   const edges: [string, string][] = [];
-  const incoming = new Map(steps.map((step) => [step.id, new Set(step.dependsOn)]));
+  const incoming = new Map(
+    steps.map((step) => [
+      step.id,
+      new Set(view === 'order' ? step.dependsOn : step.parentId ? [step.parentId] : []),
+    ]),
+  );
+  if (view === 'order') {
+    const waiting = new Set(
+      steps.filter((s) => s.wakeup?.kind === 'children_done').map((s) => s.id),
+    );
+    for (const step of steps)
+      if (step.parentId && waiting.has(step.parentId)) incoming.get(step.parentId)!.add(step.id);
+  }
   for (const step of steps) {
     const ids = incoming.get(step.id)!;
-    if (step.wakeup?.kind === 'children_done')
-      for (const child of steps) if (parents.get(child.id) === step.id) ids.add(child.id);
     for (const id of ids) if (incoming.has(id)) edges.push([id, step.id]);
   }
   const columns: string[][] = [];
@@ -74,9 +103,10 @@ export function stepGraph(steps: PlanStep[], parents: Map<string, string>) {
     const ready = [...remaining].filter(
       (id) => ![...incoming.get(id)!].some((dep) => remaining.has(dep)),
     );
-    if (!ready.length) return { cycle: true, edges, columns: [steps.map((step) => step.id)] };
+    if (!ready.length)
+      return { cycle: true, edges, incoming, columns: [steps.map((step) => step.id)] };
     columns.push(ready);
     for (const id of ready) remaining.delete(id);
   }
-  return { cycle: false, edges, columns };
+  return { cycle: false, edges, incoming, columns };
 }

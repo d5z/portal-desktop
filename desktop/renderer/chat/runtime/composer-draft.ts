@@ -13,6 +13,7 @@ import type {
   ChatState,
 } from '../models/chat';
 import { registerAttachmentSource } from '../attachments/services/source';
+import { imagesFirst } from '../attachments/services/image-previews';
 import {
   MAX_ATTACHMENT_BYTES,
   LEGACY_WEB_ATTACHMENT_BYTES,
@@ -37,6 +38,47 @@ export function createComposerDraft(
 ) {
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
+  const gateway =
+    (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments('write');
+
+  // Unconfirmed text belongs to this tab and scene, never to history or the dispatch queue.
+  const scope = state.params.get('chat_cache_scope') || state.params.get('history_scope');
+  const key =
+    !state.desktop && scope
+      ? 'beings:timeout-draft:' + JSON.stringify([scope, state.currentScene.sceneId])
+      : undefined;
+  const composer = state.composer;
+  function saveRecovery(text: string) {
+    if (!key) return;
+    try {
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch {
+      // The live composer still works when browser storage is unavailable.
+    }
+  }
+  if (key && !composer.text) {
+    try {
+      composer.text = sessionStorage.getItem(key) || '';
+      if (composer.text) composer.saveRecovery = saveRecovery;
+    } catch {
+      // Storage may be blocked.
+    }
+  }
+
+  function recoverTimeout(text: string) {
+    if (!key || !text.trim()) return;
+    saveRecovery(text);
+    if (!composer.text) {
+      composer.text = text;
+      composer.saveRecovery = saveRecovery;
+    }
+    return () => {
+      if (composer.saveRecovery === saveRecovery) {
+        if (composer.text === text) state.draft = '';
+      } else saveRecovery('');
+    };
+  }
 
   function releasePreviews() {
     for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
@@ -53,8 +95,6 @@ export function createComposerDraft(
         addMessage('system', t('emptyFile', { name: file.name }));
         continue;
       }
-      const gateway =
-        (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments();
       const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
       if (file.size > maxBytes) {
         addMessage(
@@ -200,6 +240,7 @@ export function createComposerDraft(
     const msg = (text || '').trim();
     const files = Array.isArray(filesOverride) ? [...filesOverride] : [...pendingFiles];
     if (!msg && !files.length) return null;
+    if (gateway) files.sort(imagesFirst);
     // An unsent draft must not change the active turn's grouping or run position.
     const message: Message = {
       ...state.currentScene,
@@ -223,7 +264,7 @@ export function createComposerDraft(
     };
     state.items.push(message);
     const entry = {
-      text: msg,
+      text: state.desktop || files.length ? msg : text,
       files,
       message,
       sendOptions: {
@@ -284,6 +325,7 @@ export function createComposerDraft(
   }
 
   return {
+    recoverTimeout,
     stageQueuedSend,
     requestGuide,
     handleFiles,

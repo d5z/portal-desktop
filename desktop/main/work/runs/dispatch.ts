@@ -1,7 +1,6 @@
 import { executorPrompt } from '../prompts';
-import { workOutputDirectoryPrompt, workPromptStages } from '../../../shared/work/prompts';
+import { workPromptStages } from '../../../shared/work/prompts';
 import { t } from '../../locales/work';
-import { t as sharedText } from '../../../shared/locales/work';
 import { rootTaskId } from '../queries/tasks';
 import { directoryProject } from '../../agent-bridge/project-identity';
 import { createHash, randomUUID } from 'node:crypto';
@@ -27,16 +26,21 @@ import {
   type WorkRule,
 } from '../../../shared/work/domain';
 import { prepareTaskWorktree } from '../worktree';
-import { deliveryNotes } from '../deliveries';
+import { deliveryNotes } from '../delivery-manifest';
 import { resolveExecutionDirectory } from '../projects';
 import type { PendingWorkResult } from '../items';
 import { AgentError, agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { applyWorkOutcome, queueBlocker, recordWorkExecution } from '../execution';
 import { dispatchSnapshot } from '../queries/snapshot';
-import { requireCollectedRun, requireWorkPrerequisites, eligibleRule } from './lifecycle';
+import {
+  requireCollectedRun,
+  requireWorkPrerequisites,
+  eligibleRule,
+  matchesPortalLaunch,
+} from './lifecycle';
 import { portalRequest } from '../portal';
 import { startSession } from './sessions';
-import { allocateDeliveryDirectory, bindDeliveryDirectory } from './output';
+import { bindDeliveryDirectory, planDeliveryDirectory } from './output';
 import { workDispatchBytes, workErrorResponse, type WorkState } from '../runtime';
 
 export class ExecutorUnavailable extends AgentError {
@@ -66,7 +70,7 @@ export function launchStatus(ctx: WorkState, endpoint: string, item: WorkItem, l
   const replacement =
     original?.fallback &&
     launches.find((row, position) => position > index && row.replaces === original.id);
-  const active = ctx.startingItems.get(endpoint + ':' + item.id);
+  const active = ctx.startingItems.get(endpoint + ':' + item.id)?.id;
   // Preflight owns this request before the first durable launch record exists.
   const saved = replacement || original;
   const preparing =
@@ -157,7 +161,7 @@ export async function startItem(
     current = (await ctx.items.read(endpoint)).items.find((row) => row.id === id);
   if (!current) throw new AgentError(t('workItemNotFound'), 404);
   // Another caller may have reserved the same launch while this one read the ledger.
-  if (ctx.startingItems.get(key) === launchId)
+  if (ctx.startingItems.get(key)?.id === launchId)
     return Response.json(
       { ...status, status: 'starting', request_id: launchId },
       { status: 202, headers },
@@ -189,7 +193,8 @@ export async function startItem(
   )
     throw new AgentError(t('takeoverRequired'), 409);
   signal.throwIfAborted();
-  ctx.startingItems.set(key, launchId);
+  const reservation = { id: launchId, answersLocked: false };
+  ctx.startingItems.set(key, reservation);
   const replaces = selection?.replaces ?? saved?.replaces;
   let launch: WorkLaunch = { id: launchId, sceneId, status: 'starting', replaces };
   let submitted = false;
@@ -232,8 +237,13 @@ export async function startItem(
     const busy = snapshot.tasks.some(
       (task) => isActiveTaskStatus(task.status) && roots.has(rootTaskId(task.id, byId)),
     );
-    if (busy || (await ctx.items.read(endpoint)).pending.some((row) => roots.has(row.taskId)))
+    // Answers saved during executor discovery belong to this run. Close admission
+    // before draining those writes so no later answer can miss the brief silently.
+    reservation.answersLocked = true;
+    const ready = await ctx.items.readAfterWrites(endpoint);
+    if (busy || ready.pending.some((row) => roots.has(row.taskId)))
       throw new AgentError(t('runActive'), 409);
+    const questions = ready.items.find((row) => row.id === id)?.questions;
     const projectId =
       snapshot.items?.find((item) => item.id === current.id)?.projectId ?? current.projectId;
     const project = snapshot.projects.find((row) => row.id === projectId);
@@ -298,6 +308,7 @@ export async function startItem(
       current.description.startsWith(current.title + '\n') ||
       workTitleFromMessage(current.description) === current.title;
     const reviewTarget = automatic?.key === 'handoff' ? workLatestDelivery(current) : undefined;
+    let reviewingFiles = false;
     const sections: string[] = [];
     const seen = new Set<string>();
     const add = (value: string | undefined, label = '') => {
@@ -333,11 +344,14 @@ export async function startItem(
           planVersion: row.acceptedPlanVersion ?? delivery.planVersion,
         });
       const taskId = row.activeRun?.taskId || row.runIds.at(-1);
-      const outcome = delivery
-        ? data.results.find((result) => result.id === delivery.resultId)
+      const resultId =
+        delivery?.resultId ?? (row.stage === 'done' ? row.acceptedResultId : undefined);
+      const outcome = resultId
+        ? data.results.find((result) => result.id === resultId)
         : data.results.findLast((result) => result.taskId === taskId);
       // Review and downstream work read the same files, even if the worktree changes.
-      const files = delivery?.files || outcome?.files;
+      const files = outcome?.files ?? delivery?.files;
+      if (review && files?.length) reviewingFiles = true;
       const snapshots = files
         ?.map((file) => {
           const base =
@@ -353,7 +367,7 @@ export async function startItem(
         .join('\n');
       const summary = outcome?.summary || '';
       // File reviews stay independent of the author's claims. Downstream work uses accepted notes.
-      const text = files?.length ? (review ? '' : deliveryNotes(summary, files)) : summary;
+      const text = review && files?.length ? '' : deliveryNotes(summary, files);
       const limit = review ? 1400 : 300;
       const excerpt = text.length > limit ? '…' + text.slice(-limit) : text;
       const input = (notes: string) => {
@@ -370,7 +384,19 @@ export async function startItem(
     }
     if (current.acceptanceCriteria?.length)
       add(current.acceptanceCriteria.join('\n'), executorPrompt.acceptance);
+    for (const question of questions || [])
+      if (question.status === 'answered') add(`${question.prompt}：${question.answer}`);
     let brief = sections.join('\n');
+    const launchKey = randomUUID();
+    const output =
+      automatic?.key === 'handoff'
+        ? undefined
+        : await planDeliveryDirectory(ctx.projectDirectory, endpoint, id, launchKey);
+    const hint = output?.prompt ?? '';
+    const briefLimit = workDispatchBytes - Buffer.byteLength(hint);
+    const excess = Buffer.byteLength(brief) - briefLimit;
+    if (excess > 0)
+      throw new AgentError(t('dispatchTooLong', { limit: workDispatchBytes, excess }), 400);
     const previousDirectory =
       (!reviewTarget && current.executionDirectory?.directory) ||
       (reviewTarget &&
@@ -417,25 +443,14 @@ export async function startItem(
       };
     }
     const workdir = executionDirectory.directory;
-    const launchKey = randomUUID();
-    const deliveryDirectory =
-      automatic?.key === 'handoff'
-        ? undefined
-        : await allocateDeliveryDirectory(ctx.projectDirectory, endpoint, id, launchKey);
-    const output = deliveryDirectory ? workOutputDirectoryPrompt(deliveryDirectory) : '';
-    const briefLimit = workDispatchBytes - Buffer.byteLength(output);
-    if (Buffer.byteLength(brief) > briefLimit)
-      throw new AgentError(sharedText('instructionTooLong', { limit: workDispatchBytes }), 400);
+    const deliveryDirectory = await output?.create();
     const delivery = automatic ? undefined : workLatestDelivery(current);
     const inputs = [
-      ...(current.questions || [])
-        .filter((q) => q.status === 'answered')
-        .map((q) => `${q.prompt}：${q.answer}`),
       ...(delivery?.reviews || [])
         .filter((check) => check.verdict !== 'pass')
         .map((check) => executorPrompt.recheck(check.index, check.evidence)),
       ...(delivery?.files?.map((file) => file.source) || []),
-      ...(reviewTarget?.files?.length ? [] : current.artifacts.slice(-5)),
+      ...(reviewingFiles ? [] : current.artifacts.slice(-5)),
     ];
     for (const input of new Set(inputs)) {
       if (!seen.has(input) && Buffer.byteLength(brief + '\n' + input) <= briefLimit)
@@ -454,7 +469,7 @@ export async function startItem(
       }
       brief = sections.join('\n') + suffix;
     }
-    brief += output;
+    brief += hint;
     const sourceSceneId =
       current.sourceSceneId && ctx.host.sceneIds().includes(current.sourceSceneId)
         ? current.sourceSceneId
@@ -738,12 +753,7 @@ export async function recoverLaunch(
   if (recovery.executor === 'internal') {
     const snapshot = await ctx.host.readTasks();
     if (snapshot.endpoint === endpoint)
-      taskId = snapshot.tasks.find(
-        (task) =>
-          task.session === `work-${recovery.key}` &&
-          task.sceneId === sourceSceneId &&
-          !task.parentTaskId,
-      )?.id;
+      taskId = snapshot.tasks.find((task) => matchesPortalLaunch(launch, task))?.id;
     if (!taskId && recovery.portalAdmission) {
       const runtime = ctx.current();
       if (runtime.endpoint !== endpoint) return status;

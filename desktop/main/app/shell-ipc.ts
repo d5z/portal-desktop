@@ -63,7 +63,9 @@ export function registerShellIpc(options: {
     window: getWindow,
     browser: getBrowser,
   } = options;
-  handle('beings:local-file-preview', (reference: unknown) => localFiles.preview(reference));
+  handle('beings:local-file-preview', (reference, withHash) =>
+    localFiles.previewForWindow(reference, withHash, getWindow()!.webContents),
+  );
   handle('beings:permission-locations', () => options.resources.list());
   handle(
     'beings:edit-permission-location',
@@ -135,7 +137,13 @@ export function registerShellIpc(options: {
   handle('beings:local-file-reveal', (reference: unknown) =>
     localFiles.reveal(reference, (file) => shell.showItemInFolder(file)),
   );
-  handle('beings:local-file-release', (id: unknown) => localFiles.release(id));
+  handle('beings:local-file-hash', (id) => localFiles.digest(id, getWindow()!.webContents));
+  handle('beings:local-file-chunk', (id, offset, length) =>
+    localFiles.chunk(id, offset, length, getWindow()!.webContents),
+  );
+  handle('beings:local-file-release', (id: unknown) =>
+    localFiles.release(id, getWindow()!.webContents),
+  );
   handle('beings:download-directory', (change) =>
     attachmentDownloads.downloadDirectory(change === true),
   );

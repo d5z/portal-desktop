@@ -43,6 +43,40 @@ const bundle = await build({plugins:[browserAssets()],stdin:{resolveDir:process.
   let pending=[], changed;
   api.onWorkBlockersChanged=fn=>{changed=fn;return()=>{};};
   window.decisions=[];
+  window.sameTitleFailures=()=>{
+    pending=[
+      {id:'a',itemId:'work_a',sceneId:'scene-a',taskId:'sub_a',executor:'internal',title:'检查清单',reason:'找不到输入文件'},
+      {id:'b',itemId:'work_b',sceneId:'scene-b',taskId:'agent_codex_b',inputTurnId:'agent_codex_b:2',executor:'codex',title:'检查清单',reason:'文件格式无效'}
+    ];
+    changed();
+  };
+  window.openDeferredAlert=async()=>{
+    api.takeNotificationTarget=async()=>({channel:'scenes',endpoint:app.snapshot.settings.endpoint,
+      sceneId:'scene-a',failedRun:{taskId:'sub_a',resultId:'sub_a'}});
+    await app.openNotification();
+    return [app.view,app.work.selectedId,app.work.resultTurnId];
+  };
+  window.openDispatchAlert=async blockerId=>{
+    const itemId='work_backup',launchId='fallback-1';
+    pending=[
+      {id:'peer',itemId:'work_peer',executor:'internal',title:'检查清单',reason:'另一项任务'},
+      {id:'current',itemId,launchId,executor:'internal',title:'检查清单',reason:'备用执行器拒绝派发'}
+    ];
+    changed();
+    api.takeNotificationTarget=async()=>({channel:'scenes',endpoint:app.snapshot.settings.endpoint,
+      sceneId:'scene-a',failedRun:{itemId,launchId,blockerId}});
+    await app.openNotification();
+    return app.work.itemId;
+  };
+  window.selectSecondFailure=()=>app.openWork('agent_codex_b',false,'agent_codex_b:2');
+  window.selectOldFailure=()=>app.openWork('agent_codex_b',false,'agent_codex_b:1');
+  window.leaveResult=()=>app.openWork('agent_codex_b');
+  window.rejectNewerSubmission=()=>{
+    app.work.configure(app.snapshot.settings.endpoint);
+    app.work.submissionIssue={id:'rejected',taskId:'agent_codex_b',inputTurnId:'agent_codex_b:2',
+      executor:'codex',title:'检查清单',reason:'新一轮提交被拒绝'};
+    app.work.changed();
+  };
   window.blockExecution=()=>{pending=[
     {id:'budget',executor:'codex',title:'产品官网',reason:'Budget exceeded'},
     {id:'environment',itemId:'work_fixture',sceneId:'scene-main',executor:'deepseek',title:'检查构建产物',reason:'工作目录不存在'},
@@ -185,6 +219,38 @@ async function verifyPermissionFeedback(page){
 }
 
 async function verifyReliability(page){
+  await page.evaluate(()=>window.sameTitleFailures());
+  const failure=page.getByRole('dialog',{name:'检查清单'});
+  await failure.getByText('找不到输入文件').waitFor();
+  await page.evaluate(()=>window.selectSecondFailure());
+  await failure.getByText('文件格式无效').waitFor({timeout:3000});
+  await page.evaluate(()=>window.selectOldFailure());
+  await failure.waitFor({state:'hidden',timeout:3000});
+  await page.evaluate(()=>window.leaveResult());
+  await failure.getByText('找不到输入文件').waitFor({timeout:3000});
+  // A deferred decision stays in the ledger. Reopening its notification must not present scene B.
+  await failure.getByRole('button',{name:'稍后处理'}).click();
+  await failure.getByText('文件格式无效').waitFor({timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>window.openDeferredAlert()),['work','sub_a','sub_a']);
+  await failure.waitFor({state:'hidden',timeout:3000});
+  await page.evaluate(()=>window.leaveResult());
+  await failure.getByText('文件格式无效').waitFor({timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[]);
+  // The same launch ID can be retried. An expired alert must never offer the new decision.
+  assert.equal(await page.evaluate(()=>window.openDispatchAlert('current')),'work_backup');
+  await failure.getByText('备用执行器拒绝派发').waitFor({timeout:3000});
+  assert.equal(await page.evaluate(()=>window.openDispatchAlert('previous')),'work_backup');
+  await failure.waitFor({state:'hidden',timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[]);
+  await page.reload();
+  await page.evaluate(()=>window.rejectNewerSubmission());
+  await failure.getByText('新一轮提交被拒绝').waitFor();
+  await page.evaluate(()=>window.selectOldFailure());
+  await failure.waitFor({state:'hidden',timeout:3000});
+  await page.evaluate(()=>window.selectSecondFailure());
+  await failure.getByText('新一轮提交被拒绝').waitFor({timeout:3000});
+  assert.deepEqual(await page.evaluate(()=>window.decisions),[]);
+  await page.reload();
   await page.evaluate(()=>window.blockExecution());
   const blocked=page.getByRole('dialog',{name:'产品官网'});
   await blocked.getByText('Budget exceeded',{exact:true}).waitFor();

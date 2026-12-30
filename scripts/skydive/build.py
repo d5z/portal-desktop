@@ -37,6 +37,11 @@ for module in ("asr", "wire"):
     replace(module, "请检查 Being 链接中的 ID 和 Token", "请在客户端重新登录或更新 Being 链接")
 replace("runtime", "self.chat.stop(keep_voice=True)", "self.chat.stop()")
 replace("runtime", "self.stop(keep_voice=spoken and cleaned not in EXIT_VOICE)", "self.stop()")
+# Cancellation markers inform the next intent, but aren't dialogue for transcription.
+replace("runtime", 'in reversed(self.history) if item.get("text")',
+        'in reversed(self.history) if item["role"] in ("user", "assistant") and item.get("text")')
+# DesktopControl migrates obsolete model choices on load and rejects invalid saves.
+replace("config", '    if result.get("model") == "gpt-6.1-terra":', '', until='    thinking = str(')
 # Keep the source of the final utterance for the bar. The engine already submits it.
 replace("runtime", 'self.emit("message", "user", utterance)',
         'self.emit("message", "transcript" if spoken and not stopping else "user", utterance)')
@@ -70,28 +75,14 @@ replace("voice", "    try:\n        # Prefer native 16 kHz", '''    def start_in
             stream = start_input(rate)
 ''', until='    except Exception:\n        raise UserError("无法打开麦克风')
 
-# Enforce the negotiated action limit locally. Never execute a partial malformed batch.
+# Both modes negotiate one action. Reject an invalid batch before executing any part of it.
 replace("brain", '        batch = [a for a in raw_actions', '''        batch = [] if raw_actions is None else raw_actions
-        if (not isinstance(batch, list) or len(batch) > (3 if self.scene.mode == "game" else 1)
+        if (not isinstance(batch, list) or len(batch) > 1
                 or any(not isinstance(step, dict) or not (text(step, "action") or text(step, "type"))
                        for step in batch)):
             await ws.send_json(dict(ack, ok=False, executed=False, effect="rejected", error="invalid_action"))
             return
-''', until="        if len(batch) > 1:")
-# Recheck queued game inputs after each delay. A replan can arrive between key presses.
-replace("brain", "self._run_tail(ws, event, batch[1:], before)",
-        "self._run_tail(ws, event, batch[1:], before, self.revision)")
-replace("brain", 'async def _run_tail(self, ws, event, tail, before):',
-        '''async def _run_tail(self, ws, event, tail, before, revision):
-        frame = event.get("frame_seq")''')
-replace("brain", "                await asyncio.sleep(0.12)\n                step_out, terminal",
-        '''                await asyncio.sleep(0.12)
-                if revision != self.revision or self.scene.mode != "game":
-                    return
-                if frame is not None and (frame not in self.samples or self.samples[frame] < self.resume_after
-                                           or time.monotonic() - self.samples[frame] > self._max_frame_age):
-                    return
-                step_out, terminal''')
+''', until="        if len(batch) == 1:")
 
 # Keep the pinned action interpreter, but bind its macOS devices to Being's private pipe.
 if sys.platform == "darwin":
@@ -121,8 +112,7 @@ if sys.platform == "darwin":
 
 # Upstream returns screen evidence when a verified task lacks a user-facing reply.
 # Never allow that fallback to become a result in the Town confirmation dialog.
-replace("brain", "goal(独立完整的新目标，不扩大范围)",
-        "goal(用一句话概括独立完整的新目标，不扩大范围，不列操作步骤)")
+replace("brain", "goal(独立完整的新目标", "goal(用一句话概括独立完整的新目标，不列操作步骤")
 replace("brain", "reply(用户可读的简短结论)",
         "reply(用户可读的简短结论，done 时用一句话说明最终结果，省略操作过程、画面证据和敏感信息)")
 replace("brain", 'return text(result, "reply") or evidence',

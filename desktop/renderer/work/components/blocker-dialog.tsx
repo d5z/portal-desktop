@@ -3,7 +3,7 @@ import local from './blocker-dialog.module.scss';
 import { t } from '../../locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import * as RadioGroup from '@radix-ui/react-radio-group';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shouldPromptWorkBlocker, type WorkBlocker } from '../../../shared/work/domain';
 import { externalExecutorNames } from '../../../shared/work/executor';
 import { useModel } from '../../shared/hooks/use-model';
@@ -13,6 +13,7 @@ import { Dialog } from '../../shared/components/dialog';
 import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkExecutorMark } from '../sessions/executor-mark';
 import { WorkIcon } from '../../shared/icons/work-icon';
+import type { WorkModel } from '../models/work';
 import type { AppModel } from '../../app/models/app';
 import styles from '../../shared/components/permissions.module.scss';
 
@@ -20,36 +21,57 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
   const work = useModel(app.work);
   const [requests, setRequests] = useState<WorkBlocker[]>([]);
   const dismissed = useRef(new Set<string>());
-  const request =
-    requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ??
-    requests.find((row) => shouldPromptWorkBlocker(row) && !dismissed.current.has(row.id));
+  const pending = requests.filter(
+    (row) => shouldPromptWorkBlocker(row) && !dismissed.current.has(row.id),
+  );
+  // An older result can outlive its blocker. Never offer another run's actions over it.
+  const pinned = app.view === 'work' && work.resultTurnId;
+  const dispatch = app.view === 'work' && !work.blockerItemId && work.dispatchFailure;
+  const matchesResult = (row: Pick<WorkBlocker, 'taskId' | 'inputTurnId'>) =>
+    row.taskId === work.selectedId && (row.inputTurnId ?? row.taskId) === work.resultTurnId;
+  const request = dispatch
+    ? pending.find(
+        (row) =>
+          row.itemId === dispatch.itemId &&
+          row.launchId === dispatch.launchId &&
+          row.id === dispatch.blockerId,
+      )
+    : pinned
+      ? pending.find(matchesResult)
+      : (requests.find((row) => row.itemId && row.itemId === work.blockerItemId) ?? pending[0]);
+  const questionId = request?.inputRequest?.id;
+  const revision = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++revision.current;
+    try {
+      const rows = await app.work.workRequest<WorkBlocker[]>('blockers');
+      if (current !== revision.current) return;
+      const open = new Set(rows.map((row) => row.id));
+      for (const id of dismissed.current) if (!open.has(id)) dismissed.current.delete(id);
+      setRequests(rows);
+    } catch {
+      /* Keep an outstanding decision available during a reconnect. */
+    }
+  }, [app]);
   useEffect(() => {
-    let revision = 0;
-    const refresh = () => {
-      const current = ++revision;
-      void app.work
-        .workRequest<WorkBlocker[]>('blockers')
-        .then((rows) => {
-          if (current !== revision) return;
-          const open = new Set(rows.map((row) => row.id));
-          for (const id of dismissed.current) if (!open.has(id)) dismissed.current.delete(id);
-          setRequests(rows);
-        })
-        .catch(() => {
-          /* Keep an outstanding decision available during a reconnect. */
-        });
-    };
     const stop = app.api.onWorkBlockersChanged?.(refresh);
-    refresh();
+    // A task or goal edit leaves the blocker ID unchanged.
+    const stopPlan = questionId
+      ? app.api.onWorkChanged?.((endpoint) => {
+          if (endpoint === app.work.endpoint) void refresh();
+        })
+      : undefined;
+    void refresh();
     window.addEventListener('focus', refresh);
     return () => {
-      revision++;
+      revision.current += 1;
       stop?.();
+      stopPlan?.();
       window.removeEventListener('focus', refresh);
     };
-  }, [app]);
+  }, [app, questionId, refresh]);
   const issue = work.submissionIssue;
-  if (!request && issue) {
+  if (!request && !dispatch && issue && (!pinned || matchesResult(issue))) {
     const close = () => {
       if (work.submissionIssue?.id === issue.id) {
         work.submissionIssue = undefined;
@@ -71,9 +93,11 @@ export function WorkBlockerDialog({ app }: { app: AppModel }) {
       key={request.id}
       app={app}
       request={request}
+      refresh={refresh}
       close={() => {
         dismissed.current.add(request.id);
         work.blockerItemId = '';
+        work.dispatchFailure = undefined;
         work.changed();
       }}
     />
@@ -99,14 +123,27 @@ function InputReason({ reason }: { reason: string }) {
 function Decision({
   app,
   request,
+  refresh,
   close,
   submission,
 }: {
   app: AppModel;
   request: WorkBlocker;
+  refresh?: () => Promise<void>;
   close: () => void;
-  submission?: { retry?: () => Promise<void> };
+  submission?: WorkModel['submissionIssue'];
 }) {
+  const retryUnavailable =
+    !submission &&
+    !request.checkOnly &&
+    !request.launchId &&
+    !request.rule &&
+    !!request.taskId &&
+    !app.work.canRetryTurn(
+      app.work.snapshot?.tasks.find((task) => task.id === request.taskId),
+      request.executor,
+    );
+  const retryBlocked = retryUnavailable || (submission?.canRetry && !submission.canRetry());
   const [choice, choose] = useState<'retry' | 'abandon' | undefined>(
     request.needsInput ? 'retry' : undefined,
   );
@@ -119,7 +156,7 @@ function Decision({
     title.current?.focus({ preventScroll: true });
   }, []);
   async function answer(action: 'retry' | 'abandon' | 'ignore' | 'discuss') {
-    if (busy) return;
+    if (busy || (action === 'retry' && retryBlocked)) return;
     setBusy(true);
     setError('');
     try {
@@ -187,7 +224,7 @@ function Decision({
           submit={async (answers) => {
             setBusy(true);
             try {
-              await app.work.answerInput(input.id, answers);
+              await app.work.answerInput(input, answers, refresh);
               close();
             } finally {
               setBusy(false);
@@ -247,7 +284,7 @@ function Decision({
             onValueChange={(value) => choose(value as 'retry' | 'abandon')}
           >
             <h3 id="work-decision-heading">{t('howWouldYouLikeToProceed')}</h3>
-            <RadioGroup.Item value="retry">
+            <RadioGroup.Item value="retry" disabled={retryBlocked}>
               <span className={styles.decisionMark}>
                 <RadioGroup.Indicator />
               </span>
@@ -278,6 +315,9 @@ function Decision({
             />
           </label>
         )}
+        {retryBlocked && !busy && (
+          <p role="status">{t(retryUnavailable ? 'retryUnavailable' : 'retryNeedsCheck')}</p>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -288,6 +328,18 @@ function Decision({
         <button className={styles.manage} disabled={busy} onClick={() => void answer('ignore')}>
           {t('ignore')}
         </button>
+        {submission && retryBlocked && app.work.runs.statusUnconfirmed && (
+          <button
+            type="button"
+            disabled={busy || app.work.refreshingSession}
+            onClick={() => {
+              setError('');
+              void app.work.refresh({ session: true }).catch((e) => setError(e.message));
+            }}
+          >
+            {t('checkAgain')}
+          </button>
+        )}
         {request.itemId && !submission && (
           <button disabled={busy} onClick={close}>
             {t('decideLater')}
@@ -313,7 +365,11 @@ function Decision({
         ) : (
           <button
             className="primary"
-            disabled={!choice || busy || (choice === 'retry' && request.needsInput && !note.trim())}
+            disabled={
+              !choice ||
+              busy ||
+              (choice === 'retry' && (retryBlocked || (request.needsInput && !note.trim())))
+            }
             onClick={() => choice && void answer(choice)}
           >
             {request.needsInput && choice === 'retry' ? t('provideDetailsAndContinue') : t('ok')}

@@ -1,4 +1,5 @@
-import { HOME_CHAT_PATH } from '../../shared/home/api';
+import { HOME_CHAT_PATH, HOME_CHAT_SCENE_HEADER } from '../../shared/home/api';
+import { queuedMessageRef } from '../../shared/chat/content';
 import { fitsInlineGuide } from '../../shared/chat/guide';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
@@ -41,6 +42,8 @@ export class HomeChat {
     const cleanup = () => this.requests.delete(controller);
     try {
       const chat = route === '/api/chat/stream';
+      const sceneId =
+        chat || route === '/api/history' ? `being-home-${this.profileId()}` : undefined;
       const input = chat ? await request.json().catch(() => null) : undefined;
       let body = !chat && method === 'POST' ? await request.text() : undefined;
       if (!current()) {
@@ -49,6 +52,7 @@ export class HomeChat {
       }
       if (chat) {
         const guide = input?.scene_meta?.guide;
+        const ref = input?.scene_meta?.client_ref;
         if (
           typeof input?.message !== 'string' ||
           (guide !== undefined && (typeof guide !== 'string' || !fitsInlineGuide(guide)))
@@ -58,8 +62,13 @@ export class HomeChat {
         }
         body = JSON.stringify({
           ...input,
-          scene_id: `being-home-${this.profileId()}`,
-          scene_meta: { client: 'being-home/0.1.0', scene_label: 'Being Home', guide },
+          scene_id: sceneId,
+          scene_meta: {
+            client: 'being-home/0.1.0',
+            scene_label: 'Being Home',
+            guide,
+            ...(typeof ref === 'string' && queuedMessageRef.test(ref) && { client_ref: ref }),
+          },
         });
       }
       const response = await this.client.request<Response>(
@@ -77,6 +86,7 @@ export class HomeChat {
         },
         async (upstream) => {
           const headers = new Headers({ 'Cache-Control': 'no-store' });
+          if (!chat && sceneId) headers.set(HOME_CHAT_SCENE_HEADER, encodeURIComponent(sceneId));
           const contentType = upstream.headers.get('Content-Type');
           if (contentType) headers.set('Content-Type', contentType);
           if (!upstream.body) {

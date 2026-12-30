@@ -1,9 +1,13 @@
 import { useContext, useEffect, useState } from 'react';
 import type { BeingFile } from '../../../shared/files/being';
 import { ImageViewer } from './image-viewer';
-import { HomeFilePreview, useDeliveryFile, useDeliveryURL } from './being-file-cover';
+import {
+  DeliveryVersionNotice,
+  HomeFilePreview,
+  useDeliveryFile,
+  useDeliveryURL,
+} from './being-file-cover';
 import { useNearViewport } from '../hooks/use-near-viewport';
-import { readImageDimensions, rememberImageDimensions } from '../lib/image-dimensions';
 import { t } from '../locales/common';
 import { formatBytes } from '../lib/format-bytes';
 import download from '../assets/delivery/download.svg';
@@ -11,12 +15,9 @@ import finder from '../assets/delivery/finder.svg';
 import styles from './being-files.module.scss';
 
 function Thumbnail({ file }: { file: BeingFile }) {
-  const sizeKey = `${file.path}\0${file.sha256 ?? ''}\0${file.size ?? ''}`;
-  const [size, setSize] = useState(() => readImageDimensions('delivery', sizeKey));
-  const known = readImageDimensions('delivery', sizeKey) ?? size;
-  const { ref, ready } = useNearViewport<HTMLCanvasElement>(Boolean(known));
-  const { blob, error } = useDeliveryFile(file, ready);
-  const [failed, setFailed] = useState(false);
+  const { ref, ready } = useNearViewport<HTMLCanvasElement>();
+  const { blob, changedTo, error } = useDeliveryFile(file, ready);
+  const [failed, setFailed] = useState<Blob>();
   useEffect(() => {
     if (!blob) return;
     let current = true;
@@ -30,27 +31,26 @@ function Thumbnail({ file }: { file: BeingFile }) {
           canvas.width = width;
           canvas.height = height;
           canvas.getContext('2d')?.drawImage(image, 0, 0, width, height);
-          rememberImageDimensions('delivery', sizeKey, width, height);
-          setSize({ width, height });
         }
         image.close();
       })
       .catch(() => {
-        if (current) setFailed(true);
+        if (current) setFailed(blob);
       });
     return () => {
       current = false;
     };
-  }, [blob, ref, sizeKey]);
+  }, [blob, ref]);
   return (
     <>
-      <canvas
-        ref={ref}
-        width={known?.width ?? 300}
-        height={known?.height ?? 200}
-        aria-hidden="true"
-      />
-      {(error || failed) && <span>{file.name}</span>}
+      <canvas ref={ref} key={blob ? 'loaded' : 'empty'} aria-hidden="true" />
+      {changedTo ? (
+        <span className={styles.imageChanged} title={file.sha256}>
+          {t('deliveryChanged')} · {file.sha256?.slice(0, 8)}
+        </span>
+      ) : (
+        (error || (blob && failed === blob)) && <span>{file.name}</span>
+      )}
     </>
   );
 }
@@ -65,9 +65,9 @@ export function DeliveryImages({
   const browser = useContext(HomeFilePreview)?.browser;
   const [index, select] = useState<number>();
   const current = files[index ?? 0];
-  const { blob, error, retry } = useDeliveryFile(current, index !== undefined);
+  const { blob, changedTo, error, retry } = useDeliveryFile(current, index !== undefined, 'viewer');
   const url = useDeliveryURL(blob);
-  const size = current.size ?? blob?.size;
+  const size = blob?.size ?? current.size;
   const [invalid, setInvalid] = useState('');
 
   return (
@@ -76,7 +76,9 @@ export function DeliveryImages({
         <button
           key={file.path + i}
           type="button"
+          title={file.sha256}
           aria-label={t('previewFileName', { name: file.name })}
+          aria-description={file.sha256?.slice(0, 8)}
           onClick={() => select(i)}
         >
           <Thumbnail file={file} />
@@ -88,10 +90,10 @@ export function DeliveryImages({
           name={current.name}
           src={url}
           metadata={size === undefined ? undefined : formatBytes(size)}
-          onError={() => setInvalid(current.path)}
+          onError={() => setInvalid(url ?? '')}
           onLoad={() => setInvalid('')}
           notice={
-            error || invalid === current.path ? (
+            error || invalid === url ? (
               <button
                 type="button"
                 onClick={() => {
@@ -103,15 +105,19 @@ export function DeliveryImages({
               </button>
             ) : !url ? (
               '…'
-            ) : null
+            ) : (
+              <DeliveryVersionNotice
+                file={{ deliveredSha256: current.sha256, changedTo, currentOnly: !current.sha256 }}
+              />
+            )
           }
           onClose={() => select(undefined)}
           actions={
             <>
               <button
                 type="button"
-                title={t('downloadOriginalImage')}
-                aria-label={t('downloadOriginalImage')}
+                title={t(current.sha256 ? 'downloadCurrent' : 'downloadOriginalImage')}
+                aria-label={t(current.sha256 ? 'downloadCurrent' : 'downloadOriginalImage')}
                 onClick={() => open(current.path, 'download')}
               >
                 <img src={download} alt="" />

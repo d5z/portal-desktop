@@ -1,0 +1,15 @@
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: var(--font-sm);
+  line-height: var(--lh-ui);
+
+  > [role='alert'] {
+    color: var(--error);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+  }
+}

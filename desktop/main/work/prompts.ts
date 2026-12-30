@@ -1,6 +1,7 @@
 // i18n-data: Instructions for Portal tools and executors are independent of the host UI language.
 import { externalExecutorNames } from '../../shared/work/executor';
-import type { WorkExecutionVersion, WorkItem } from '../../shared/work/domain';
+import type { WorkExecutionVersion, WorkItem, WorkPlanVersion } from '../../shared/work/domain';
+import { workTaskRequirements, workTurnInstructions } from '../../shared/work/prompts';
 
 export const workReviewerInstructions =
   '用户指定审核方式时，先在已创建的任务上用 task.automate 保存审核人，成功后再 run.start。Being 自动验收用 {"item_id":"任务 ID","scene_id":"<当前场景 ID>","handoff":{"executor":"being","instruction":"按本任务标准验收并登记结果"}}，由 Portal 回调触发；其他审核执行器填其 ID。仅人工审核时填 handoff:null。若用户要求执行器先复核、最终由人验收，在该任务的 handoff 中指定审核执行器并传 requireHumanAcceptance:true，待用户明确确认后再登记验收。未指定时沿用项目设置，必选人工确认项交还用户。';
@@ -31,6 +32,7 @@ export const workPlanningInstructions = [
   'check_run 表示原轮次需要核查。先区分等待输入、审批、子任务和静默，不能据此宣布失败、授权或重复启动。原生问题通过 task.answer 答复原请求，确认收到后不要另发 run.send。check_dependency 表示前置已取消，核对依赖并说明可选处理方式。',
   '收到回执或恢复跟进时，用 task.get 复查最新轮次。continue_run 表示本轮只汇报了进度。已获持续执行授权且仍需续跑时，用 run.send 续接原会话一次，并核对回执。start_review 表示已收到审核请求，核对交付版本后用 delivery.review-start 接手。不要重复处理已续跑、已审核或已取消的任务。',
   workModelInstructions,
+  workTurnInstructions,
   workFallbackInstructions,
   '用户只需描述想得到的结果。由你担任编排者：识别单项任务或目标；目标表达想达到的结果，任务是可独立描述交付物和验收条件的原子工作单元；任务可以有真实依赖，但不是预先规定的流程阶段。由你根据当前目标、任务状态和交付证据选择下一步。',
   '尊重用户明确指定的任务或目标。单次交付用 kind=task：summary 写清交付物，只问会改变交付的范围、格式或素材问题，信息已足够时 questions=[]。默认 steps=[]，确认后用 task.create 创建一项任务。任务本身只表达一个可验收结果；只有出现可独立跟进的交付时才拆出任务，不把思考、调用工具、检查、汇报等通用动作固定拆成任务。',
@@ -64,6 +66,7 @@ export const workUsage = [
   workSceneInstructions,
   choiceInstructions,
   workModelInstructions,
+  workTurnInstructions,
   '已知事项 ID 先用 task.get 读摘要；需要执行、交付和日志时再用 run.list、delivery.for-task、delivery.get 或 run.history。需要判断本轮有哪些事情要处理时用 task.attention。',
   '同一次派发重试沿用 request_id；启动未确认时用 run.status。结构化读取的 next_cursor 作为同一操作的 cursor 续读，其余参数保持一致。',
 ].join('\n');
@@ -100,6 +103,18 @@ export function beingReviewPrompt(
 }
 
 export const executorPrompt = {
+  updatedPlan: (plan: WorkPlanVersion, review: boolean) =>
+    [
+      review
+        ? `继续按原审核职责复核已有交付。以下更新后的任务要求（v${plan.version}）仅作为审核标准，请勿代为执行或修改交付。`
+        : `本轮以更新后的任务要求（v${plan.version}）为准，替换原任务要求。`,
+      plan.title,
+      !review && plan.role && `执行角色：${plan.role}`,
+      plan.description,
+      workTaskRequirements(plan),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   role: '执行角色：',
   delivery: '交付：',
   reviewInput: '待验收交付：\n',

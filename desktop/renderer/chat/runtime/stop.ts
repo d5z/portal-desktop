@@ -65,8 +65,13 @@ export function createStreamStop(
   }
   async function stopCurrentTurn() {
     if (!turn.streaming || state.stopping) return;
-    const targetStreamId = turn.streamId;
+    const streamId = () =>
+      turn.streamId ||
+      (turn.routed && state.desktop && !transport.homeChat ? turn.routedStreamId : null);
+    const targetStreamId = streamId();
     const targetReader = turn.reader;
+    const sender =
+      !targetStreamId && targetReader && transport.readerSends.get(targetReader.signal);
     const targetRequest = transport.revision;
     const targetRun = turn.run;
     const sameTurn = () =>
@@ -74,7 +79,7 @@ export function createStreamStop(
       turn.streaming &&
       transport.revision === targetRequest &&
       (targetStreamId
-        ? turn.streamId === targetStreamId
+        ? streamId() === targetStreamId
         : !turn.streamId && turn.reader === targetReader);
     const attempt = {
       request: targetRequest,
@@ -127,10 +132,26 @@ export function createStreamStop(
     state.stopping = true;
     changed();
     try {
+      // The proxy can already have decoded meta while the first frame is still
+      // in transit. Explicitly retire this reader without stopping the service.
+      if (sender) {
+        const response = await fetch(apiUrl('/api/stop'), {
+          method: 'POST',
+          headers: { 'X-Portal-Chat-Send': sender },
+          signal: controller.signal,
+        });
+        if (response.status !== 204) throw new Error('Local input stop not confirmed');
+      }
       if (targetStreamId) {
         const response = await fetch(apiUrl('/api/stop'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(state.desktop &&
+              !transport.homeChat && {
+                'X-Portal-Stop-Stream': encodeURIComponent(targetStreamId),
+              }),
+          },
           body: JSON.stringify({ stream_id: targetStreamId }),
           signal: controller.signal,
         });
@@ -169,7 +190,10 @@ export function createStreamStop(
         const notice =
           stopNotice && stopNotice.streamId === targetStreamId
             ? stopNotice.message
-            : addMessageNotice(t('stopUnconfirmedStillReceivingTheReply'), currentReplyBubble());
+            : addMessageNotice(
+                t(sender ? 'computerStopUnconfirmed' : 'stopRequestUnconfirmed'),
+                currentReplyBubble(),
+              );
         if (!notice) return;
         stopNotice = { streamId: targetStreamId, message: notice };
         notice.notice = 'stop';
@@ -186,7 +210,7 @@ export function createStreamStop(
       }
     } finally {
       clearTimeout(timeout);
-      state.stopping = false;
+      if (stopAttempt === attempt) state.stopping = false;
       changed();
     }
   }

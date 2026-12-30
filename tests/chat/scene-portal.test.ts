@@ -679,7 +679,7 @@ it('binds Home guides to the current profile and keeps raw message and attachmen
       body: JSON.stringify({
         ...request,
         scene_id: 'forged',
-        scene_meta: { client: 'fake', guide: 'guide', token: 'fake' },
+        scene_meta: { client: 'fake', guide: 'guide', token: 'fake', client_ref: 'send_forged' },
       }),
     }),
   );

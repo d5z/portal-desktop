@@ -1,5 +1,6 @@
 import type { TownChannel } from '../town/types';
 import type { ChatSceneActivity } from '../chat/activity';
+import type { WorkFailureTarget } from '../work/domain';
 export interface UpdateActivity {
   phase: 'metadata' | 'downloading' | 'verifying' | 'preparing' | 'ready' | 'installing';
   version: string;
@@ -35,7 +36,12 @@ export interface NotificationSettings {
 
 export type NotificationTarget =
   | { channel: TownChannel; firesideId?: string }
-  | { channel: 'scenes'; sceneId: string; endpoint: string };
+  | {
+      channel: 'scenes';
+      sceneId: string;
+      endpoint: string;
+      failedRun?: WorkFailureTarget;
+    };
 
 export interface DiagnosticReport {
   version: string;
@@ -58,7 +64,11 @@ export interface SystemAPI {
   clientStartup(enabled?: boolean): Promise<ClientStartup>;
   notifications(patch?: Partial<NotificationPreferences>): Promise<NotificationSettings>;
   testNotification(): Promise<void>;
-  notifySceneActivity(endpoint: string, activity: Record<string, ChatSceneActivity>): Promise<void>;
+  notifySceneActivity(
+    endpoint: string,
+    activity: Record<string, ChatSceneActivity>,
+    sends?: Record<string, string>,
+  ): Promise<void>;
   takeNotificationTarget(): Promise<NotificationTarget | null>;
   onNotificationOpen(callback: () => void): () => void;
   quit(): Promise<void>;

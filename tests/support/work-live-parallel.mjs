@@ -114,7 +114,7 @@ export async function runLiveParallel({ page, app, output, errors, callWork }) {
         const job = jobs[index];
         assert.equal(approval.taskTitle, job.item.title);
         assert(job.turn && approval.turnId === job.turn, 'Approval outside the original turn');
-        const dialog = page.getByRole('dialog', { name: '此操作需要你的允许' });
+        const dialog = page.getByRole('dialog', { name: approval.message, exact: true });
         await dialog.getByText(job.item.title, { exact: false }).first().waitFor();
         await shot('approval-' + ++count);
         log(

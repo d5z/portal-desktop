@@ -7,6 +7,7 @@ export interface SavedSceneSend {
   text: string;
   /** Presence (including an empty draft) suspends delivery until explicitly resolved. */
   editText?: string;
+  pausedForReply?: boolean;
   revision?: number;
   /** Before v2, /computer selected the cloud even when the task began with "use". */
   commandVersion?: 2;
@@ -15,6 +16,10 @@ export interface SavedSceneSend {
   /** Stable ordering within the local outbox. Older rows fall back to createdAt. */
   order?: number;
   phase: 'queued' | 'preparing' | 'sending' | 'failed';
+  /** Written with sending, never inferred for old attempts or reused by a retry. */
+  queuedRef?: string;
+  /** A matching receipt must also be newer than this transcript position. */
+  historyFloor?: { epoch: string | null; seq: number };
   previewEpoch?: string | null;
   error?: string;
   errorLocale?: import('../../../shared/i18n').Locale;

@@ -44,7 +44,7 @@ The bar opens at the top center of the screen with the microphone off. Click the
 
 When the microphone is on, the bar uses the bundled Silero VAD model to detect speech locally. The transcription service receives speech and up to eight recent messages from this bar session, capped at 800 characters in total. Your main chat history and unsent draft stay out of transcription requests. Click the square stop button to turn off the microphone and bring the settings gear back.
 
-Click the gear to choose between `qwen4-35b-a3b` and `deepseek-v4.1-flash` separately for execution and planning. Execution defaults to Qwen and planning to DeepSeek. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
+Click the gear to choose separate models for execution and planning. The defaults are `qwen4-35b-a3b` for execution and `deepseek-v4.1-flash` for planning. Both menus offer these two models and `qwen4-cua-grpo`. This device remembers your choices for each account and Being. Changing models leaves desktop control unchanged.
 
 Task status and replies move with the bar. They appear below the input, or above it if space is tight. Click a reply or its **×** to dismiss just that reply. The bar stays open so you can keep talking or start another task.
 
@@ -52,7 +52,7 @@ Click **×** at the far right of the input bar to exit beingdive and return to t
 
 **Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
 
-This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/1173d8537fa48aaa94254ef982b923e33b217182/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/564d9b0caf34ee2a17d165e56e0c9653467df895/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
 Desktop control starts off. beingdive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, beingdive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 
@@ -60,9 +60,21 @@ On macOS, beingdive uses the Accessibility and Screen Recording permissions alre
 
 Being checks these permissions without requesting access when you open the bar or run a task. Official releases with the same signing identity usually retain access. beingdive still handles the microphone and voice input separately. On Windows, beingdive continues to handle desktop control directly.
 
-With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same.
+With control enabled, even a question may send a screenshot of your primary display. Move sensitive information out of view first. During desktop control, press Esc to stop the task and voice input. Your saved preference stays the same. To resume a task you stopped, explicitly ask beingdive to continue it.
 
 ## Other features
+
+### Feishu Bot and personal account
+
+“Personal account connected” only confirms tool access. If direct messages go unanswered, check that the bot is online and Direct messages is on. If the bot is disconnected, choose Connect existing app under Bot and reconnect the Feishu app used by the original chat.
+
+Under Apps → Feishu bot and account, connect the bot for messages, a personal account for user tools, or both. Where available, Feishu Public OAuth has a separate entry. For a personal connection, create an app in Feishu or enter the App ID and App Secret of an existing self-built app. You can resume the same creation request after closing the window. Begin personal authorization within an hour of creating the app. Cloud connections can also reuse the linked bot app. Unlinking that bot invalidates the associated personal connection. All methods request the same 200 user scopes. Review the scope list in Feishu, including sending as you, deleting data and exporting documents. Choose Feishu permissions to open the connected app in the Feishu console.
+
+- Cloud keeps an encrypted grant on the server. You can use it on the web with your computer offline.
+- On this computer uses an existing [lark-cli](https://github.com/larksuite/cli) when available. Otherwise, starting a connection downloads and verifies the official CLI and installs it in Being’s user data directory. Set `FEISHU_CLI_BIN` to an absolute executable path to override detection. Credentials use secure OS storage and refresh on this device. Sign in to Home and keep the client online. Disconnect here before switching devices.
+- You can ask Being to read a wiki page, create a task or delete a single event. Once authorized, supported personal CLI commands run without an extra confirmation in Being. Feishu permissions still apply. Uploads require you to choose a file (up to 384 KiB). Save downloads and exports (up to 4 MiB) from the client.
+- Home prefers the personal CLI and defaults to the cloud when both modes are available. Ask explicitly to run locally or as the bot. Only when no CLI is connected does Home use an already authorized Public OAuth connection. If neither is connected, Being prompts you to connect the CLI. Permission errors, failures and unknown outcomes do not trigger a switch.
+- People who can message the bot privately can use your linked personal account. Allowing other group members to mention the bot also lets them act as you through the CLI or Public OAuth. Results can be visible to the entire group.
 
 Choose **Settings → Appearance & reading → Message layout → Flow** to give code, charts and long replies the full width of chats and Work sessions. The default is **Bubbles**. Switching layouts preserves your draft.
 

@@ -34,7 +34,7 @@ export class HomeFiles {
     check();
     return workspaceListing(result, directory, (key) => t(key));
   }
-  async preview(value: unknown): Promise<HomeFilePreview> {
+  async preview(value: unknown, includeOwner = false): Promise<HomeFilePreview> {
     const file = workspacePath(value),
       check = await this.home.fileAccess();
     const bytes = await this.client.request(contentPath(file), {}, async (response, progress) => {
@@ -58,8 +58,8 @@ export class HomeFiles {
       }
       return new Uint8Array(Buffer.concat(chunks));
     });
-    check();
-    return { name: file.split('/').pop()!, path: file, bytes };
+    const owner = check();
+    return { name: file.split('/').pop()!, path: file, bytes, ...(includeOwner && { owner }) };
   }
   private async transfer<T>(operation: () => Promise<T>) {
     if (this.transferring) throw new Error(t('transferBusy'));

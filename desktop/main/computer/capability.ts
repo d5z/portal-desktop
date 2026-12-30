@@ -27,6 +27,7 @@ function failure(error: string, message?: string) {
 type Source = Pick<InvocationContext, 'endpoint' | 'generation' | 'sceneId' | 'taskId'>;
 
 interface ComputerApprovalScope {
+  input?(endpoint: string, sceneId: string): AbortSignal | undefined;
   turn(endpoint: string, sceneId: string): AbortSignal | undefined;
 }
 
@@ -263,7 +264,11 @@ function serialize(
 // A single serialized desktop input stream. Each window retains its own
 // latest observation, bound to the original authenticated caller and task.
 export class PortalComputer {
-  private pending?: { endpoint: string; taskId?: string; controller: AbortController };
+  private pending?: {
+    endpoint: string;
+    taskId?: string;
+    controller: AbortController;
+  };
   // The empty key is the single foreground conversation. Pi supplies a distinct
   // trusted task ID for each execution, including retries and continuations.
   private readonly approvalsByCaller = new Map<string, Source & { turn?: AbortSignal }>();
@@ -327,6 +332,7 @@ export class PortalComputer {
     if (process.platform !== 'darwin' && typeof input.window_index === 'number') {
       const { window_index, ...rest } = input;
       const { windows } = await this.driver.call('computer.windows', { app: input.app }, signal);
+      signal.throwIfAborted();
       const selected = windows?.[window_index];
       if (!selected)
         throw new ComputerError(
@@ -489,6 +495,8 @@ export class PortalComputer {
       input = { ...rest, ...selector(snapshot) };
     }
 
+    const inputScope = taskId ? undefined : this.scope?.input?.(endpoint, sceneId);
+    inputScope?.throwIfAborted();
     const followsPortal = () => this.approvals.followsPortal(taskId);
     const turn = taskId ? undefined : this.scope?.turn(endpoint, sceneId);
     const owner = { endpoint, generation, sceneId, taskId, turn };
@@ -511,12 +519,15 @@ export class PortalComputer {
       grant.turn === turn;
     if (!granted || context.fullAccess) this.approvalsByCaller.delete(caller);
     const pending = new AbortController();
-    this.pending = { endpoint, taskId, controller: pending };
-    const signal = AbortSignal.any(
-      turn && (!context.fullAccess || steps)
-        ? [context.signal, pending.signal, turn]
-        : [context.signal, pending.signal],
-    );
+    this.pending = {
+      endpoint,
+      taskId,
+      controller: pending,
+    };
+    const signals = [context.signal, pending.signal];
+    if (inputScope) signals.push(inputScope);
+    if (turn && (!context.fullAccess || steps)) signals.push(turn);
+    const signal = AbortSignal.any(signals);
     try {
       let allowTurn = false;
       if (!context.fullAccess && !granted && operation !== 'computer.status') {

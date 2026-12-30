@@ -1,6 +1,6 @@
 import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
 import { ActivityDetails } from './activity-details';
-import { imageMessageId, userHistoryContent } from '../../../shared/chat/content';
+import { imageMessageId, queuedMessageRef, userHistoryContent } from '../../../shared/chat/content';
 import {
   attachmentMessageId,
   localAttachmentMessageId,
@@ -23,6 +23,8 @@ export interface HistoryMessage {
   type?: string;
   scene_id?: string;
   scene_label?: string;
+  /** Only set from the user row's wire metadata, never a local echo. */
+  queuedRef?: string;
   attachmentRef?: string;
   /** A legacy caption match can be superseded by a later client_ref. */
   imageSource?: 'caption' | 'client_ref';
@@ -145,6 +147,15 @@ export function normalizeHistoryRows(
         !attachmentRef &&
         (Array.isArray(message.content) || (includeLocalRecords && message.missingImage === true)),
     });
+    if (
+      role === 'user' &&
+      typeof ref === 'string' &&
+      queuedMessageRef.test(ref) &&
+      typeof message.scene_id === 'string' &&
+      message.scene_id &&
+      !includeLocalRecords
+    )
+      row.queuedRef = ref;
     if (includeLocalRecords && message.connectorRecords)
       row.connectorRecords = message.connectorRecords;
     rows.set(row.seq, row);
