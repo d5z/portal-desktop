@@ -18,6 +18,7 @@ const bundle = await build({
   import { HomeFileLink } from './desktop/renderer/shared/components/being-files';
   import { AttachmentFileViewer } from './desktop/renderer/preview/components/attachment-file-viewer';
   import { LocalFileAction } from './desktop/renderer/shared/components/local-file-link';
+  import { WorkspaceDrawer } from './desktop/renderer/shared/components/workspace-drawer';
   import { BeingLibrary } from './desktop/renderer/home/components/home-library';
   import './desktop/renderer/app/styles.scss';
   const listeners = new Set(); window.calls = []; window.downloads = []; window.blocked = false;
@@ -58,11 +59,11 @@ const bundle = await build({
     return <HomeFileViewer api={api} frame={frame} scope={context}><div style={{position:'fixed',left:80,top:10,zIndex:30,maxWidth:400}}><button id="switch" onClick={()=>setContext('two')}>切换 Being（测试）</button><button id="toggle" onClick={()=>setVisible(v=>!v)}>切换资料栏（测试）</button><HomeFileLink path="artifacts/云电脑生成说明.txt">打开对话里的云文件</HomeFileLink></div>
       <main id="client-main"><div className="workspace-body" style={{height:'100vh'}}>
         <nav className="workspace-rail"/><div className="workspace-stage" style={{padding:80}}><h2>资料库交互测试</h2><p>此页面使用合成文件，不连接生产账号。</p></div>
-        <AttachmentFileViewer frame={frame} scope={context}><LocalOpen/><aside id="being-info" className="being-info" style={{width:320,flexBasis:320}}>
+        <AttachmentFileViewer frame={frame} scope={context}><LocalOpen/><WorkspaceDrawer open id="being-info" className="being-info" style={{width:320,flexBasis:320}}>
           <div className="being-overview"><div className="being-profile"><div className="being-avatar">W</div><h2>Willow</h2></div>
           <div className="being-tabs"><button>详情</button><button>动态</button><button aria-selected="true">资料库</button><button>电脑</button></div>
           <div className="being-info-content">{visible && <BeingLibrary key={context} api={api} onConnect={()=>window.connected=true}/>}</div></div>
-        </aside></AttachmentFileViewer>
+        </WorkspaceDrawer></AttachmentFileViewer>
       </div></main></HomeFileViewer>;
   }
   createRoot(document.querySelector('#root')).render(<Fixture/>);
@@ -284,7 +285,9 @@ try {
   await page.evaluate(() => { window.missingLocal = true; });
   await recent.getByRole('button', { name: '本机笔记.txt 本机', exact: true }).click();
   await localPreview.getByRole('alert').waitFor();
+  await page.locator('#being-info').waitFor({state:'hidden'});
   await localPreview.getByRole('button', { name: '关闭文件预览' }).click();
+  await page.locator('#being-info').waitFor({state:'visible'});
   const removeLocal = recent.getByRole('button', { name: '从最近记录移除：本机笔记.txt', exact: true });
   await removeLocal.locator('xpath=ancestor::li').hover();
   await removeLocal.click();
