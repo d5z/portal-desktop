@@ -44,7 +44,7 @@ it('reads live host and task permissions without prompting or accepting a model 
   const prompt = vi.fn(async () => false);
   const approval = new ToolApproval(() => mode, prompt, () => enabled, () => true);
   expect(approval.executionPolicy('')).toEqual({ fullAccess: true, allowExec: true });
-  expect(approval.executionPolicy('sub_report')).toEqual({ fullAccess: false, allowExec: true });
+  expect(approval.executionPolicy('sub_report')).toEqual({ fullAccess: true, allowExec: true });
   expect(() => approval.executionPolicy('{"fullAccess":true}')).toThrow();
   mode = 'supervised';
   enabled = false;
@@ -63,22 +63,24 @@ it('skips display formatting limits for an automatically approved tool batch', a
   expect(prompt).not.toHaveBeenCalled();
 });
 
-it('respects the independent subagent setting for file access', async () => {
-  let supervised = false;
-  const prompt = vi.fn(async () => false);
-  const approval = new ToolApproval(() => 'full-access', prompt, () => true, () => supervised);
-  const run = () => approval.request(fileRequest({ taskId: 'sub_1' }), new AbortController().signal);
-  await expect(run()).resolves.toBe('allow-once');
-  supervised = true;
-  await expect(run()).resolves.toBe('deny');
-  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ livePermissionMode: false }));
-  expect(prompt).toHaveBeenCalledTimes(1);
+it('applies full access to Pi without erasing its preference',async()=>{
+  let mode:PermissionMode='supervised';
+  const prompt=vi.fn(async()=>false);
+  const approval=new ToolApproval(()=>mode,prompt,()=>true,()=>true);
+  const run=()=>approval.request(fileRequest({taskId:'sub_1'}),new AbortController().signal);
+  expect(approval.followsPortal('sub_1')).toBe(false);
+  mode='full-access';
+  expect(await run()).toBe('allow-once');
+  expect(prompt).not.toHaveBeenCalled();
+  mode='supervised';
+  expect(await run()).toBe('deny');
+  expect(approval.followsPortal('sub_1')).toBe(false);
 });
 
 it.each([
   { isolation: 'windows-lpac-offline', livePermissionMode: true },
   { isolation: 'macos-seatbelt-offline' },
-])('settles only the visible command on promotion and skips subsequent prompts for $isolation', async fields => {
+])('settles all ordinary commands on promotion and skips subsequent prompts for $isolation', async fields => {
   let mode: PermissionMode = 'supervised';
   const publish = vi.fn();
   const dialogs = new ApprovalDialogs(publish);
@@ -89,12 +91,10 @@ it.each([
   expect(visible.livePermissionMode).toBe(true);
   const queued = run();
   mode = 'full-access';
-  dialogs.renewScope(visible.id);
-  expect(dialogs.current()?.scopeChanged).toBe(true);
+  dialogs.renewScope(true);
   expect(() => dialogs.answer(visible.id, true)).toThrow();
-  await expect(first).resolves.toBe('allow-once');
-  dialogs.answer(dialogs.current()!.id, false);
-  await expect(queued).resolves.toBe('deny');
+  expect(await first).toBe('allow-once');
+  expect(await queued).toBe('allow-once');
   expect(publish).toHaveBeenLastCalledWith(null);
   publish.mockClear();
   await expect(run()).resolves.toBe('allow-once');
@@ -133,8 +133,8 @@ it('checks command validity, cancellation and the execution switch even under fu
   await expect(reply).rejects.toThrow('命令执行已关闭');
 });
 
-it('defaults to full access and rejects unknown policy values', () => {
-  expect(permissionMode(undefined)).toBe('full-access');
+it('defaults to standard access and rejects unknown policy values', () => {
+  expect(permissionMode(undefined)).toBe('supervised');
   expect(() => permissionMode(null)).toThrow();
   expect(() => permissionMode('auto-approve')).toThrow();
 });

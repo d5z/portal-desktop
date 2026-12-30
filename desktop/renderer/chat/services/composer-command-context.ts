@@ -1,6 +1,5 @@
 // i18n-data: Stable command instructions shared with Heart and historical conversations.
 import { t } from '../../locales/chat';
-import { marked } from 'marked';
 import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/theme';
 import { computerUseGuide, delegatedComputerUseGuide } from '../../../shared/chat/computer-use';
 import { feedbackCommandDraft, parseComposerCommands } from '../models/composer-commands';
@@ -13,7 +12,7 @@ import {
 } from '../../../shared/work/prompts';
 import { submittedWorkSplits } from '../../../shared/work/split';
 import type { WorkStage } from '../../../shared/work/domain';
-import { workDraftReference, workMentionMarkdown } from '../../shared/lib/navigation';
+import { composerWorkReferences } from '../../../shared/work/references';
 import type { ChatSendOptions } from '../models/chat';
 
 // The command carries its response format even on Hearts that ignore scene_meta.guide.
@@ -55,21 +54,7 @@ export function stripComposerCommandContext(text: string): string {
     return text.slice(0, -feedbackFormat.length - 2);
   return text.replace(/\n\n\[客户端斜杠功能上下文\]\n[\s\S]*?\n\[\/客户端斜杠功能上下文\]/g, '');
 }
-export function composerWorkReferences(text: string) {
-  const links = new Map<string, string>();
-  if (text.includes('beings://work/')) {
-    for (const block of marked.lexer(text)) {
-      if (block.type !== 'paragraph' || !block.tokens) continue;
-      marked.walkTokens(block.tokens, (token) => {
-        if (token.type === 'link' && token.text.startsWith('@')) links.set(token.href, token.text);
-      });
-    }
-  }
-  return Array.from(links).flatMap(([href, label]) => {
-    const ref = workDraftReference(href);
-    return ref ? [{ ...ref, markdown: workMentionMarkdown(label, href) }] : [];
-  });
-}
+export { composerWorkReferences };
 
 function scopedWorkInstructions(text: string, sceneId?: string) {
   const instructions: string[] = [];

@@ -11,6 +11,7 @@ import type { ComputerDriver } from '../../desktop/main/computer/driver';
 import { ChatState } from '../../desktop/renderer/chat/models/chat';
 import { ChatActivity } from '../../desktop/renderer/shared/components/chat-activity';
 import type { PermissionMode } from '../../desktop/shared/security';
+import { workDraftLink } from '../../desktop/shared/work/references';
 import { createChatRuntime } from '../support/scene-runtime';
 
 const endpoint = 'https://fixture.test';
@@ -811,7 +812,8 @@ it('does not let an old scene notification revoke a newer approved send', async 
     const old = state.desktopSends?.get(a.scene_id);
     f.finish();
     await flush();
-    await chat.send('new');
+    const item = 'work_' + crypto.randomUUID();
+    await chat.send(workDraftLink('New task', item));
     await flush();
     const current = state.desktopSends?.get(a.scene_id);
     const grant = f.proxy.computerTurn(endpoint, a.scene_id)!;
@@ -822,10 +824,12 @@ it('does not let an old scene notification revoke a newer approved send', async 
     f.qa.release();
     expect(await outcome).toBe('done');
     expect(grant.aborted).toBe(false);
+    expect(f.proxy.mentionsWorkItem(endpoint, a.scene_id, item)).toBe(true);
     expect(current).toBeTruthy();
     expect(current).not.toBe(old);
     f.proxy.endComputerTurn(endpoint, a.scene_id, current);
     expect(grant.aborted).toBe(true);
+    expect(f.proxy.mentionsWorkItem(endpoint, a.scene_id, item)).toBe(false);
   } finally {
     f.dispose();
   }

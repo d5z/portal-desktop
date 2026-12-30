@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type {
   ComputerPermission,
   ComputerPermissionStatus,
@@ -20,18 +20,27 @@ export function PortalComputerPermissions({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  async function update(permission?: ComputerPermission) {
-    setPending(true);
-    setFailed(false);
-    try {
-      setStatus(await (permission ? request(permission) : check()));
-    } catch {
-      setStatus(undefined);
-      setFailed(true);
-    } finally {
-      setPending(false);
-    }
-  }
+  const update = useCallback(
+    async (permission?: ComputerPermission) => {
+      setPending(true);
+      setFailed(false);
+      try {
+        setStatus(await (permission ? request(permission) : check()));
+      } catch {
+        setStatus(undefined);
+        setFailed(true);
+      } finally {
+        setPending(false);
+      }
+    },
+    [check, request],
+  );
+  useEffect(() => {
+    const refresh = () => void update();
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [update]);
 
   const available = status?.available === true;
   return (

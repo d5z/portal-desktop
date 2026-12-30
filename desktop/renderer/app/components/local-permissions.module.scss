@@ -1,0 +1,51 @@
+.panel {
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+  h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  p {
+    margin: 0;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+    line-height: var(--lh-reading);
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    color: var(--secondary);
+    font-size: var(--font-xs);
+  }
+  .controls > :is(button, select),
+  h3 button {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: var(--font-xs);
+    cursor: pointer;
+    &:disabled {
+      opacity: var(--opacity-disabled);
+      cursor: default;
+    }
+  }
+  h3 button {
+    border: 0;
+    background: transparent;
+    color: var(--secondary);
+  }
+}
+.list {
+  max-block-size: min(32vh, 20rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-top: 1px solid var(--line);
+}

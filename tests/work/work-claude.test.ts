@@ -9,7 +9,6 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import { t } from '../../desktop/main/locales/subagent';
 import { workCliCommand } from '../../desktop/main/work/commands';
 import { workTurnOutput } from '../../desktop/main/work/execution';
-import { defaultPermissionMode } from '../../desktop/shared/security';
 import { createDeliveryFixture } from './delivery-fixture';
 
 // Run a subprocess with Claude Code's print-mode wire format. No credentials, network or CLI install.
@@ -90,7 +89,7 @@ async function fixture(scenario = 'delivery') {
       () => adapter.busy(),
     );
     const adapter = new ClaudeAdapter(records, cli);
-    adapter.permissionMode = () => defaultPermissionMode;
+    adapter.permissionMode = () => 'full-access';
     onTestFinished(async () => {
       adapter.close();
       await vi.waitFor(() => expect(adapter.busy()).toBe(false));

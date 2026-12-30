@@ -11,6 +11,8 @@ import type { Connection } from './connection';
 import { submittedWorkSplits, type SubmittedWorkSplit } from '../../shared/work/split';
 import type { ChatScene } from '../../shared/chat/scenes';
 import { workCommandHint, workPageHint } from '../../shared/work/prompts';
+import { composerWorkReferences } from '../../shared/work/references';
+import { workItemId } from '../../shared/work/location';
 import {
   attachmentContextHeading,
   attachmentMessageId,
@@ -73,6 +75,7 @@ interface ChatSend {
   key: string;
   sender: string | null;
   computer: AbortController;
+  mentionedItems?: Set<string>;
   digest?: string;
   reference?: string;
 }
@@ -129,11 +132,17 @@ export class ChatProxy {
     const connection = this.getConnection();
     if (connection?.endpoint === endpoint) return this.input.signal(sceneKey(connection, sceneId));
   }
-  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+  private liveTurn(endpoint: string, sceneId: string) {
     const connection = this.getConnection();
     if (connection?.endpoint !== endpoint) return;
     const turn = this.activeChatTurn(sceneKey(connection, sceneId), true);
-    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn.computer.signal;
+    if (turn?.digest !== undefined && !turn.computer.signal.aborted) return turn;
+  }
+  computerTurn(endpoint: string, sceneId: string): AbortSignal | undefined {
+    return this.liveTurn(endpoint, sceneId)?.computer.signal;
+  }
+  mentionsWorkItem(endpoint: string, sceneId: string, itemId: string) {
+    return this.liveTurn(endpoint, sceneId)?.mentionedItems?.has(itemId) ?? false;
   }
   endComputerTurn(endpoint: string, sceneId: string, sender?: string | null) {
     const connection = this.getConnection();
@@ -548,6 +557,10 @@ export class ChatProxy {
         }
         // A queued text receipt cannot supply a Work source or an attachment handle.
         if (!clientRef && !message.content && queuedMessageRef.test(ref)) clientRef = ref;
+        // Only explicit references in the submitted message count, never the guide or tool input.
+        for (const { id } of composerWorkReferences(text)) {
+          if (workItemId.test(id)) (turn.mentionedItems ??= new Set()).add(id);
+        }
         turn.digest = messageDigest(text);
         turn.reference = reference;
         guide = this.guides.prepare(

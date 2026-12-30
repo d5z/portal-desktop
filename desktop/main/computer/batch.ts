@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { ComputerError, type ComputerResult, type ComputerSnapshot } from './driver';
-import type { ComputerStep } from './operations';
+import { pidSelectorPrefix, type ComputerStep } from './operations';
 
 type Control = ComputerSnapshot['elements'][number];
 
@@ -9,7 +9,7 @@ export function sameWindow(a: ComputerSnapshot, b: ComputerSnapshot) {
 }
 
 export function selector(snapshot: ComputerSnapshot) {
-  return { app: 'pid:' + snapshot.app.pid, window_id: snapshot.window.id };
+  return { app: pidSelectorPrefix + snapshot.app.pid, window_id: snapshot.window.id };
 }
 
 // Validate every repeated selector before the first action, even when the

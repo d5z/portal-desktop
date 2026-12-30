@@ -825,7 +825,7 @@ workTest: try {
   // Exercise the supervised approval path for Being reads and changes.
   const confirmedWork = async (verb, input, allow = true) => {
     const currentWindow = await app.firstWindow();
-    const approval = currentWindow.getByRole('dialog', { name: '此操作需要你的允许' });
+    const approval = currentWindow.locator('dialog#tool-approval-dialog');
     const [result] = await Promise.all([
       callWork(verb, input),
       approval.getByRole('button', { name: allow ? '允许这一次' : '拒绝', exact: true }).click(),
@@ -1320,7 +1320,7 @@ workTest: try {
     await page.screenshot({path:path.join(output,'catalog.png'),scale:'css'});
 
     const access = settings.getByRole('combobox',{name:'权限',exact:true});
-    await page.evaluate(()=>{const app=window.workApp;app.api.save=async settings=>({...app.snapshot,settings})});
+    await page.evaluate(()=>{window.workApp.api.setToolApprovalMode=async (_id,mode)=>mode});
     for (const permissionMode of ['full-access','supervised']) {
       await access.selectOption(permissionMode);
       await page.waitForFunction(value=>window.workApp.snapshot.settings.permissionMode===value,permissionMode);
@@ -1407,6 +1407,7 @@ workTest: try {
   }
   if (process.argv.includes('--work-codex-approvals')) {
     const openSettings = () => page.evaluate(() => window.workApp.openWorkAgentSettings());
+    await page.evaluate(() => { window.workApp.snapshot.settings.permissionMode = 'full-access'; });
     await openSettings();
     const settings = page.getByRole('tabpanel', { name:'智能体', exact:true });
     const connections = settings.getByRole('group', { name:'智能体列表' });
@@ -1481,7 +1482,7 @@ workTest: try {
     await connections.getByText('每次询问 · 自定义').waitFor();
     await permission.selectOption('follow');
     await connections.getByText('每次询问 · 自定义').waitFor({state:'detached'});
-    assert.equal(await permission.locator('option:checked').innerText(),'跟随 Being（每次询问）');
+    assert.equal(await permission.locator('option:checked').innerText(),'跟随 Being（标准访问）');
     await permission.selectOption('full-access');
     await connections.getByText('完全访问 · 自定义').waitFor();
     await settings.getByText('Being 当前为「每次询问」，此设置无法放宽权限。').waitFor();
@@ -2666,7 +2667,7 @@ workTest: try {
     await reopened.locator('#view-title').getByText(createdByBeing.title,{exact:true}).waitFor();
     assert.equal(await reopened.evaluate(()=>window.workApp.work.goal.id),createdByBeing.id);
     const pendingDelete=callWork('cli goal delete --input',{goal_id:createdByBeing.id});
-    const approval=reopened.getByRole('dialog',{name:'此操作需要你的允许'});
+    const approval=reopened.getByRole('dialog',{name:'允许 Being 执行此事项操作？'});
     await approval.getByText(/保留关联项目和任务/).waitFor();
     await approval.getByRole('button',{name:'拒绝',exact:true}).click();
     assert.deepEqual(await pendingDelete,{cancelled:true});
@@ -3101,9 +3102,9 @@ workTest: try {
     });
     assert.equal(attached.directory, await realpath(newDirectory));
     await app.evaluate(() => { globalThis.cancelWorkProjectPicker = true; globalThis.fixtureWorkPermission = 'supervised'; });
-    const approval = page.getByRole('dialog', { name: '此操作需要你的允许' });
+    const approval = page.locator('dialog#tool-approval-dialog');
     const pickProject = callWork('cli project add');
-    await approval.getByText('允许 project.add 执行这一次操作？', { exact: true }).waitFor();
+    await approval.getByRole('heading', { name: '允许添加这个项目吗？', exact: true }).waitFor();
     await approval.getByRole('button', { name: '允许这一次', exact: true }).click();
     assert.deepEqual(await pickProject, { cancelled: true });
     const rejectedDirectory = path.join(projectDirectory, '拒绝后的目录');
@@ -3365,10 +3366,11 @@ workTest: try {
     await page.evaluate(()=>window.workApp.openWork());
     await page.getByRole('region',{name:'事项插件'}).waitFor();
     const approval=app.evaluate(()=>globalThis.workApproval('插件外的原生审批'));
-    await page.getByRole('dialog',{name:'此操作需要你的允许'}).waitFor();
+    const dialog = page.getByRole('dialog',{name:'允许执行器写入首页？'});
+    await dialog.waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'等待审批'}).click();
-    await page.getByRole('dialog',{name:'此操作需要你的允许'}).getByRole('button',{name:'拒绝'}).click();
+    await dialog.getByRole('button',{name:'拒绝'}).click();
     assert.equal(await approval,false);
     await page.getByRole('region',{name:'事项插件'}).waitFor();
     assert.deepEqual(errors,[]);
@@ -3399,7 +3401,7 @@ workTest: try {
       BrowserWindow.getAllWindows()[0].hide();
       return globalThis.workApproval(title);
     },executor);
-    const approval=page.getByRole('dialog',{name:'此操作需要你的允许'});
+    const approval=page.getByRole('dialog',{name:'允许执行器写入首页？'});
     await approval.getByText(executor,{exact:false}).waitFor();
     assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),true);
     assert.deepEqual(await approval.evaluate(dialog=>[document.activeElement===dialog,getComputedStyle(dialog).outlineStyle]),[true,'none']);

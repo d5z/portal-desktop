@@ -13,6 +13,7 @@ type WorkCommand = {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   path: string;
   execute?: true;
+  scheduling?: true;
   args?: string;
   confirm?: string;
   requiresScene?: true;
@@ -26,6 +27,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
   items: { method: 'GET', path: '/api/work/items' },
   item: { method: 'GET', path: '/api/work/items/:item_id' },
   status: {
+    scheduling: true,
     method: 'GET',
     path: '/api/work/items/:item_id/dispatch',
     view: 'summary',
@@ -133,6 +135,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: `${sceneField()}, dependsOn? (task IDs), wakeup? or handoff? (null to clear)`,
   },
   run: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/runs',
@@ -140,6 +143,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: toolFields('run'),
   },
   'run-parallel': {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/run-groups',
@@ -147,6 +151,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: `${sceneField()}, request_id, runs: [{item_id, executor?, fallback_executor?, instruction?}] (2–12 direct children)`,
   },
   'resume-run-group': {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/run-groups/:request_id',
@@ -154,6 +159,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: `item_id, request_id, ${sceneField()}`,
   },
   'read-run-group': {
+    scheduling: true,
     method: 'GET',
     path: '/api/work/items/:item_id/run-groups/:request_id',
     view: 'summary',
@@ -161,6 +167,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: 'item_id (parent), request_id, wait_ms? (string, 0–5000)',
   },
   dispatch: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/work/items/:item_id/dispatch',
@@ -280,6 +287,7 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     confirm: t('changeLocalExecutorSettings'),
   },
   start: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks',
@@ -287,18 +295,21 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     args: toolFields('start'),
   },
   send: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/messages',
     args: toolFields('send'),
   },
   steer: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/steer',
     args: toolFields('steer'),
   },
   retry: {
+    scheduling: true,
     execute: true,
     method: 'POST',
     path: '/api/subagent/tasks/:task_id/retry',

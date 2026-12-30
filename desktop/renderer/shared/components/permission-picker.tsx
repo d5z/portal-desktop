@@ -2,7 +2,27 @@ import { t } from '../locales/common';
 import { permissionChoices } from '../lib/permissions';
 import { PermissionIcon } from '../icons/permission';
 import styles from './permission-picker.module.scss';
+import feedback from './permissions.module.scss';
 import type { PermissionMode } from '../../../shared/security';
+export function PermissionRecovery({
+  message,
+  failure,
+  disabled,
+}: {
+  message: string;
+  failure?: { reason: string; action: { label: string; run(): void } };
+  disabled?: boolean;
+}) {
+  if (!failure) return null;
+  return (
+    <div className={feedback.menuError}>
+      {message} {failure.reason}
+      <button type="button" disabled={disabled} onClick={failure.action.run}>
+        {failure.action.label}
+      </button>
+    </div>
+  );
+}
 export function PermissionPicker({
   value,
   onChange,

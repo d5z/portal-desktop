@@ -8,6 +8,21 @@ import { WorkItems } from '../../desktop/main/work/items';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { planDeliveryDirectory } from '../../desktop/main/work/runs/output';
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
+import { workCapability } from '../../desktop/main/work/capability';
+import { describeWorkChange } from '../../desktop/main/work/approval';
+
+it('marks dispatch receipts but not task cancellation or detail queries as internal scheduling', () => {
+  const work = workCapability(async () => 'ok');
+  const scheduling = (operation: string, input: Record<string, unknown>) => {
+    const plan = work.prepare({ operation, input });
+    if ('help' in plan) throw new Error(plan.help);
+    return !!plan.scheduling;
+  };
+  expect(scheduling('run.request-status', { operation: 'run.send', request_id: 'send_1' })).toBe(true);
+  expect(scheduling('run.decline', { item_id: 'work_1', dispatch_id: 'dispatch_1', error: 'unavailable' })).toBe(true);
+  expect(scheduling('run.cancel', { task_id: 'sub_1' })).toBe(false);
+  expect(scheduling('task.get', { item_id: 'work_1' })).toBe(false);
+});
 
 async function fixture() {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-dispatch-')));
@@ -158,6 +173,16 @@ it('includes answers saved during executor discovery and refuses late changes to
     { status: 'open' },
   ]);
   expect((await answer(second.id, '宋体')).status).toBe(200);
+});
+
+it('looks up the item name for approval without treating the item as an executor session', async () => {
+  const { command, network, endpoint } = await fixture();
+  const { id } = await command('create', { title: 'Release notes' });
+  expect(await network.approvalContext(endpoint, id)).toEqual({ taskTitle: 'Release notes' });
+  const { preview } = await describeWorkChange('note', { item_id: id, value: 'Ready for review' }, endpoint, network.approvalData.bind(network));
+  expect(preview).toContain('Release notes');
+  expect(preview).toContain('Ready for review');
+  expect(preview).not.toContain(id);
 });
 
 it('reports the same starting receipt during preflight, then dispatches once across retries and reopen', async () => {

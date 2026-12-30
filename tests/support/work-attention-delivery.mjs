@@ -511,7 +511,7 @@ export async function runAttentionDelivery({ app, page, callWork, exchange, task
   console.log('PASS 队列联动、后台到达、503 保留并重试、真实暂缓重启、跨入口同一 Ask');
 
   const decision = app.evaluate(() => globalThis.workApproval('写入报名首页'));
-  const authorization = page.getByRole('dialog', { name: '此操作需要你的允许' });
+  const authorization = page.getByRole('dialog', { name: '允许执行器写入首页？' });
   await authorization.getByText('写入报名首页', { exact: false }).waitFor();
   await capture('04-approval');
   await authorization.getByRole('button', { name: '拒绝', exact: true }).click();

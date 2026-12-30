@@ -109,20 +109,20 @@ export const messages = {
     zh: '此 Portal 版本不支持在审批中切换权限，请先完成本次审批',
   },
   couldntApplyPermissions: { en: "Couldn't apply permissions", zh: '无法应用权限设置' },
+  permissionUnchanged: {
+    en: 'Permission change failed. Current setting: {mode}. Portal: {status}.',
+    zh: '权限切换未完成，当前仍为「{mode}」。Portal 状态：{status}。',
+  },
+  permissionUnverified: {
+    en: 'Could not verify the permission change. Refresh to check the current setting.',
+    zh: '暂时无法确认权限切换结果，请刷新核对当前设置。',
+  },
   computerAccess: { en: 'Computer access', zh: '电脑操作权限' },
   runOnThisComputer: { en: 'Run on this computer', zh: '在此电脑上运行' },
   switching: { en: 'Switching…', zh: '正在切换…' },
-  fullAccessAllowsCurrent: {
-    en: 'Choosing Full access also allows this operation. Other pending requests still need your approval.',
-    zh: '选择「完全访问」会同时允许本次操作。其他等待中的请求仍需逐一确认。',
-  },
-  theNewSettingAppliesToQueued: {
-    en: 'Pending operations still need confirmation. The new setting applies to future operations.',
-    zh: '新设置适用于后续操作，等待中的操作仍需逐一确认。',
-  },
-  restartInterruptsTasks: {
-    en: 'Switching restarts the runtime and interrupts local tasks',
-    zh: '切换会重启运行时，中断当前本机任务',
+  modeChangeNote: {
+    en: 'Full access also lets pending ordinary requests continue. Tool switches and independent executor policies still apply.',
+    zh: '完全访问也会让等待普通授权的操作继续。工具开关和外部执行器独立策略仍然有效。',
   },
   theApprovalChannelIsUnavailable: {
     en: 'The approval channel is unavailable',
@@ -135,25 +135,18 @@ export const messages = {
   approvalWorkspace: { en: 'Workspace {path}', zh: '工作区 {path}' },
   approvalTimeoutSeconds: { en: 'Timeout {seconds}s', zh: '超时 {seconds} 秒' },
   approvalParameters: { en: 'View full parameters', zh: '查看完整参数' },
-  devicePermissions: { en: 'Always allow on this device…', zh: '此设备始终允许…' },
-  allowComputerTurn: { en: 'Allow for this turn', zh: '本轮操作始终允许' },
-  allowComputerTask: { en: 'Allow for this subagent task', zh: '本次子代理任务始终允许' },
+  allowComputerTurn: { en: 'Allow for this turn', zh: '本轮允许' },
   computerTurnScope: {
-    en: 'Turn access lets only the requesting agent read apps, take screenshots and control this computer until this turn ends. Portal settings stay unchanged.',
-    zh: '本轮授权仅允许当前智能体读取应用、获取窗口截图和操作电脑。本轮结束即失效，不更改 Portal 设置。',
+    en: 'For this turn, the current agent can read apps, take window screenshots and control this computer. Access ends with the turn.',
+    zh: '本轮允许当前智能体查看应用、获取窗口截图和操作电脑。授权随本轮结束自动失效。',
   },
   computerTaskScope: {
-    en: 'Task access lets only the requesting subagent read apps, take screenshots and control this computer until this task ends. Portal settings stay unchanged.',
-    zh: '任务授权仅允许发起请求的子代理读取应用、获取窗口截图和操作电脑。本次任务结束即失效，不更改 Portal 设置。',
+    en: 'Allow this task to view apps, take window screenshots and control this computer for this run only. Continuing or retrying after the run ends requires approval again.',
+    zh: '仅允许当前任务在本次运行期间查看应用、获取窗口截图和操作电脑。运行结束后，继续执行或重试需重新授权。',
   },
   approvalWaiting: { en: 'Waiting for approval', zh: '等待审批' },
-  approvalWaitForever: {
-    en: 'The task waits until you approve or deny this request.',
-    zh: '等待审批，任务将在你允许后继续。',
-  },
   approvalTask: { en: 'Task or conversation', zh: '任务或对话' },
   approvalLater: { en: 'Review later', zh: '稍后处理' },
-  changePermissions: { en: 'Change permissions…', zh: '调整权限…' },
   couldntLoadLocalChatsTryAgain: {
     en: "Couldn't load local chats. Try again.",
     zh: '本地对话读取失败，请重试。',
@@ -247,8 +240,8 @@ export const messages = {
   localSettings: { en: 'Local settings', zh: '本机配置' },
   unsavedChanges: { en: 'Unsaved changes', zh: '有未保存的修改' },
   localSettingsSummary: {
-    en: 'Name, working directory, background mode, and tool permissions',
-    zh: '名称、工作目录、后台常驻与工具权限',
+    en: 'Name, working directory and background mode',
+    zh: '名称、工作目录与后台常驻',
   },
   appearance: { en: 'Appearance', zh: '外观' },
   readingSize: { en: 'Reading size', zh: '阅读字号' },
@@ -399,7 +392,7 @@ export const messages = {
     en: 'The working directory comes from {portalConfigPath}. Edit that file and restart the client.',
     zh: '工作目录由外部配置文件 {portalConfigPath} 指定。可修改该文件后重启客户端。',
   },
-  runtimeAndTools: { en: 'Runtime and tools', zh: '运行与工具' },
+  runtimeAndTools: { en: 'Runtime', zh: '运行' },
   backgroundMode: {
     en: 'Run Portal in the background and at login',
     zh: 'Portal 后台常驻与登录自启',
@@ -419,9 +412,50 @@ export const messages = {
     zh: '允许调用已安装的扩展和工具',
   },
   permissions: { en: 'Permissions', zh: '访问权限' },
-  theMainAssistantSubagentsAndRoutine: {
-    en: 'In Ask every time, ordinary workspace reads are allowed. Reading outside the workspace, reading sensitive files and changing files require approval. Bulk deletion, local session import or sync, executor configuration, and extra permissions for external executors still require confirmation.',
-    zh: '「每次询问」允许读取工作区内的普通文件。读取工作区外文件、敏感文件和修改文件时逐次确认。批量删除、导入或同步本机会话、配置执行器和外部执行器申请额外权限时仍需确认。',
+  permissionsTab: { en: 'Permissions', zh: '权限' },
+  modeScope: {
+    en: 'Full access includes built-in Pi. Restrictions, tool switches and external executor settings still apply.',
+    zh: '完全访问也适用于内置 Pi。禁止规则、工具开关和外部执行器的权限设置仍然生效。',
+  },
+  fileLocations: { en: 'Files and folders', zh: '文件与文件夹' },
+  defaultReadWrite: { en: 'Read and write by default', zh: '默认可读写' },
+  locationLevel: { en: 'Access level', zh: '访问级别' },
+  locationRead: { en: 'Read only', zh: '只读' },
+  locationWrite: { en: 'Read and write', zh: '读写' },
+  locationExecute: { en: 'Read, write and run', zh: '读写与执行' },
+  addLocation: { en: 'Add location', zh: '添加位置' },
+  locationScope: {
+    en: 'Folder rules include subfolders. Full access suspends read-only limits.',
+    zh: '文件夹规则适用于其中的文件和子文件夹。完全访问期间暂停只读限制。',
+  },
+  pickFile: { en: 'Add file', zh: '添加文件' },
+  pickFolder: { en: 'Add folder', zh: '添加文件夹' },
+  appliesToChildren: { en: 'Includes subfolders', zh: '包含子文件夹' },
+  revokeLocation: { en: 'Revoke', zh: '撤销' },
+  commandsAndTools: { en: 'Commands and tools', zh: '命令与工具' },
+  toolsAutoSave: {
+    en: 'Changes save automatically and may restart Portal.',
+    zh: '修改后自动保存，可能重启 Portal。',
+  },
+  reloadCustomToolsHint: {
+    en: 'If custom tools are missing after switching to Full access, ask Being to reload them.',
+    zh: '切换到完全访问后，如果自定义工具不可用，可以让 Being 重新加载工具。',
+  },
+  chatRequestDuration: {
+    en: 'Access ends when this chat request ends.',
+    zh: '本次对话请求结束后，授权失效。',
+  },
+  unboundRequestDuration: {
+    en: 'No active task was identified. Access applies to this operation only.',
+    zh: '未识别到当前任务，授权仅对这次操作有效。',
+  },
+  allowTask: { en: 'Allow for this task', zh: '任务内允许' },
+  askRequest: { en: 'Ask each time', zh: '每次询问' },
+  allowAlways: { en: 'Always allow', zh: '始终允许' },
+  durationLabel: { en: 'Permission duration', zh: '允许范围' },
+  runScope: {
+    en: 'Tools can read, change and delete files in this folder and its subfolders.',
+    zh: '工具可读取、修改和删除此文件夹及其子文件夹中的文件。',
   },
   pendingSettings: {
     en: 'Unsaved · Saving applies pending Portal and subagent settings together',

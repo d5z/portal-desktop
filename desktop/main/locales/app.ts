@@ -1,6 +1,15 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  enableFullAccess: { en: 'Enable full access', zh: '开启完全访问' },
+  fullAccessWarning: {
+    en: 'Being and built-in Pi can change files outside your workspace, run commands, use the network and control apps without asking each time.',
+    zh: 'Being 和内置 Pi 将能直接修改工作目录外的文件、运行命令、访问网络和操作应用，无需逐次确认。',
+  },
+  fullAccessPending: {
+    en: 'Pending ordinary requests will continue. Full access stays on until you switch back to standard access.',
+    zh: '等待普通授权的操作也将继续。完全访问会持续生效，直到你切回标准访问。',
+  },
   invalidDisplayLanguage: { en: 'Invalid display language.', zh: '无效的界面语言。' },
   invalidColorScheme: { en: 'Invalid color scheme.', zh: '无效的配色。' },
   invalidAppearanceSettings: { en: 'Invalid appearance settings.', zh: '无效的外观设置。' },

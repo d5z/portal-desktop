@@ -32,7 +32,7 @@ import { WorkAgentSettings } from '../../work/sessions/agent-settings';
 import { AppearanceSettings } from './appearance-settings';
 import { GeneralSettings } from './general-settings';
 import { NotificationSettings } from './notification-settings';
-import { PortalComputerPermissions } from './portal-computer-permissions';
+import { LocalPermissions } from './local-permissions';
 import { PortalSettings } from './portal-settings';
 import { ShortcutSettings } from './shortcut-settings';
 
@@ -570,6 +570,16 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
               )}
             </div>
             <div
+              id="settings-panel-permissions"
+              role="tabpanel"
+              aria-labelledby="settings-tab-permissions"
+              hidden={activeTab !== 'permissions'}
+            >
+              {open && activeTab === 'permissions' && (
+                <LocalPermissions key={app.snapshot?.deliveryScope} app={app} busy={busy} />
+              )}
+            </div>
+            <div
               id="settings-panel-portal"
               role="tabpanel"
               aria-labelledby="settings-tab-portal"
@@ -580,17 +590,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   model={app}
                   embedded
                   configuration={
-                    <>
-                      {app.api.platform === 'darwin' &&
-                        app.api.computerPermissionStatus &&
-                        app.api.requestComputerPermission && (
-                          <PortalComputerPermissions
-                            check={app.api.computerPermissionStatus}
-                            request={app.api.requestComputerPermission}
-                          />
-                        )}
-                      <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
-                    </>
+                    <PortalSettings app={app} expanded={portalConfigOpen} busy={busy} />
                   }
                 />
               )}

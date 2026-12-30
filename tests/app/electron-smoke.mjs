@@ -132,11 +132,12 @@ async function openOptions(page) {
 }
 // Exercise the real approval UI for external tools and rejected host writes.
 async function toolWithApproval(page, name, args, allow) {
+  const dialog = page.locator('dialog#tool-approval-dialog');
   const [result] = await Promise.all([
     rpc('tools/call', { name, arguments: args }),
-    page.getByRole('dialog', { name: '此操作需要你的允许' }).getByRole('button', { name: allow ? /^允许(这一次|并记住)$/ : '拒绝', exact: true }).click(),
+    dialog.locator(allow ? '[data-approval-action="allow"]' : '[data-approval-action="deny"]').click(),
   ]);
-  await page.getByRole('dialog', { name: '此操作需要你的允许' }).waitFor({ state: 'hidden' });
+  await dialog.waitFor({ state: 'hidden' });
   return result;
 }
 async function openClientSettings(page) {
@@ -246,15 +247,18 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const downloadReply = await toolWithApproval(page, 'client_download_ping', { value: 'installed via client' }, true);
   assert(JSON.stringify(downloadReply).includes('Kit reply: installed via client'));
   console.log('PASS: client download, atomic installation, Portal hot reload and real downloaded Kit tool call without reconnecting.');
-  const rejected = await toolWithApproval(page, 'portal_file_write', { path: '../outside.txt', content: 'no' }, false);
-  assert(rejected.isError || JSON.stringify(rejected).includes('outside workspace'));
+  const outside = path.join(dir, 'outside.txt');
+  const rejected = await toolWithApproval(page, 'portal_file_write', { path: outside, content: 'no' }, false);
+  assert.equal(rejected.isError, true, JSON.stringify(rejected));
+  await assert.rejects(readFile(outside), { code: 'ENOENT' });
   await openPlace(page, 'chat');
   // Attachment upload/parse/delivery uses the dedicated real transport fixture
   // in tests/attachments/attachments-electron.mjs; this relay smoke test exercises Portal tool calls.
   await frame.locator('#input').fill('请帮我写一份问候。');
   await frame.locator('#send-btn').dispatchEvent('click');
-  await page.getByRole('dialog', { name: '此操作需要你的允许' }).getByRole('button', { name: /^允许(这一次|并记住)$/ }).click();
+  // Standard access permits ordinary workspace writes without a second decision.
   await frame.getByText('本机 Portal 已完成操作。', { exact: false }).waitFor();
+  assert.equal(await page.evaluate(async () => (await window.beings.toolApprovalPending())?.id), undefined);
   assert.equal(chatBody.attachments, undefined);
   assert.equal(await readFile(path.join(dir, '工作目录/hello.txt'), 'utf8'), '来自 Being 的问候');
   // Latest-message navigation and global conversation search preserve the draft.

@@ -190,6 +190,311 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 afterEach(() => vi.useRealTimers());
+describe('permission change feedback (PB-146)', () => {
+  const otherScene = { scene_id: 'other', scene_meta: { client: 'portal-desktop', scene_label: 'Other' } };
+  function permissions(overrides: Partial<DesktopAPI>) {
+    const snapshot = state();
+    snapshot.settings.permissionMode = 'full-access';
+    snapshot.deliveryScope = 'account-a';
+    const app = new AppModel(api({ snapshot: async () => snapshot, ...overrides }).value);
+    app.applySnapshot(snapshot);
+    return { app, snapshot };
+  }
+
+  it('keeps one failure after dismissing the menu and retries the original request only on demand', async () => {
+    const gate = deferred<void>();
+    const save = vi.fn().mockImplementationOnce(async () => {
+      await gate.promise;
+      throw new Error('save failed');
+    }).mockResolvedValue('supervised');
+    const { app } = permissions({ setToolApprovalMode: save });
+    const toast = vi.spyOn(app, 'toast');
+    app.openPermissionSettings();
+    const result = app.changePermissionMode('supervised', 'approval');
+    app.closePermissionSettings();
+    expect(app.permissionBusy).toBe(true);
+    await app.changePermissionMode('supervised');
+    expect(save).toHaveBeenCalledOnce();
+    gate.resolve();
+    expect(await result).toBe(false);
+    expect(app.permissionMode).toBe('full-access');
+    expect(app.toastMessage).toContain('完全访问');
+    expect(app.toastMessage).toContain('未启动');
+    expect(app.toastTone).toBe('error');
+    app.openPermissionSettings();
+    expect(app.permissionFailure?.reason).toBe('save failed');
+    expect(toast).toHaveBeenCalledOnce();
+    const retry = app.toastAction!;
+    retry.run();
+    retry.run();
+    await settle();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith('approval', 'supervised', 'account-a');
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastMessage).toBe('');
+  });
+
+  it('uses the committed mode without another read and preserves a newer Portal event and draft', async () => {
+    const read = vi.fn().mockRejectedValue(new Error('snapshot unavailable'));
+    const gate = deferred<'supervised'>();
+    const { app, snapshot } = permissions({ setToolApprovalMode: () => gate.promise, snapshot: read });
+    app.openConnectionSettings('portal');
+    app.editForm('portalName', 'edited');
+    const save = app.changePermissionMode('supervised');
+    app.applySnapshot({ ...snapshot, portal: { ...snapshot.portal, phase: 'starting' } });
+    gate.resolve('supervised');
+    expect(await save).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.form).toMatchObject({ permissionMode: 'supervised', portalName: 'edited' });
+    expect(app.snapshot?.portal.phase).toBe('starting');
+    expect(app.toastMessage).toBe('');
+  });
+
+  it.each(['reload', 'scene'])('keeps a pending permission commit through a same-account %s', async transition => {
+    const gate = deferred<'supervised'>();
+    const { app, snapshot } = permissions({ setToolApprovalMode: () => gate.promise });
+    app.openConnectionSettings('portal');
+    app.chatLoading = false;
+    const save = app.changePermissionMode('supervised');
+    const source = app.chatSource;
+    if (transition === 'reload') {
+      app.refreshChat();
+      expect(app.chatSource).not.toBe(source);
+    } else {
+      app.applySnapshot({ ...snapshot, chatScene: otherScene });
+    }
+    expect(app.permissionBusy).toBe(true);
+    gate.resolve('supervised');
+    expect(await save).toBe(true);
+    expect(app.snapshot?.settings.permissionMode).toBe('supervised');
+    expect(app.form?.permissionMode).toBe('supervised');
+    expect(app.permissionBusy).toBe(false);
+    expect(app.toastMessage).toBe('');
+  });
+
+  it('keeps the failure after chat refresh without restoring an older scene or Portal state', async () => {
+    const read = deferred<Snapshot>();
+    const { app, snapshot } = permissions({
+      setToolApprovalMode: vi.fn().mockRejectedValue(new Error('save failed')),
+      snapshot: () => read.promise,
+    });
+    app.chatLoading = false;
+    const result = app.changePermissionMode('supervised');
+    app.refreshChat();
+    await settle();
+    app.applySnapshot({ ...snapshot, chatScene: otherScene, portal: { ...snapshot.portal, phase: 'starting' } });
+    read.resolve(snapshot);
+    expect(await result).toBe(false);
+    expect(app.snapshot?.chatScene).toEqual(otherScene);
+    expect(app.toastMessage).toContain('启动中');
+    expect(app.toastAction?.label).toBe('重试');
+    expect(app.permissionFailure?.reason).toBe('save failed');
+  });
+
+  it('checks the saved mode after an ambiguous failure and refreshes without replaying the write', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('lost reply'));
+    const read = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const { app, snapshot } = permissions({ setToolApprovalMode: save, snapshot: read });
+    await app.changePermissionMode('supervised');
+    expect(app.permissionFailure?.unverified).toBe(true);
+    expect(app.toastMessage).not.toContain('完全访问');
+    read.mockResolvedValue({ ...snapshot, settings: { ...snapshot.settings, permissionMode: 'supervised' } });
+    app.toastAction!.run();
+    await settle();
+    expect(save).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastMessage).toBe('');
+  });
+
+  it('keeps a retry after a background snapshot verifies a failed write without repeating the toast', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('write failed'));
+    const { app, snapshot } = permissions({ setToolApprovalMode: save, snapshot: vi.fn().mockRejectedValue(new Error('offline')) });
+    const toast = vi.spyOn(app, 'toast');
+    await app.changePermissionMode('supervised');
+    const stale = app.toastAction!;
+    expect(app.permissionFailure?.unverified).toBe(true);
+    app.chatLoading = false;
+    app.refreshChat();
+    expect(app.permissionFailure?.unverified).toBe(true);
+    expect(app.toastAction).toBe(stale);
+    app.applySnapshot({ ...snapshot, portal: { ...snapshot.portal, phase: 'starting' } });
+    expect(app.permissionFailure?.unverified).toBe(false);
+    expect(app.permissionMessage).toContain('完全访问');
+    expect(app.toastMessage).toBe(app.permissionMessage);
+    expect(app.toastMessage).toContain('启动中');
+    expect(app.toastAction?.label).toBe('重试');
+    expect(app.toastAction).toBe(app.permissionFailure?.action);
+    expect(toast).toHaveBeenCalledOnce();
+    stale.run();
+    expect(save).toHaveBeenCalledOnce();
+    app.applySnapshot({ ...snapshot, settings: { ...snapshot.settings, permissionMode: 'supervised' } });
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastMessage).toBe('');
+  });
+
+  it.each(['expired', 'replaced'])('does not revive a permission toast that was %s', async outcome => {
+    vi.useFakeTimers();
+    const { app, snapshot } = permissions({
+      setToolApprovalMode: vi.fn().mockRejectedValue(new Error('write failed')),
+      snapshot: vi.fn().mockRejectedValue(new Error('offline')),
+    });
+    await app.changePermissionMode('supervised');
+    if (outcome === 'expired') vi.runOnlyPendingTimers();
+    else app.toast('other notice');
+    app.applySnapshot({ ...snapshot });
+    expect(app.permissionFailure?.action.label).toBe('重试');
+    expect(app.toastMessage).toBe(outcome === 'expired' ? '' : 'other notice');
+    expect(app.toastAction).toBeUndefined();
+  });
+
+  it.each([undefined, 'replacement'])('retires an approval retry when the current request becomes %s', async id => {
+    const save = vi.fn().mockRejectedValue(new Error('write failed'));
+    const { app } = permissions({ setToolApprovalMode: save });
+    await app.changePermissionMode('supervised', 'original');
+    const retry = app.toastAction!;
+    const message = app.toastMessage;
+    app.syncPermissionApproval('original');
+    expect(app.toastAction).toBe(retry);
+    app.syncPermissionApproval(id);
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastMessage).toBe(message);
+    expect(app.toastAction).toBeUndefined();
+    retry.run();
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, 'approval'])('on scene change keeps only a connection-wide retry (request %s)', async id => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('write failed')).mockResolvedValue('supervised');
+    const { app, snapshot } = permissions({ setToolApprovalMode: save });
+    await app.changePermissionMode('supervised', id);
+    const retry = app.toastAction!;
+    app.applySnapshot({ ...snapshot, chatScene: otherScene });
+    expect(app.toastAction).toBe(id ? undefined : retry);
+    retry.run();
+    await settle();
+    expect(save).toHaveBeenCalledTimes(id ? 1 : 2);
+    expect(app.permissionMode).toBe(id ? 'full-access' : 'supervised');
+  });
+
+  it.each(['success', 'failure'])('synchronizes a late %s after approval rotation without offering the old retry', async outcome => {
+    const gate = deferred<void>();
+    const { app } = permissions({ setToolApprovalMode: async () => {
+      await gate.promise;
+      if (outcome === 'failure') throw new Error('expired');
+      return 'supervised';
+    } });
+    const result = app.changePermissionMode('supervised', 'original');
+    app.syncPermissionApproval('replacement');
+    gate.resolve();
+    expect(await result).toBe(outcome === 'success');
+    expect(app.permissionMode).toBe(outcome === 'success' ? 'supervised' : 'full-access');
+    if (outcome === 'success') expect(app.toastMessage).toBe('');
+    else expect(app.toastMessage).toMatch(/完全访问.*未启动/);
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastAction).toBeUndefined();
+  });
+
+  it.each(['cancel', 'scene'])('reports a rejected elevation after approval invalidation by %s', async cause => {
+    const gate = deferred<void>();
+    const save = vi.fn(async () => {
+      await gate.promise;
+      throw new Error('approval expired');
+    });
+    const { app, snapshot } = permissions({ setToolApprovalMode: save });
+    snapshot.settings.permissionMode = 'supervised';
+    const result = app.changePermissionMode('full-access', 'original');
+    if (cause === 'cancel') app.syncPermissionApproval();
+    else app.applySnapshot({ ...snapshot, chatScene: otherScene });
+    gate.resolve();
+    expect(await result).toBe(false);
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.toastMessage).toMatch(/标准访问.*未启动/);
+    expect(app.toastTone).toBe('error');
+    expect(app.toastAction).toBeUndefined();
+    expect(app.permissionFailure).toBeUndefined();
+    expect(save).toHaveBeenCalledOnce();
+    app.applySnapshot({ ...snapshot, deliveryScope: 'account-b' });
+    expect(app.toastMessage).toBe('');
+  });
+
+  it.each(['visible', 'expired', 'replaced', 'committed'])('verifies an expired approval in the background with a %s result', async outcome => {
+    vi.useFakeTimers();
+    const save = vi.fn().mockRejectedValue(new Error('lost reply'));
+    const read = vi.fn().mockRejectedValue(new Error('offline'));
+    const { app, snapshot } = permissions({ setToolApprovalMode: save, snapshot: read });
+    const toast = vi.spyOn(app, 'toast');
+    await app.changePermissionMode('supervised', 'original');
+    const refresh = app.toastAction!;
+    app.syncPermissionApproval('replacement');
+    expect(app.toastAction?.label).toBe('刷新');
+    if (outcome === 'expired') vi.runOnlyPendingTimers();
+    if (outcome === 'replaced') app.toast('other notice');
+    app.applySnapshot({
+      ...snapshot,
+      settings: { ...snapshot.settings, permissionMode: outcome === 'committed' ? 'supervised' : 'full-access' },
+      portal: { ...snapshot.portal, phase: 'starting' },
+    });
+    if (outcome === 'visible') {
+      expect(app.toastMessage).toMatch(/完全访问.*启动中/);
+      expect(app.toastTone).toBe('error');
+      vi.runOnlyPendingTimers();
+      expect(app.toastMessage).toBe('');
+    } else expect(app.toastMessage).toBe(outcome === 'replaced' ? 'other notice' : '');
+    expect(toast).toHaveBeenCalledTimes(outcome === 'replaced' ? 2 : 1);
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastAction).toBeUndefined();
+    refresh.run();
+    expect(save).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it('allows only a verification read when an unverified approval ends', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('lost reply'));
+    const read = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const { app, snapshot } = permissions({ setToolApprovalMode: save, snapshot: read });
+    await app.changePermissionMode('supervised', 'original');
+    app.syncPermissionApproval();
+    expect(app.toastAction?.label).toBe('刷新');
+    read.mockResolvedValue(snapshot);
+    app.toastAction!.run();
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledOnce();
+    expect(app.toastMessage).toMatch(/完全访问.*未启动/);
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastAction).toBeUndefined();
+  });
+
+  it('treats cancelled elevation as a no-op', async () => {
+    const { app, snapshot } = permissions({ setToolApprovalMode: async () => null });
+    app.applySnapshot({ ...snapshot, settings: { ...snapshot.settings, permissionMode: 'supervised' } });
+    expect(await app.changePermissionMode('full-access')).toBe(false);
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.toastMessage).toBe('');
+    expect(app.permissionBusy).toBe(false);
+  });
+
+  it.each(['success', 'failure'])('ignores a late %s after changing accounts at the same endpoint', async outcome => {
+    const gate = deferred<void>();
+    const { app, snapshot } = permissions({ setToolApprovalMode: async () => {
+      await gate.promise;
+      if (outcome === 'failure') throw new Error('old account');
+      return 'supervised';
+    } });
+    const save = app.changePermissionMode('supervised');
+    app.applySnapshot({ ...snapshot, deliveryScope: 'account-b' });
+    gate.resolve();
+    expect(await save).toBe(false);
+    expect(app.permissionMode).toBe('full-access');
+    expect(app.permissionBusy).toBe(false);
+    expect(app.permissionFailure).toBeUndefined();
+    expect(app.toastMessage).toBe('');
+  });
+});
 describe("React desktop state lifecycle", () => {
   it('keeps the current layout when storage rejects a change', () => {
     vi.stubGlobal('localStorage', {
@@ -774,15 +1079,15 @@ describe("React desktop state lifecycle", () => {
     expect(app.portalNameHelp).toContain("保留你填写的名称");
     app.closeSettings();
   });
-  it('defaults a loaded connection without a permission choice to full access', () => {
+  it('defaults a loaded connection without a permission choice to standard access', () => {
     const app = new AppModel(api().value);
     expect(app.permissionMode).toBe('supervised');
     const snapshot = state();
     delete snapshot.settings.permissionMode;
     app.applySnapshot(snapshot);
     app.openConnectionSettings('portal');
-    expect(app.permissionMode).toBe('full-access');
-    expect(app.form?.permissionMode).toBe('full-access');
+    expect(app.permissionMode).toBe('supervised');
+    expect(app.form?.permissionMode).toBe('supervised');
     app.closeSettings();
   });
   it.each(['supervised', 'full-access'] as const)("saves other draft edits with the latest unedited permission: %s", async initialMode => {

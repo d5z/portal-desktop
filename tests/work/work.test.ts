@@ -133,6 +133,11 @@ it('runs independent tasks in separate persistent directories and starts standal
     const projectDir=path.join(directory,'project');
     await mkdir(projectDir);
     const linked=await (await post(restarted,'subagent/projects',{name:'Organize only',directory:projectDir})).json();
+    const child = path.join(projectDir, 'child');
+    await mkdir(child);
+    expect(JSON.parse(await restarted.checkWorkdir(endpoint, JSON.stringify(child)))).toEqual({
+      allowed: true, projectRoot: linked.directory,
+    });
     // Organizing an existing task must not move its files into the project.
     const assigned = await restarted.handle(new Request('beings://desktop/api/work/items/' + independent.id, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
@@ -148,6 +153,7 @@ it('runs independent tasks in separate persistent directories and starts standal
     expect(posts.at(-1)?.workdir).toContain(workspace);
     expect((await post(restarted,'work/items',{title:'Invalid',projectId:linked.id,useWorkDirectory:true,isolated:true})).status).toBe(400);
     endpoint = 'second-being';
+    expect(JSON.parse(await restarted.checkWorkdir(endpoint, JSON.stringify(child)))).toEqual({ allowed: false });
     expect(JSON.parse(await restarted.context('directory ' + JSON.stringify(relocated))).allowed).toBe(false);
     expect((await post(restarted, 'subagent/tasks', { brief: 'Wrong Being', scene_id: scene, workdir: relocated })).status).toBe(403);
     expect((await restarted.snapshot()).tasks).toEqual([]);

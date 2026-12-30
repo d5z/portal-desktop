@@ -19,7 +19,7 @@ import {
   type WorkResult,
 } from '../../shared/work/domain';
 import { subagentUploadPath } from '../../shared/work/attachments';
-import { workRequestIdPattern, workResultPath } from '../../shared/work/location';
+import { workItemId, workRequestIdPattern, workResultPath } from '../../shared/work/location';
 import type { WorkItems } from './items';
 import { migrateWorkDirectories } from './migration';
 import type { AgentBridge } from '../agent-bridge/registry';
@@ -121,6 +121,7 @@ export class WorkNetwork {
   onRunFailed?: (endpoint: string, sceneId: string, target: WorkFailureTarget) => void;
   onBlockersChanged?: (endpoint: string, newRequest: boolean) => void;
   readTasks!: () => Promise<SceneTaskSnapshot>;
+  onAccessTaskEnded?: (endpoint: string, id: string) => void;
   approvalWaitSince?: (endpoint: string, taskId: string) => number | undefined;
   readDetails!: (endpoint: string, ids: string[]) => Promise<SubagentTaskDetail[]>;
   contactDirectory!: (signal: AbortSignal) => Promise<Response>;
@@ -209,10 +210,20 @@ export class WorkNetwork {
     return workSnapshot(this.state);
   }
 
+  async approvalData(endpoint: string, includeProjects: boolean) {
+    const data = await this.state.items.read(endpoint);
+    const projects = includeProjects ? await this.state.projects.list(endpoint, data) : undefined;
+    return { items: data.items, goals: data.goals, results: data.results, projects };
+  }
+
   async approvalContext(endpoint: string, taskId: string) {
     const { items, pending } = await this.state.items.read(endpoint);
+    if (workItemId.test(taskId))
+      return { taskTitle: items.find((item) => item.id === taskId)?.title };
     const owner = workRunOwner(items, taskId);
     return {
+      accessTask:
+        owner && owner.stage !== 'done' && owner.stage !== 'cancelled' ? owner.id : taskId,
       taskTitle: owner?.title,
       sceneId:
         pending.findLast((run) => run.taskId === taskId)?.sceneId ??
@@ -231,8 +242,7 @@ export class WorkNetwork {
   async checkWorkdir(endpoint: string, args: string) {
     const { projects, current } = this.state;
     if (!endpoint || current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
-    const allowed = await projects.permitsWorkdir(endpoint, JSON.parse(args));
-    return JSON.stringify({ allowed });
+    return JSON.stringify(await projects.checkWorkdir(endpoint, JSON.parse(args)));
   }
 
   context(id: string, signal?: AbortSignal, sceneId?: string, workInput?: Record<string, unknown>) {

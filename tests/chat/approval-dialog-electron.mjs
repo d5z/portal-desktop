@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 import os from 'node:os';
@@ -92,21 +92,18 @@ try {
   chatAvailable = true;
   await page.reload();
   await waitForChatReady(page);
-  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
+  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'supervised');
   const input = page.locator('#chat-frame').locator('#input');
   await waitFor(() => input.evaluate(element => element === document.activeElement),
     'Chat did not receive initial keyboard focus');
 
   if (process.platform === 'darwin') {
     await page.keyboard.press('Meta+,');
-    await page.locator('#settings-tab-portal').click();
+    await page.locator('#settings-tab-permissions').click();
     const panel = page.locator('[aria-labelledby="portal-computer-permissions-heading"]');
     await panel.waitFor();
     assert.match(await panel.innerText(), /添加当前运行的 Being\.app/);
     assert.doesNotMatch(await panel.innerText(), /Portal Computer/);
-    assert.equal(await panel.getByText('状态未知').count(), 2);
-    assert.equal(await panel.getByRole('button', { name: /申请/ }).count(), 0);
-    await panel.getByRole('button', { name: '检查授权', exact: true }).click();
     const recheck = panel.getByRole('button', { name: '重新检查' });
     await recheck.waitFor();
     assert.equal(await panel.getByText(/^(可用|尚不可用)$/).count(), 2);
@@ -149,15 +146,26 @@ try {
     assert.equal(response.status, 200);
     return response.json();
   };
-  const dialog = page.getByRole('dialog', { name: '此操作需要你的允许' });
-  const allow = dialog.getByRole('button', { name: '允许这一次', exact: true });
+  const dialog = page.locator('dialog#tool-approval-dialog');
+  const allow = dialog.locator('[data-approval-action="allow"]');
   const deny = dialog.getByRole('button', { name: '拒绝', exact: true });
-  const settingsButton = dialog.getByRole('button', { name: '调整权限…', exact: true });
+  const settingsButton = dialog.locator('[data-approval-action="settings"]');
   const close = dialog.getByRole('button', { name: '关闭', exact: true });
   const permissionMenu = page.getByRole('menu', { name: '电脑操作权限' });
   await page.locator('#options-trigger').click();
   await page.locator('#client-settings-button').click();
-  assert.equal(await page.getByRole('tab',{name:'权限与审批',exact:true}).count(),0);
+  const confirmFull=()=>page.getByRole('button',{name:'开启完全访问',exact:true}).click();
+  await page.locator('#settings-tab-permissions').click();
+  const panel=page.locator('#settings-panel-permissions');
+  await panel.getByText('默认可读写',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('switch').count(),2);
+  assert.equal(await panel.getByRole('radio',{name:/标准访问/}).getAttribute('aria-checked'),'true');
+  await panel.getByRole('radio',{name:/完全访问/}).click();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await page.evaluate(async()=> (await window.beings.snapshot()).settings.permissionMode),'supervised');
+  await panel.getByRole('radio',{name:/完全访问/}).click();
+  await confirmFull();
+  await waitFor(async()=>await panel.getByRole('radio',{name:/完全访问/}).getAttribute('aria-checked')==='true','Promotion did not persist');
   await page.locator('#close-client-settings').click();
   await input.focus();
   const pendingId = () => page.evaluate(async () => (await window.beings.toolApprovalPending())?.id);
@@ -308,7 +316,7 @@ try {
   await respond('deny', async () => {
     const id = await pendingId();
     await settingsButton.click();
-    await permissionMenu.getByRole('menuitemradio', { name: /每次询问/ }).click();
+    await permissionMenu.getByRole('menuitemradio', { name: /标准访问/ }).click();
     await permissionMenu.waitFor({ state: 'hidden' });
     assert.equal(await pendingId(), id);
     await deny.click();
@@ -436,11 +444,12 @@ try {
     return id;
   }
   if (['darwin', 'win32'].includes(process.platform)) {
-    const inline = page.getByRole('region', {name:'此操作需要你的允许'});
+    const inline = page.locator('section#tool-approval-dialog');
     let taskApproval;
     await duringComputerTurn('子任务需要单独等待。', async () => {
       taskApproval = requestApproval('portal_exec', scene_id);
-      await inline.getByText('echo task-approval', {exact:true}).waitFor();
+      await inline.locator('summary').click();
+    await inline.getByText('echo task-approval', {exact:true}).waitFor();
       assert.equal(await dialog.isVisible(), false);
     });
     const taskRequest = await pendingId();
@@ -454,6 +463,7 @@ try {
     });
     await page.reload();
     await waitForChatReady(page);
+    await inline.locator('summary').click();
     await inline.getByText('echo task-approval', {exact:true}).waitFor();
     assert.equal(await pendingId(), taskRequest);
     assert.equal(await page.evaluate(() => window.approvalModalOpened), false,
@@ -489,30 +499,196 @@ try {
       assert.equal(authorization.command_backend, full ? 'host' : process.platform === 'darwin' ? 'macos-seatbelt' : 'windows-lpac');
     }
     await checkCommandMode(false);
+    if (process.platform === 'win32') {
+      const before = opened;
+      const target = path.join(outside, 'unmounted');
+      const command = `mkdir "${path.relative(temporary, target)}"`;
+      const results = [];
+      const offset = (await readFile(logFile, 'utf8')).length;
+      for (const workdir of [undefined, temporary]) {
+        const id = requestTool('portal_exec', {command, workdir}, scene_id);
+        await waitFor(() => replies.has(id), 'Sandboxed command did not finish');
+        const {result} = replies.get(id);
+        assert.equal(result.failure_code, 'command_exit');
+        assert.notEqual(result.exit_code, 0);
+        results.push(result.next_action);
+      }
+      assert.equal(opened, before);
+      await assert.rejects(stat(target), {code:'ENOENT'});
+      const origins = async () => [...(await readFile(logFile, 'utf8')).slice(offset)
+        .matchAll(/Command failed.*explicit_workdir=(true|false)/g)].map(match => match[1]);
+      await waitFor(async () => (await origins()).length >= results.length, 'Missing command diagnostics');
+      assert.deepEqual({origins:await origins(), hints:results.map(hint => hint.includes('workdir'))},
+        {origins:['false','true'], hints:[true,true]});
+    }
+    const nested = path.join(temporary, 'nested-project');
+    const sibling = path.join(temporary, 'protected-note.txt');
+    await mkdir(nested);
+    await writeFile(sibling, 'original');
+    await writeFile(path.join(nested, 'scope.cjs'), `
+      const fs = require('node:fs');
+      fs.appendFileSync('created.txt', 'once');
+      try { fs.writeFileSync('../protected-note.txt', 'changed'); }
+      catch { console.log('sibling protected'); }
+    `);
+    await app.evaluate(({ dialog }, file) => {
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = async () => {
+        dialog.showOpenDialog = original;
+        return { canceled: false, filePaths: [file] };
+      };
+    }, sibling);
+    const [rule] = await page.evaluate(() => window.beings.editPermissionLocation({ pick: 'file', level: 'read' }));
+    const beforeNarrow = opened;
+    const scoped = requestTool('portal_exec', {command: 'node scope.cjs', workdir: nested}, scene_id);
+    assert.match(await resultText(scoped), /sibling protected/);
+    assert.equal(await readFile(sibling, 'utf8'), 'original');
+    assert.equal(await readFile(path.join(nested, 'created.txt'), 'utf8'), 'once');
+    assert.equal(opened, beforeNarrow);
+    await page.evaluate(id => window.beings.editPermissionLocation({ id }), rule.id);
+    console.log('PASS: a read-only sibling narrows the real sandbox without another approval or replay.');
+    let expired;
+    await duringComputerTurn('检查临时文件授权。', async () => {
+      expired = requestTool('portal_file_write', {path:path.join(outside,'expired.txt'),content:'late'},scene_id);
+      await inline.locator('select').waitFor();
+    });
+    await waitFor(() => replies.has(expired), 'An expired turn left a pending file approval');
+    assert(replies.get(expired).error || replies.get(expired).result?.isError);
+    await inline.waitFor({state:'detached'});
+    assert.equal(await pendingId(), undefined);
+    await assert.rejects(readFile(path.join(outside,'expired.txt')), {code:'ENOENT'});
+    await duringComputerTurn('创建项目并编辑同目录文件。',async()=>{
+      const before=opened;
+      await resultText(requestTool('portal_file_write',{path:'workspace.md',content:'test'},scene_id));
+      for (const destination of ['copy-one.md', 'copy-two.md']) {
+        await resultText(requestTool('portal_file_copy', {path:'workspace.md',destination},scene_id));
+        assert.equal(await readFile(path.join(temporary, destination),'utf8'),'test');
+      }
+      assert.equal(opened,before);
+      const project=path.join(outside,'project');
+      const first=requestTool('portal_file_write',{
+        path:path.join(project,'one.md'),content:'first',create_only:true,expected_sha256:'',
+      },scene_id);
+      await inline.locator('select').waitFor();
+      assert.equal(await inline.locator('select').inputValue(),'task');
+      await inline.getByText(/本次对话请求结束后/).waitFor();
+      assert.equal((await page.evaluate(()=>window.beings.toolApprovalPending())).location.folder,true);
+      await inline.locator('[data-approval-action="allow"]').click();
+      await resultText(first);
+      await resultText(requestTool('portal_file_write',{path:path.join(project,'two.md'),content:'second'},scene_id));
+      const subfolder = path.join(project,'docs');
+      await resultText(requestTool('portal_file_manage',{
+        action:'mkdir',path:subfolder,operations:[],destination:'',expected_sha256:'',
+      },scene_id));
+      const third = path.join(subfolder,'three.md');
+      await resultText(requestTool('portal_file_write',{
+        path:third,content:'third',create_only:false,expected_sha256:'',
+      },scene_id));
+      assert.equal(opened,before+1);
+      assert.equal(await readFile(path.join(project,'one.md'),'utf8'),'first');
+      assert.equal(await readFile(path.join(project,'two.md'),'utf8'),'second');
+      assert.equal(await readFile(third,'utf8'),'third');
+    });
+    console.log('PASS: workspace files need no card. Three project writes and a subfolder share one decision with empty optional fields.');
+    const registered = path.join(outside, '.codex', 'worktrees', 'checkout');
+    const build = path.join(registered, 'build');
+    await mkdir(build, { recursive: true });
+    const registration = await page.evaluate(async ({ endpoint, directory }) => {
+      const response = await fetch('beings://desktop/api/subagent/projects', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+        body: JSON.stringify({ directory }),
+      });
+      return response.status;
+    }, { endpoint, directory: registered });
+    assert.equal(registration, 201);
+    await duringComputerTurn('编辑已登记项目并运行命令。', async () => {
+      const before = opened;
+      const file = path.join(build, 'docs', 'note.txt');
+      const write = (content, append = false) =>
+        requestTool('portal_file_write', { path: file, content, append }, scene_id);
+      const first = write('first');
+      await inline.locator('select').waitFor();
+      await inline.locator('[data-approval-action="allow"]').click();
+      await resultText(first);
+      await resultText(write('second'));
+      await resultText(write('!', true));
+      assert.equal(await readFile(file, 'utf8'), 'second!');
+      assert.equal(opened, before + 1);
+      const command = () => requestTool('portal_exec', { command: 'node -v', workdir: build }, scene_id);
+      const runFirst = command();
+      await inline.locator('select').waitFor();
+      assert.equal((await page.evaluate(() => window.beings.toolApprovalPending())).location.level, 'execute');
+      await inline.locator('[data-approval-action="allow"]').click();
+      await resultText(runFirst);
+      await resultText(command());
+      assert.equal(opened, before + 2);
+    });
+    console.log('PASS: registered external project reuses file and command grants separately in main chat.');
+    const persistent = path.join(outside, 'saved-project');
+    const beforeGrant = opened;
+    await duringComputerTurn('保存此位置。', async () => {
+      const first = requestTool('portal_file_write', { path: path.join(persistent,'one.md'), content: 'saved' }, scene_id);
+      await inline.locator('select').selectOption('always');
+      await inline.getByText(/本次对话请求结束后/).waitFor({state: 'hidden'});
+      await inline.getByRole('button',{ name:'始终允许',exact:true }).click();
+      await resultText(first);
+    });
+    await duringComputerTurn('在同一位置继续写入。', async () => {
+      await resultText(requestTool('portal_file_write', { path: path.join(persistent,'two.md'), content:'next' }, scene_id));
+      assert.equal(opened,beforeGrant+1);
+    });
+    await page.locator('#options-trigger').click();
+    await page.locator('#client-settings-button').click();
+    await page.locator('#settings-tab-permissions').click();
+    const savedLevel = panel.getByRole('combobox',{name:persistent,exact:true});
+    await savedLevel.selectOption('read');
+    await waitFor(async()=> (await page.evaluate(()=>window.beings.permissionLocations()))[0]?.level==='read','Could not downgrade the folder');
+    await page.locator('#close-client-settings').click();
+    await duringComputerTurn('更新只读目录中的文件。',async()=>{
+      const write=requestTool('portal_file_write',{path:path.join(persistent,'two.md'),content:'blocked'},scene_id);
+      await inline.locator('[data-approval-action="deny"]').waitFor();
+      const view=await page.evaluate(()=>window.beings.toolApprovalPending());
+      assert.match(view.preview,/next/);
+      assert.match(view.preview,/blocked/);
+      await inline.locator('[data-approval-action="deny"]').click();
+      await waitFor(()=>replies.has(write),'Refusal did not settle');
+      assert.equal(await readFile(path.join(persistent,'two.md'),'utf8'),'next');
+    });
+    console.log('PASS: saved folder grants work across turns. Downgrading restores review with a visible diff.');
+    const blocked = run('would-cover-read-only',outside);
+    await waitFor(()=>replies.has(blocked),'Execution covering a read-only child did not settle');
+    assert(replies.get(blocked).error || replies.get(blocked).result?.isError);
+    assert.equal(await pendingId(),undefined);
+    await page.locator('#options-trigger').click();
+    await page.locator('#client-settings-button').click();
+    await page.locator('#settings-tab-permissions').click();
+    await panel.getByRole('button',{name:'撤销',exact:true}).click();
+    await waitFor(async()=> (await page.evaluate(()=>window.beings.permissionLocations())).length===0,'Revocation did not persist');
+    await page.locator('#close-client-settings').click();
     let abandoned;
     await duringComputerTurn('结束正在等待的命令。', async () => {
-      abandoned = run('abandoned');
+      abandoned = run('abandoned',outside);
       await inline.waitFor();
     });
     await inline.waitFor({state:'detached'});
     await waitFor(() => replies.has(abandoned), 'The finished turn left a pending command');
     assert.equal(await pendingId(), undefined);
     await duringComputerTurn('运行测试命令。', async () => {
-      const denied = run('denied');
+      const denied = run('denied',outside);
       await inline.locator('[data-approval-action="deny"]').click();
       await waitFor(() => replies.has(denied), 'Command denial did not settle');
       await inline.waitFor({state:'detached'});
       assert.equal(await page.getByText(/node probe\.cjs denied/).count(), 0);
       const once = run('once');
-      await inline.locator('[data-approval-action="allow"]').click();
       assert.equal(await resultText(once), 'restricted offline');
       await inline.waitFor({state:'detached'});
-      const current = run('current');
-      await inline.getByRole('button', {name:'此设备始终允许…'}).click();
-      await permissionMenu.getByText(/同时允许本次操作/).waitFor();
+      const current = run('current',outside);
+      await inline.locator('[data-approval-action="settings"]').click();
+      await permissionMenu.getByText(/等待普通授权/).waitFor();
       await permissionMenu.getByRole('menuitemradio', {name:/完全访问/}).click();
+    await confirmFull();
       await inline.waitFor({state:'detached'});
-      assert.equal(await resultText(current), 'restricted offline');
+      assert.equal(await resultText(current), 'outside offline');
       assert.equal(await pendingId(), undefined);
       assert.equal(JSON.parse(await readFile(path.join(profile,'connection.json'),'utf8')).settings.permissionMode, 'full-access');
       const beforeFull = opened;
@@ -524,16 +700,15 @@ try {
     });
     await switchToSupervised();
     await checkCommandMode(false);
-    await duringComputerTurn('确认命令恢复为每次询问。', async () => {
+    await duringComputerTurn('确认工作目录内命令恢复为沙箱执行。', async () => {
       const restored = run('restored');
-      await inline.locator('[data-approval-action="allow"]').click();
       assert.equal(await resultText(restored), 'restricted offline');
       await inline.waitFor({state:'detached'});
     });
     assert.equal(commandRequests, 1);
     const output = await readFile(path.join(temporary, 'approval-count.txt'), 'utf8');
-    assert.deepEqual(output.trim().split(/\s+/), ['once', 'current', 'restored']);
-    assert.equal(await readFile(path.join(outside, 'approval-count.txt'), 'utf8'), 'next\n');
+    assert.deepEqual(output.trim().split(/\s+/), ['once', 'restored']);
+    assert.equal(await readFile(path.join(outside, 'approval-count.txt'), 'utf8'), 'current\nnext\n');
     console.log('PASS: approval keeps the current command sandboxed. Status, external workdir and loopback access follow the new mode on subsequent calls.');
   }
   await checkComputerPreview({ app, page, endpoint, sceneId: scene_id });
@@ -553,12 +728,16 @@ try {
     if (process.platform === 'darwin') assert.equal(support.authorizedHost,true);
     else assert.equal(support.available,true);
     const observation = computer('computer.observe',{app:'Fixture-Window-Approval'},'portal_client');
-    const inline = page.getByRole('region', { name: '此操作需要你的允许' });
+    const inline = page.locator('section#tool-approval-dialog');
     const allowTurn = inline.locator('[data-approval-action="allow-turn"]');
-    await inline.getByText(/computer\.observe · Fixture-Window-Approval/).first().waitFor();
+    await inline.locator('h2').filter({hasText: '读取窗口内容 · Fixture-Window-Approval'}).waitFor();
+    assert.doesNotMatch(await inline.innerText(), /computer\.observe|snapshot_id/);
+    await inline.locator('details summary').click();
+    assert.match(await inline.locator('details pre').innerText(), /computer\.observe/);
+    await inline.locator('details summary').click();
     assert.equal(await allowTurn.count(), 0, 'A scene without a live turn cannot grant turn access');
     if (process.platform === 'darwin') assert.match(await inline.innerText(), /截图/);
-    await inline.getByRole('button',{name:'此设备始终允许…'}).click();
+    await inline.locator('[data-approval-action="settings"]').click();
     await permissionMenu.getByRole('menuitemradio',{name:/完全访问/}).waitFor();
     await page.keyboard.press('Escape');
     await permissionMenu.waitFor({ state: 'hidden' });
@@ -569,6 +748,115 @@ try {
     await inline.waitFor({ state: 'detached' });
     assert.equal(await page.getByText('已拒绝本次请求', { exact: true }).count(), 0);
     console.log('PASS: packaged Portal Computer status and desktop denial without reading a window.');
+    const batch = computer('computer.batch', {
+      steps: ['one', 'two', 'three'].map(query => ({
+        operation: 'observe', input: { app: 'Fixture-Window-Approval', query },
+      })),
+    });
+    const title = inline.locator('h2');
+    await title.waitFor();
+    const steps = (await title.innerText()).split('\n').filter(line => /^\d+\. /.test(line));
+    assert.deepEqual(steps.map(line => line.split('.')[0]), ['1', '2', '3']);
+    await inline.locator('[data-approval-action="deny"]').click();
+    await waitFor(() => replies.has(batch), 'Batch denial did not reach Portal');
+    assert.match(JSON.stringify(replies.get(batch)), /approval_denied/);
+    await inline.waitFor({ state: 'detached' });
+    console.log('PASS: Computer approval renders each proposed step on a separate line.');
+    // Use the Pi transport with a nonexistent app. No user windows are read.
+    const taskLookup = async (taskId = 'sub_window_check') => {
+      const response = await fetch('http://127.0.0.1:' + port + '/command', {
+        method: 'POST', headers: { authorization: 'Bearer ' + token },
+        body: JSON.stringify({
+          endpoint, sceneId: scene_id, taskId, verb: 'capability',
+          call: { capability: 'computer', operation: 'computer.windows',
+            input: { app: 'Fixture-Window-Approval' }, allowExec: true, supervised: true },
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      return response.json();
+    };
+    const firstLookup = taskLookup();
+    await allowTurn.waitFor();
+    assert.equal(await allowTurn.innerText(), '任务内允许');
+    assert.deepEqual(await inline.locator('option').allTextContents(), ['任务内允许', '每次询问']);
+    assert.doesNotMatch(await inline.innerText(), /sub_window_check|computer\.windows/);
+    await allowTurn.click();
+    assert.match((await firstLookup).error, /app_not_found|permission_denied/);
+    assert.match((await taskLookup()).error, /app_not_found|permission_denied/);
+    assert.equal(await pendingId(), undefined);
+    console.log('PASS: Pi computer task approval survives a failed window lookup.');
+    await page.locator('#rail-work-trigger').click();
+    const split = page.locator('#toggle-split-chat');
+    if (await split.getAttribute('aria-expanded') === 'true') await split.click();
+    await page.locator('#toggle-split-chat[aria-expanded="false"]').waitFor();
+    const modalLookup = () => taskLookup('sub_work_window');
+    const modalRequest = modalLookup();
+    const allowTask = dialog.locator('[data-approval-action="allow-turn"]');
+    await allowTask.waitFor();
+    assert.equal(await inline.count(), 0);
+    assert.equal(await allowTask.innerText(), '任务内允许');
+    assert.deepEqual(await dialog.locator('option').allTextContents(), ['任务内允许', '每次询问']);
+    assert.doesNotMatch(await dialog.innerText(), /sub_work_window|computer\.windows/);
+    assert.match(await dialog.locator('details pre').textContent(), /computer\.windows/);
+    await allowTask.click();
+    assert.match((await modalRequest).error, /app_not_found|permission_denied/);
+    await dialog.waitFor({ state: 'detached' });
+    assert.match((await modalLookup()).error, /app_not_found|permission_denied/);
+    assert.equal(await pendingId(), undefined);
+    await page.locator('#rail-chat-trigger').click();
+    await input.waitFor();
+    console.log('PASS: Work uses the same Pi approval choices and reuses the grant with chat collapsed.');
+
+    const setPiPermission = async permission => {
+      const status = await page.evaluate(async ({ permission, endpoint }) => {
+        const response = await fetch('beings://desktop/api/work/agents/internal', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+          body: JSON.stringify({ permission }),
+        });
+        return response.status;
+      }, { permission, endpoint });
+      assert.equal(status, 200);
+    };
+    await setPiPermission('supervised');
+    try {
+      for (const action of ['allow', 'deny']) {
+        const lookup = taskLookup('sub_ask_window');
+        const once = inline.locator('[data-approval-action="allow"]');
+        await once.waitFor();
+        assert.equal(await once.innerText(), '允许这一次');
+        assert.equal(await inline.locator('select').count(), 0);
+        assert.equal(await allowTurn.count(), 0);
+        await inline.locator(`[data-approval-action="${action}"]`).click();
+        assert.match((await lookup).error, action === 'allow' ? /app_not_found|permission_denied/ : /approval_denied/);
+        await inline.waitFor({ state: 'detached' });
+      }
+    } finally {
+      await setPiPermission('follow');
+    }
+    console.log('PASS: Pi set to ask offers only a single approval and asks again for the next call.');
+    await duringComputerTurn('查看测试应用的窗口。', async () => {
+      const lookup = () => computer('computer.windows', { app: 'Fixture-Window-Approval' });
+      const first = lookup();
+      await allowTurn.waitFor();
+      const duration = inline.locator('select');
+      assert.deepEqual(await duration.locator('option').allTextContents(), ['本轮允许', '每次询问']);
+      assert.equal(await allowTurn.innerText(), '本轮允许');
+      await duration.selectOption('request');
+      await inline.locator('[data-approval-action="allow"]').click();
+      await waitFor(() => replies.has(first), 'Single approval did not reach the driver');
+      const next = lookup();
+      await allowTurn.waitFor();
+      assert.equal(await duration.inputValue(), 'task');
+      await allowTurn.click();
+      await waitFor(() => replies.has(next), 'Turn approval did not reach the driver');
+      const repeated = lookup();
+      await waitFor(() => replies.has(repeated), 'Repeated lookup requested another approval');
+      assert.equal(await pendingId(), undefined);
+      for (const id of [first, next, repeated])
+        assert.match(JSON.stringify(replies.get(id)), /app_not_found|permission_denied/);
+    });
+    console.log('PASS: Computer approval allows one request or the current turn.');
     if (process.platform === 'darwin' && support.accessibility && support.screenRecording) {
       await withComputerFixture(async (target, fixture) => {
         const shell = await app.browserWindow(page);
@@ -605,6 +893,7 @@ try {
           await inline.getByText(/实时预览/).first().waitFor();
           assert.equal(await preview.count(), 0);
           assert.equal(await pinned(), false, 'A pending approval must not pin the main window');
+          await inline.locator('select').selectOption('request');
           await inline.locator('[data-approval-action="allow"]').click();
           await waitFor(() => replies.has(call), 'Approved fixture read did not reach Portal');
           await inline.waitFor({state:'detached'});
@@ -728,6 +1017,7 @@ try {
         const promoted = observe();
         await inline.locator('[data-approval-action="settings"]').click();
         await permissionMenu.getByRole('menuitemradio', { name: /完全访问/ }).click();
+    await confirmFull();
         await permissionMenu.waitFor({ state: 'hidden' });
         await checkedSnapshot(promoted);
         await checkedSnapshot(observe());
@@ -743,6 +1033,7 @@ try {
   async function chooseMode(label) {
     await settingsButton.click();
     await permissionMenu.getByRole('menuitemradio', { name: label }).click();
+    await confirmFull();
     await permissionMenu.waitFor({ state: 'hidden' });
   }
   // Check the managed profile boundary through a normal, explicitly approved
@@ -757,31 +1048,21 @@ try {
     assert.equal(await readFile(savedFile, 'utf8'), originalSettings);
     await dialog.waitFor({ state: 'hidden' });
   }
-  // Promoting the visible Portal file card releases only its own write.
+  // Full access releases all ordinary requests, including pending writes.
   const source = path.join(outside, 'source.txt');
   const promote = requestWrite('first version', source);
   await allow.waitFor();
   const oldId = await pendingId();
-  const staleWrite = requestWrite('before-switch');
-  await waitFor(async () => (await readFile(logFile, 'utf8')).includes('"event":"queued","behindId":"' + oldId + '"'),
-    'The file write did not queue behind the live approval');
+  const staleWrite = requestWrite('before-switch',path.join(outside,'before-switch.txt'));
   await chooseMode(/完全访问/);
   await waitFor(() => replies.has(promote), 'The visible file write stayed pending after promotion');
   const promoted = replies.get(promote);
   assert(promoted.result && !promoted.result.isError, JSON.stringify(promoted));
   assert.equal(await readFile(source, 'utf8'), 'first version');
-  await dialog.getByText(/before-switch\.txt/).first().waitFor();
-  await dialog.getByRole('alert').filter({ hasText: '权限已变更' }).waitFor();
-  await settingsButton.waitFor();
-  const fresh = await pendingId();
-  assert(fresh && fresh !== oldId);
+  await waitFor(()=>replies.has(staleWrite),'Full access left a queued operation waiting');
+  assert.equal(await readFile(path.join(outside,'before-switch.txt'),'utf8'),'before-switch');
+  assert.equal(await pendingId(),undefined);
   await assert.rejects(page.evaluate(key => window.beings.answerToolApproval(key, true), oldId));
-  assert.equal(await page.evaluate(async () => (await window.beings.snapshot()).settings.permissionMode), 'full-access');
-  assert(!replies.has(staleWrite));
-  await deny.click();
-  await waitFor(() => replies.has(staleWrite), 'Denied queued write did not settle');
-  assert(replies.get(staleWrite).error || replies.get(staleWrite).result?.isError);
-  await assert.rejects(readFile(path.join(temporary, 'before-switch.txt')), { code: 'ENOENT' });
   await dialog.waitFor({ state: 'hidden' });
 
   // Exercise actual Portal requests against a sibling of the workspace. Count
@@ -797,6 +1078,13 @@ try {
     return reply.result.content[0].text;
   }
   assert.equal(await fullAccessFile('portal_file_read', { path: source }), 'first version');
+  const folder = path.join(outside, 'full-access-project');
+  await fullAccessFile('portal_file_manage', {
+    action: 'mkdir', path: folder, operations: [], destination: '', expected_sha256: '',
+  });
+  const draft = path.join(folder, 'draft.md');
+  await fullAccessFile('portal_file_write', { path: draft, content: 'new', create_only: true, expected_sha256: '' });
+  assert.equal(await readFile(draft, 'utf8'), 'new');
   const report = path.join(outside, 'report.txt');
   await fullAccessFile('portal_file_write', { path: report, content: 'created' });
   assert.equal(await readFile(report, 'utf8'), 'created');
@@ -824,7 +1112,7 @@ try {
   assert.equal(await readFile(moved, 'utf8'), 'edited');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await pendingId(), undefined);
-  console.log('PASS: file promotion releases one call, full access skips outside file prompts, and switching back restores approval.');
+  console.log('PASS: file promotion releases pending calls, full access skips outside file prompts, and switching back restores approval.');
 
   // A settings transaction must not stall approval replies or grant other pending writes.
   await app.evaluate(({ dialog }) => {
@@ -834,19 +1122,17 @@ try {
   });
   await page.evaluate(() => { void window.beings.associateApp({ id: 'fixture', name: 'fixture' }); });
   await waitFor(() => app.evaluate(() => Boolean(globalThis.finishFixturePicker)), 'File picker did not acquire the settings queue');
-  const deniedWrite = requestWrite('denied');
+  const deniedWrite = requestWrite('denied',path.join(outside,'denied.txt'));
   await allow.waitFor();
   const id = await pendingId();
-  const queuedWrite = requestWrite('queued');
-  await waitFor(async () => (await readFile(logFile, 'utf8')).includes('"event":"queued","behindId":"' + id + '"'),
-    'Second file write did not queue');
+  const queuedWrite = requestWrite('queued',path.join(outside,'queued.txt'));
   assert.equal(await pendingId(), id);
   await deny.click();
   await waitFor(() => replies.has(deniedWrite), 'Denied write did not settle');
   assert(replies.get(deniedWrite).error || replies.get(deniedWrite).result?.isError);
-  await assert.rejects(readFile(path.join(temporary, 'denied.txt')), { code: 'ENOENT' });
+  await assert.rejects(readFile(path.join(outside, 'denied.txt')), { code: 'ENOENT' });
   assert(!replies.has(queuedWrite), 'Pending request bypassed the reviewer');
-  const queuedFile = path.join(temporary, 'queued.txt');
+  const queuedFile = path.join(outside, 'queued.txt');
   await assert.rejects(readFile(queuedFile), { code: 'ENOENT' });
   await allow.click();
   await waitFor(() => replies.has(queuedWrite), 'Queued write did not finish');

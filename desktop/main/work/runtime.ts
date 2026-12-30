@@ -120,6 +120,16 @@ export class WorkState {
           )
             this.choiceGrants.delete(id);
         }
+        if (host.onAccessTaskEnded) {
+          const active = new Set(
+            current.items
+              .filter((item) => item.stage !== 'done' && item.stage !== 'cancelled')
+              .map((item) => item.id),
+          );
+          for (const item of previous.items)
+            if (item.stage !== 'done' && item.stage !== 'cancelled' && !active.has(item.id))
+              host.onAccessTaskEnded(endpoint, item.id);
+        }
         host.onChanged?.(endpoint);
         if (!previous.blockers?.length && !current.blockers?.length) return;
         const before = openBlockers(previous);
