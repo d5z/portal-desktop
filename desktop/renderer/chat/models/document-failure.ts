@@ -49,3 +49,19 @@ export function replyFailure(
   }
   return text;
 }
+
+// A failed Web POST attaches a warning to the original question. Only display
+// trusted recovery text here, even if the server returned an unfamiliar format.
+export function documentReadNotice(request: string, warning: string) {
+  if (!warning.startsWith('⚠') || !documentRead.test(request)) return;
+  const text = warning.replace(/^⚠\uFE0F?\s*/u, '');
+  for (const key of [
+    'documentPermission',
+    'documentReconnect',
+    'documentMissing',
+    'feishuAppPermissions',
+  ] as const) {
+    if (text === t(key)) return text;
+  }
+  return t('documentRetry');
+}

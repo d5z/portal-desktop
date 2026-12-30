@@ -1,4 +1,5 @@
 import { streamLimitTitle } from '../models/model-limit';
+import { documentReadNotice } from '../models/document-failure';
 import { letterRowId } from '../models/letter-history';
 import { LetterArchive, LetterCard } from './letter-card';
 import { useLocale } from '../../shared/hooks/use-locale';
@@ -452,6 +453,14 @@ export function ChatMessages({
     const notices = (item.sourceMessageIds || [item.id]).flatMap(
       (id) => bubbleNotices.get(id) || [],
     );
+    const documentWarning =
+      mobileWeb && item.role === 'user'
+        ? notices.find(
+            (notice) =>
+              !notice.modelLimit && !notice.notice && !notice.retry && notice.text.startsWith('⚠'),
+          )
+        : undefined;
+    const recovery = documentWarning && documentReadNotice(item.text, documentWarning.text);
     const body = themePreview?.body ?? replyBody;
     const reply = item.role === 'being' ? connectorReplyText(body, !!cards) : body;
     const displayBody = body && !reply && !cards ? t('connectorLinkHidden') : reply;
@@ -663,9 +672,11 @@ export function ChatMessages({
                         {t('sendingMessage')}
                       </small>
                     )}
-                    {notices.map((notice) => (
-                      <SystemStatusRow key={notice.id} item={notice} inActions />
-                    ))}
+                    {notices.map((notice) =>
+                      recovery && notice === documentWarning ? null : (
+                        <SystemStatusRow key={notice.id} item={notice} inActions />
+                      ),
+                    )}
                     {attachment ? (
                       <AttachmentMessageStatus message={item} processing={processing} />
                     ) : (
@@ -854,6 +865,11 @@ export function ChatMessages({
                     <p role="status">{t('invalidTheme')}</p>
                   ))}
               </MessageHoverRow>
+              {recovery && (
+                <div className="message-feedback" role="alert">
+                  {recovery}
+                </div>
+              )}
               {cards}
             </ImageMessageTime.Provider>
           )}
