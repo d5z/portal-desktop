@@ -12,6 +12,7 @@ import type {
 import { legacyTaskRuntimeHint, portalConfig } from '../portal/config';
 import { serviceDirectory } from '../portal/executable';
 import type { Connection } from '../chat/connection';
+import { gatewayModelIds } from './network';
 import { probeSubagentModel } from './probe';
 import { runSubagentInstaller } from './installer';
 import { parse, stringify } from 'smol-toml';
@@ -69,7 +70,8 @@ export async function canUpdateProfileLive(settings: Settings, profile: Subagent
   if (!settings.portalConfigPath) return false;
   const previous = await readStoredSubagent(settings.portalConfigPath);
   if (
-    !previous.model?.model ||
+    (!previous.model?.model &&
+      !(previous.model_source === 'loom' && previous.model?.model === '')) ||
     (previous.inherited_from && previous.inherited_from !== settings.endpoint)
   )
     return false;
@@ -174,7 +176,13 @@ async function writeSubagentPreferences(
     connection,
   );
   const active = profiles.find((p) => p.id === defaultId);
-  const retained = sync ? active : undefined;
+  // A temporary catalog outage must not erase a verified preference. An explicitly
+  // saved gateway default has no fallback reference and stays empty on recovery.
+  const preferred =
+    sync && active?.self_hosted && !active.model && active.desktop_fallback_from
+      ? profiles.find((p) => p.self_hosted && p.id === active.desktop_fallback_from && p.model)
+      : undefined;
+  const retained = sync ? (preferred ?? active) : undefined;
   let candidate: Model | undefined;
   if (profile?.action !== 'remove') {
     if (custom) {
@@ -199,21 +207,28 @@ async function writeSubagentPreferences(
     }
   }
   const selfHosted = retained?.self_hosted ?? !custom;
-  const catalog = retained
-    ? { profiles, defaultId }
-    : updateProfiles(profiles, defaultId, profile, candidate, selfHosted);
+  if (sync && selfHosted && candidate?.model && connection) {
+    const ids = await gatewayModelIds(connection, request);
+    if (!ids?.length || (preferred && !ids.includes(preferred.model))) candidate.model = '';
+  }
+  const catalog =
+    sync && active && active.model === candidate?.model
+      ? { profiles, defaultId }
+      : updateProfiles(profiles, defaultId, profile, candidate, selfHosted);
   const primary = catalog.profiles.find((p) => p.id === catalog.defaultId)!;
+  if (retained?.model && !primary.model) primary.desktop_fallback_from = retained.id;
   const selected = modelFields(primary);
   // A custom-only catalog still needs one private route for all live gateway IDs.
   const gateway =
     connection?.token && !catalog.profiles.some((p) => p.self_hosted)
       ? gatewayModel(connection, previous.default_thinking)
       : undefined;
-  const verified =
+  const wasVerified = (model: Model) =>
     previous.enabled !== false &&
     previous.validated_at &&
     previous.inherited_from === settings.endpoint &&
-    isDeepStrictEqual({ ...previous.model }, selected);
+    isDeepStrictEqual({ ...previous.model }, model);
+  const verified = wasVerified(selected);
   if (
     sync &&
     !removedRuntimeHint &&
@@ -229,8 +244,21 @@ async function writeSubagentPreferences(
   )
     return { configPath: config, changed: false };
   const shouldVerify = !sync || (!verified && retained?.self_hosted !== false);
-  if (candidate && shouldVerify)
-    await probeSubagentModel({ ...candidate, self_hosted: selfHosted }, request);
+  if (candidate && shouldVerify) {
+    try {
+      await probeSubagentModel({ ...candidate, self_hosted: selfHosted }, request);
+    } catch (error) {
+      // A failed automatic switch can keep the verified route only for the same identity.
+      if (
+        sync === 'startup' &&
+        active?.self_hosted &&
+        active.model !== candidate.model &&
+        wasVerified(modelFields(active))
+      )
+        return { configPath: config, changed: false };
+      throw error;
+    }
+  }
   const defaultUpdated = changesDefault(profile, active?.id);
   const { self_hosted_gateway: _, desktop_retry_sync, ...previousSettings } = previous;
   const enabled =

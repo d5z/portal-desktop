@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function runSubagentModels({ page, received, tasks, callWork }) {
+export async function runSubagentModels({ app, page, received, tasks, callWork }) {
   await page.setViewportSize({ width: 1400, height: 900 });
   const primary = { provider: 'primary', model: 'model-a' };
   const secondary = { provider: 'secondary', model: 'model-b' };
@@ -29,6 +29,7 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
     .getByRole('button', { name: '执行记录', exact: true })
     .click();
   await button('执行记录操作').click();
+  await app.evaluate(() => { globalThis.emptyCatalog = true; });
   const catalog = page.waitForResponse('beings://desktop/api/work/agents/internal/models');
   await page.getByRole('menuitem', { name: '新建执行会话', exact: true }).click();
   assert.deepEqual(
@@ -39,6 +40,8 @@ export async function runSubagentModels({ page, received, tasks, callWork }) {
   const composer = page.locator('#work-message');
   assert.equal(await picker.inputValue(), '');
   await picker.selectOption({ label: 'Primary A · model-a' });
+  assert.equal(await picker.locator('optgroup[label="自部署模型"]').count(), 0);
+  await app.evaluate(() => { globalThis.emptyCatalog = false; });
   await composer.fill('生成提交清单');
   const run = await submit('发送', '/api/subagent/tasks', primary);
   await page.getByText('切换模型仅对下一轮生效。').waitFor();

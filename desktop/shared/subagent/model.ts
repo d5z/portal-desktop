@@ -1,4 +1,4 @@
-import type { SubagentSetup } from './tasks';
+import type { SubagentConfig, SubagentSetup } from './tasks';
 
 export const defaultThinkingLevels = ['off', 'low', 'medium', 'high'] as const;
 export type DefaultThinking = (typeof defaultThinkingLevels)[number];
@@ -13,6 +13,13 @@ export function subagentGatewayPath(being: string) {
 
 export function validSelfHostedModel(id: unknown): id is string {
   return typeof id === 'string' && !!id && id.length <= 256 && !/[\s\p{Cc}]/u.test(id);
+}
+
+export function hasSubagentModel(config: SubagentConfig) {
+  return Boolean(
+    config.provider &&
+    (config.model || config.profiles?.some((p) => p.isDefault && p.selfHosted && p.model === '')),
+  );
 }
 
 export async function readSelfHostedCatalog(response: Response) {

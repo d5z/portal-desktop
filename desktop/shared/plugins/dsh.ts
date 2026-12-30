@@ -127,6 +127,10 @@ export interface DshModelCompatibility {
   being?: DshModelReason;
 }
 
+export function subagentModelName(modelId: string) {
+  return modelId || t('gatewayDefault');
+}
+
 function reasonText(reason: DshModelReason) {
   switch (reason.key) {
     case 'modelReadFailed':
@@ -134,9 +138,9 @@ function reasonText(reason: DshModelReason) {
     case 'modelChatOnly':
       return t('modelChatOnly', reason);
     case 'subagentProtocol':
-      return t('subagentProtocol', reason);
+      return t('subagentProtocol', { ...reason, modelId: subagentModelName(reason.modelId) });
     case 'subagentModel':
-      return t('subagentModel', reason);
+      return t('subagentModel', { modelId: subagentModelName(reason.modelId) });
     default:
       return t(reason.key);
   }

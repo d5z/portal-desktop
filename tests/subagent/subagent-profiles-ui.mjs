@@ -123,7 +123,9 @@ try {
   assert.equal(await latest(),undefined);
   await page.evaluate(() => { window.offline = true; });
   await button(page, '更换').click();
-  await page.getByText(/无法读取自部署列表/).waitFor();
+  await source.locator('option[value="hosted:"]:enabled').waitFor({ state: 'attached' });
+  assert.equal(await source.locator('optgroup[label="自部署模型"]').count(), 0);
+  assert.equal(await page.getByText(/无法读取自部署列表/).count(), 0);
   assert.equal(await source.inputValue(), 'primary');
   await page.evaluate(() => { window.offline = false; });
   await button(page, '取消').click();

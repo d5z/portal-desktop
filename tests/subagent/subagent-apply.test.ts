@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'smol-toml';
-import { app } from 'electron';
+import { app, net } from 'electron';
 import * as runtime from '../../desktop/main/updates/runtime';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
@@ -19,7 +19,11 @@ import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../../desktop/main/portal/takeover';
 
 const { probe } = vi.hoisted(() => ({ probe: vi.fn() }));
-vi.mock('electron', () => ({ app: { get isPackaged() { return false; } }, net: { fetch: vi.fn() }, dialog: {} }));
+vi.mock('electron', () => ({
+  app: { get isPackaged() { return false; } },
+  net: { fetch: vi.fn(async () => Response.json({ object: 'list', data: [{ id: 'glm5.3flash' }] })) },
+  dialog: {},
+}));
 vi.mock('../../desktop/main/chat/ready', () => ({ verifyBeingConnection: vi.fn() }));
 vi.mock('../../desktop/main/subagent/probe', () => ({ probeSubagentModel: probe }));
 
@@ -143,6 +147,19 @@ it('keeps a verified model only after runtime startup succeeds', async () => {
   expect(parse(await readFile(file, 'utf8')).subagent).toMatchObject({
     model_source: 'custom', model: { model: 'new-model', api_key: 'new-key' },
   });
+});
+
+it('reuses a verified direct Loom model only for the restart that applies it', async () => {
+  const { controller, store } = await fixture(original);
+  const catalog = vi.mocked(net.fetch).mockClear().mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await controller.save({ ...store.settings, subagentInherit: true, subagentSelfHostedModel: 'hosted-a' });
+  expect(catalog).not.toHaveBeenCalled();
+  expect(probe).toHaveBeenCalledOnce();
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: 'hosted-a' });
+
+  await controller.start(true);
+  expect(catalog).toHaveBeenCalledOnce();
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, model: '' });
 });
 
 it('restores the model without stopping the old engine when takeover is rejected', async () => {

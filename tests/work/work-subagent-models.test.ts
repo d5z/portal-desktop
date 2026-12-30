@@ -264,9 +264,9 @@ it('lists gateway IDs once and keeps saved and unsaved task selections valid aft
     selfHosted: true,
   };
   const imported = { ...saved, id: 'custom', selfHosted: false, isDefault: false };
-  const live = [primary.model, 'family/new'];
-  network.subagentModels = async () =>
-    subagentModelGroups({ ...config, profiles: [saved, imported] }, live);
+  let live: string[] | null = [primary.model, 'family/new'];
+  network.subagentModels = async (purpose) =>
+    subagentModelGroups({ ...config, profiles: [saved, imported] }, live, purpose);
   const { groups } = await command('run models', { executor: 'internal' });
   expect(groups.map((g: { id: string }) => g.id)).toEqual(['self-hosted', 'custom']);
   expect(groups[0].models).toEqual([
@@ -283,11 +283,18 @@ it('lists gateway IDs once and keeps saved and unsaved task selections valid aft
   expect((await save('custom', 'family/new')).status).toBe(400);
   expect((await save('self-hosted', 'family/new')).ok).toBe(true);
   expect((await save('self-hosted', 'absent')).status).toBe(400);
-  // A catalog outage must not change the route of an already saved gateway model.
-  live.length = 0;
+  // An empty catalog hides the group but old tasks can still resolve a saved ID.
+  live = [];
+  expect((await command('run models', { executor: 'internal' })).groups).toEqual([groups[1]]);
+  expect(await (await request('work/agents/internal/models')).json()).toEqual([groups[1]]);
   expect((await save('self-hosted', primary.model)).ok).toBe(true);
   expect((await save(primary.provider, primary.model)).ok).toBe(true);
   expect((await save('self-hosted', 'family/new')).status).toBe(400);
+  expect((await save('self-hosted', '')).status).toBe(400);
+  live = null;
+  expect((await command('run models', { executor: 'internal' })).groups).toEqual([groups[1]]);
+  expect(await (await request('work/agents/internal/models')).json()).toEqual([groups[1]]);
+  expect((await save(primary.provider, primary.model)).ok).toBe(true);
 });
 
 it.each(['explicit', 'split'])(

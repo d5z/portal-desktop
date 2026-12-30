@@ -428,6 +428,7 @@ try {
   let formerMode='custom';
   for(const mode of ['inherit','custom']) {
     await change();
+    await source.locator('option[value="hosted:glm5.3flash"]').waitFor({state:'attached'});
     assert.equal(await source.inputValue(),formerMode==='inherit'?'hosted:fixture':formerMode);
     await source.selectOption(mode==='inherit'?'hosted:glm5.3flash':mode);
     if(mode==='custom') {

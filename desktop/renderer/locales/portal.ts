@@ -202,11 +202,7 @@ export const messages = {
   defaultSaved: { en: 'Default model verified and updated.', zh: '验证成功，已更换默认模型。' },
   profileRemoved: { en: 'Model deleted.', zh: '已删除模型。' },
   selfHosted: { en: 'Self-hosted model', zh: '自部署模型' },
-  selfHostedEmpty: { en: 'No self-hosted models available', zh: '暂无可用的自部署模型' },
-  selfHostedUnavailable: {
-    en: 'Could not load the model list. You can still verify the saved or default model.',
-    zh: '无法读取自部署列表，仍可验证已保存的模型或默认模型。',
-  },
+  gatewayDefaultModel: { en: 'Gateway default', zh: '网关默认模型' },
   profileLabel: { en: 'Display name (optional)', zh: '显示名称（选填）' },
   profileLabelHint: { en: 'Use the model name', zh: '默认使用模型名称' },
   savedEndpoint: { en: 'Saved endpoint', zh: '已保存的接口' },

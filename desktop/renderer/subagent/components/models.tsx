@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PortalAPI } from '../../../shared/host/portal';
+import { hasSubagentModel } from '../../../shared/subagent/model';
 import type { SubagentAPI, SubagentConfig, SubagentStatus } from '../../../shared/subagent/tasks';
 import type { SettingsDetail } from '../../shared/components/settings-surface';
 import { t } from '../../locales/portal';
@@ -153,7 +154,7 @@ export function SubagentModels({
       }
     }
   };
-  const configured = Boolean(config?.provider && config.model);
+  const configured = config && hasSubagentModel(config);
   const ready = Boolean(
     configured &&
     config?.enabled !== false &&
@@ -213,12 +214,13 @@ export function SubagentModels({
               </button>
             </div>
             <h3 className="model-name">
-              {config?.model ||
-                (configError
+              {configured
+                ? config.model || t('gatewayDefaultModel')
+                : configError
                   ? t('couldntLoadModelConfiguration')
                   : config
                     ? t('noModelConfigured')
-                    : t('loadingModels'))}
+                    : t('loadingModels')}
             </h3>
             {configured && (
               <ul className={styles.facts}>

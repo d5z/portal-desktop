@@ -6,9 +6,11 @@ import { AgentError } from '../agent-bridge/protocol';
 import { t } from '../locales/work';
 import type { WorkState } from './runtime';
 
-// Live IDs share one stable route. Older tasks can still reference a saved profile ID.
-export function subagentModelGroups({ profiles = [] }: SubagentConfig, hosted: string[] = []) {
-  const saved = new Map(profiles.filter((p) => p.selfHosted).map((p) => [p.model, p]));
+export function subagentModelGroups(
+  { profiles = [] }: SubagentConfig,
+  hosted: string[] | null = null,
+  purpose: 'list' | 'validate' = 'list',
+) {
   const custom = profiles.filter((p) => !p.selfHosted);
   const groups: WorkModelGroup[] = custom.map(({ id, name, model }, index) => {
     const label = name === model ? model : name + ' · ' + model;
@@ -19,7 +21,10 @@ export function subagentModelGroups({ profiles = [] }: SubagentConfig, hosted: s
       models: [{ id: model, name: duplicate ? `${label} (${index + 1})` : label }],
     };
   });
-  const models = [...new Set([...hosted, ...saved.keys()])].map((id) => {
+  // Keep saved IDs for old tasks even when the gateway cannot list any models.
+  if (!hosted?.length && purpose === 'list') return groups;
+  const saved = new Map(profiles.filter((p) => p.selfHosted && p.model).map((p) => [p.model, p]));
+  const models = [...new Set([...(hosted ?? []), ...saved.keys()])].map((id) => {
     const profile = saved.get(id);
     return { id, name: id, ...(profile && { savedProvider: profile.id }) };
   });
@@ -27,10 +32,14 @@ export function subagentModelGroups({ profiles = [] }: SubagentConfig, hosted: s
   return groups;
 }
 
-export async function subagentModels(ctx: WorkState, endpoint: string) {
+export async function subagentModels(
+  ctx: WorkState,
+  endpoint: string,
+  purpose: 'list' | 'validate' = 'list',
+) {
   if (!endpoint || ctx.current().endpoint !== endpoint)
     throw new AgentError(t('beingChanged'), 409);
-  const groups = (await ctx.host.subagentModels?.()) ?? [];
+  const groups = (await ctx.host.subagentModels?.(purpose)) ?? [];
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
   return groups;
 }
@@ -69,7 +78,7 @@ export async function requireWorkModel(
   groups?: WorkModelGroup[],
 ) {
   if (executor === 'internal') {
-    if (!workModelGroup(groups ?? (await subagentModels(ctx, endpoint)), selection))
+    if (!workModelGroup(groups ?? (await subagentModels(ctx, endpoint, 'validate')), selection))
       throw new AgentError(t('subagentModelUnavailable'), 400);
   } else if (!agent?.capabilities?.models) {
     throw new AgentError(t('invalidExecutorModel'), 400);

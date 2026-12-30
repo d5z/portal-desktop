@@ -704,7 +704,7 @@ workTest: try {
         const gateway = new SubagentModelNetwork(()=> 'beings://desktop/', String,
           async () => Response.json({object:'list',data:[{id:'glm5.3flash'},{id:'glm5.4'},{id:'family/new'}]}),
           () => connection);
-        network.subagentModels = async () => subagentModelGroups({profiles},await gateway.workModelIds());
+        network.subagentModels = async purpose => subagentModelGroups({profiles},globalThis.emptyCatalog ? [] : await gateway.workModelIds(),purpose);
       }
       network.readDetails=(_endpoint,ids)=>Promise.all(ids.map(id=>net.fetch('http://127.0.0.1:${port}/fixture/details/'+id).then(r=>r.json())));
       let collecting = true;
@@ -1524,7 +1524,7 @@ workTest: try {
   await page.getByRole('button',{name:'事项',exact:true}).waitFor();
   if (workSubagentModels) {
     const { runSubagentModels } = await import('./work-model-journey.mjs');
-    await runSubagentModels({ page, received, tasks, callWork: confirmedWork });
+    await runSubagentModels({ app, page, received, tasks, callWork: confirmedWork });
     assert.deepEqual(errors, []);
     break workTest;
   }

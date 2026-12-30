@@ -421,12 +421,13 @@ export function createDesktopApplication(options: DesktopOptions) {
       adapter.executionEnabled = () => agentBridge.executionEnabled(adapter.id);
     }
     workNetwork.bridge = agentBridge;
-    workNetwork.subagentModels = async () => {
+    workNetwork.useGatewayDefault = () => subagentNetwork.useGatewayDefault();
+    workNetwork.subagentModels = async (purpose) => {
       const [config, ids] = await Promise.all([
         portalController.subagentConfig(),
         subagentNetwork.workModelIds(),
       ]);
-      return subagentModelGroups(config, ids);
+      return subagentModelGroups(config, ids, purpose);
     };
     void agentBridge.checkUpdates();
     const cliUpdates = setInterval(() => void agentBridge.checkUpdates(), 6 * 60 * 60 * 1000);

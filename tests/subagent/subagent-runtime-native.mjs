@@ -19,8 +19,9 @@ import {createRequire} from 'node:module';
 const root=await realpath(await mkdtemp(path.join(os.tmpdir(),'subagent-native-')));
 const modelModule=path.join(root,'model-settings.cjs');
 await build({stdin:{contents:`export * from './desktop/main/subagent/setup';
+export {SubagentModelNetwork} from './desktop/main/subagent/network';
 export {copyWorkspace, setManagedWorkspace} from './desktop/main/portal/workspace';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:modelModule});
-const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,copyWorkspace,setManagedWorkspace}=createRequire(import.meta.url)(modelModule);
+const {saveSubagentPreferences,syncSubagentModel,readSubagentConfig,copyWorkspace,setManagedWorkspace,SubagentModelNetwork}=createRequire(import.meta.url)(modelModule);
 const webModule=path.join(root,'home-web.cjs');
 await build({
  stdin:{contents:`export { HomeClient } from './desktop/main/home/client';
@@ -825,6 +826,27 @@ async function runDefaultWorkDirectoryCases() {
  assert.deepEqual([...new Set(requests.filter(r=>r.case==='workDirectoryB').map(r=>r.model))].sort(),['hosted-a','hosted-b']);
  assert.equal(parse(await readFile(configFile,'utf8')).subagent.profiles.length,2);
  console.log('PASS two unconfigured IDs on one shared route with a custom default');
+ // A catalog can fail after the named default has already been verified.
+ const temporary=structuredClone(gateway);
+ temporary.subagent.profiles.push({...gateway.subagent.self_hosted_gateway,id:'gateway',name:'hosted-a',self_hosted:true,model:'hosted-a'});
+ temporary.subagent.default_profile='gateway';
+ temporary.subagent.model={...gateway.subagent.self_hosted_gateway,model:'hosted-a'};
+ await writeFile(configFile,stringify(temporary));
+ const connection={endpoint:desktopEndpoint,being:'fixture',token:'fixture-model-key'};
+ let available=false;
+ const catalog=new SubagentModelNetwork(()=>'beings://desktop/',String,async()=>available
+  ? Response.json({object:'list',data:[{id:'hosted-a'}]}) : new Response(null,{status:503}),()=>connection);
+ workNetwork.useGatewayDefault=()=>catalog.useGatewayDefault();
+ for (available of [false,true]) {
+  await catalog.workModelIds();
+  const receipt=await post('subagent/tasks',{brief:'CASE:workDirectoryB',scene_id});
+  assert.equal(receipt.modelSelection,undefined);
+  assert.equal((await finish(receipt)).status,'done');
+  assert.equal(requests.at(-1).model,available?'hosted-a':'');
+  assert.equal(parse(await readFile(configFile,'utf8')).subagent.model.model,'hosted-a');
+ }
+ await writeFile(configFile,stringify(gateway));
+ console.log('PASS Work catalog failure sends an empty model for this turn and recovery restores the named default (real Portal + Pi)');
  const savedStart=requests.length;
  const project=await post('subagent/projects',{name:'无目录项目'});
  const [itemA,itemB,grouped]=await Promise.all([
@@ -1358,8 +1380,9 @@ try{
  await saveSubagentPreferences(root,desktopSettings,{provider:'portal-custom',model:'custom-fixture',base_url:`http://127.0.0.1:${port}/v1`,api:'openai-completions',thinking:'off',api_key:'fixture-model-key'},{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'});
  assert.equal(await syncSubagentModel(root,desktopSettings,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'}),false);
  await run('custom');assert.equal(requests.at(-1).model,'custom-fixture');assert.equal(JSON.parse(await readFile(path.join(workspace,'custom-result.json'),'utf8')).text,'自定义子任务');
- await saveSubagentPreferences(root,desktopSettings,undefined,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'},async()=>new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'));
+ await saveSubagentPreferences(root,desktopSettings,undefined,{endpoint:desktopSettings.endpoint,being:'fixture',token:'loom-fixture'},async()=>new Response('data: '+JSON.stringify({choices:[{delta:{content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'),{selfHostedModel:''});
  const gateway=parse(await readFile(configFile,'utf8'));assert.equal(gateway.subagent.model.base_url,'https://101.132.86.87/llm/fixture/v1');
+ assert.equal(gateway.subagent.model.model,'');
  // Run the production worker with a transport fixture. Every fetch stays inside this process.
  const gatewayAgent=path.join(root,'gateway-agent');
  await mkdir(gatewayAgent);
@@ -1395,7 +1418,6 @@ try{
        assert.equal(headers.get('X-Env'),expectedEnv);
        const key = expectedEnv ? 'fixture-'+expectedEnv+'-key' : 'fixture-only';
        assert.equal(headers.get('authorization'),'Bearer '+key);
-       assert.equal(payload.model,'glm5.3flash');
        assert.equal(payload.reasoning_effort,'high');
        for (const message of payload.messages)
          if (message.role==='system') assert.doesNotMatch(message.content,/GLM 5\\.3 Flash/i);
@@ -1412,8 +1434,10 @@ try{
          }
        }
      }
-     assert.equal(payload.messages[0].role,'system');
-     assert.ok(!payload.messages.some(message=>message.role==='developer'));
+     if (payload.model !== '') {
+       assert.equal(payload.messages[0].role,'system');
+       assert.ok(!payload.messages.some(message=>message.role==='developer'));
+     }
      const event={choices:[{index:0,delta:{role:'assistant',content:'MEDIUM_OK'},finish_reason:'stop'}]};
      return new Response(stream+'data: '+JSON.stringify(event)+'\\n\\ndata: [DONE]\\n\\n',{headers:{'Content-Type':'text/event-stream'}});
    };
@@ -1432,6 +1456,7 @@ try{
  for (const [endpoint,selection,expectedEnv='',resume=false] of [
   [flashEndpoint,flash],
   [flashEndpoint,{...flash,taskKey:'fixture-pre-key',profile:{...gatewayProfile,heartEnv:'pre'}},'pre',true],
+  [flashEndpoint,{...flash,modelId:gateway.subagent.model.model,taskKey:'fixture-pre-key',profile:{...gatewayProfile,heartEnv:'pre'},sessionFile:path.join(gatewayAgent,'default.jsonl')},'pre'],
   [cnBase+'/chat/completions',{...flash,taskKey:'fixture-cn-key',profile:{...gatewayProfile,baseUrl:cnBase,heartEnv:'cn'},sessionFile:path.join(gatewayAgent,'cn.jsonl')},'cn'],
   [flashEndpoint,{...flash,taskKey:'fixture-only',profile:gatewayProfile,sessionFile:undefined}],
   ['https://openrouter.ai/api/v1/chat/completions',{provider:'openrouter',...savedProfile}],
@@ -1460,7 +1485,7 @@ try{
    assert.equal(answer.content.find(part=>part.type==='text')?.text,'MEDIUM_OK');
   }
  }
- console.log('PASS only managed gateway profiles send X-Env, including on replay');
+ console.log('PASS managed gateway preserves an explicit empty model ID and sends X-Env, including on replay');
  console.log('PASS split reasoning markers survive Pi session storage and a fresh worker replay');
  console.log('PASS saved OpenRouter and OpenAI profiles outside the Pi catalog use the exact model and isolated key');
  console.log('PASS medium gateway effort uses high (75) without a retry');

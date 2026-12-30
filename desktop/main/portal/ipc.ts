@@ -50,7 +50,10 @@ export function registerPortalIpc(options: {
     )
       throw new Error(t('chooseModel'));
     const hosted = input.subagentSelfHostedModel;
-    if (hosted !== undefined && (input.subagentInherit !== true || !validSelfHostedModel(hosted)))
+    if (
+      hosted !== undefined &&
+      (input.subagentInherit !== true || (hosted !== '' && !validSelfHostedModel(hosted)))
+    )
       throw new Error(t('chooseModel'));
     if (input.subagentProfile !== undefined) {
       validateProfileChange(
