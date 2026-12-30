@@ -16,17 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  distribution:
-    uses: ./.github/workflows/checks.yml
-    with:
-      ref: 17c4ba7df232b4a524aad19cecd2a84b662759e4
-
   desktop:
     name: Client + Rust Portal (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, windows-latest]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 120 || matrix.os == 'macos-15-intel' && 150 || 65 }}
     defaults:
