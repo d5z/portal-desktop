@@ -12,7 +12,7 @@ function fixture(shell = 'beings://desktop/') {
   const report = vi.fn(() => '安全错误信息');
   const upstream = vi.fn<typeof fetch>().mockImplementation(async () => new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } }));
   const network = new SubagentModelNetwork(() => shell, report, upstream);
-  const save = vi.fn(async (_input: SaveSettings, request: typeof fetch) => { await probeSubagentModel(model, request); return snapshot; });
+  const save = vi.fn(async (_input: SaveSettings, request: typeof fetch) => { await probeSubagentModel({ ...model, self_hosted: true }, request); return snapshot; });
   network.save = save;
   const prepared = network.prepare(input, snapshot.settings);
   const request = (options: RequestInit = {}, url = endpoint) => new Request(url, {
@@ -30,11 +30,11 @@ it.each(['beings://desktop/', 'http://localhost:5173/'])('relays the actual mode
   expect(body).not.toHaveProperty('tools');
   expect(body).not.toHaveProperty('tool_choice');
   expect(prepared.body).not.toMatch(/workspace|allowExec|portalBinary|private-token/);
-  const response = await network.handle(request());
+  const response = await network.handle(request({ headers: { 'X-Env': 'cn' } }));
   expect(response.status).toBe(200);
   expect(await response.text()).toBe(sse);
   expect(save).toHaveBeenCalledExactlyOnceWith(input, expect.any(Function), snapshot.settings.endpoint);
-  expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/chat/completions', expect.objectContaining({ body: prepared.body, headers: expect.objectContaining({ authorization: 'Bearer private-token' }) }));
+  expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/chat/completions', expect.objectContaining({ body: prepared.body, headers: expect.objectContaining({ authorization: 'Bearer private-token', 'X-Env': 'pre' }) }));
   expect(response.headers.get('Access-Control-Allow-Origin')).toBe(shell.slice(0, -1));
   expect(response.headers.get('Cache-Control')).toBe('no-store');
   expect(response.headers.get('X-Upstream-URL')).toBe(model.base_url + '/chat/completions');
@@ -167,7 +167,7 @@ it('limits catalog reads to the active Loom connection and the gateway models pa
   }));
   const response = await network.handle(request());
   expect(upstream).toHaveBeenCalledExactlyOnceWith(model.base_url + '/models', {
-    method: 'GET', headers: { authorization: 'Bearer private-token' },
+    method: 'GET', headers: { authorization: 'Bearer private-token', 'X-Env': 'pre' },
     credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal),
   });
   expect(response.status).toBe(429);

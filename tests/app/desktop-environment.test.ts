@@ -69,6 +69,33 @@ it.each([
   },
 );
 
+it.each([
+  ['cn', 'cn'],
+  ['pre', 'pre'],
+  ['dev', 'pre'],
+])('authenticates both subagent proxy routes with the current %s Heart', async (env, expected) => {
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
+  const { HEART_ORIGIN } = await import('../../desktop/shared/environment');
+  const { parseConnection } = await import('../../desktop/main/chat/connection');
+  const { SubagentModelNetwork } = await import('../../desktop/main/subagent/network');
+  const { gatewayModel } = await import('../../desktop/main/subagent/profiles');
+  const { probeSubagentModel } = await import('../../desktop/main/subagent/probe');
+  const connection = parseConnection(`${HEART_ORIGIN}/A_${env}/?token=fixture-${env}&secret=relay`);
+  const upstream = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'test-model' }] }))
+    .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
+  expect(await network.workModelIds()).toEqual(['test-model']);
+  await probeSubagentModel({ ...gatewayModel(connection, 'medium', 'test-model'), self_hosted: true }, upstream);
+  const base = `https://101.132.86.87/llm/A_${env}/v1`;
+  for (const [method, path] of [['GET', '/models'], ['POST', '/chat/completions']]) {
+    expect(upstream).toHaveBeenCalledWith(base + path, expect.objectContaining({
+      method, redirect: 'error',
+      headers: expect.objectContaining({ authorization: `Bearer fixture-${env}`, 'X-Env': expected }),
+    }));
+  }
+});
+
 it.each(['cn', 'pre', 'dev'])('gates Home chat preflight and dispatch in %s', async (env) => {
   vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
   const { createLocalRequestHandler } = await import('../../desktop/main/app/protocol');

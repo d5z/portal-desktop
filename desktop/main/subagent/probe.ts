@@ -1,4 +1,5 @@
 import { t } from '../locales/subagent';
+import { HEART_PROXY_ENV } from '../../shared/environment';
 import { subagentModelRequest } from '../../shared/subagent/model';
 import { redactSubagentText } from './activity';
 
@@ -13,11 +14,13 @@ export async function probeSubagentModel(
     thinking?: string;
     base_url?: string;
     api_key?: string;
+    self_hosted?: boolean;
   },
   request: typeof fetch = fetch,
 ) {
-  const { api, url, body } = subagentModelRequest(model);
+  const { api, gateway, url, body } = subagentModelRequest(model);
   const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (model.self_hosted && gateway) headers['X-Env'] = HEART_PROXY_ENV;
   if (api === 'anthropic-messages') {
     headers['x-api-key'] = model.api_key || '';
     headers['anthropic-version'] = '2023-06-01';

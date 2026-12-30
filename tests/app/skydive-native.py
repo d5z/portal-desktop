@@ -23,15 +23,22 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
 
 sys.path.insert(0, str(Path.cwd()))
 from being_cu import voice
-from being_cu.asr import _recent_context
+from being_cu.asr import Transcriber, _recent_context
 from being_cu.brain import Run
 from being_cu.config import UserError
 from being_cu.desktop import Rejected
 from being_cu.diagnostics import task_trace, trace
 from being_cu.runtime import Conversation, Devices
+from being_cu.wire import Wire
 from parent import Channel, DesktopControl, TownBridge, pipes, read_login
 # Include upstream's Pillow and Windows blocked-stdin regressions in this suite.
 from tests.test_repetition import VisualDiffTests
+
+
+def login_frame(**fields):
+    frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64, **fields}
+    frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
+    return (json.dumps(frame) + "\n").encode()
 
 
 def probe_open_pipe():
@@ -79,9 +86,7 @@ class NativeSession(unittest.TestCase):
 
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64}
-        frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
-        self.login = (json.dumps(frame) + "\n").encode()
+        self.login = login_frame()
         self.being, scope, self.settings, self.theme = read_login(io.BytesIO(self.login))
         self.host = Mock() if sys.platform == "darwin" else None
         self.control = DesktopControl(directory, scope, self.host)
@@ -201,6 +206,7 @@ class NativeSession(unittest.TestCase):
             self.assertFalse(self.control.path.exists())
             save.click()
             self.assertEqual(bridge.settings["fast_key"], self.settings["fast_key"])
+            self.assertEqual(bridge.settings["heart_env"], self.settings["heart_env"])
             self.assertEqual(json.loads(self.control.models.read_text()), changed)
         with self.session(self.control) as bridge:
             self.assertTrue(bridge.settings["control_enabled"])
@@ -551,6 +557,48 @@ class NativeSession(unittest.TestCase):
 
 
 class EngineUpdates(unittest.IsolatedAsyncioTestCase):
+    async def test_model_and_voice_proxy_handshakes_share_the_heart_environment(self):
+        for fields, env in (({}, "pre"), ({"heartEnv": "pre"}, "pre"), ({"heartEnv": "cn"}, "cn")):
+            with self.subTest(fields=fields):
+                being = f"fixture-{env}"
+                token = f"fixture-session-token-{env}"
+                login = login_frame(being=being, token=token, **fields)
+                _, _, settings, _ = read_login(io.BytesIO(login))
+                http = Mock()
+                http.ws_connect.side_effect = [ConnectionError, TimeoutError, ConnectionError]
+                with self.assertRaises(UserError):
+                    async with Wire(http, settings).connect():
+                        self.fail("Unexpected connection")
+                with self.assertRaises(UserError):
+                    await Transcriber(http, settings).stream(None)
+                calls = http.ws_connect.call_args_list
+                query = "?env=cn" if env == "cn" else ""
+                model_url = f"wss://101.132.86.87/skydive/{being}/cua/ws/cua{query}"
+                voice_url = f"wss://101.132.86.87/voice/{being}/api/v3/sauc/bigmodel_async{query}"
+                self.assertEqual([c.args for c in calls], [(model_url,), (voice_url,), (voice_url,)])
+                for call in calls:
+                    self.assertEqual(call.kwargs["headers"], {"Authorization": f"Bearer {token}"})
+
+    async def test_custom_model_and_voice_handshakes_omit_the_heart_environment(self):
+        http = Mock()
+        http.ws_connect.side_effect = ConnectionError
+        settings = dict(fast_url="wss://model.example.com/cua", fast_key="fixture-model-key",
+                        asr_url="wss://asr.example.com/stream", asr_key="fixture-asr-key", heart_env="cn")
+        with self.assertRaises(UserError):
+            async with Wire(http, settings).connect():
+                self.fail("Unexpected connection")
+        with self.assertRaises(UserError):
+            await Transcriber(http, settings).stream(None)
+        calls = http.ws_connect.call_args_list
+        self.assertEqual([c.args for c in calls], [(settings["fast_url"],), (settings["asr_url"],)])
+        for call in calls:
+            self.assertNotIn("X-Env", call.kwargs["headers"])
+
+    def test_invalid_heart_environment_is_rejected(self):
+        for value in ("", "prod", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                read_login(io.BytesIO(login_frame(heartEnv=value)))
+
     async def test_planner_text_is_not_stored_in_diagnostics(self):
         with tempfile.TemporaryDirectory() as logs:
             with task_trace(logs, "text"):

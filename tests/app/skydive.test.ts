@@ -116,6 +116,7 @@ it.each(['darwin', 'win32'] as const)(
     expect(JSON.parse(login)).toEqual({
       being: 'willow',
       token,
+      heartEnv: 'pre',
       controlScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       theme: lightTheme,
     });
@@ -282,6 +283,7 @@ it('follows the active Home binding, token rotation, account switches, logout an
   expect(login).toEqual({
     being: 'fern',
     token,
+    heartEnv: 'pre',
     controlScope: expect.stringMatching(/^[0-9a-f]{64}$/),
     theme: lightTheme,
   });
@@ -295,6 +297,7 @@ it('follows the active Home binding, token rotation, account switches, logout an
   expect(JSON.parse(second.stdin.read().toString())).toEqual({
     being: 'fern',
     token: 'new-fixture-token',
+    heartEnv: 'pre',
     controlScope: login.controlScope,
     theme: lightTheme,
   });

@@ -14,7 +14,7 @@ import { PortalRuntimeError } from '../../shared/errors';
 import { signalWindowsSandboxCancel } from './windows';
 import { windowsEnvironment, windowsExecutable } from '../platform/windows';
 import { saveForegroundRecord } from './foreground-record';
-import { portalArguments, portalConfig } from './config';
+import { portalArguments, portalClientEnvironment, portalConfig } from './config';
 import { prepareForegroundExecutable } from './executable';
 import { ensurePortalRuntime, portalSearchPath } from './task-runtime';
 import { managedRuntimeEnvironment } from '../platform/runtime-environment';
@@ -201,7 +201,7 @@ export class PortalSupervisor extends EventEmitter {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
-        HEART_PORTAL_CLIENT_FILE: path.join(this.directory, '.portal-client.json'),
+        ...portalClientEnvironment(this.directory),
         PORTAL_CONNECT_LINK: connection.link,
         HEART_PORTAL_SUPERVISED: '1',
         HEART_PORTAL_CLIENT_MANAGED: '1',

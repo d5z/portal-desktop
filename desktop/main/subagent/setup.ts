@@ -198,9 +198,10 @@ async function writeSubagentPreferences(
       candidate = gatewayModel(connection, thinking, selfHostedModel);
     }
   }
+  const selfHosted = retained?.self_hosted ?? !custom;
   const catalog = retained
     ? { profiles, defaultId }
-    : updateProfiles(profiles, defaultId, profile, candidate, !custom);
+    : updateProfiles(profiles, defaultId, profile, candidate, selfHosted);
   const primary = catalog.profiles.find((p) => p.id === catalog.defaultId)!;
   const selected = modelFields(primary);
   // A custom-only catalog still needs one private route for all live gateway IDs.
@@ -228,7 +229,8 @@ async function writeSubagentPreferences(
   )
     return { configPath: config, changed: false };
   const shouldVerify = !sync || (!verified && retained?.self_hosted !== false);
-  if (candidate && shouldVerify) await probeSubagentModel(candidate, request);
+  if (candidate && shouldVerify)
+    await probeSubagentModel({ ...candidate, self_hosted: selfHosted }, request);
   const defaultUpdated = changesDefault(profile, active?.id);
   const { self_hosted_gateway: _, desktop_retry_sync, ...previousSettings } = previous;
   const enabled =

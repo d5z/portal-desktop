@@ -45,7 +45,10 @@ def read_login(reader):
     if not line.endswith(b"\n"):
         raise ValueError
     data = json.loads(line)
-    if not isinstance(data, dict) or data.keys() != {"being", "token", "controlScope", "theme"}:
+    if not isinstance(data, dict):
+        raise ValueError
+    heart_env = data.pop("heartEnv", "pre")
+    if heart_env not in ("pre", "cn") or data.keys() != {"being", "token", "controlScope", "theme"}:
         raise ValueError
     being, scope = data["being"], data["controlScope"]
     if not isinstance(being, str) or being != being.strip():
@@ -53,7 +56,7 @@ def read_login(reader):
     if not isinstance(scope, str) or not re.fullmatch(r"[0-9a-f]{64}", scope):
         raise ValueError
     token = validate_being_token(data["token"])
-    settings = dict(DEFAULTS, fast_url=being_cua_url(being), fast_key=token,
+    settings = dict(DEFAULTS, heart_env=heart_env, fast_url=being_cua_url(being), fast_key=token,
                     asr_url=being_asr_url(being), asr_key=token)
     return being, scope, settings, Theme(data["theme"])
 

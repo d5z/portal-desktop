@@ -77,6 +77,10 @@ export function subagentModelRequest(
   const [baseUrl, api] =
     model.provider === 'portal-custom' ? [model.base_url!, model.api!] : providers[model.provider];
   const base = baseUrl.replace(/\/+$/, '');
+  const gateway =
+    api === 'openai-completions' &&
+    base.startsWith(subagentGatewayOrigin) &&
+    /^\/llm\/[\w-]{1,128}\/v1$/.test(base.slice(subagentGatewayOrigin.length));
   const route =
     api === 'anthropic-messages'
       ? '/v1/messages'
@@ -107,9 +111,6 @@ export function subagentModelRequest(
     default: {
       // Ask for text only: some gateways return tool calls whenever tools are
       // advertised, even with tool_choice set to 'none'.
-      const gateway =
-        base.startsWith(subagentGatewayOrigin) &&
-        /^\/llm\/[\w-]{1,128}\/v1$/.test(base.slice(subagentGatewayOrigin.length));
       body = {
         model: model.model,
         messages: [{ role: 'user', content: prompt }],
@@ -128,5 +129,5 @@ export function subagentModelRequest(
       };
     }
   }
-  return { api, url: base + route, body: JSON.stringify(body) };
+  return { api, gateway, url: base + route, body: JSON.stringify(body) };
 }

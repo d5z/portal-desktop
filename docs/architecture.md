@@ -305,7 +305,7 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)仅在主进程快照中的 `skydiveAvailable` 为真时显示 beingdive 按钮。生成快照和实际启动时共用同一套登录校验。CN 自动绑定仅提供中继凭据，保留对话的 `deliveryScope`，隐藏此入口。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
-[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
+[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, heartEnv, controlScope, theme}`。旧版消息省略 `heartEnv` 时按 `pre` 处理。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
 
 [内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递启动阶段、`ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
 
@@ -331,7 +331,7 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 主进程用同一组任务和结果生成预览与消息正文。[确认框](../desktop/renderer/shared/components/confirmation-dialog.tsx)固定标题、接收方和操作按钮，任务列表从首项开始独立滚动。其他纯文本确认框沿用原布局。用户确认后由[原对话](../desktop/renderer/app/hooks/use-chat-bridge.ts)校验对话来源及会话 ID，通过已有消息队列发送一条消息，保留输入框草稿和附件。取消、连接失效或对话已切换时不发送。
 
-内置版本只在运行时内存里使用凭据，跳过上游独立版的配置文件和凭据库。执行与规划连接 `wss://101.132.86.87/skydive/{being_id}/cua/ws/cua`，语音转写连接 `wss://101.132.86.87/voice/{being_id}/api/v3/sauc/bigmodel_async`。两条路由均使用 Bearer 鉴权，拒绝重定向。
+内置版本只在运行时内存里使用凭据，跳过上游独立版的配置文件和凭据库。执行与规划连接 `wss://101.132.86.87/skydive/{being_id}/cua/ws/cua`，语音转写连接 `wss://101.132.86.87/voice/{being_id}/api/v3/sauc/bigmodel_async`。两条路由均使用 Bearer 鉴权，拒绝重定向。按[语音代理接入手册](https://d5.feishu.cn/wiki/IAbDwSAMyi2InSkXA6OcoG4AnK5#doxcnuq1F0csSxRbRS128NhRePc)，CN 在两条 WebSocket 地址末尾加 `?env=cn`，PRE 和 DEV 省略查询参数。重连沿用原环境。两个握手均不发送 `X-Env`，令牌只放在鉴权头里。
 
 桌面控制默认关闭。主进程对客户端配置目录、Home 账号 ID（普通链接为空）和包含 Being ID 的服务端点计算 SHA-256，生成 `controlScope`。开启后，悬浮栏在本机创建空文件 `control-<controlScope>.enabled` 作为授权标记，重启或刷新令牌时沿用同一选择。用户可在权限页查看当前 Being ID、修改开关或打开本地任务日志。保存成功后界面和执行器才应用新状态。关闭开关并保存会删除当前范围的标记，保留 Being 的系统权限。
 
@@ -518,6 +518,8 @@ Antigravity 的按需询问参考 Orca 的[模式映射](https://github.com/stab
 
 [直接创建会话](../desktop/main/work/routes/sessions.ts)和事项派发调用同一套[启动逻辑](../desktop/main/work/runs/sessions.ts)。队列恢复时也直接调用执行层，避免在主进程内部重发页面请求。输入上限按 UTF-8 字节计算。[会话历史](../desktop/renderer/work/models/session-history.ts)按 Being 隔离缓存，切换后由事项模型决定是否提交异步结果。
 
+Subagent 内置模型反代按[桌面包环境](../desktop/shared/environment.ts)选择 Heart。CN 发送 `X-Env: cn`，PRE 和 DEV 发送 `X-Env: pre`。代理将缺少该头的历史请求视为 PRE。实例 ID 沿用当前连接的大小写，Bearer token 来自同一连接。模型列表和 Chat Completions 共用这条规则。前台和后台 Portal 通过 `HEART_PORTAL_MODEL_ENV` 接收环境，只向 Pi 的自部署模型配置传递 `heartEnv`。设置验证和 DSH 插件同样检查模型来源，自定义配置即使使用相同地址也不加此头。
+
 [Subagent 配置](../desktop/main/subagent/profiles.ts)按 Being 保存已验证模型。设置页与任务选择器通过当前 Being 的 Loom 凭据请求 `GET /llm/{being_id}/v1/models`。内置执行器用 `self-hosted` 组和 `data[].id` 选择自部署模型。Portal 在单次执行时复用私有网关配置，将 ID 作为 `model` 传给 `POST /llm/{being_id}/v1/chat/completions`。旧任务保留原配置 ID，自定义模型仍须精确匹配配置和模型。设置页通过[模型转接](../desktop/main/subagent/network.ts)验证后写入本机私有配置。Work 和主对话方案只接收模型目录的公开字段。内置执行器的 `run.models` 返回配置组，`modelSelection` 中的 `provider` 是组 ID，`model` 是模型 ID。[派发校验](../desktop/main/work/model-selection.ts)在保存任务和启动执行时核对两者。Portal 在每次执行前解析配置，密钥只交给对应的 Pi 进程。默认或手选的已保存型号若未收录在 Pi 内置目录中，[Pi 执行器](https://github.com/d5z/heart-portal/blob/e5ba0011eaa330d457b54e8d214d9c51ae73375e/portal/src/subagent/pi_task.mjs)会在当前进程内按原 ID 注册。具名服务使用内置地址，忽略本机 `models.json` 的覆盖项。OpenAI 的目录外型号沿用设置页验证时的 Chat Completions 协议。只有 `portal-custom` 使用配置中的自定义地址。续聊或重试时省略选择沿用上一轮，传 `null` 恢复默认。运行 `node tests/work/work-electron.mjs --work-subagent-models` 检查切换和重派。
 
 [聊天任务进度](../desktop/renderer/work/runtime/scene-progress.ts)先显示本地台账，仅使用本轮刷新返回的模型目录。切换 Being 或场景时取消旧查询。同一条消息直接登记多项独立任务时，[进度浮层](../desktop/renderer/chat/models/work-progress.ts)保留本批任务，并显示此后在同一对话新增、没有独立消息回执或目标归属的活动任务。已确认的计划和目标仍只显示本组步骤。方案中指定的内置模型须经当前目录确认后才能保存或提交，也可改回默认模型。[默认模型健康检查](../desktop/main/portal/status.ts)排除本次验证前启动的任务，核对显式选型的提供方和模型 ID，再按结束时间选出最近结果。自部署模型兼容原配置 ID 和 `self-hosted` 分组。
@@ -654,7 +656,7 @@ The [transcript](../desktop/renderer/chat/runtime/transcript.ts) applies live, r
 
 [Run activity](../desktop/renderer/chat/models/run-activity.ts) concatenates reasoning deltas verbatim. Reasoning previews, details and the floating composer show `…` for each `[rs1:…]` marker, including a marker still streaming. This substitution skips replies, progress messages and tool output. The session's temporary store and copied turn JSON preserve the original markers in `entries[].text` for every retained step. The preview is for display only. Heart assembles the main chat history and system prompt. Portal and Pi manage built-in subagent sessions.
 
-For the [main chat model label](../desktop/renderer/chat/models/being-model.ts), compare Heart's `/api/llm/routes` response (`current.name`) with the matching `models[].name` from `/api/llm/models?route=<provider>`. When a name is omitted, the details panel can reuse a catalog entry or the same model's previous name and skip fetching the catalog. Settings loads the catalog separately. Built-in subagents use the gateway's model IDs.
+For the [main chat model label](../desktop/renderer/chat/models/being-model.ts), compare Heart's `/api/llm/routes` response (`current.name`) with the matching `models[].name` from `/api/llm/models?route=<provider>`. When a name is omitted, the details panel can reuse a catalog entry or the same model's previous name and skip fetching the catalog. Settings loads the catalog separately. Built-in subagents use the gateway's model IDs. Subagent requests to the built-in model list and Chat Completions endpoints send `X-Env`. CN builds send `cn`. PRE and DEV builds send `pre`, also the default for legacy requests. The beingdive model and transcription WebSockets select CN with `?env=cn` and omit the query for PRE and DEV. They use Bearer authentication without `X-Env`. Custom endpoints receive neither environment selector.
 
 When a tool reports an error flag, the activity view highlights its icon and name in amber. The call still counts toward the total. Expand it to read the original result.
 

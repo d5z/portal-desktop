@@ -33,8 +33,11 @@ def replace(module, before, after, *, until=None):
 for module in ("ui", "notices", "runtime", "diagnostics"):
     replace(module, "Being", "beingdive")
 replace("ui", "self.notice = Notice(self)\n        self.takeover = TakeoverBar(self)", "self._build_feedback()")
-for module in ("asr", "wire"):
+for module, proxy_id in (("asr", "being_asr_id"), ("wire", "being_cua_id")):
     replace(module, "请检查 Being 链接中的 ID 和 Token", "请在客户端重新登录或更新 Being 链接")
+    # Keep the query-free URL for upstream route validation, retries and auth errors.
+    replace(module, "url, headers=headers,",
+            f'url + ("?env=cn" if {proxy_id}(url) and self.config["heart_env"] == "cn" else ""), headers=headers,')
 replace("runtime", "self.chat.stop(keep_voice=True)", "self.chat.stop()")
 replace("runtime", "self.stop(keep_voice=spoken and cleaned not in EXIT_VOICE)", "self.stop()")
 # Cancellation markers inform the next intent, but aren't dialogue for transcription.

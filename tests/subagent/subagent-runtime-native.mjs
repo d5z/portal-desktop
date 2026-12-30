@@ -1385,10 +1385,16 @@ try{
      assert.equal(sent,false);
      sent=true;
      assert.equal(payload.model, process.env.EXPECTED_MODEL);
+     const headers = new Headers(init.headers);
      let stream='';
      if (payload.model === 'fixture/new-model') {
-       assert.equal(new Headers(init.headers).get('authorization'),'Bearer fixture-profile-key');
+       assert.equal(headers.get('authorization'),'Bearer fixture-profile-key');
+       assert.equal(headers.has('X-Env'),false);
      } else {
+       const expectedEnv = process.env.EXPECT_ENV || null;
+       assert.equal(headers.get('X-Env'),expectedEnv);
+       const key = expectedEnv ? 'fixture-'+expectedEnv+'-key' : 'fixture-only';
+       assert.equal(headers.get('authorization'),'Bearer '+key);
        assert.equal(payload.model,'glm5.3flash');
        assert.equal(payload.reasoning_effort,'high');
        for (const message of payload.messages)
@@ -1421,23 +1427,27 @@ try{
  const runnerUrl=pathToFileURL(path.join(piDir,runners[0])).href;
  const flashEndpoint=gateway.subagent.model.base_url+'/chat/completions';
  const flash={provider:'portal-custom',modelId:'glm5.3flash',thinkingLevel:'medium',sessionFile:path.join(gatewayAgent,'flash.jsonl')};
- for (const [endpoint,selection,resume=false] of [
+ const gatewayProfile = {baseUrl:gateway.subagent.model.base_url,api:'openai-completions'};
+ const cnBase='https://101.132.86.87/llm/Fixture_CN/v1';
+ for (const [endpoint,selection,expectedEnv='',resume=false] of [
   [flashEndpoint,flash],
-  [flashEndpoint,flash,true],
+  [flashEndpoint,{...flash,taskKey:'fixture-pre-key',profile:{...gatewayProfile,heartEnv:'pre'}},'pre',true],
+  [cnBase+'/chat/completions',{...flash,taskKey:'fixture-cn-key',profile:{...gatewayProfile,baseUrl:cnBase,heartEnv:'cn'},sessionFile:path.join(gatewayAgent,'cn.jsonl')},'cn'],
+  [flashEndpoint,{...flash,taskKey:'fixture-only',profile:gatewayProfile,sessionFile:undefined}],
   ['https://openrouter.ai/api/v1/chat/completions',{provider:'openrouter',...savedProfile}],
   ['https://api.openai.com/v1/chat/completions',{provider:'openai',...savedProfile}],
  ]) {
   const worker=spawn(path.join(sharedRuntime,runtimeManifest.node.path),['--import',
    pathToFileURL(fixtureModule).href,'--input-type=module','-e',
    `await import(${JSON.stringify(runnerUrl)})`,path.join(sharedRuntime,runtimeManifest.pi.path)],
-   {env:{...process.env,EXPECTED_ENDPOINT:endpoint,EXPECTED_MODEL:selection.modelId,EXPECT_REPLAY:String(resume),PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
+   {env:{...process.env,EXPECTED_ENDPOINT:endpoint,EXPECTED_MODEL:selection.modelId,EXPECT_ENV:expectedEnv,EXPECT_REPLAY:String(resume),PI_CODING_AGENT_DIR:gatewayAgent},timeout:30000,stdio:['pipe','pipe','pipe']});
   const workerExit=once(worker,'close');
   let workerOutput='',workerError='';
   worker.stdout.on('data',b=>{workerOutput+=b;});worker.stderr.on('data',b=>{workerError+=b;});
   worker.stdin.write(JSON.stringify({cwd:workspace,...selection,
    extension:path.resolve('heart-portal/portal/src/subagent/tool_bridge.mjs'),prompt:resume?'Reply MEDIUM_OK again':'Reply MEDIUM_OK',systemPrompt:'Answer briefly.'})+'\n');
   assert.equal((await workerExit)[0],0,workerError || workerOutput);
-  assert.doesNotMatch(workerOutput+workerError,/reasoning_effort_format|fixture-(profile|override)-key/);
+  assert.doesNotMatch(workerOutput+workerError,/reasoning_effort_format|fixture-(profile|override|cn|pre)-key/);
   const workerEvents=workerOutput.trim().split('\n').map(line=>JSON.parse(line));
   assert.ok(workerEvents.some(event=>event.type==='message_end' && event.message.role==='assistant' && event.message.content.some(part=>part.text==='MEDIUM_OK')));
   assert.ok(workerEvents.filter(event=>['message_start','message_end'].includes(event.type)).every(event=>event.message.role==='assistant'));
@@ -1450,6 +1460,7 @@ try{
    assert.equal(answer.content.find(part=>part.type==='text')?.text,'MEDIUM_OK');
   }
  }
+ console.log('PASS only managed gateway profiles send X-Env, including on replay');
  console.log('PASS split reasoning markers survive Pi session storage and a fresh worker replay');
  console.log('PASS saved OpenRouter and OpenAI profiles outside the Pi catalog use the exact model and isolated key');
  console.log('PASS medium gateway effort uses high (75) without a retry');

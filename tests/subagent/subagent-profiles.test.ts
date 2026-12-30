@@ -105,6 +105,22 @@ it('keeps separate credentials on two routes, sharing only within one custom end
   expect(probe).toHaveBeenCalledTimes(5);
 });
 
+it('sends X-Env only for the managed model when a custom profile has the very same URL', async () => {
+  await saveSubagentPreferences(
+    directory,
+    settings,
+    { ...custom, base_url: 'https://101.132.86.87/llm/alice/v1' },
+    alice,
+    probe,
+    { profile: add },
+  );
+  expect(probe.mock.calls[0][0]).toBe(probe.mock.calls[1][0]);
+  expect(probe.mock.calls.map(([, init]) => new Headers(init?.headers).get('X-Env'))).toEqual([
+    'pre',
+    null,
+  ]);
+});
+
 it('restores only the active Being’s catalog and rebuilds hosted routes with its current token', async () => {
   await saveSubagentPreferences(directory, settings, custom, alice, probe, { profile: add });
   const before = await config();
