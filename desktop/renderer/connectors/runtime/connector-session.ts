@@ -31,6 +31,7 @@ export class ConnectorSession {
     readonly api: HomeConnectorAPI,
     readonly resources: ConnectorResources | undefined,
     private readonly chatIntents: Map<string, ChatReauthorizationIntent>,
+    private readonly onTerminal?: (state: HomeConnectorEnableState) => void,
   ) {}
 
   clear() {
@@ -52,10 +53,12 @@ export class ConnectorSession {
     localStorage.setItem(pendingKey(state.id), state.id);
   }
 
-  private finish(id: string) {
+  private finish(id: string, state?: HomeConnectorEnableState) {
+    if (state && state.id !== id) return;
     this.pending.delete(id);
     this.finished.add(id);
     localStorage.removeItem(pendingKey(id));
+    if (state) this.onTerminal?.(state);
   }
 
   async restore() {
@@ -64,7 +67,7 @@ export class ConnectorSession {
     await Promise.all(
       ids.map(async (key) => {
         const id = localStorage.getItem(key);
-        if (!id || pending.has(id)) return;
+        if (!id || pending.has(id) || this.finished.has(id)) return;
         try {
           const reauthorization = [...this.chatIntents.values()].find(
             (attempt) => attempt.id === id,
@@ -76,11 +79,17 @@ export class ConnectorSession {
                   '/v1/me/kit-connector-enables/' + encodeURIComponent(id),
                 )
               : await api.state(id);
-          if (this.pending !== pending || pending.has(id) || this.finished.has(id)) return;
+          if (
+            state.id !== id ||
+            this.pending !== pending ||
+            pending.has(id) ||
+            this.finished.has(id)
+          )
+            return;
           if (reauthorization && !matchesReauthorizationIntent(state, id, reauthorization.action))
             return;
           if (pendingStatuses.includes(state.status)) this.remember(state, reauthorization);
-          else this.finish(id);
+          else this.finish(id, state);
           if (key !== pendingKey(id)) localStorage.removeItem(key);
         } catch {
           /* Keep the intent for the next focus/retry after a network failure. */
@@ -137,6 +146,7 @@ export class ConnectorSession {
       this.chatIntents.set(reauthorization.key, authorizedIntent);
     }
     if (pendingStatuses.includes(next.status)) this.remember(next, authorizedIntent);
+    else this.finish(id, next);
     return next;
   }
 
@@ -147,7 +157,7 @@ export class ConnectorSession {
     const entry = this.pending.get(waiting.id);
     if (entry?.state !== waiting) return;
     if (!pendingStatuses.includes(current.status)) {
-      this.finish(waiting.id);
+      this.finish(waiting.id, current);
       return;
     }
     current.authorization_url ||= waiting.authorization_url;
@@ -165,7 +175,7 @@ export class ConnectorSession {
     if (current.installation_id) throw new Error(t('installationStarted'));
     const cancelled = current.status === 'cancelled' ? current : await api.cancel(id);
     this.assertCurrent(pending);
-    this.finish(id);
+    this.finish(id, cancelled);
     return cancelled;
   }
 
@@ -206,7 +216,12 @@ export class ConnectorSession {
           if (this.pending.get(id) === entry) onError(entry.state.release_id, e);
           continue; // One failed authorization must not block other applications.
         }
-        if (this.pending.get(id) !== entry) continue;
+        if (
+          this.pending.get(id) !== entry ||
+          next.id !== id ||
+          next.release_id !== entry.state.release_id
+        )
+          continue;
         if (
           next.status !== entry.state.status ||
           next.connection_id !== entry.state.connection_id ||
@@ -216,7 +231,7 @@ export class ConnectorSession {
         next.authorization_url ||= entry.state.authorization_url;
         entry.state = next;
         if (!pendingStatuses.includes(next.status)) {
-          this.finish(id);
+          this.finish(id, next);
           changed = true;
         }
         onState(next, Boolean(entry.reauthorization));

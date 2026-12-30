@@ -181,3 +181,29 @@ test('leaving a replacement flow during lookup prevents uninstalling the old acc
   expect(request).toHaveBeenCalledOnce();
   expect(request).toHaveBeenCalledWith(context, '/v1/me/kit-installations/install');
 });
+
+test('restoring a finished application reports its result once and never advances it', async () => {
+  const removeItem = vi.fn();
+  vi.stubGlobal('localStorage', { [key]: waiting.id, getItem: () => waiting.id, removeItem });
+  const failed = { ...waiting, status: 'failed' };
+  const state = vi
+    .fn()
+    .mockResolvedValueOnce({ ...failed, id: 'wrong' })
+    .mockResolvedValue(failed);
+  const advance = vi.fn();
+  const terminal = vi.fn();
+  const session = new ConnectorSession(
+    { state, advance } as unknown as HomeConnectorAPI,
+    undefined,
+    new Map(),
+    terminal,
+  );
+  await session.restore();
+  expect(terminal).not.toHaveBeenCalled();
+  expect(removeItem).not.toHaveBeenCalled();
+  await Promise.all([session.restore(), session.restore()]);
+  await session.synchronize(false, vi.fn(), vi.fn());
+  expect(terminal).toHaveBeenCalledExactlyOnceWith(failed);
+  expect(removeItem).toHaveBeenCalledExactlyOnceWith(key);
+  expect(advance).not.toHaveBeenCalled();
+});

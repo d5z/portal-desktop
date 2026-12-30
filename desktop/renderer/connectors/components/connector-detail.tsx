@@ -675,6 +675,7 @@ export function ConnectorDetailView({
               role={flowError ? 'alert' : 'status'}
             >
               {statusLabel(flow.status)}
+              {flow.status === 'failed' && <> {t('connectionRetryHint')}</>}
             </p>
             {pendingStatuses.includes(flow.status) && (
               <div className="connector-action-row">

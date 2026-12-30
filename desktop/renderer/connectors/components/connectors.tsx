@@ -60,6 +60,14 @@ function ConnectorManager({
       api,
       access && homeConnectorResources(access),
       model.chatReauthorizationIntents,
+      ({ id, release_id, connection_id, status }) => {
+        const attempt = model.connectorAttempt;
+        if (!attempt || attempt.id !== id || attempt.releaseId !== release_id) return;
+        attempt.connectionId = connection_id;
+        if (status === 'cancelled' || status === 'failed') attempt.result = status;
+        else attempt.result = undefined;
+        model.changed();
+      },
     );
   });
   const { resources } = session;
@@ -194,6 +202,8 @@ function ConnectorManager({
     return session.synchronize(
       force,
       (next, reauthorized) => {
+        const latest = model.connectorAttempt;
+        if (latest?.releaseId === next.release_id && latest.id !== next.id) return;
         if (next.connection_id) preferredAccounts.current.set(next.release_id, next.connection_id);
         if (request !== navigation.current || page.current?.release_id !== next.release_id) return;
         if (next.status !== 'ready') {
@@ -332,6 +342,7 @@ function ConnectorManager({
       reauthorizationPreview.current?.id === intent.id
         ? reauthorizationPreview.current.target
         : undefined;
+    model.connectorAttempt = { id: intent.id, releaseId: kit.release_id, name: kit.name };
     const next = await session.confirm(intent.id, confirmValues, confirmAdopt, reauthorization);
     if (reauthorization) reauthorizationPreview.current = undefined;
     const connectedAccountId = next.connection_id || reauthorization?.action.connectionId;
@@ -369,6 +380,7 @@ function ConnectorManager({
       if (resources && !reauthorization && !account && !chosenMethod && isFeishuBotKit(kit)) {
         return openKit({ ...botEntry, icon_url: kit.icon_url || botEntry.icon_url });
       }
+      if (model.connectorAttempt?.result) model.connectorAttempt = undefined;
       const preparedQR =
         !account &&
         page.current?.release_id === kit.release_id &&
@@ -794,6 +806,15 @@ function ConnectorManager({
     />
   );
 
+  const attempt = model.connectorAttempt;
+  const notice =
+    authenticated &&
+    !authenticating &&
+    attempt?.result &&
+    (!selected ||
+      (selected.release_id === attempt.releaseId &&
+        flow?.id !== attempt.id &&
+        (!activeAccount || !attempt.connectionId || activeAccount.id === attempt.connectionId)));
   return (
     <section
       className="connector-settings"
@@ -826,6 +847,13 @@ function ConnectorManager({
         </div>
       </Dialog>
       {!selected && <ConnectorToolbar {...toolbar} />}
+      {notice && (
+        <p role="status" className={attempt.result === 'failed' ? 'form-error' : 'field-help'}>
+          {attempt.result === 'failed'
+            ? t('appConnectionFailed', { name: attempt.name })
+            : t('appConnectionCancelled', { name: attempt.name })}
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}

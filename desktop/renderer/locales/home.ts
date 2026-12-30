@@ -644,6 +644,15 @@ export const messages = {
   connectionOrToolSetupFailed: { en: 'Connection or tool setup failed', zh: '连接或工具准备失败' },
   resultPending: { en: 'Result pending', zh: '结果待确认' },
   connectionExpired: { en: 'Connection expired', zh: '连接已过期' },
+  appConnectionCancelled: { en: 'Connection to {name} canceled.', zh: '已取消连接「{name}」。' },
+  appConnectionFailed: {
+    en: 'Could not connect to {name}. Check your account permissions, then select Connect to try again.',
+    zh: '「{name}」连接失败。请检查账号权限，再点击「连接」重试。',
+  },
+  connectionRetryHint: {
+    en: 'Check your account permissions, then try connecting again.',
+    zh: '请检查账号权限，然后重新连接。',
+  },
   connectionCanceled: { en: 'Connection canceled', zh: '连接已取消' },
   someToolsHaveErrors: { en: 'Some tools have errors', zh: '部分工具运行异常' },
   waitingForTheDeviceToConnect: { en: 'Waiting for the device to connect', zh: '等待运行设备连接' },

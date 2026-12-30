@@ -82,6 +82,14 @@ export class AppModel extends Store {
   };
   snapshot?: Snapshot;
   homeState?: HomeState;
+  // Keep only display metadata across settings mounts, never the authorization URL.
+  connectorAttempt?: {
+    id: string;
+    releaseId: string;
+    name: string;
+    connectionId?: string | null;
+    result?: 'cancelled' | 'failed';
+  };
   homeBusy?: HomeAction;
   rereading = false;
   feedback?: FeedbackEntry;
@@ -166,8 +174,10 @@ export class AppModel extends Store {
       state.accountId !== this.homeState?.accountId ||
       state.desktopAccess !== this.homeState?.desktopAccess ||
       state.sessionVersion !== this.homeState?.sessionVersion;
-    if (identityChanged || state.contextVersion !== this.homeState?.contextVersion)
-      this.feedback = undefined;
+    const contextChanged =
+      identityChanged || state.contextVersion !== this.homeState?.contextVersion;
+    if (contextChanged) this.feedback = undefined;
+    if (contextChanged || !state.authenticated) this.connectorAttempt = undefined;
     const previous = this.homeState;
     this.homeState = state;
     // The same state is delivered by subscription and by the IPC result. Notify once per failure.
