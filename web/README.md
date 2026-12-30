@@ -54,7 +54,7 @@ CN 和显式关闭 Town 的站点不初始化 Town，隐藏侧栏「更多功能
 
 宽度达到 1024px 时，种子、卷轴、书架和 Grove 市集等页面与对话并排显示。点击标题旁的分栏按钮可收起或展开对话。旋转屏幕或调整窗口时沿用同一个聊天框架。主动打开详情或切换标签后，跨布局保留所选标签。手机设置页可点选分类，也可在内容区左滑进入下一项、右滑返回上一项。分类栏可横向滚动，输入框、滑块和横向滚动内容保留原有手势。
 
-Portal 登录、回调和会话恢复见[登录与部署](being-home-login.md)。页面验证资格、开通进度和首次来信后进入聊天。点击信封卡片可以重读来信。
+Portal 登录、回调和会话恢复见[登录与部署](being-home-login.md)。页面验证资格和开通进度后直接进入聊天。Web 和桌面端暂时隐藏首次来信与历史信封，不改变已读状态。
 
 独立 Portal 登录后，在「设置 → Town」点击自动配对，Web 会通过当前会话向 Being 请求配对码，并向 Town 确认。配对凭据按站点、账号和 Being 分开保存，首次切换到此方式需要重新配对。
 
@@ -185,7 +185,7 @@ Web 按外层窗口宽度选择布局。宽度不超过 760px 时使用手机布
 |---|---|---|---|---|
 | dev | [web-dev.env](../deploy/web-dev.env) | https://dev.beings.town/being-web/ | being-web-dev | `web-dev-*` |
 | pre | [web-pre.env](../deploy/web-pre.env) | https://home.beings.town/being-web/ | being-web-pre | `web-pre-*` |
-| cn | [web-cn.env](../deploy/web-cn.env) | https://www.meetbeing.com/being-web/ | being-web-cn | `web-cn-*` |
+| cn | [web-cn.env](../deploy/web-cn.env) | https://www.meetbeing.cn/being-web/ | being-web-cn | `web-cn-*` |
 
 ### 三环境连续发布
 
@@ -197,7 +197,9 @@ Web 按外层窗口宽度选择布局。宽度不超过 760px 时使用手机布
 
 ### 私有部署凭据
 
-本机按环境读取仓库外的 `~/.config/portal-desktop/web-<环境>.env`。目录权限设为 `700`，文件权限设为 `600`，归当前用户所有。每个文件只放对应环境的变量。PRE 文件格式如下，DEV 或 CN 分别使用 `WEB_DEV_` 或 `WEB_CN_` 前缀。
+Windows 本机使用 PowerShell 7 和 Git for Windows。将下述环境文件的完整内容用当前用户的 `ConvertFrom-SecureString`（DPAPI）加密后保存到 `~/.config/portal-desktop/web-<环境>.env.dpapi`。
+
+Linux 和 macOS 本机按环境读取仓库外的 `~/.config/portal-desktop/web-<环境>.env`。目录权限设为 `700`，文件权限设为 `600`，归当前用户所有。每个文件只放对应环境的变量。PRE 文件格式如下，DEV 或 CN 分别使用 `WEB_DEV_` 或 `WEB_CN_` 前缀。
 
 ```dotenv
 WEB_PRE_DEPLOY_TARGET=deploy-user@pre.example.test
@@ -210,7 +212,9 @@ WEB_PRE_SSH_PASSWORD='replace-with-private-password'
 
 按 `being-web-dev`、`being-web-pre`、`being-web-cn` 分别设置受保护的环境级文件变量 `WEB_SSH_KNOWN_HOSTS` 和 `WEB_DEPLOY_ENV_FILE`，后者使用上述私有文件格式。也支持 `WEB_SSH_PRIVATE_KEY` 文件和环境对应的目标变量。CI 不读取开发机的私有文件。只有对应环境的受保护标签可以手动发布。同一环境的任务串行执行，发布后再次核对公网配置。
 
-每台机器需先核对 SSH 主机指纹，并配置 [Caddy 静态路由](../deploy/being-web.caddy)，部署账号需可写 `/srv/being-web`。本机发布时核对站点、客户端和 SSH 目标，输入大写环境名确认。脚本检查匿名会话、跨域预检和授权地址，核对构建配置后上传。服务器持锁检查 TLS，切换 `current` 后比对首页、对话页、运行配置、安装清单和 favicon。远端比对失败会切回上一版。
+每台机器需先核对 SSH 主机指纹。上海 CN 使用 SSH 端口 22222，账号需要 sudo（同一密码或密钥登录配合免密 sudo）。发布脚本在 `/srv/meetbeing-cn-preview` 下原子交换 `public/being-web` 与 `web-releases` 下的新目录，旧版保留在后者。发布机需能访问实际站点，脚本通过 HTTPS 比对五个入口文件，失败时回滚。
+
+DEV 和 PRE 配置 [Caddy 静态路由](../deploy/being-web.caddy)，部署账号需可写 `/srv/being-web`。本机发布时核对站点、客户端和 SSH 目标，输入大写环境名确认。脚本检查匿名会话、跨域预检和授权地址，核对构建配置后上传。服务器持锁检查 TLS，切换 `current` 后比对首页、对话页、运行配置、安装清单和 favicon。远端比对失败会切回上一版。
 
 ## 飞书个人连接
 

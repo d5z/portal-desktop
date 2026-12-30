@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
 const release = 'c36bc42a-4ce1-41e1-add7-f86063c33a14';
-const site = 'https://www.meetbeing.com/being-web/';
+const site = 'https://www.meetbeing.cn/being-web/';
 const home = 'https://home.beings.town/';
 const bundle = await build({
   stdin: {
