@@ -222,6 +222,13 @@ try {
     ]);
     cache.close(); cache = new HistoryCache(location.origin);
     const all = await cache.read(), scene = await cache.readScene('old', 60);
+    // The nearest 40 sequences contain 20 messages from another scene.
+    // Continue at 200 exactly once and respect the lower bound when scanning.
+    const visited = [];
+    const mixedPage = await cache.readBefore(241, 40, row => {
+      visited.push(row.seq);
+      return row.scene_id === 'old';
+    }, {after: 181, direction: 'prev'});
     const loaded = [...scene];
     while (true) {
       const page = await cache.readBefore(loaded[0].seq, 40, row => row.scene_id === 'old');
@@ -239,8 +246,11 @@ try {
     await cache.write([{seq:800,role:'user',content:'First cache write is a target'}],0);
     cache.close(); cache = new HistoryCache(location.origin+'/target-only');
     const targetOnly = await cache.read(); cache.close();
-    return { afterTarget, targetOnly, around:around.map(row=>row.seq), edge:edge.map(row=>row.seq), missing, count: all.messages.length, cursor: all.lastSeq, oldest: all.messages.slice(0, 2), visible: scene.length, loaded: loaded.map(row => row.seq), recent: recent.map(row => row.seq) };
+    return { afterTarget, targetOnly, around:around.map(row=>row.seq), edge:edge.map(row=>row.seq), missing, count: all.messages.length, cursor: all.lastSeq, oldest: all.messages.slice(0, 2), visible: scene.length, loaded: loaded.map(row => row.seq), recent: recent.map(row => row.seq),
+      visited, mixedPage: mixedPage.map(row => row.seq) };
   });
+  assert.deepEqual(result.visited, Array.from({length: 59}, (_, i) => 240 - i));
+  assert.deepEqual(result.mixedPage, Array.from({length: 39}, (_, i) => 182 + i));
   assert.equal(result.afterTarget.messages[0].seq,800);
   assert.equal(result.afterTarget.lastSeq,260,'Targeted fetch must not skip unsynchronized rows after reload');
   assert.equal(result.targetOnly.lastSeq,0,'Target-only cache must start normal sync from zero');

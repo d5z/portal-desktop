@@ -453,20 +453,35 @@ export class HistoryCache {
       const tx = db.transaction('messages', 'readonly'),
         done = transactionDone(tx),
         messages: HistoryMessage[] = [];
-      const range = Number.isFinite(before)
-        ? IDBKeyRange.bound(window?.after ?? 0, before, true, true)
-        : null;
-      const cursor = tx.objectStore('messages').openCursor(range, window?.direction ?? 'prev');
-      cursor.onsuccess = () => {
-        if (!cursor.result || messages.length >= limit) return;
-        const row = readCachedRow(cursor.result.value);
+      const store = tx.objectStore('messages');
+      const after = window?.after ?? 0;
+      const visit = (value: HistoryMessage) => {
+        const row = readCachedRow(value);
         if (include(row)) messages.push(row);
         else if (window) {
           this.skipped.set(row.seq, { scene_id: row.scene_id, role: row.role });
           if (this.skipped.size > 160) this.skipped.delete(this.skipped.keys().next().value!);
         }
-        cursor.result.continue();
       };
+      const scan = (range: IDBKeyRange | null) => {
+        const cursor = store.openCursor(range, window?.direction ?? 'prev');
+        cursor.onsuccess = () => {
+          if (!cursor.result || messages.length >= limit) return;
+          visit(cursor.result.value);
+          if (messages.length < limit) cursor.result.continue();
+        };
+      };
+      if (window?.direction === 'prev' && Number.isFinite(before)) {
+        // Read the nearest page in one IndexedDB task. A cursor callback per
+        // row can delay the network request for gaps until scrolling stalls.
+        const edge = Math.max(after, before - limit - 1);
+        const page = store.getAll(IDBKeyRange.bound(edge, before, true, true));
+        page.onsuccess = () => {
+          for (const row of page.result.reverse()) visit(row);
+          // Sparse sequences and other scenes can leave the page short.
+          if (messages.length < limit && edge > after) scan(IDBKeyRange.bound(after, edge, true));
+        };
+      } else scan(Number.isFinite(before) ? IDBKeyRange.bound(after, before, true, true) : null);
       await done;
       if (window) for (const row of messages) this.stored.add(row.seq);
       return window?.direction === 'next' ? messages : messages.reverse();
