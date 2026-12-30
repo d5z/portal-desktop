@@ -185,7 +185,7 @@ Web 按外层窗口宽度选择布局。宽度不超过 760px 时使用手机布
 |---|---|---|---|---|
 | dev | [web-dev.env](../deploy/web-dev.env) | https://dev.beings.town/being-web/ | being-web-dev | `web-dev-*` |
 | pre | [web-pre.env](../deploy/web-pre.env) | https://home.beings.town/being-web/ | being-web-pre | `web-pre-*` |
-| cn | [web-cn.env](../deploy/web-cn.env) | https://www.meetbeing.com/being-web/ | being-web-cn | `web-cn-*` |
+| cn | [web-cn.env](../deploy/web-cn.env) | https://www.meetbeing.cn/being-web/ | being-web-cn | `web-cn-*` |
 
 ### 三环境连续发布
 

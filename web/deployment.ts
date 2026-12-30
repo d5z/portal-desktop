@@ -4,8 +4,9 @@ import { t } from './locales';
 const loginSites = {
   dev: 'https://dev.beings.town/being-home/',
   pre: 'https://home.beings.town/',
-  cn: 'https://account.meetbeing.com/',
+  cn: 'https://account.meetbeing.cn/',
 };
+const cnHomeApi = 'https://api.meetbeing.cn/';
 
 export interface WebDeployment {
   mode: 'server' | 'static';
@@ -90,8 +91,13 @@ export function parseDeployment(value: unknown, origin: string): WebDeployment {
     if (environment) {
       // The issuer redirects to the login page and supplies its one-time challenge.
       const account = loginSites[environment];
-      const issuer = environment === 'cn' ? 'https://api.meetbeing.com/oidc/' : account + 'oidc/';
+      const issuer = (environment === 'cn' ? cnHomeApi : account) + 'oidc/';
       if (portal.home !== account || portal.issuer !== issuer)
+        throw Error(t('invalidSiteConnectionSettings'));
+      if (
+        environment === 'cn' &&
+        (portal.api !== cnHomeApi || portal.base !== 'https://www.meetbeing.cn/being-web/')
+      )
         throw Error(t('invalidSiteConnectionSettings'));
     }
   }

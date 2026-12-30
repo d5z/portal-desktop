@@ -54,7 +54,7 @@ CN 首版与 RC 共用基础版本 `0.1.22`。GitLab 从 GitHub 读取 `cn-v0.1.
 
 - [服务能力](../desktop/shared/environment.ts)决定是否组装小镇、注册协议和展示入口。CN 不加载小镇凭据、不启动长连接，也不允许插件、旧链接或通知打开小镇。Home 应用目录、连接器和本地 Kit 仍可使用。渠道附件和媒体任务关闭，聊天文件沿用内联发送路径。
 - CN 正式包在创建主窗口、插件窗口、悬浮输入框、内置浏览器、云电脑视图和后台聊天窗口时禁用 Electron DevTools。应用菜单和快捷键列表不提供入口，F12 不打开开发者工具。RC、Beta 和开发模式保留调试功能。
-- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
+- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
 - 上海 CN 的本机档案和登录会话按 API 主机名隔离，默认使用 `portal-desktop-api.meetbeing.cn` 档案和 `~/portal-desktop-api.meetbeing.cn Workspace`。首次切换需登录，原有档案和工作目录保留。PRE 继续使用已有档案。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
 
 ### 模块和依赖方向
@@ -169,7 +169,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
 
 [发件箱](../desktop/renderer/chat/runtime/outbox.ts)在打开队列编辑器之前先把草稿写入 IndexedDB。草稿即使为空也暂停发送，刷新、重开或换房间后仍可继续编辑。刷新时若输入还在等待写入，当前标签页在 `pagehide` 时将未提交的草稿暂存于 `sessionStorage`。恢复时核对账号范围、房间、排队记录和版本，只补回仍在暂停的同版草稿。保存后只发送修改稿，Esc 恢复原稿排队，取消排队则删除记录。[队列存储](../desktop/renderer/chat/runtime/queue.ts)在同一个读写事务中核对记录版本并提交变更。多页同时领取时，只有成功写入发送状态的页面会提交请求。
 
-普通排队文本在发送前把单次随机引用（`send_` 加 UUID）、历史版本和游标随 `sending` 一起写入发件箱。普通出队和“现在就看”共用这一步。主进程仅放行格式合规的 `scene_meta.client_ref`，保留已有的事项和附件引用。收到该次 POST 的 2xx 即可清理本地待发记录，无需等到回复结束。丢失响应时，只有同一账号、Being、会话和历史版本内，序号高于发送前游标且回传该次引用的用户行能确认送达。历史气泡的文本归并不参与判定。桌面 Home 的本地对话没有会话 ID。[Home 转发](../desktop/main/home/chat.ts)用当前档案生成发送时的会话 ID，并通过本地历史响应头 `X-Home-Scene-Id` 提供同一标识。只有该会话的回执可以确认这条消息。
+普通排队文本在发送前把单次随机引用（`send_` 加 UUID）、历史版本和游标随 `sending` 一起写入发件箱。普通出队和“现在就看”共用这一步。主进程仅放行格式合规的 `scene_meta.client_ref`，保留已有的事项和附件引用。收到该次 POST 的 2xx 即可清理本地待发记录，无需等到回复结束。丢失响应时，只有同一账号、Being、会话和历史版本内，序号高于发送前游标且回传该次引用的用户行能确认送达。历史气泡的文本归并不参与判定。PRE 和 DEV 桌面端通过 Home 聊天时，本地对话没有会话 ID。[Home 转发](../desktop/main/home/chat.ts)用当前档案生成发送时的会话 ID，并通过本地历史响应头 `X-Home-Scene-Id` 提供同一标识。只有该会话的回执可以确认这条消息。
 
 旧记录或服务缺少引用时，保留原文及“送达未确认”。用户可以重新核对或仅移除本地记录。核对从发送前的游标回读，以便找到已见行中迟到的引用。只有明确被拒绝的普通排队文本才显示重试，重试前先查迟到回执，再通过版本校验写盘。网络错误、超时和 5xx 不触发重新投递。桌面端[聊天 POST](../desktop/main/chat/chat-post.ts) 使用 Electron 流式上传，避免在复用连接断开后由网络层重放缓冲的正文。运行 `node tests/chat/chat-post-electron.mjs` 检查实际接收次数、错误正文、重定向和取消。
 
@@ -530,7 +530,7 @@ Antigravity 的按需询问参考 Orca 的[模式映射](https://github.com/stab
 
 GitLab reads the GitHub source tag `cn-vX.Y.Z` for CN releases. The installed version is `X.Y.Z` and the CN update API uses `vX.Y.Z`. The original GitHub tag `v0.1.22` remains the RC 4 migration tag.
 
-The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
+The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. CN uses Home for account access, onboarding, the first letter and binding checks. Chat and history require a verified direct Heart connection. If it is unavailable, the user can retry while staying signed in. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 

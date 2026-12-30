@@ -1,11 +1,15 @@
 import { HOME_CHAT_PATH, HOME_CHAT_SCENE_HEADER } from '../../shared/home/api';
+import { HOME_CHAT_PROXY_ENABLED } from '../../shared/environment';
+import { homeChatMethods as sharedChatMethods } from '../../shared/home/onboarding';
 import { queuedMessageRef } from '../../shared/chat/content';
 import { fitsInlineGuide } from '../../shared/chat/guide';
 import { HomeError } from './protocol';
 import { HomeSessionExpired, type HomeClient } from './client';
 
-import { homeChatMethods } from '../../shared/home/onboarding';
-export { homeChatMethods };
+// Desktop preflight and dispatch share this table. Web uses its own deployment policy.
+export const homeChatMethods: Record<string, string> = HOME_CHAT_PROXY_ENABLED
+  ? sharedChatMethods
+  : {};
 export class HomeChat {
   private readonly requests = new Set<AbortController>();
   constructor(

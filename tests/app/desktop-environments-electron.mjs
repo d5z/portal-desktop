@@ -96,6 +96,8 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
           markSessionEnding() {}, onBrowser() {}, onClosed() {}, onHideError(error) { throw error; },
           openExternal() { calls.push('external'); },
         });
+        // An occluded CI window still needs animation frames for layout and input.
+        win.webContents.setBackgroundThrottling(false);
         win.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']}, (_,done) => {
           calls.push('external'); done({cancel:true});
         });
@@ -107,8 +109,25 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
     const page = await application.firstWindow();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await waitForChatReady(page);
-    await page.locator('#chat-frame').getByText('历史记录已加载', { exact: true }).first().waitFor();
+    try {
+      // The first window can still be on about:blank while the cold renderer loads.
+      await page.waitForURL('beings://desktop/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.locator('#chat-frame').waitFor({ state: 'attached', timeout: 30000 });
+      await waitForChatReady(page);
+      await page.locator('#chat-frame').getByText('历史记录已加载', { exact: true }).first().waitFor();
+    } catch (error) {
+      const renderer = await page.locator('html').evaluate(() => ({
+        document: document.readyState,
+        visibility: document.visibilityState,
+        preload: !!window.beings,
+        chat: !!document.querySelector('#chat-frame'),
+        input: !!document.querySelector('#chat-frame #input'),
+        ready: performance.getEntriesByName('loom:ready').length,
+      }), undefined, { timeout: 2000 }).catch(() => null);
+      const calls = await application.evaluate(() => globalThis.calls.slice(-12)).catch(() => []);
+      console.error('Desktop startup failed', process.env.PORTAL_DESKTOP_RELEASE_TAG, { renderer, calls, errors });
+      throw error;
+    }
     const dive = page.locator('#chat-frame').getByRole('button', { name: '打开 beingdive', exact: true });
     assert.equal(await dive.count(), Number(town && ['darwin', 'win32'].includes(process.platform)));
     const catalog = await page.evaluate(() => window.beings.home.connectors.catalog());

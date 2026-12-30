@@ -1,6 +1,7 @@
 import { feedbackLogArchive, feedbackMethod } from '../../shared/home/feedback';
 import { HomeFeedback, type FeedbackLogCollector } from './feedback';
 import { accountAccess, accountMethod, invitation } from '../../shared/home/onboarding';
+import { HOME_CHAT_PROXY_ENABLED } from '../../shared/environment';
 import { recordSyncFailure } from '../../shared/home/sync';
 import { t as commonText } from '../../shared/locales/common';
 import { t } from '../locales/home';
@@ -138,6 +139,7 @@ export class HomeService {
     )
       return 'linked' as const;
     if (
+      HOME_CHAT_PROXY_ENABLED &&
       this.client.authenticated &&
       automatic?.status !== 'checking' &&
       this.readyChat?.session === this.client.sessionVersion
@@ -151,8 +153,6 @@ export class HomeService {
       !this.client.desktopLoginRequired
     )
       return 'legacy' as const;
-    if (this.client.authenticated && this.readyChat?.session === this.client.sessionVersion)
-      return 'home' as const;
     return this.client.authenticated || this.client.desktopLoginRequired
       ? ('locked' as const)
       : ('legacy' as const);
@@ -181,7 +181,13 @@ export class HomeService {
       ...this.state,
       desktopAccess,
       revision: ++this.revision,
-      beingConnection: automatic?.status,
+      beingConnection:
+        !HOME_CHAT_PROXY_ENABLED &&
+        desktopAccess === 'locked' &&
+        this.state.access?.stage === 'ready' &&
+        (!automatic || automatic.status === 'ready')
+          ? 'unavailable'
+          : automatic?.status,
       localPortalUnavailable: automatic?.localPortalUnavailable,
       homeBound: desktopAccess === 'linked' && !!this.connection()?.homeAccountId,
       relinkRequired: this.client.desktopRelinkRequired,
