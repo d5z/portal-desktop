@@ -35,11 +35,27 @@ try {
     { seq: 109, role: 'user', content: '升级前的网页对话', scene_id: 'web-old', at: '2026-10-01T08:05:00Z' },
   ];
   page.on('pageerror', error => errors.push(error.message));
+  const homeApi = {
+    '/web-config.json': {
+      mode: 'server', apiBase: '', portalBase: origin + '/', accountBase: origin + '/',
+      homeApi: origin + '/', issuer: origin + '/oidc/', clientId: 'web-test',
+    },
+    '/auth/session': { authenticated: true, expires_at: new Date(Date.now() + 600000).toISOString(), user_id: 'user' },
+    '/v1/me': {
+      user: { id: 'user' },
+      being: { id: 'profile', being_id: 'fixture', display_name: '样式测试' },
+      lifecycle: { computer: 'stopped', filesystem: 'enabled' },
+    },
+    '/v1/me/eligibility': { state: 'active', can_redeem: false },
+    '/v1/me/onboarding': { status: 'linked', being_id: 'fixture' },
+  };
+  await context.routeWebSocket('**/*', socket => socket.close());
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.endsWith('/web-config.json')) return route.fulfill({ json: { mode: 'static', apiBase: '' } });
-    if (!url.pathname.startsWith('/fixture/')) return route.continue();
+    if (url.pathname in homeApi) return route.fulfill({ json: homeApi[url.pathname] });
+    if (!url.pathname.startsWith('/v1/')) return route.continue();
+    if (!url.pathname.startsWith('/v1/me/heart/chat/')) return route.fulfill({ json: {} });
     if (url.pathname.endsWith('/stream/active')) return route.fulfill({ status: 204 });
     if (url.pathname.endsWith('/chat/stream')) {
       streamRequests++;
@@ -58,8 +74,7 @@ try {
   await page.addInitScript(endpoint => {
     const scenes = ['web-main','web-old','web-archived','web-stopped','web-pending'].map(id => ({scene_id:id,scene_meta:{scene_label:id==='web-main'?'主对话':id,client:'town-web'}}));
     if (!localStorage.getItem('town-web:scenes:' + endpoint)) localStorage.setItem('town-web:scenes:' + endpoint, JSON.stringify({active:'web-old',scope:'all',scenes}));
-    localStorage.setItem('town-web:connection', JSON.stringify({ endpoint, token: 'fixture', relaySecret: 'fixture' }));
-  }, `${origin}/fixture`);
+  }, origin + '/account/user/fixture#' + encodeURIComponent(origin + '/'));
   const backfillResponse = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname.endsWith('/api/history') && url.searchParams.get('after') === '0' && url.searchParams.get('limit') === '500';
@@ -68,20 +83,21 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--workspace-rail-width')), '',
     'Web does not load the desktop workspace stylesheet');
   const frame = page.frameLocator('iframe');
-  try {
-    await frame.getByRole('textbox', { name: '消息输入框' }).waitFor({ timeout: 15000 });
-  } catch (error) {
+  const [backfill] = await Promise.all([
+    backfillResponse,
+    frame.getByRole('textbox', { name: '消息输入框' }).waitFor({ timeout: 15000 }),
+  ]).catch(async error => {
     console.error({ errors, frames: page.frames().map(frame => frame.url()), body: await page.locator('body').innerText() });
     throw error;
-  }
+  });
   const picker = page.getByRole('button', { name: '查看历史对话' });
+  // Existing conversations stay accessible with conversation creation disabled.
   await picker.waitFor();
   const scene = id => page.locator(`button[data-scene-id="${id}"]`);
   assert.equal(await scene('web-main').count(), 0);
   await picker.press('ArrowDown');
   await scene('web-main').and(page.locator(':focus')).waitFor();
   assert.equal(await scene('web-main').getAttribute('aria-current'), 'true');
-  const backfill = await backfillResponse;
   assert.equal(backfill.status(),200);
   assert((await backfill.json()).messages.some(row => row.scene_id === 'web-archived' && row.content === '早期回复'));
   await scene('web-stopped').getByText('已停止', { exact: true }).waitFor({state:'attached'});
@@ -113,8 +129,8 @@ try {
   assert.equal(streamRequests, 0, 'Continuing from the example only edits the draft');
   await draft.fill('');
   await page.getByRole('button',{name:'搜索对话',exact:true}).click();
-  await page.getByRole('textbox',{name:'搜索对话内容'}).fill('升级前');
-  await page.getByRole('button',{name:'升级前的网页对话'}).click();
+  await page.getByRole('searchbox',{name:'搜索对话记录'}).fill('升级前');
+  await page.locator('#chat-search-results').getByRole('button').filter({hasText:'升级前的网页对话'}).click();
   await frame.getByText('升级前的网页对话',{exact:true}).waitFor();
   await frame.locator('#input').fill('继续网页里的旧对话');
   const legacySend = page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname.endsWith('/chat/stream'));
@@ -291,8 +307,9 @@ try {
   }
   await page.setViewportSize({width:1280, height:900});
   historyOffline = true;
+  assert.equal(await page.evaluate(() => localStorage.getItem('town-web:chat-layout')), 'bubble');
   await page.reload();
-  await frame.locator('[data-chat-layout="flow"] #messages').waitFor();
+  await frame.locator('html[data-dialogue-theme="gold"] [data-chat-layout="bubble"] #messages').waitFor();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
   await picker.click();
   await scene('web-stopped').getByText('已停止', { exact: true }).waitFor({state:'attached'});

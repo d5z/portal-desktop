@@ -101,7 +101,7 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Module boundaries / 模块边界 | `pnpm test tests/architecture.test.ts` |
 | Desktop events and Connector routes / 桌面事件与连接器路由 | `pnpm test tests/app/desktop-events.test.ts tests/connectors`, `node tests/connectors/connectors-network-electron.mjs`, `node tests/connectors/feishu-tools.mjs` |
 | Lint and format / 代码和样式规范 | `pnpm run lint`, `pnpm run format:check` |
-| Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` |
+| Web UI (Chrome) / 网页界面 | `pnpm run test:web-styles` (built Web app, local Home session and chat fixtures, six themes, mobile cards and offline reload / Web 构建产物，模拟 Home 登录和对话，验证六套主题、手机卡片和离线刷新) |
 | Client and plugin types / 客户端与插件类型 | `pnpm run typecheck` |
 | Public plugin guide / 插件文档示例 | `pnpm run build:chat`, `node tests/plugins/plugins-electron.mjs --quickstart`, `node tests/plugins/plugins-electron.mjs --packaged --quickstart` |
 | Web and SDK archives / Web 和 SDK 发行包 | `pnpm run test:distribution` |
