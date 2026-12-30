@@ -30,12 +30,19 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
       relay.send(JSON.stringify({jsonrpc:'2.0',id:requestId,method:'tools/call',params:{name,arguments:args}}));
     });
   }
+  async function checkOfflinePolicy(startup:string){
+    const {result}=await call('portal_status',{});
+    const status=JSON.parse(result.content.find((item:any)=>item.type==='text').text);
+    // Startup follows the saved mode. Each offline call still requires supervision.
+    expect(status.authorization).toMatchObject({custom_mcp_startup:startup,permission_mode:'Supervised'});
+  }
   const background=new BackgroundPortal(path.join(root,'profile'),undefined,'darwin',root);
   const settings:any={endpoint:'',being:'',hasToken:true,workspace,portalName:'permission-review',portalBinary:path.resolve('resources/heart-portal'),autoStart:false,backgroundEnabled:true,allowExec:true,kitsEnabled:false,permissionMode:'full-access'};
   const connection=parseConnection(`http://127.0.0.1:${server.address().port}/native-permission-review/?token=local-fixture`);
   try{
     await background.enable(settings,connection);
     await vi.waitFor(()=>expect(generation).toBe(1),{timeout:20000});
+    await checkOfflinePolicy('automatic');
     const oldRoot=background.installedService!.root;
     expect(await readFile(path.join(oldRoot,'run.sh'),'utf8')).toContain("'--permission-mode' 'full-access'");
     // No desktop approval channel is present, even before the launch mode changes.
@@ -45,6 +52,7 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
     await background.disable();
     await background.enable({...settings,permissionMode:'supervised'},connection);
     await vi.waitFor(()=>expect(generation).toBe(2),{timeout:20000});
+    await checkOfflinePolicy('explicit-tools-reload-approval-required');
     const runner=await readFile(path.join(background.installedService!.root,'run.sh'),'utf8');
     const result=await call('portal_file_write',{path:'after-downgrade.txt',content:'still writable'});
     expect(background.installedService!.root).not.toBe(oldRoot);
