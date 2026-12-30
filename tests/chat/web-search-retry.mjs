@@ -145,7 +145,7 @@ try {
     '1320x880, offline, 24 x 40 + 23 - 300 = 683',
   );
   await p.setContent(
-    '<style>#body{width:470px;height:300px;overflow:auto}input,#body button{display:block;box-sizing:border-box;width:100%;height:40px}input{height:23px}small{display:block}</style>',
+    '<style>#body{width:470px;height:300px;overflow:auto}input,#body button{display:block;box-sizing:border-box;width:100%;height:40px}input{height:23px}.search-result-icon svg{width:23px;height:23px}</style>',
   );
   await p.addScriptTag({ content: bundle.outputFiles[0].text });
   const rows = p.locator('#body button:not(#retry)'),
@@ -331,7 +331,7 @@ try {
     await open();
     if (scope === 'east') await input.fill('布展');
     await p.waitForFunction(
-      (scope) => document.querySelector('#body small')?.textContent.endsWith(scope),
+      (scope) => document.querySelector('#body .search-result-copy strong')?.textContent.endsWith(scope),
       scope,
     );
     await done();
