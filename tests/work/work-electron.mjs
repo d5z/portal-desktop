@@ -547,7 +547,10 @@ workTest: try {
                   {id:'assistant-2',type:'agentMessage',phase:'commentary',text:'同一轮追加后的回复\\nWORK_PROGRESS'},
                   {id:'tool-after-reply',type:'commandExecution',command:'printf done',status:status==='done'?'completed':'inProgress',aggregatedOutput:'done'}]:[])],
             }));
-            return codexDetail({id:nativeId,name:null,preview:'',cwd:${JSON.stringify(root)},projectId:null,createdAt:1795392000,updatedAt:1795392000,status:{type:status==='running'?'active':status==='unknown'?'notLoaded':'idle'},turns});
+            const detail=codexDetail({id:nativeId,name:null,preview:'',cwd:${JSON.stringify(root)},projectId:null,createdAt:1795392000,updatedAt:1795392000,status:{type:status==='running'?'active':status==='unknown'?'notLoaded':'idle'},turns});
+            // The composer also covers executor states outside this interrupted/completed Codex fixture.
+            if (['queued','failed','cancelled','budget_exhausted','timeout'].includes(status)) detail.turns.at(-1).task.status=status;
+            return detail;
           }
           return {taskId:'agent_'+id+'_'+nativeId,steps:[],turns:[]};
         },
@@ -5293,7 +5296,7 @@ workTest: try {
   const replyBox=page.getByRole('textbox',{name:'继续与子智能体对话',exact:true});
   await replyBox.fill('保留草稿直至运行状态明确');
   const runForm=replyBox.locator('xpath=ancestor::form');
-  for (const [status,label] of Object.entries({queued:'排队中',running:'执行中',unknown:'同步中',done:'已完成',
+  for (const [status,label] of Object.entries({queued:'排队中',running:'执行中',unknown:'状态待核对',done:'已完成',
     failed:'执行失败',cancelled:'已取消',interrupted:'已中断',budget_exhausted:'已达限额',timeout:'已超时'})) {
     await app.evaluate((_electron,status)=>globalThis.setWorkTestStatus('agent_codex_history',status),status);
     await page.evaluate(()=>window.workApp.work.refresh());
@@ -5303,6 +5306,7 @@ workTest: try {
     assert.equal(await runForm.getByRole('button',{name:/^(停止本轮运行|撤回排队的运行)$/}).count(),Number(active),label);
     assert.equal(await runForm.getByRole('button',{name:'重试这次运行',exact:true}).count(),Number(!active && !['done','unknown'].includes(status)),label);
     if(status==='unknown') {
+      assert.equal(await page.getByRole('group',{name:'会话操作'}).getByRole('button',{name:'重新核对',exact:true}).isEnabled(),true);
       assert.equal(await runForm.getByRole('button',{name:'发送',exact:true}).isEnabled(),false);
       await replyBox.press('Enter');
       assert.equal(await replyBox.innerText(),'保留草稿直至运行状态明确');
@@ -5463,9 +5467,10 @@ workTest: try {
   const cases=await command('create',{...websiteFields,title:'整理案例展示',parentId:home.id,quote:'首页、案例、下载'});
   const [invalidQuote]=await Promise.all([
     page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items' && res.request().method()==='POST'),
-    page.evaluate(fields=>window.workApp.work.workRequest('items','POST',fields,'work','scene-main').catch(()=>{}),
+    page.evaluate(fields=>window.workApp.work.workRequest('items','POST',fields,'work',{sceneId:'scene-main'}).catch(()=>{}),
       {...websiteFields,title:'摘录校验',quote:'没有出现在方案中的要求'}),
   ]);
+  assert.equal(invalidQuote.request().headers()['x-work-scene'],'scene-main');
   assert.equal(invalidQuote.status(),400);
   assert.match(invalidQuote.headers()['content-type'],/application\/json/);
   assert.match((await invalidQuote.json()).error,/逐字引用/);
@@ -5710,6 +5715,12 @@ workTest: try {
     return Math.abs(bounds.top + bounds.height / 2 - name.top - name.height / 2) < 1;
   }), 'project progress stays next to its name');
   await page.screenshot({path:path.join(output,'website-goal-narrow.png')});
+  await page.getByRole('button',{name:'目标操作',exact:true}).click();
+  const goalActions=page.getByRole('menu',{name:'目标操作',exact:true});
+  await goalActions.waitFor();
+  await goalView.evaluate(el=>{el.scrollTop+=24;});
+  await goalActions.waitFor({state:'hidden'});
+  // The click scrolls the button back into view. Its queued scroll event must not dismiss the menu.
   await selectMenuAction('目标操作','编辑目标');
   const editGoal=page.getByRole('dialog',{name:'编辑目标'});
   const longOutcome=homeSpec.repeat(2);

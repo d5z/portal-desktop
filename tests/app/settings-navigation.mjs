@@ -37,6 +37,12 @@ try {
   };
   await assertStartupShortcuts();
   await page.evaluate(() => {
+    const viewport = document.querySelector('#browser-viewport');
+    window.closedBrowserReads = 0;
+    viewport.getBoundingClientRect = () => {
+      window.closedBrowserReads++;
+      return Element.prototype.getBoundingClientRect.call(viewport);
+    };
     fixtureApp.startup = 'error';
     fixtureApp.changed();
     const retry = new Promise(resolve => { window.finishStartup = resolve; });
@@ -52,6 +58,10 @@ try {
   await page.locator('#options-trigger').waitFor({ state: 'visible' });
   assert.equal(await settings.isVisible(), false, 'Finishing startup must not replay startup shortcuts');
   await page.locator('#chat-frame #input').waitFor();
+  assert.equal(await page.evaluate(() => {
+    delete document.querySelector('#browser-viewport').getBoundingClientRect;
+    return window.closedBrowserReads;
+  }), 0, 'Startup and retry skip layout reads for a closed browser');
   const searchTrigger = page.getByRole('button',{name:'查找对话',exact:true});
   const searchInput = page.locator('#chat-search-input');
   const searchResult = page.locator('.chat-search-result');

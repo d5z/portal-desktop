@@ -412,12 +412,19 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(backgroundSnapshot.background.enabled, true);
     pid = backgroundSnapshot.portal.pid;
     assert(handshakeCount > beforeBackground);
+    const beforeQuit = await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'before-quit.txt', content: 'background still connected' } });
+    assert(!beforeQuit.isError);
+    assert.equal(await readFile(path.join(dir, '工作目录/before-quit.txt'), 'utf8'), 'background still connected');
     await app.close(); app = null;
     process.kill(pid, 0);
-    // The client is gone: the same Rust engine still accepts real tool calls.
-    const afterQuit = await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'after-quit.txt', content: 'background still connected' } });
+    // The same engine can read the workspace, but writes require a live approval channel.
+    const afterQuit = await rpc('tools/call', { name: 'portal_file_read', arguments: { path: 'before-quit.txt' } });
     assert(!afterQuit.isError);
-    assert.equal(await readFile(path.join(dir, '工作目录/after-quit.txt'), 'utf8'), 'background still connected');
+    assert.equal(afterQuit.content[0].text, 'background still connected');
+    const denied = await rpc('tools/call', { name: 'portal_file_write', arguments: { path: 'after-quit.txt', content: 'requires approval' } });
+    assert.equal(denied.isError, true);
+    assert.equal(denied.error.error, 'approval_unavailable');
+    await assert.rejects(readFile(path.join(dir, '工作目录/after-quit.txt')), { code: 'ENOENT' });
     const beforeCrash = handshakeCount;
     process.kill(pid, 'SIGKILL');
     const deadline = Date.now() + 25000;
@@ -466,7 +473,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     app = await launchDesktop({ executablePath, env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile } });
     const disabledWindow = await app.firstWindow();
     await waitForChatReady(disabledWindow);
-    await disabledWindow.getByRole('button', { name: /^willow · 返回主对话$/i }).waitFor();
+    await disabledWindow.locator('#rail-main-chat-trigger').and(
+      disabledWindow.getByRole('button', { name: /^willow$/i, disabled: true }),
+    ).waitFor();
     assert.equal((await disabledWindow.evaluate(() => window.beings.snapshot())).background.enabled, false);
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
     console.log('PASS: real LaunchAgent install, tool call after client quit, SIGKILL recovery, login registration reload without client, reattach without restart, stop disables login startup across client restarts.');

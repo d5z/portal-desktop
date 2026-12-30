@@ -42,6 +42,7 @@ try {
   const settle = () => page.waitForFunction(() => !document.querySelector('#being-info').hasAttribute('data-animating'));
   await toggle.click();
   await settle();
+  await panel.locator('being-avatar svg').first().waitFor();
   const full = await panel.boundingBox();
   const identity = await page.locator('.being-profile').boundingBox();
   await page.getByRole('tab',{name:'电脑',exact:true}).click();

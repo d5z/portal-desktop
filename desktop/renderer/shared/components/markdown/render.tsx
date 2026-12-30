@@ -38,6 +38,7 @@ export interface MarkdownProps {
   streaming?: boolean;
 }
 
+export type Block = Token | Tokens.TableCell[];
 export type CachedBlock = { before: string; after: PlaceView[]; node: ReactNode };
 
 export function renderMarkdown(
@@ -65,7 +66,7 @@ export function renderMarkdown(
     renderPreview: (content: string, streaming: boolean) => ReactNode;
     streaming: boolean;
     previewLocalFile?: (reference: string) => void;
-    blockCache: WeakMap<Token, CachedBlock>;
+    blockCache: WeakMap<Block, CachedBlock>;
   },
 ) {
   const { linked, words, code, link } = createMarkdownLinks(tokens, {
@@ -76,6 +77,13 @@ export function renderMarkdown(
     inlineFileLinks,
     richCode,
   });
+  const linkState = () => (onPlace ? [...linked].sort().join(',') : '');
+  function restore(block: Block, before: string) {
+    const cached = blockCache.get(block);
+    if (cached?.before !== before) return;
+    cached.after.forEach((view) => linked.add(view));
+    return cached;
+  }
   const firstContentToken = tokens.find((token) => token.type !== 'space');
   const captionToken =
     captionSlot && messageLayout && (captionSlot.mixedMedia || tokens.some(imageParagraph))
@@ -164,10 +172,9 @@ export function renderMarkdown(
           }
         }
       }
-      const before = topLevel && onPlace ? [...linked].sort().join(',') : '';
-      const cached = topLevel ? blockCache.get(token) : undefined;
-      if (cached && cached.before === before) {
-        cached.after.forEach((view) => linked.add(view));
+      const before = topLevel ? linkState() : '';
+      const cached = topLevel && restore(token, before);
+      if (cached) {
         return token === captionToken ? (
           <div key={index} className="markdown-caption">
             {cached.node}
@@ -351,15 +358,22 @@ export function renderMarkdown(
                 </tr>
               </thead>
               <tbody>
-                {table.rows.map((row, i) => (
-                  <tr key={i}>
-                    {row.map((cell, j) => (
-                      <td key={j} style={{ textAlign: table.align[j] || undefined }}>
-                        {render(cell.tokens, decorate)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {table.rows.map((row, i) => {
+                  const before = streaming ? linkState() : '';
+                  const cached = streaming && restore(row, before);
+                  if (cached) return cached.node;
+                  const node = (
+                    <tr key={i}>
+                      {row.map((cell, j) => (
+                        <td key={j} style={{ textAlign: table.align[j] || undefined }}>
+                          {render(cell.tokens, decorate)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                  if (streaming) blockCache.set(row, { before, after: [...linked], node });
+                  return node;
+                })}
               </tbody>
             </table>
           );

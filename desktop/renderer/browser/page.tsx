@@ -23,16 +23,16 @@ export function Browser({ model: app }: { model: AppModel }) {
   const lastBounds = useRef<BrowserBounds | null>(null);
   const sendBounds = useCallback(() => {
     if (!viewport.current || !app.api) return;
-    const rect = viewport.current.getBoundingClientRect();
-    const visible =
+    const rect =
       state.open &&
       !dragging.current &&
       !panel.current?.dataset.animating &&
       !panel.current?.hidden &&
-      rect.width > 0 &&
-      rect.height > 0 &&
       app.startup === 'ready' &&
-      !document.querySelector('dialog[open]');
+      !document.querySelector('dialog[open]')
+        ? viewport.current.getBoundingClientRect()
+        : null;
+    const visible = !!rect && rect.width > 0 && rect.height > 0;
     const { x, y, width, height } = visible ? rect : { x: 0, y: 0, width: 0, height: 0 };
     const bounds = { x, y, width, height, visible };
     const previous = lastBounds.current;

@@ -16,7 +16,6 @@ import { locale } from '../../shared/i18n';
 import { t as commonText } from '../shared/locales/common';
 import { dispatchShortcuts, useKeyboard } from '../shared/shortcuts';
 import { runGlobalShortcut } from './services/global-shortcuts';
-import { Work } from '../work/page';
 import {
   WorkspaceDrawer,
   DrawerPresence,
@@ -34,7 +33,7 @@ import { AttachmentImageViewer } from '../preview/components/attachment-image-vi
 import { ChatApprovalSlot, ChatHostContext } from '../shared/components/chat-host';
 import { FeishuChatHost } from '../connectors/components/feishu-chat-requests';
 import { DesktopConversation } from '../chat/desktop-conversation';
-import { useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import type { AppModel } from './models/app';
 import { useModel } from '../shared/hooks/use-model';
 import { presentColorScheme, renderedColorScheme } from '../shared/color-scheme';
@@ -50,7 +49,6 @@ import { Topbar } from './components/topbar';
 import { SceneRibbon, Companion } from './components/workspace';
 import { Browser } from '../browser/page';
 import { Portal } from '../portal/page';
-import { Town } from '../town/page';
 import { TownAuth } from '../town/components/auth';
 import { TownComposer } from '../town/components/composer';
 import { KitInstall, KitDelete } from '../shared/components/kit-dialogs';
@@ -68,6 +66,10 @@ import { Plugins, PluginCommands, PluginSlots, PluginSidebar, PluginFrame } from
 import { isWorkProjectId, workGoalId, workItemId, workSessionId } from '../../shared/work/location';
 import logo from '../../../resources/branding/logo.png';
 import logoWhite from '../../../resources/branding/logo-white.png';
+
+const Work = lazy(() => import('../work/page').then(({ Work }) => ({ default: Work })));
+const Town = lazy(() => import('../town/page').then(({ Town }) => ({ default: Town })));
+
 export function App({ model }: { model: AppModel }) {
   useLocale();
 
@@ -610,7 +612,13 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
             {view === 'portal' ? (
               <Portal model={app} />
             ) : (
-              TOWN_ENABLED && app.town && view !== 'plugins' && <Town model={app.town} visible />
+              TOWN_ENABLED &&
+              app.town &&
+              view !== 'plugins' && (
+                <Suspense fallback={<p role="status">{commonText('loading')}</p>}>
+                  <Town model={app.town} visible />
+                </Suspense>
+              )
             )}
             {view === 'plugins' && (
               <Plugins
@@ -692,7 +700,12 @@ function WorkPlace({ app }: { app: AppModel }) {
     app.chatLoading,
     app.snapshot?.chatScene?.scene_id,
   ]);
-  if (!viewingPlugin) return <Work app={app} />;
+  if (!viewingPlugin)
+    return (
+      <Suspense fallback={<p role="status">{commonText('loading')}</p>}>
+        <Work app={app} />
+      </Suspense>
+    );
   const view = provider.manifest.contributes.workView!;
   return (
     <>

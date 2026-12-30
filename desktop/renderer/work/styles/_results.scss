@@ -519,7 +519,7 @@
         grid-column: 1 / 3;
       }
 
-      &:has(.resultReview) > :first-child {
+      > :first-child:has(~ .resultReview) {
         grid-column: 1;
       }
     }

@@ -5,12 +5,12 @@
 }
 
 .workspace-body:has(> .client-file-viewer)
-  > :not(.workspace-stage, .workspace-rail, .client-file-viewer) {
+  > :is([data-workspace-drawer], .workspace-window-drag):not(.client-file-viewer) {
   display: none;
 }
 
 .workspace-body:has(> #browser-panel:not([hidden]))
-  > :not(.workspace-stage, .workspace-rail, #browser-panel) {
+  > :is([data-workspace-drawer], .workspace-window-drag):not(#browser-panel) {
   display: none;
 }
 

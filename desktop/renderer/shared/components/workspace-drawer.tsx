@@ -285,7 +285,6 @@ export function WorkspaceDrawer({
     const measure = () => {
       if (!item.motion) Object.assign(item, measureDrawer(item));
     };
-    if (!initial.current.animateOnMount && initial.current.open) measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     // Idle drawers are already measured by ResizeObserver. Resize events only
@@ -307,6 +306,9 @@ export function WorkspaceDrawer({
   }, [ref, edge]);
   useLayoutEffect(() => {
     const item = record.current!;
+    // A stationary pane gets its first size from ResizeObserver without
+    // forcing a layout and scheduling a transition during shell startup.
+    if (!initial.current.animateOnMount && item.open === open) return;
     item.open = open;
     if (open) setRetained(true);
     if (open || !item.node.hidden) {

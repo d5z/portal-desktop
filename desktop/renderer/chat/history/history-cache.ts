@@ -453,8 +453,16 @@ export class HistoryCache {
       const tx = db.transaction('messages', 'readonly'),
         done = transactionDone(tx),
         messages: HistoryMessage[] = [];
-      const store = tx.objectStore('messages');
+      const direction = window?.direction ?? 'prev';
       const after = window?.after ?? 0;
+      const range = IDBKeyRange.bound(after, before, true, true);
+      const store = tx.objectStore('messages') as IDBObjectStore & {
+        getAllRecords?(options: {
+          query: IDBKeyRange;
+          direction: IDBCursorDirection;
+          count: number;
+        }): IDBRequest<{ value: HistoryMessage }[]>;
+      };
       const visit = (value: HistoryMessage) => {
         const row = readCachedRow(value);
         if (include(row)) messages.push(row);
@@ -463,28 +471,38 @@ export class HistoryCache {
           if (this.skipped.size > 160) this.skipped.delete(this.skipped.keys().next().value!);
         }
       };
-      const scan = (range: IDBKeyRange | null) => {
-        const cursor = store.openCursor(range, window?.direction ?? 'prev');
+      // A per-row cursor can spend the whole scroll gesture waiting for callbacks
+      // before the first network gap is known. Scan one page per IDB request.
+      if (store.getAllRecords) {
+        const read = store.getAllRecords.bind(store);
+        const scan = (query: IDBKeyRange) => {
+          const batch = read({ query, direction, count: limit });
+          batch.onsuccess = () => {
+            for (const { value } of batch.result) {
+              visit(value);
+              if (messages.length >= limit) return;
+            }
+            if (batch.result.length < limit) return;
+            const edge = batch.result.at(-1)!.value.seq;
+            scan(
+              direction === 'next'
+                ? IDBKeyRange.bound(edge, before, true, true)
+                : IDBKeyRange.bound(after, edge, true, true),
+            );
+          };
+        };
+        scan(range);
+      } else {
+        const cursor = store.openCursor(range, direction);
         cursor.onsuccess = () => {
-          if (!cursor.result || messages.length >= limit) return;
+          if (!cursor.result) return;
           visit(cursor.result.value);
           if (messages.length < limit) cursor.result.continue();
         };
-      };
-      if (window?.direction === 'prev' && Number.isFinite(before)) {
-        // Read the nearest page in one IndexedDB task. A cursor callback per
-        // row can delay the network request for gaps until scrolling stalls.
-        const edge = Math.max(after, before - limit - 1);
-        const page = store.getAll(IDBKeyRange.bound(edge, before, true, true));
-        page.onsuccess = () => {
-          for (const row of page.result.reverse()) visit(row);
-          // Sparse sequences and other scenes can leave the page short.
-          if (messages.length < limit && edge > after) scan(IDBKeyRange.bound(after, edge, true));
-        };
-      } else scan(Number.isFinite(before) ? IDBKeyRange.bound(after, before, true, true) : null);
+      }
       await done;
       if (window) for (const row of messages) this.stored.add(row.seq);
-      return window?.direction === 'next' ? messages : messages.reverse();
+      return direction === 'next' ? messages : messages.reverse();
     } catch {
       return [];
     }
