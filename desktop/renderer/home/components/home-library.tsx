@@ -347,7 +347,10 @@ function Library({
             className={styles.tabs}
             label={t('libraryContents')}
             value={tab}
-            onChange={setTab}
+            onChange={(value) => {
+              model.clearSaveNotice();
+              setTab(value);
+            }}
             options={(
               [
                 ['recent', t('recent')],
@@ -419,9 +422,10 @@ function Library({
               aria-label={tab === 'recent' ? t('searchRecentFiles') : t('searchThisFolder')}
               placeholder={t('searchFiles')}
               value={tab === 'recent' ? recentQuery : workspaceQuery}
-              onChange={(event) =>
-                (tab === 'recent' ? setRecentQuery : setWorkspaceQuery)(event.target.value)
-              }
+              onChange={(event) => {
+                model.clearSaveNotice();
+                (tab === 'recent' ? setRecentQuery : setWorkspaceQuery)(event.target.value);
+              }}
             />
           </label>
           {viewControls}

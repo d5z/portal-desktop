@@ -212,6 +212,29 @@ describe('library request ownership', () => {
     expect(vi.mocked(api.list).mock.calls).toEqual([['docs'], ['docs']]);
     expect(api.download).toHaveBeenCalledTimes(1);
   });
+  it('drops the save notice when navigating to a namesake or changing the search', async () => {
+    const { api, model } = modelFixture();
+    vi.mocked(api.download).mockResolvedValue(true);
+    await model.load('B');
+    await model.download('B/one.txt');
+    expect(model.notice).toBeTruthy();
+    await model.load('A');
+    expect(model.notice).toBe('');
+    expect(api.download).toHaveBeenCalledTimes(1);
+    await model.download('A/one.txt');
+    expect(model.notice).toBeTruthy();
+    model.clearSaveNotice();
+    expect(model.notice).toBe('');
+  });
+  it('does not restore a stale notice when a save finishes after a search change', async () => {
+    const { api, model } = modelFixture();
+    vi.mocked(api.download).mockResolvedValue(true);
+    const pending = model.download(entry.path);
+    model.clearSaveNotice();
+    expect(await pending).toBe(true);
+    expect(model.notice).toBe('');
+    expect(model.busy).toBe(false);
+  });
   it('does not claim success for cancelled, failed or stale downloads', async () => {
     const { api, model } = modelFixture();
     vi.mocked(api.download).mockResolvedValue(false);

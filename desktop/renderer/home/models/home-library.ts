@@ -29,6 +29,7 @@ export class HomeLibrary extends Store {
     return this.previewLoading || (!!this.previewWarning && !this.preview);
   }
   private generation = 0;
+  private noticeContext = 0;
   private listing = 0;
   private previewRequest = 0;
   constructor(private api: HomeFilesAPI) {
@@ -64,10 +65,17 @@ export class HomeLibrary extends Store {
     this.previewLoading = false;
     this.changed();
   }
+  clearSaveNotice() {
+    this.noticeContext++;
+    if (!this.notice) return;
+    this.notice = '';
+    this.changed();
+  }
   async load(path = this.path) {
     const ticket = ++this.listing;
     this.folderCounts.clear();
     if (this.path !== path) {
+      this.clearSaveNotice();
       this.entries = [];
       this.loaded = false;
     }
@@ -162,6 +170,7 @@ export class HomeLibrary extends Store {
   async download(path: string, reveal = false, sha256?: string): Promise<boolean> {
     if (this.busy) return false;
     const generation = this.generation;
+    const context = this.noticeContext;
     const ticket = this.previewRequest;
     const selected = this.selected?.path === path ? this.selected : null;
     if (selected && this.previewDownloadBlocked) return false;
@@ -188,7 +197,7 @@ export class HomeLibrary extends Store {
           : this.api.download(path, reveal, sha256));
       }
       if (ticket !== this.previewRequest || !saved) return false;
-      this.notice = t('fileSaved');
+      if (context === this.noticeContext) this.notice = t('fileSaved');
       return true;
     } catch (error) {
       if (ticket === this.previewRequest)
