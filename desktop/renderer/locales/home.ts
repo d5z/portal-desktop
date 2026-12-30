@@ -1,7 +1,7 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  feishuName: { en: 'Feishu bot and account', zh: '飞书机器人与账号' },
+  feishuName: { en: 'Feishu bot and account', zh: '飞书 · Bot 与 CLI' },
   fcBot: { en: 'Bot', zh: '飞书机器人' },
   fcPersonal: { en: 'Personal account', zh: '我的飞书账号' },
   fcActive: { en: 'Personal account connected', zh: '个人账号已连接' },
