@@ -99,6 +99,25 @@
   min-height: 44px;
 }
 
+#web-search {
+  background: var(--bg);
+  border-color: var(--line);
+
+  #chat-search-input:focus-visible {
+    outline: none;
+  }
+
+  .chat-search-field:has(#chat-search-input:focus-visible) {
+    border-bottom-color: var(--secondary);
+  }
+
+  @media (forced-colors: active) {
+    #chat-search-input:focus-visible {
+      outline: 2px solid Highlight;
+    }
+  }
+}
+
 .web-search-results button[aria-current='true'] {
   box-shadow: inset 0 0 0 2px var(--dialogue-primary);
 }

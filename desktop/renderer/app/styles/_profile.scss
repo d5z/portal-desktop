@@ -1,16 +1,6 @@
 @use '../../home/components/computer-screen';
 @use '../../home/components/computer-pane';
 
-#chat-search-input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.search-result-copy mark {
-  color: var(--text);
-  background: var(--theme-pressed-overlay, var(--selected));
-  border-radius: 3px;
-}
-
 .being-model-entry {
   display: flex;
   align-items: center;
