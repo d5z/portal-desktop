@@ -317,6 +317,8 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 客户端随包分发 macOS 的 `beingdive.app` 和 Windows 的 `beingdive.exe`。改名后沿用原有的 macOS 签名标识和 `being-skydive` 配置目录，保留已有的桌面控制开关、模型选择和任务日志。上游服务路径和客户端内部 IPC 名称保持不变。
 
+[构建脚本](../scripts/prepare-skydive.mjs)在临时目录中打包并验证 beingdive。Windows 移动成品目录时如遇 `EPERM` 或 `EBUSY`，每隔 500 毫秒重试一次，最多重试 20 次。移动成功后才写入构建缓存标记，持续失败时保留系统错误。
+
 macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)仅在主进程快照中的 `skydiveAvailable` 为真时显示 beingdive 按钮。生成快照和实际启动时共用同一套登录校验。CN 自动绑定仅提供中继凭据，保留对话的 `deliveryScope`，隐藏此入口。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
 [启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, heartEnv, controlScope, theme}`。旧版消息省略 `heartEnv` 时按 `pre` 处理。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
