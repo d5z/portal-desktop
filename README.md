@@ -52,7 +52,7 @@ Click **×** at the far right of the input bar to exit beingdive and return to t
 
 **Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
 
-This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/564d9b0caf34ee2a17d165e56e0c9653467df895/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
 Desktop control starts off. beingdive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, beingdive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 

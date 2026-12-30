@@ -1,9 +1,10 @@
 import { ChildProcess, type SpawnOptions } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import { SettingsStore } from '../../desktop/main/app/settings';
 import { createSkydiveLauncher } from '../../desktop/main/app/skydive';
@@ -35,6 +36,7 @@ beforeEach(async () => {
   vi.stubEnv('BEING_FAST_URL', 'wss://untrusted.test');
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   await rm(resources, { recursive: true, force: true });
 });
@@ -42,6 +44,7 @@ afterEach(async () => {
 function helper() {
   return Object.assign(new ChildProcess(), {
     pid: 12345,
+    kill: vi.fn(() => true),
     stdio: [null, null, null, new PassThrough()],
     stdin: new PassThrough(),
     stdout: new PassThrough(),
@@ -74,8 +77,8 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin', profile = direct
   );
   const queue = new MutationQueue();
   const open = (scope = store.connection ? deliveryScope(store.connection) : '') =>
-    queue.run(() => launcher.open(scope));
-  return { program, start, appearance, ...launcher, open };
+    launcher.open(scope, queue.run);
+  return { program, start, appearance, queue, ...launcher, open };
 }
 
 it('rejects a launch queued by a previous account before sending the new login', async () => {
@@ -96,7 +99,8 @@ it.each(['darwin', 'win32'] as const)(
   async (platform) => {
     const { program, start, open, close } = await fixture(platform);
     const [session, refocus] = await Promise.all([open(), open()]);
-    expect(refocus).toBeNull();
+    expect(refocus.finished).toBeNull();
+    expect(refocus.signal).toBe(session.signal);
     expect(start).toHaveBeenCalledTimes(1);
     const [file, args, options] = start.mock.calls[0];
     expect(file).toBe(program);
@@ -117,7 +121,7 @@ it.each(['darwin', 'win32'] as const)(
     });
     expect(commands).toEqual(['focus', '']);
     first.emit('close', 0);
-    await expect(session!.finished).resolves.toBeNull();
+    await expect(session.finished).resolves.toBeNull();
     await open();
     expect(start).toHaveBeenCalledTimes(2);
     close();
@@ -188,7 +192,7 @@ it('holds verified results across turns and returns one summary only on normal c
   const session = await open();
   const child = start.mock.results[0].value;
   const review = vi.fn();
-  const finished = session!.finished.then(review);
+  const finished = session.finished!.then(review);
   const turns = [
     { goal: '整理报表', result: '整理完毕' },
     { goal: '生成月报', result: '月报已保存' },
@@ -196,7 +200,7 @@ it('holds verified results across turns and returns one summary only on normal c
   for (const { goal, result } of turns) {
     child.stdout.write(JSON.stringify({ type: 'task', goal }) + '\n');
     child.stdout.write(JSON.stringify({ type: 'done', result }) + '\n');
-    await expect(open()).resolves.toBeNull();
+    expect((await open()).finished).toBeNull();
     expect(review).not.toHaveBeenCalled();
   }
   expect(start).toHaveBeenCalledTimes(1);
@@ -211,7 +215,7 @@ it('does not request a review if the helper crashes', async () => {
   const child = start.mock.results[0].value;
   child.stdout.write('{"type":"task","goal":"整理报表"}\n');
   child.emit('close', 1);
-  await expect(session!.finished).resolves.toBeNull();
+  await expect(session.finished).resolves.toBeNull();
 });
 
 it('keeps only the task and its first verified result, including output drained after exit', async () => {
@@ -232,13 +236,13 @@ it('keeps only the task and its first verified result, including output drained 
   report({ type: 'done', result: '月报已保存', screenshot: 'private' });
   report({ type: 'done', result: 'duplicate' });
   child.emit('close', 0);
-  await expect(session!.finished).resolves.toEqual([
+  await expect(session.finished).resolves.toEqual([
     { goal: '整理报表' },
     { goal: '生成月报', result: '月报已保存' },
   ]);
-  expect(session!.signal.aborted).toBe(false);
+  expect(session.signal.aborted).toBe(false);
   store.connection = null;
-  expect(session!.signal.aborted).toBe(true);
+  expect(session.signal.aborted).toBe(true);
 });
 
 it('removes login secrets before preview and drops interrupted sessions on account changes', async () => {
@@ -248,15 +252,15 @@ it('removes login secrets before preview and drops interrupted sessions on accou
   child.stdout.write(JSON.stringify({ type: 'task', goal: '检查 ' + token }) + '\n');
   child.stdout.write(JSON.stringify({ type: 'done', result: '检查完成 relay-secret' }) + '\n');
   child.emit('close', 0);
-  await expect(first!.finished).resolves.toEqual([
+  await expect(first.finished).resolves.toEqual([
     { goal: '检查 [redacted]', result: '检查完成 [redacted]' },
   ]);
   const second = await open();
   const active = start.mock.results[1].value;
   active.stdout.write('{"type":"task","goal":"整理文件"}\n');
   store.connectionAllowed = false;
-  await expect(second!.finished).resolves.toBeNull();
-  expect(second!.signal.aborted).toBe(true);
+  await expect(second.finished).resolves.toBeNull();
+  expect(second.signal.aborted).toBe(true);
   expect(active.stdin.writableEnded).toBe(true);
 });
 
@@ -328,6 +332,76 @@ it('refuses relay credentials and incompatible links without spawning or opening
   expect(start).not.toHaveBeenCalled();
 });
 
+it('waits through a cold start without treating progress as ready or launching twice', async () => {
+  const { open, start, queue, close } = await fixture();
+  vi.useFakeTimers();
+  const child = helper();
+  start.mockReturnValueOnce(child);
+  const opened = vi.fn();
+  const first = open().then(opened);
+  const second = open();
+  await queue.revision;
+  // The helper focuses its window on startup. A second click must only join the wait.
+  expect(child.stdin.read().toString().split('\n')).toEqual([expect.any(String), '']);
+  vi.advanceTimersByTime(20_000);
+  child.stdout.write('starting-qt\nstarting-engine\nshowing-window\n');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(opened).not.toHaveBeenCalled();
+  expect(start).toHaveBeenCalledOnce();
+  child.stdout.write('ready\n');
+  await first;
+  const joined = await second;
+  expect(joined.finished).toBeNull();
+  await open();
+  expect(child.stdin.read().toString()).toBe('focus\n');
+  vi.advanceTimersByTime(60_000);
+  expect(child.stdin.writableEnded).toBe(false);
+  close();
+  expect(joined.signal.aborted).toBe(true);
+  expect(child.kill).not.toHaveBeenCalled();
+});
+
+it('logs the last startup stage, terminates a stalled helper and isolates the retry', async () => {
+  const { open, start, queue, close } = await fixture();
+  vi.useFakeTimers();
+  const child = helper();
+  start.mockReturnValueOnce(child);
+  const pending = open().catch((error: Error) => error);
+  await queue.revision;
+  vi.advanceTimersByTime(45_000);
+  child.stdout.write('starting-qt\nstarting-engine\n');
+  vi.advanceTimersByTime(15_000);
+  const error = await pending;
+  expect(error).toBeInstanceOf(Error);
+  const log = new ClientErrorLog(directory);
+  expect(log.report('beings:open-skydive', error)).toBe(t('skydiveLaunchTimeout'));
+  await log.flush();
+  const detail = await readFile(log.file, 'utf8');
+  expect(detail).toContain('"stage":"starting-engine"');
+  expect(detail).toContain('"elapsedMs":60000');
+  expect(detail).not.toContain(token);
+  expect(child.stdin.writableEnded).toBe(true);
+  expect(child.kill).toHaveBeenCalledOnce();
+  const retry = await open();
+  child.stdout.write('ready\n');
+  child.emit('close', 0);
+  expect(retry.signal.aborted).toBe(false);
+  expect((await open()).finished).toBeNull();
+  expect(start).toHaveBeenCalledTimes(2);
+  close();
+});
+
+it('allows logout to cancel an unready helper through the same settings queue', async () => {
+  const { open, start, queue } = await fixture();
+  const child = helper();
+  start.mockReturnValueOnce(child);
+  const pending = expect(open()).rejects.toThrow(t('theConnectionChangedCheckAgain'));
+  await queue.run(async () => { store.connection = null; });
+  await pending;
+  expect(child.kill).toHaveBeenCalledOnce();
+  expect(child.stdin.writableEnded).toBe(true);
+});
+
 it('rejects startup errors and invalid acknowledgments without echoing secrets, and allows retry', async () => {
   const { open, start, close } = await fixture();
   for (const failure of ['error', 'exit', 'pipe', 'unexpected']) {
@@ -341,7 +415,9 @@ it('rejects startup errors and invalid acknowledgments without echoing secrets, 
       });
       return child;
     });
-    await expect(open()).rejects.toThrow(t('skydiveLaunchFailed'));
+    await expect(open()).rejects.toMatchObject({
+      message: t('skydiveLaunchFailed'), cause: expect.not.stringContaining(token),
+    });
     expect(child.stdin.writableEnded).toBe(true);
   }
   await open();
@@ -351,15 +427,16 @@ it('rejects startup errors and invalid acknowledgments without echoing secrets, 
 it('never falls back to a system app or follows a redirected resource', async () => {
   const start = vi.fn();
   const palette = () => defaultThemes.light;
+  const { run } = new MutationQueue();
   await expect(
-    createSkydiveLauncher(resources, directory, store, palette, 'linux', start).open(deliveryScope(link)),
+    createSkydiveLauncher(resources, directory, store, palette, 'linux', start).open(deliveryScope(link), run),
   ).rejects.toThrow(t('skydiveUnsupported'));
   const { open } = createSkydiveLauncher(resources, directory, store, palette, 'win32', start);
-  await expect(open(deliveryScope(link))).rejects.toThrow(t('skydiveMissing'));
+  await expect(open(deliveryScope(link), run)).rejects.toThrow(t('skydiveMissing'));
   const other = path.join(resources, 'other');
   await mkdir(other);
   await writeFile(path.join(other, 'beingdive.exe'), 'test');
   await symlink(other, path.join(resources, 'beingdive'), 'junction');
-  await expect(open(deliveryScope(link))).rejects.toThrow(t('skydiveMissing'));
+  await expect(open(deliveryScope(link), run)).rejects.toThrow(t('skydiveMissing'));
   expect(start).not.toHaveBeenCalled();
 });

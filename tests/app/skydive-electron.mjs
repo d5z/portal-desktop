@@ -36,8 +36,8 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
 });
 
-async function until(label, check) {
-  const deadline = Date.now() + 20_000;
+async function until(label, check, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const value = await check();
     if (value) return value;
@@ -111,7 +111,7 @@ try {
       const run = globalThis.skydiveRuns[index];
       if (!run?.output.includes('ready\n')) return;
       return { pid: run.child.pid, bytes: run.child.stdin.bytesWritten };
-    }, index));
+    }, index), 65_000);
     await visibility(false);
     // Qt validates the scope itself. Check the frame length without intercepting the pipe.
     const login = { being, token: token(being), controlScope: '0'.repeat(64), theme };

@@ -10,6 +10,7 @@ import { SkydiveDesktop } from '../computer/skydive';
 import { t } from '../locales/app';
 import { windowsEnvironment, windowsRoot } from '../platform/windows';
 import { deliveryScope } from '../portal/service-record';
+import type { Exclusive } from './mutations';
 import type { SettingsStore } from './settings';
 
 type Start = (file: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -56,13 +57,14 @@ export function createSkydiveLauncher(
   platform = process.platform,
   start: Start = spawn,
 ) {
-  let active: Writable | undefined;
+  let active: { stdin: Writable; starting?: Promise<void>; signal: AbortSignal } | undefined;
   let session: AbortController | undefined;
-  const close = () => {
-    session?.abort();
+  const end = (reason: string) => {
+    session?.abort(reason);
     session = undefined;
     active = undefined;
   };
+  const close = () => end('cancelled');
   store.onConnectionInvalidated = close;
 
   function currentTheme() {
@@ -72,11 +74,17 @@ export function createSkydiveLauncher(
   }
 
   function refreshTheme() {
-    active?.write(JSON.stringify({ theme: currentTheme() }) + '\n');
+    active?.stdin.write(JSON.stringify({ theme: currentTheme() }) + '\n');
   }
 
-  // The settings mutation queue serializes opening with connection verification and commits.
-  async function open(scope: string) {
+  async function open(scope: string, exclusive: Exclusive) {
+    // Serialize the credential handoff, but let logout cancel a slow cold start.
+    const { ready, ...opened } = await exclusive(() => begin(scope));
+    await ready;
+    return opened;
+  }
+
+  async function begin(scope: string) {
     if (platform !== 'darwin' && platform !== 'win32') throw new Error(t('skydiveUnsupported'));
     const connection = store.connection;
     if (!connection) throw new Error(t('skydiveLoginRequired'));
@@ -90,8 +98,8 @@ export function createSkydiveLauncher(
     )
       throw new Error(t('skydiveLoginUnsupported'));
     if (active) {
-      active.write('focus\n');
-      return null;
+      if (!active.starting) active.stdin.write('focus\n');
+      return { ready: active.starting, being, signal: active.signal, finished: null };
     }
     const mac = platform === 'darwin';
     const relative = mac
@@ -110,6 +118,7 @@ export function createSkydiveLauncher(
     const controlScope = createHash('sha256')
       .update(JSON.stringify([directory, connection.homeAccountId, connection.endpoint]))
       .digest('hex');
+    const started = Date.now();
     const child = start(executable, ['--town-session'], {
       cwd: path.dirname(executable),
       // The macOS device channel is private to this child and never carries login or task reports.
@@ -130,58 +139,82 @@ export function createSkydiveLauncher(
     session?.abort();
     session = new AbortController();
     const { signal } = session;
-    active = stdin;
     const tasks: Task[] = [];
     let finish!: (tasks: Task[] | null) => void;
     const finished = new Promise<Task[] | null>((resolve) => {
       finish = resolve;
     });
-    await new Promise<void>((resolve, reject) => {
-      let ready = false;
+    const ready = new Promise<void>((resolve, reject) => {
+      let stage = 'loading';
       const abort = () => {
         clearTimeout(timer);
         desktop?.close();
         stdin.end();
-        if (!ready) reject(new Error(t('skydiveLaunchFailed')));
+        if (stage !== 'ready') {
+          // The helper only starts reading commands and EOF after it sends ready.
+          if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
+          const reason = signal.reason;
+          const message =
+            reason === 'cancelled'
+              ? t('theConnectionChangedCheckAgain')
+              : reason === 'timeout'
+                ? t('skydiveLaunchTimeout')
+                : t('skydiveLaunchFailed');
+          const cause = JSON.stringify({
+            reason,
+            stage,
+            elapsedMs: Date.now() - started,
+            exitCode: child.exitCode,
+            signal: child.signalCode,
+          });
+          reject(new Error(message, { cause }));
+        }
         finish(null);
       };
-      const failed = () => {
-        if (active === stdin) close();
+      const failed = (reason: string) => {
+        if (session?.signal === signal && !signal.aborted) end(reason);
       };
-      const timer = setTimeout(failed, 15000);
+      // Match the cold-start allowance used for the packaged native helper.
+      const timer = setTimeout(() => failed('timeout'), 60_000);
       signal.addEventListener('abort', abort, { once: true });
-      child.once('error', failed);
+      child.once('error', () => failed('process'));
       const pipe = child.stdio[3];
       const desktop =
         mac && child.pid && pipe instanceof Duplex
           ? new SkydiveDesktop(pipe, child.pid, controlScope)
           : undefined;
-      if (mac && !desktop) return failed();
+      if (mac && !desktop) return failed('device-pipe');
       child.once('exit', () => desktop?.close());
       // A turn ending never finishes the session. Review once after a clean exit and drained stdout.
       child.once('close', (code) => {
         desktop?.close();
         if (signal.aborted) return;
-        if (!ready) return failed();
+        if (stage !== 'ready') return failed('exit');
         active = undefined;
         signal.removeEventListener('abort', abort);
         finish(code === 0 && tasks.length ? tasks : null);
       });
-      stdin.on('error', failed);
+      stdin.on('error', () => failed('stdin'));
       const messages = createInterface({ input: stdout });
-      messages.on('error', failed);
+      messages.on('error', () => failed('stdout'));
       messages.on('line', (line) => {
         if (signal.aborted) return;
-        if (ready) return recordTask(line, tasks, [token, connection.relaySecret]);
-        if (line !== 'ready') return failed();
+        if (stage === 'ready') return recordTask(line, tasks, [token, connection.relaySecret]);
+        if (line === 'starting-qt' || line === 'starting-engine' || line === 'showing-window') {
+          stage = line;
+          return;
+        }
+        if (line !== 'ready') return failed('protocol');
         clearTimeout(timer);
-        ready = true;
+        stage = 'ready';
+        if (active) active.starting = undefined;
         resolve();
       });
       // Only the bundled child receives this frame. Keep secrets out of argv, env and logs.
       stdin.write(JSON.stringify({ being, token, controlScope, theme: currentTheme() }) + '\n');
     });
-    return { being, signal, finished };
+    if (!signal.aborted) active = { stdin, starting: ready, signal };
+    return { ready, being, signal, finished };
   }
   return { open, close, refreshTheme };
 }

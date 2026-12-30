@@ -159,20 +159,19 @@ export function registerShellIpc(options: {
   );
   handle('beings:open-skydive', async (scope) => {
     const window = getWindow()!;
-    // Release the settings queue once the bar is ready so logout can still cancel it.
-    const session = await exclusive(async () => {
-      const opened = await skydive.open(scope);
-      requestFloatingComposer(window, false);
-      try {
-        await windowPresentation(window).hide();
-      } catch (error) {
+    const session = await skydive.open(scope, exclusive);
+    if (session.signal.aborted || window !== getWindow() || window.isDestroyed()) return null;
+    requestFloatingComposer(window, false);
+    try {
+      await windowPresentation(window).hide();
+    } catch (error) {
+      if (!session.signal.aborted) {
         skydive.close();
         options.showWindow();
-        throw error;
       }
-      return opened;
-    });
-    if (!session) return null; // The original caller owns the return and confirmation.
+      throw error;
+    }
+    if (!session.finished) return null; // The original caller owns the return and confirmation.
     const tasks = await session.finished;
     if (window !== getWindow() || window.isDestroyed()) return null;
     options.showWindow();

@@ -198,6 +198,10 @@ export const messages = {
     en: "Couldn't open beingdive. Check the client logs for details.",
     zh: '无法打开 beingdive，请查看客户端日志。',
   },
+  skydiveLaunchTimeout: {
+    en: 'beingdive took too long to start. Try opening it again.',
+    zh: 'beingdive 启动时间过长，请重新打开。',
+  },
   skydivePermissions: {
     en: 'Allow Being to use {permissions} in System Settings → Privacy & Security. Then reopen Being.',
     zh: '请在「系统设置 → 隐私与安全性」中为 Being 开启{permissions}，然后重新打开 Being。',

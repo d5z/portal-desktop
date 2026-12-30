@@ -6,6 +6,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -28,7 +29,43 @@ from being_cu.config import UserError
 from being_cu.desktop import Rejected
 from being_cu.diagnostics import task_trace, trace
 from being_cu.runtime import Conversation, Devices
-from parent import Channel, DesktopControl, TownBridge, read_login
+from parent import Channel, DesktopControl, TownBridge, pipes, read_login
+# Include upstream's Pillow and Windows blocked-stdin regressions in this suite.
+from tests.test_repetition import VisualDiffTests
+
+
+def probe_open_pipe():
+    """Run in a fresh process so an earlier test cannot pre-load the native libraries."""
+    from being_cu.repetition import images_visually_same
+    from being_cu.vad import SileroVAD
+
+    reader, sink = pipes()
+    being, _, settings, theme = read_login(reader)
+    app = QApplication([])
+    bridge = TownBridge(being, None, settings, theme)
+    app.aboutToQuit.connect(bridge.shutdown)
+    bridge.panel.show()
+    channel = Channel(app, bridge, reader, sink)
+    waiting = threading.Event()
+    read = reader.readline
+
+    def readline(limit):
+        waiting.set()
+        return read(limit)
+
+    reader.readline = readline
+    channel.ready()
+    assert waiting.wait(3)
+    if sys.platform == "win32":
+        assert "numpy" in sys.modules
+    with ThreadPoolExecutor(1) as worker:
+        before = VisualDiffTests._jpeg(quality=85)
+        after = VisualDiffTests._jpeg(quality=80)
+        assert before != after and worker.submit(images_visually_same, before, after).result()
+        vad = worker.submit(SileroVAD).result()
+        assert 0 <= vad.probability(bytes(1024)) < 0.1
+    channel.send("checked")
+    return app.exec()
 
 
 class NativeSession(unittest.TestCase):
@@ -44,12 +81,29 @@ class NativeSession(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         frame = {"being": "fixture", "token": "fixture-session-token", "controlScope": "a" * 64}
         frame["theme"] = {"preset": "light", "surface": "#FAFAFA", "ink": "#191919", "accent": "#656AD9"}
-        self.being, scope, self.settings, self.theme = read_login(io.BytesIO((json.dumps(frame) + "\n").encode()))
+        self.login = (json.dumps(frame) + "\n").encode()
+        self.being, scope, self.settings, self.theme = read_login(io.BytesIO(self.login))
         self.host = Mock() if sys.platform == "darwin" else None
         self.control = DesktopControl(directory, scope, self.host)
         self.enterContext(patch.object(Devices, "prepare_input"))
         self.enterContext(patch("being_cu.engine.validate_desktop_access"))
         self.listen = self.enterContext(patch("being_cu.voice.listen"))
+
+    def test_first_capture_and_voice_with_open_session_pipe(self):
+        # communicate() closes stdin, which would mask a Windows loader deadlock.
+        with subprocess.Popen([sys.executable, "-I", __file__, "--probe-open-pipe"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            timeout = threading.Timer(30, child.kill)
+            timeout.start()
+            try:
+                child.stdin.write(self.login)
+                child.stdin.flush()
+                self.assertEqual(child.stdout.readline(), b"ready\n")
+                self.assertEqual(child.stdout.readline(), b"checked\n")
+                child.stdin.close()
+                self.assertEqual(child.wait(), 0)
+            finally:
+                timeout.cancel()
 
     @contextmanager
     def session(self, control):
@@ -717,4 +771,6 @@ class MacDevices(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--probe-open-pipe"]:
+        raise SystemExit(probe_open_pipe())
     unittest.main()

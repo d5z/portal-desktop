@@ -283,9 +283,11 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)在发送键旁显示 beingdive 按钮。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
-[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。重复点击只发送 `focus`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
+[启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
 
-[内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递 `ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
+[内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递启动阶段、`ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
+
+发送登录信息后即释放设置事务队列，启动期间仍可退出登录或切换账号。子进程校验登录信息后，依次报告 `starting-qt`、`starting-engine`、`showing-window`。启动期间重复点击会等待同一个窗口就绪。主进程只在收到 `ready` 后隐藏对话窗口，此后再次点击才发送 `focus`。启动总时限为 60 秒，进度消息不延长时限。超时或连接失效时终止尚未就绪的子进程。启动失败时，`client-errors.log` 的 `beings:open-skydive` 条目记录失败类别、最后阶段、耗时和退出状态，不记录子进程原始输出或登录信息。
 
 悬浮栏沿用客户端[悬浮输入框](../desktop/renderer/chat/styles/_floating-composer.scss)的尺寸、圆角和控件间距，在屏幕可用区域顶部居中打开，默认关闭麦克风。开启语音时，左侧设置齿轮隐藏，文字框仍可编辑。停止监听后齿轮恢复。语音识别完成时引擎直接提交指令，[构建适配](../scripts/skydive/build.py)将该条本地消息的角色标为 `transcript`。界面只在输入栏底部展示原文，不回填草稿、不重复提交，也不将转写事件发回客户端。回车和发送按钮共用文字提交路径。新指令沿用上游的中断行为。
 
@@ -297,7 +299,7 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 画面默认使用高档，JPEG 质量为 85。办公模式全屏图宽度上限为 1280 像素，游戏模式执行图为 768 像素，意图识别、局部放大和最终验收图为 1440 像素。缩放不改变鼠标坐标系。
 
-执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions=1`。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。规划请求携带任务、加载和最近操作的实际耗时。引擎通过比较画面和点击区域判断操作后是否有变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
+执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions=1`。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。意图识别、任务启动、规划和验收请求会附带本地日期、时间和时区。规划请求还携带任务、加载和最近操作的实际耗时。引擎用 Pillow 比较画面和点击区域的变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
 
 收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。
 
@@ -321,7 +323,9 @@ macOS 上，子进程分开发送鼠标按下和松开请求。单击和右键�
 
 按下 Esc 时，主进程先结束当前轮次，释放按键和按住的鼠标按钮，清理临时剪贴板，再通过 `{escape: turn}` 通知子进程停止任务和语音监听。开关状态保持不变。轮次结束、切换 Being 或管道断开时也会清理输入状态。会话断开后，子进程终止待处理的设备请求并退出。
 
-[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/564d9b0caf34ee2a17d165e56e0c9653467df895)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
+[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
+
+Windows 版在 `Channel.listen` 开始阻塞读取标准输入前加载 NumPy，避免首次语音检测加载 OpenBLAS 时与管道读取互相等待。麦克风和 Silero 模型仍按需启动。原生离屏测试用独立子进程保持登录管道打开，完成两张 JPEG 的比对和静音样本的 Silero 推理后再关闭管道，检查子进程能否正常退出。Windows 构建还会运行上游的阻塞管道回归测试。
 
 打包后使用 `node tests/updates/packaged-resources.mjs` 验证离屏启动和登录管道，使用 `node tests/chat/composer-commands.mjs` 核对按钮和草稿。macOS 可用 `node tests/app/skydive-electron.mjs` 验证真实窗口的隐藏和恢复、切换 Being 和退出。该测试注入模拟任务事件，通过本地服务核对取消、确认及消息正文。
 

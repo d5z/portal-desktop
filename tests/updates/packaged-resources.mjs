@@ -41,6 +41,7 @@ try {
     const input = controlScope => JSON.stringify({ being: 'fixture', token: 'skydive-test-only', controlScope, theme }) + '\n' +
       JSON.stringify({ theme: { preset: 'dark', surface: '#1C1C1C', ink: '#E8E8E8', accent: '#8C8FE2' } }) + '\nfocus\n';
     const scope = randomBytes(32).toString('hex');
+    const startup = 'starting-qt\nstarting-engine\nshowing-window\nready\n';
     const session = controlScope => execFileSync(executable, ['--town-session'], {
       ...options, encoding: 'utf8', input: input(controlScope),
     });
@@ -66,12 +67,12 @@ try {
         });
         child.stdin.end(input(valid ? scope : '../another-profile'));
         assert.equal((await exit)[0], valid ? 0 : 2);
-        assert.equal(output, valid ? 'ready\n' : '');
+        assert.equal(output, valid ? startup : '');
         assert.deepEqual(requests, valid ? [{ id: 1, op: 'check' }] : []);
       }
     } else {
       assert.throws(() => session('../another-profile'), error => error.status === 2 && !error.stdout);
-      assert.equal(session(scope), 'ready\n');
+      assert.equal(session(scope), startup);
     }
   }
   for (const file of ['LICENSE', 'NOTICE']) {

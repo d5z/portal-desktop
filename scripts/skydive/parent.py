@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import threading
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QMetaObject, QObject, QSaveFile, QStandardPaths, Qt, QTimer, Signal, Slot
@@ -21,6 +22,11 @@ from surface import Theme, TownOverlay
 def pipes():
     source, sink = 0, 1
     if sys.platform == "win32":
+        # OpenBLAS inspects stdin during DLL initialization. Load it before the
+        # blocking listener starts, keeping the volume fallback if NumPy is unavailable.
+        with suppress(ImportError, OSError):
+            import numpy
+
         # Windowed PyInstaller may have no Python stdio, even with inherited pipes.
         import _winapi
         import msvcrt
@@ -235,6 +241,13 @@ def main():
             host = MacHost(socket.socket(fileno=3))
         except OSError:
             return 2
+    if not smoke:
+        try:
+            reader, sink = pipes()
+            being, scope, settings, theme = read_login(reader)
+            os.write(sink, b"starting-qt\n")
+        except (OSError, ValueError, UserError):
+            return 2
     app = QApplication([])
     app.setApplicationName("beingdive")
     app.setQuitOnLastWindowClosed(False)
@@ -246,20 +259,18 @@ def main():
         being, control, settings = "demo", None, DEFAULTS.copy()
         theme = Theme({"preset": "light", "ink": "#191919", "surface": "#fafafa", "accent": "#656ad9"})
     else:
-        try:
-            reader, sink = pipes()
-            being, scope, settings, theme = read_login(reader)
-            # Keep the original profile directory for grants, model choices and diagnostics.
-            preferences = (Path.home() / "Library/Preferences" if host else
-                           Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation)).parent)
-            control = DesktopControl(preferences / "being-skydive", scope, host)
-        except (OSError, ValueError, UserError):
-            return 2
+        os.write(sink, b"starting-engine\n")
+        # Keep the original profile directory for grants, model choices and diagnostics.
+        preferences = (Path.home() / "Library/Preferences" if host else
+                       Path(QStandardPaths.writableLocation(QStandardPaths.AppConfigLocation)).parent)
+        control = DesktopControl(preferences / "being-skydive", scope, host)
 
     bridge = TownBridge(being, control, settings, theme)
     app.aboutToQuit.connect(bridge.shutdown)
     if host:
         app.aboutToQuit.connect(host.close)
+    if not smoke:
+        os.write(sink, b"showing-window\n")
     bridge.panel.show()
     if smoke:
         bridge.panel.show_settings()
