@@ -66,7 +66,7 @@ export function useFeishuCatalog(
         if (!signal.aborted) setBotState(botAccessDenied(error) ? 'restricted' : undefined);
       });
     return () => controller.abort();
-  }, [resources, catalog, selected]);
+  }, [resources, selected]);
 
   const botLabel =
     botState === 'restricted' ? t('fsAccessRestricted') : botState && feishuStatus(botState);

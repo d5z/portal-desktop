@@ -131,7 +131,7 @@ export function ConnectorCatalog({
       localKitFor(kit, actions.localKits)
     )
       installedKits.push(kit);
-    else if (!catalogEnabled || kit.availability !== 'listed') unavailableKits.push(kit);
+    else if ((!catalogEnabled && !isFeishuEntry(kit)) || kit.availability !== 'listed') unavailableKits.push(kit);
     else if (isLocalKit(kit) && kit.local_install?.used_before) usedKits.push(kit);
     else availableKits.push(kit);
   }

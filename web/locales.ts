@@ -57,6 +57,10 @@ export const messages = {
     en: 'Installation details are unavailable.',
     zh: '安装详情暂时无法加载',
   },
+  catalogDisabled: {
+    en: 'The cloud app catalog is disabled in this environment.',
+    zh: '当前环境暂未开放云端应用目录。',
+  },
   cloudCatalogUnavailable: {
     en: 'Cloud apps are temporarily unavailable.',
     zh: '云端应用暂时无法加载',

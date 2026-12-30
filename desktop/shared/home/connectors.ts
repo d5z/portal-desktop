@@ -62,6 +62,7 @@ export interface ConnectorContext {
   account: string;
   canWriteFiles: boolean;
 }
+export const feishuConnectionChannel = 'beings:feishu-connection';
 export const connectorContextChanged = 'beings:connector-context-changed';
 export interface ConnectorAccess {
   context(): Promise<ConnectorContext>;

@@ -412,7 +412,7 @@ function Apps({
     return () => onDetailChange(null);
   }, [selected, onDetailChange, back]);
   const { visible } = useFeishuCatalog(
-    page?.kits?.enabled ? page.feishu.resources : undefined,
+    page?.kits ? page.feishu.resources : undefined,
     page?.kits?.items ?? [],
     query,
     selected,
@@ -440,7 +440,7 @@ function Apps({
     );
   }
   const added =
-    missing && page && runtimeFilter === 'all'
+    page && !page.kits?.enabled && runtimeFilter === 'all'
       ? page.installations.filter(
           (item) =>
             item.desired_state !== 'removed' &&
@@ -499,7 +499,12 @@ function Apps({
           </div>
         </section>
       )}
-      {missing && town && runtimeFilter === 'all' && <GroveDirectory town={town} query={query} />}
+      {page?.kits?.enabled === false && runtimeFilter !== 'local' && (
+        <p className="field-help">{t('catalogDisabled')}</p>
+      )}
+      {page && !page.kits?.enabled && town && runtimeFilter === 'all' && (
+        <GroveDirectory town={town} query={query} />
+      )}
       {page?.kits && (
         <ConnectorCatalog
           catalog={visible}
@@ -509,7 +514,7 @@ function Apps({
           catalogQuery={query}
           catalogEnabled={!!page.kits.enabled}
           runtimeFilter={runtimeFilter}
-          showEmpty
+          showEmpty={!!page.kits.enabled}
           localKits={[]}
           localKitsReady={false}
           preparingSourceId={undefined}
