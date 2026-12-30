@@ -34,6 +34,7 @@ import { TownAuth } from '../desktop/renderer/town/components/auth';
 import { TownComposer } from '../desktop/renderer/town/components/composer';
 import { SceneStore } from '../desktop/renderer/shared/models/scene';
 import { validPlaceTarget } from '../desktop/renderer/shared/lib/navigation';
+import { ConfirmationDialog } from '../desktop/renderer/shared/components/confirmation-dialog';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
@@ -1050,24 +1051,16 @@ function Workspace({
         <TownAuth model={town} pairPrompt={pairPrompt} />
       )}
       {town && <TownComposer model={town} />}
-      <Dialog
-        open={workNoticeOpen}
-        onClose={() => setWorkNoticeOpen(false)}
-        aria-labelledby="web-work-title"
-        aria-describedby="web-work-guidance"
-      >
-        <div className="dialog-heading">
-          <h2 id="web-work-title">{t('workDesktopOnly')}</h2>
-          <button
-            className="close"
-            aria-label={commonText('close')}
-            onClick={() => setWorkNoticeOpen(false)}
-          />
-        </div>
-        <div className="dialog-body" id="web-work-guidance">
-          {t('workDesktopGuidance')}
-        </div>
-      </Dialog>
+      {workNoticeOpen && (
+        <ConfirmationDialog
+          prompt={{
+            title: t('workDesktopOnly'),
+            message: t('workDesktopGuidance'),
+            buttons: [commonText('close')],
+          }}
+          onAnswer={() => setWorkNoticeOpen(false)}
+        />
+      )}
       <Dialog
         open={searchOpen}
         onClose={historySearch.close}

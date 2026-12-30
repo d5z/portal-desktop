@@ -25,7 +25,7 @@ export function ComposerAddMenu({
   onReturnFocus?: () => void;
   computerUse?: boolean;
 }) {
-  const webHint = uploadUnavailable && !state.desktop ? t('webUploadsUnavailable') : undefined;
+  const webHint = !onUpload && uploadUnavailable && !state.desktop ? t('webUploadsUnavailable') : undefined;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -159,12 +159,13 @@ export function ComposerAddMenu({
             <button
               type="button"
               role="menuitem"
-              disabled={!onUpload}
-              data-web-upload-hint={webHint ? '' : undefined}
+              disabled={!onUpload && !webHint}
               title={webHint || uploadUnavailable || t('imagesDocumentsAndOtherFiles')}
               onClick={() => {
                 close();
-                onUpload?.();
+                if (webHint) {
+                  window.open('https://www.meetbeing.cn/?view=download', '_blank', 'noopener,noreferrer');
+                } else onUpload?.();
               }}
             >
               <ComposerMenuIcon chat kind="file" />

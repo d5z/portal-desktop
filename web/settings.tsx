@@ -6,6 +6,7 @@ import {
 } from '../desktop/renderer/app/components/settings-tabs';
 import { AppearanceSettings } from '../desktop/renderer/app/components/appearance-settings';
 import { ShortcutSettings } from '../desktop/renderer/app/components/shortcut-settings';
+import { ConfirmationDialog } from '../desktop/renderer/shared/components/confirmation-dialog';
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import {
   SettingsItem,
@@ -60,6 +61,7 @@ export function WebSettings({
 }) {
   const { locales, preference } = useLocale();
   const [detail, setDetail] = useState<SettingsDetail | null>(null);
+  const [languageError, setLanguageError] = useState(false);
   const [saving, setSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const tabs = [...baseSettingsTabs(), pluginSettingsTab()].filter(
@@ -128,6 +130,16 @@ export function WebSettings({
       id="client-settings-dialog"
       aria-label={common('settings')}
     >
+      {languageError && (
+        <ConfirmationDialog
+          prompt={{
+            title: t('displayLanguage'),
+            message: web('languageSaveFailed'),
+            buttons: [common('close')],
+          }}
+          onAnswer={() => setLanguageError(false)}
+        />
+      )}
       <div className="client-settings-content">
         <div className="dialog-heading">
           {compact && !searching && !query ? (
@@ -313,7 +325,7 @@ export function WebSettings({
                             try {
                               saveLanguage(e.target.value);
                             } catch {
-                              window.alert(web('languageSaveFailed'));
+                              setLanguageError(true);
                             }
                           }}
                         >

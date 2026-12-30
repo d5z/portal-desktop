@@ -9,7 +9,7 @@ import type {
 } from '../desktop/shared/home/api';
 import { t as common } from '../desktop/renderer/shared/locales/common';
 import { t as home } from '../desktop/renderer/locales/home';
-import { Dialog } from '../desktop/renderer/shared/components/dialog';
+import { ConfirmationDialog } from '../desktop/renderer/shared/components/confirmation-dialog';
 import { ConnectorIcon } from '../desktop/renderer/shared/components/connector-icon';
 import { Icon } from '../desktop/renderer/shared/icons/icon';
 import {
@@ -356,49 +356,36 @@ export function AppTools({
         )}
       </div>
       {disconnecting && detail && (
-        <Dialog
-          open
-          aria-labelledby="web-disconnect-title"
-          aria-describedby="web-disconnect-description"
-          onClose={() => setDisconnecting(false)}
-        >
-          <div className="dialog-heading">
-            <h2 id="web-disconnect-title">{home('confirmDisconnection')}</h2>
-          </div>
-          <div className="dialog-body" id="web-disconnect-description">
-            <strong>{detail.name || app.name}</strong>
-            <p>{home('disconnectAccounts', { length: detail.accounts.length })}</p>
-          </div>
-          <div className="dialog-footer">
-            <button autoFocus onClick={() => setDisconnecting(false)}>
-              {common('cancel')}
-            </button>
-            <button className="primary" onClick={() => void disconnect()}>
-              {home('confirmDisconnect')}
-            </button>
-          </div>
-        </Dialog>
+        <ConfirmationDialog
+          prompt={{
+            title: home('confirmDisconnection'),
+            message: detail.name || app.name,
+            detail: home('disconnectAccounts', { length: detail.accounts.length }),
+            buttons: [common('cancel'), home('confirmDisconnect')],
+          }}
+          onAnswer={({ response }) => {
+            if (response === 1) void disconnect();
+            else setDisconnecting(false);
+          }}
+        />
       )}
       {confirmation && (
-        <Dialog open aria-labelledby="web-write-title" onClose={() => setConfirmation(undefined)}>
-          <div className="dialog-heading">
-            <h2 id="web-write-title">{home('enableWriteTools')}</h2>
-          </div>
-          <div className="dialog-body">
-            {Array.isArray(confirmation)
+        <ConfirmationDialog
+          prompt={{
+            title: home('enableWriteTools'),
+            message: Array.isArray(confirmation)
               ? home('enableToolsConfirm', {
                   length: confirmation.length,
                   writes: confirmation.filter((tool) => !tool.read_only).length,
                 })
-              : confirmation.export + ' · ' + home('canModifyThirdPartyData')}
-          </div>
-          <div className="dialog-footer">
-            <button onClick={() => setConfirmation(undefined)}>{common('cancel')}</button>
-            <button className="primary" onClick={() => void toggle(confirmation)}>
-              {home('confirmEnableTools')}
-            </button>
-          </div>
-        </Dialog>
+              : confirmation.export + ' · ' + home('canModifyThirdPartyData'),
+            buttons: [common('cancel'), home('confirmEnableTools')],
+          }}
+          onAnswer={({ response }) => {
+            if (response === 1) void toggle(confirmation);
+            else setConfirmation(undefined);
+          }}
+        />
       )}
     </>
   );

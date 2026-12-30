@@ -59,8 +59,12 @@
   }
 }
 
-#web-install {
-  width: min(480px, calc(100vw - 24px));
+.web-install-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .web-install-preview {

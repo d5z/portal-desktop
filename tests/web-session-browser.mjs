@@ -28,12 +28,16 @@ const bundle = await build({
      const tab=window.open('about:blank','_blank');
      tab.opener=null;
      try{await handoff({portal,user},{id:'abc',generation:1},tab,signal);}
-     catch{tab.close();}
+     catch{tab.close();document.title='handoff denied';}
+   };
+   document.querySelector('#verify').onclick=()=>{
+     window.dispatchEvent(new CustomEvent('being-reauthenticate',{detail:{portal,user}}));
    };
  }`,
   },
   jsx: 'automatic',
   format: 'esm',
+  loader: { '.scss': 'empty' },
   bundle: true,
   write: false,
 });
@@ -95,7 +99,7 @@ const web = createServer((req, res) => {
     res.setHeader('Set-Cookie', 'session=fixture; Path=/; Max-Age=300; HttpOnly; SameSite=Lax');
   res.writeHead(200, { 'Content-Type': 'text/html', 'Referrer-Policy': 'no-referrer' });
   res.end(
-    '<main></main><button>open</button><script>window.api="' +
+    '<main></main><button>open</button><button id="verify">verify</button><script>window.api="' +
       base +
       '/"</script><script type="module" src="/fixture.js"></script>',
   );
@@ -116,6 +120,9 @@ try {
   const page = context.pages()[0];
   const open = page.getByText('open', { exact: true });
   await open.click();
+  await page.waitForFunction(() => document.title === 'handoff denied');
+  assert.equal(await page.locator('dialog').count(), 0);
+  await page.locator('#verify').click();
   await page.locator('input[type=password]').fill('fixture');
   await page.locator('input[type=password]').press('Enter');
   await page.waitForSelector('dialog p');

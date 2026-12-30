@@ -508,21 +508,26 @@ dialog#client-settings-dialog[open] :is(.town-manual-prompt, .town-advanced-auth
   }
 }
 
-#web-disconnect-description {
-  overflow-wrap: anywhere;
-}
+.web-verify-field {
+  display: grid;
+  gap: 10px;
+  font-size: var(--font-sm);
+  color: var(--secondary);
 
-@media #{viewport.$phone} {
-  dialog[aria-labelledby='web-disconnect-title'] {
-    max-width: calc(100vw - 32px);
+  input {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 16px;
+  }
 
-    .dialog-footer {
-      flex-wrap: wrap;
-
-      button {
-        flex: 1 1 auto;
-        min-height: 44px;
-      }
-    }
+  + [role='alert'] {
+    margin-top: 10px;
+    color: var(--danger, var(--text));
   }
 }

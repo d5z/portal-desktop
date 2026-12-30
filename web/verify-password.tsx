@@ -1,3 +1,5 @@
+import styles from '../desktop/renderer/shared/components/confirmation-dialog.module.scss';
+import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { useEffect, useState } from 'react';
 import { t } from './locales';
 import { t as common } from '../desktop/renderer/shared/locales/common';
@@ -15,12 +17,15 @@ export function VerifyPassword({ portal, user }: { portal: Portal; user: string 
   }, [portal, user]);
   if (phase === 'closed') return null;
   return (
-    <dialog
-      ref={(node) => {
-        if (node && !node.open) node.showModal();
-      }}
+    <Dialog
+      open
+      className={styles.dialog}
+      aria-labelledby="web-verify-title"
+      busy={phase === 'pending'}
+      dismissOnBackdrop={false}
       onClose={() => set('closed')}
     >
+      <h2 id="web-verify-title">{t('verifySubmit')}</h2>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -35,6 +40,8 @@ export function VerifyPassword({ portal, user }: { portal: Portal; user: string 
               AbortSignal.timeout(20000),
               user,
               { password },
+              'POST',
+              { promptOnReauth: false },
             );
             set('done');
           } catch {
@@ -46,18 +53,36 @@ export function VerifyPassword({ portal, user }: { portal: Portal; user: string 
           <p>{t('verifyDone')}</p>
         ) : (
           <>
-            <label>
+            <label className="web-verify-field">
               {t('verifyPassword')}
-              <input type="password" name="password" autoComplete="current-password" required />
+              <input
+                autoFocus
+                disabled={phase === 'pending'}
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                required
+              />
             </label>
             {phase === 'error' && <p role="alert">{t('verifyFailed')}</p>}
-            <button disabled={phase === 'pending'}>{t('verifySubmit')}</button>
           </>
         )}
-        <button type="button" onClick={() => set('closed')}>
-          {common('close')}
-        </button>
+        <footer className={styles.actions}>
+          <button
+            className={phase === 'done' ? styles.primary : styles.secondary}
+            type="button"
+            disabled={phase === 'pending'}
+            onClick={() => set('closed')}
+          >
+            {common(phase === 'done' ? 'close' : 'cancel')}
+          </button>
+          {phase !== 'done' && (
+            <button className={styles.primary} type="submit" disabled={phase === 'pending'}>
+              {t('verifySubmit')}
+            </button>
+          )}
+        </footer>
       </form>
-    </dialog>
+    </Dialog>
   );
 }

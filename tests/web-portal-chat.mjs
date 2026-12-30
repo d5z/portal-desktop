@@ -109,9 +109,9 @@ try {
   await input.waitFor();
   const add = frame.locator('.composer-add-trigger');
   await add.click();
-  const unavailable = frame.getByRole('menuitem', { name: /下载桌面端，发送附件/ });
-  await unavailable.waitFor();
-  assert.equal(await unavailable.isDisabled(), true);
+  const download = frame.getByRole('menuitem', { name: /下载桌面端，发送附件/ });
+  await download.waitFor();
+  assert.equal(await download.isEnabled(), true);
   await input.press('Escape');
   for (const mime of ['text/plain', 'application/pdf', 'image/png']) {
     for (const type of ['paste', 'drop']) {
@@ -145,7 +145,7 @@ try {
       location.origin,
     ),
   );
-  await page.locator('#web-work-guidance').waitFor();
+  await page.getByRole('dialog', { name: '事项仅限桌面端使用' }).waitFor();
   await page.keyboard.press('Escape');
   console.log('PASS PB-132 work link opens guidance from current frame');
   // A second client has sent an attachment to the same conversation.

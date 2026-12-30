@@ -1,3 +1,4 @@
+import styles from '../desktop/renderer/shared/components/confirmation-dialog.module.scss';
 import { t as commonText } from '../desktop/renderer/shared/locales/common';
 import { t } from './locales';
 import { useState, useSyncExternalStore } from 'react';
@@ -72,10 +73,11 @@ export function InstallApp({
         open={guide && !state.installed}
         onClose={() => setGuide(false)}
         id="web-install"
+        className={styles.dialog}
         aria-labelledby="web-install-title"
         dismissOnBackdrop
       >
-        <div className="dialog-heading">
+        <div className="web-install-heading">
           <h2 id="web-install-title">{title}</h2>
           <button
             className="close"
@@ -83,7 +85,7 @@ export function InstallApp({
             onClick={() => setGuide(false)}
           />
         </div>
-        <div className="dialog-body">
+        <div>
           <div className="web-install-preview">
             <img
               src="./icons/app-192.png"
@@ -110,8 +112,8 @@ export function InstallApp({
             {t(townAvailable ? 'standaloneConnectionHint' : 'standaloneChatHint')}
           </p>
         </div>
-        <div className="dialog-footer">
-          <button className="primary" onClick={() => setGuide(false)}>
+        <div className={styles.actions}>
+          <button className={styles.primary} onClick={() => setGuide(false)}>
             {t('ok')}
           </button>
         </div>
