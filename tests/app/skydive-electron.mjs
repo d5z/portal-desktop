@@ -123,6 +123,15 @@ try {
     assert.ok(!command.includes('skydive-fixture-token-'), 'Credential in helper arguments or environment');
     return run;
   }
+  async function expectCleanExit(pid) {
+    await waitForExit(pid);
+    await visibility(true);
+    const exit = await app.evaluate(() => {
+      const { child } = globalThis.skydiveRuns.at(-1);
+      return [child.exitCode, child.signalCode];
+    });
+    assert.deepEqual(exit, [0, null], 'beingdive must exit cleanly with settings open');
+  }
   // Feed synthetic stdout lines through the real parser. EOF asks the real Qt app to quit.
   async function report(events, quit = true) {
     const lines = events.map(event => JSON.stringify(event) + '\n');
@@ -133,8 +142,7 @@ try {
       return child.pid;
     }, { lines, quit });
     if (quit) {
-      await waitForExit(pid);
-      await visibility(true);
+      await expectCleanExit(pid);
     } else {
       // The data observer runs on the same stream as the launcher's readline parser.
       await until('task reports consumed', () => app.evaluate((_electron, records) =>
@@ -214,6 +222,12 @@ try {
   await input.fill(draft);
   await launch('maple');
   await report([]);
+  await noPrompt();
+
+  // Desktop shutdown can close the device channel before stdin reaches EOF.
+  const disconnected = await launch('maple');
+  await app.evaluate(() => { globalThis.skydiveRuns.at(-1).child.stdio[3].destroy(); });
+  await expectCleanExit(disconnected.pid);
   await noPrompt();
 
   const task = { type: 'task', goal: '整理报表', steps: ['禁止同步的步骤'] };

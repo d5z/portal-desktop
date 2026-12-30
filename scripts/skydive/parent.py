@@ -134,11 +134,10 @@ class TownBridge(BarBridge):
     def __init__(self, being, control, settings, theme):
         options = control.load() if control else {k: DEFAULTS[k] for k in ("control_enabled", *MODELS)}
         engine = Engine(control, dict(settings, **options), auto_voice=False)
+        panel = TownOverlay(being, options, theme, MODELS, lambda: control.permission_error if control else "")
         if control and control.host:
             engine.runtime.device.desktop.connect(control.host)
-            app = QApplication.instance()
-            control.host.start(engine.stop, lambda: QMetaObject.invokeMethod(app, "quit", Qt.QueuedConnection))
-        panel = TownOverlay(being, options, theme, MODELS, lambda: control.permission_error if control else "")
+            control.host.start(engine.stop, lambda: QMetaObject.invokeMethod(panel, "finish_session", Qt.QueuedConnection))
         super().__init__(panel, control, engine.settings, engine=engine)
 
     @Slot(dict)
@@ -181,7 +180,7 @@ class Channel(QObject):
         self.focus_requested.connect(self.focus)
         panel.settings_window.finished.connect(self.focus)
         self.theme_changed.connect(panel.apply_theme)
-        self.disconnected.connect(app.quit)
+        self.disconnected.connect(panel.finish_session if sys.platform == "darwin" else app.quit)
         bridge.engine_event.connect(self.record)
 
     @Slot()
@@ -277,7 +276,7 @@ def main():
     bridge.panel.show()
     if smoke:
         bridge.panel.show_settings()
-        QTimer.singleShot(250, app.quit)
+        QTimer.singleShot(250, bridge.panel.finish_session)
     else:
         channel = Channel(app, bridge, reader, sink)
         QTimer.singleShot(0, channel.ready)

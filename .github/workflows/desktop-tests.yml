@@ -19,7 +19,7 @@ jobs:
   distribution:
     uses: ./.github/workflows/checks.yml
     with:
-      ref: 7d1e8be2e7739c9ead86dcc574f18f4d4e8eda86
+      ref: 281f7985d2e1d50b1bc2330b5b3794efd190ae6b
 
   desktop:
     name: Client + Rust Portal (${{ matrix.os }})
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7d1e8be2e7739c9ead86dcc574f18f4d4e8eda86
+          ref: 281f7985d2e1d50b1bc2330b5b3794efd190ae6b
           path: client
           persist-credentials: false
       - name: Follow Heart Portal main from .gitmodules
