@@ -9,6 +9,10 @@ export const messages = {
     en: 'Verified. Please repeat the action.',
   },
   takeOverComputer: { zh: '人工接管', en: 'Take control' },
+  computerLoginRequired: {
+    zh: '接管需要重新验证身份。请重新登录后再试，当前仍为只读。',
+    en: 'Control requires fresh verification. Sign in again and retry. The view remains read-only.',
+  },
   controlWindow: { zh: '在独立窗口确认接管', en: 'Confirm control in a separate window' },
   collapsePreview: { zh: '收起云电脑画面', en: 'Collapse computer view' },
   showPreview: { zh: '查看画面', en: 'Show preview' },

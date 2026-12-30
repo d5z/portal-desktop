@@ -734,9 +734,12 @@ function Computer({
         intent.current = null;
         setPending(queued.operation);
       }
-    } catch {
+    } catch (failure) {
       tab?.close();
-      if (!signal.aborted) setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
+      if (signal.aborted) return;
+      if (kind === 'open' && failure instanceof PortalError && failure.code === 'reauthentication_required')
+        setError(t('computerLoginRequired'));
+      else setError(t(kind === 'open' ? 'computerOpenFailed' : 'computerFailed'));
     } finally {
       if (!signal.aborted) setBusy(false);
     }
@@ -897,6 +900,7 @@ function Computer({
             user={account}
             computer={preview.computer}
             disabled={blocked}
+            error={error}
             open={() => void act('open')}
           />
         </Suspense>
