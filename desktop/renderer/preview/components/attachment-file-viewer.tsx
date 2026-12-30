@@ -59,7 +59,7 @@ export function AttachmentFileViewer({
   const host = useContext(ChatHostContext);
   const [file, setFile] = useState<FileView | null>(null);
   const [localReference, setLocalReference] = useState<string | null>(null),
-    [error, setError] = useState(''),
+    [error, setError] = useState<string | { oversized: string }>(''),
     [busy, setBusy] = useState(false),
     [source, setSource] = useState(false);
   const [localOpenerPort, setLocalOpenerPort] = useState<MessagePort>();
@@ -101,11 +101,13 @@ export function AttachmentFileViewer({
       }
       const available = await checkLocalFiles(window.beings, [path]);
       if (ticket !== sequence.current) return;
-      if (available[0] === true || available[0] === 'unsupported' || available[0] === 'too-large')
-        setRevealPath(path);
+      const oversized =
+        available[0] === 'too-large' || (available[0] !== null && typeof available[0] === 'object');
+      if (available[0] === true || available[0] === 'unsupported' || oversized) setRevealPath(path);
       if (available?.[0] !== true) {
         setBusy(false);
-        setError(localFileUnavailableMessage(available[0]));
+        const message = localFileUnavailableMessage(available[0]);
+        setError(oversized ? { oversized: message } : message);
         const target = frame.current;
         if (available[0] != null && !target)
           localFileChanges.dispatchEvent(new CustomEvent(path, { detail: available[0] }));
@@ -388,7 +390,17 @@ export function AttachmentFileViewer({
                 {t('readingLocalFile')}
               </div>
             )}
-            {error && (
+            {typeof error === 'object' && (
+              <div className="client-file-body">
+                <section>
+                  <p role="status">{error.oversized}</p>
+                  <button type="button" className="secondary" onClick={() => void reveal()}>
+                    {t('showInFolder')}
+                  </button>
+                </section>
+              </div>
+            )}
+            {typeof error === 'string' && error && (
               <div className="client-file-body">
                 <ErrorIndicator
                   description={error}

@@ -134,15 +134,21 @@ export class LocalFilePreviews {
     return { ok: true };
   }
 
-  async resolvePreviewFile(reference: unknown): Promise<{ file: string; extension: string }> {
+  private async resolvePreviewFile(
+    reference: unknown,
+  ): Promise<
+    | { file: string; extension: string; limitBytes: number }
+    | Extract<LocalFileCheckResult, { reason: 'too-large' }>
+  > {
     const { file, info } = await this.resolveFile(reference);
     const extension = path.extname(file).slice(1).toLowerCase();
     if (!textTypes.has(extension) && !binaryTypes[extension])
       throw Object.assign(new Error(t('theClientCantPreviewThisFile')), { code: 'UNSUPPORTED' });
-    if (info.size > (textTypes.has(extension) ? 2 : 128) * 1024 * 1024)
-      throw Object.assign(new Error(t('thisFileExceedsThePreviewSize')), { code: 'TOO_LARGE' });
+    const limitBytes = (textTypes.has(extension) ? 2 : 128) * 1024 * 1024;
+    if (info.size > limitBytes)
+      return { reason: 'too-large', sizeBytes: info.size, limitBytes };
     await access(file, constants.R_OK);
-    return { file, extension };
+    return { file, extension, limitBytes };
   }
 
   async available(references: unknown): Promise<LocalFileCheckResult[]> {
@@ -152,7 +158,7 @@ export class LocalFilePreviews {
     return Promise.all(
       references.map((reference) =>
         this.resolvePreviewFile(reference).then(
-          () => true,
+          (result): LocalFileCheckResult => ('reason' in result ? result : true),
           (error): LocalFileCheckResult => {
             switch ((error as NodeJS.ErrnoException).code) {
               case 'ENOENT':
@@ -165,8 +171,6 @@ export class LocalFilePreviews {
                 return 'invalid-path';
               case 'UNSUPPORTED':
                 return 'unsupported';
-              case 'TOO_LARGE':
-                return 'too-large';
               default:
                 return 'unavailable';
             }
@@ -177,8 +181,11 @@ export class LocalFilePreviews {
   }
 
   async preview(reference: unknown): Promise<LocalFilePreview> {
-    const { file, extension } = await this.resolvePreviewFile(reference);
-    const bytes = await readBounded(file, (textTypes.has(extension) ? 2 : 128) * 1024 * 1024);
+    const resultFile = await this.resolvePreviewFile(reference);
+    if ('reason' in resultFile)
+      throw Object.assign(new Error(t('thisFileExceedsThePreviewSize')), { code: 'TOO_LARGE' });
+    const { file, extension, limitBytes } = resultFile;
+    const bytes = await readBounded(file, limitBytes);
     const result: LocalFilePreview = {
       id: randomUUID(),
       path: file,

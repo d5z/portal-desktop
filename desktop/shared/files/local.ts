@@ -52,7 +52,10 @@ export const localFileUnavailableReasons = [
   'unavailable',
 ] as const;
 // false is retained for older main/preload versions that only report availability.
-export type LocalFileCheckResult = boolean | (typeof localFileUnavailableReasons)[number];
+export type LocalFileCheckResult =
+  | boolean
+  | (typeof localFileUnavailableReasons)[number]
+  | { reason: 'too-large'; sizeBytes: number; limitBytes: number };
 
 export interface LocalFilePreview {
   id: string;

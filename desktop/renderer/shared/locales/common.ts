@@ -581,8 +581,12 @@ export const messages = {
     zh: '文件存在，但暂不支持此格式的预览。',
   },
   fileExceedsPreviewSizeLimit: {
-    en: 'File exceeds preview size limit.',
-    zh: '文件存在，但超过预览大小限制。',
+    en: 'File exceeds the preview limit. Select “Show in folder” to find the original.',
+    zh: '文件超过预览上限。点击“打开所在文件夹”定位原件。',
+  },
+  filePreviewSizeDetails: {
+    en: 'This file ({size} bytes) exceeds the preview limit of {limit} MiB ({limitBytes} bytes). Select “Show in folder” to find the original.',
+    zh: '文件大小为 {size} 字节，超过预览上限 {limit} MiB（{limitBytes} 字节）。点击“打开所在文件夹”定位原件。',
   },
   unableToCheckLocalFileTry: {
     en: 'Unable to check local file. Try again.',
