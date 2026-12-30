@@ -605,6 +605,19 @@ html[data-platform='darwin'] .workspace-stage .topbar {
   -webkit-app-region: no-drag;
 }
 
+// A pass-through plugin can still expose interactive controls above the titlebar.
+body
+  > [data-dsh-pass-through]
+  :is(button, a[href], input, select, textarea, [role='button'], [role='menuitem']) {
+  -webkit-app-region: no-drag;
+}
+
+// The rail owns the gaps. Only controls should intercept native window drags.
+html[data-platform='darwin'] .rail-navigation {
+  -webkit-app-region: initial;
+  user-select: none;
+}
+
 @media (max-height: 720px) {
   .rail-navigation {
     --rail-icon-gap: 5px;
