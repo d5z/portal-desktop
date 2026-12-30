@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED } from '../../../shared/environment';
 import { llmPaths } from '../../../shared/llm';
 import type { Settings } from '../../../shared/types';
 import type { Connection } from '../../chat/connection';
@@ -36,12 +37,12 @@ export async function resolvePluginModel(
   currentConnection?: () => Connection | null,
 ) {
   const connection = currentConnection?.();
-  const being = await inspectBeingModel(connected, request);
+  const being = HEART_MODELS_ENABLED ? await inspectBeingModel(connected, request) : undefined;
   const fallback = await resolveSubagentModel(directory, settings, process.env, connection);
   if (currentConnection?.() !== connection)
     return { compatibility: modelCompatibility({ key: 'beingDisconnected' }) };
   return {
     ...fallback,
-    compatibility: modelCompatibility(fallback.compatibility.reason!, being.reason),
+    compatibility: modelCompatibility(fallback.compatibility.reason!, being?.reason),
   };
 }

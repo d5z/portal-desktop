@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { StartupScreen } from '../shared/components/startup-screen';
 import { HOME_BASE_URL } from '../../shared/home/api';
 import { LetterArchive } from '../chat/components/letter-card';
@@ -51,7 +52,7 @@ import { Portal } from '../portal/page';
 import { Town } from '../town/page';
 import { TownAuth } from '../town/components/auth';
 import { TownComposer } from '../town/components/composer';
-import { KitInstall, KitDelete } from '../town/components/kit-dialogs';
+import { KitInstall, KitDelete } from '../shared/components/kit-dialogs';
 import { ChatSearch } from './components/search';
 import { ClientSettings } from './components/settings';
 import { SubagentModelSettings } from './components/model-settings';
@@ -495,7 +496,7 @@ export function App({ model }: { model: AppModel }) {
                         <PluginSidebar
                           model={app.plugins}
                           theme={app.colorScheme}
-                          contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+                          contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town?.live?.generation}`}
                         />
                       )}
                   </DrawerPresence>
@@ -505,11 +506,13 @@ export function App({ model }: { model: AppModel }) {
               {!app.settingsRoute && <Diagnostics model={app} />}
               <ChatSearch model={app} />
               <PluginCommands model={app.plugins} />
-              <TownComposer model={app.town} />
-              {app.settingsRoute !== 'town' && <TownAuth model={app.town} />}
+              {TOWN_ENABLED && app.town && <TownComposer model={app.town} />}
+              {TOWN_ENABLED && app.town && app.settingsRoute !== 'town' && (
+                <TownAuth model={app.town} />
+              )}
               <ClientSettings model={app} />
-              <KitInstall model={app.town} />
-              <KitDelete model={app.town} />
+              <KitInstall model={app.kits} />
+              <KitDelete model={app.kits} />
               <PermissionSettings app={app} />
               {app.snapshot?.settings.hasToken && app.work.endpoint && (
                 <WorkBlockerDialog key={app.work.endpoint} app={app} />
@@ -585,12 +588,12 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
         onToggleChat={app.toggleChatSplit}
         navigate={app.navigate}
         onBack={
-          view !== 'ui-examples' && (app.settingsRoute === 'portal' || app.town.returnView)
+          view !== 'ui-examples' && (app.settingsRoute === 'portal' || app.town?.returnView)
             ? app.returnFromPlace
             : undefined
         }
         onForward={
-          view !== 'ui-examples' && app.town.forwardView ? app.forwardFromPlace : undefined
+          view !== 'ui-examples' && app.town?.forwardView ? app.forwardFromPlace : undefined
         }
         onClose={view === 'ui-examples' ? () => app.returnFromUIExamples() : app.closePlace}
       />
@@ -605,20 +608,20 @@ function PlaceContent({ app, view }: { app: AppModel; view: string }) {
             {view === 'portal' ? (
               <Portal model={app} />
             ) : (
-              view !== 'plugins' && <Town model={app.town} visible />
+              TOWN_ENABLED && app.town && view !== 'plugins' && <Town model={app.town} visible />
             )}
             {view === 'plugins' && (
               <Plugins
                 model={app.plugins}
                 theme={app.colorScheme}
-                contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+                contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town?.live?.generation}`}
               />
             )}
           </div>
           <PluginSidebar
             model={app.plugins}
             theme={app.colorScheme}
-            contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town.live?.generation}`}
+            contextKey={`${app.chatSource}:${JSON.stringify(app.snapshot?.chatScene)}:${app.town?.live?.generation}`}
           />
         </div>
       )}
@@ -701,7 +704,7 @@ function WorkPlace({ app }: { app: AppModel }) {
       />
       <section className="plugin-page view" aria-label={t('tasksPlugin')}>
         <PluginFrame
-          key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town.live?.generation}`}
+          key={`${provider.manifest.id}:${provider.sha256}:${view}:${app.chatSource}:${app.snapshot?.chatScene?.scene_id || ''}:${app.town?.live?.generation}`}
           api={plugins.api}
           model={plugins}
           id={provider.manifest.id}

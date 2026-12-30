@@ -1,4 +1,5 @@
 import { t } from '../locales/home';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { locale, localeRuntime } from '../../shared/i18n';
 import { sendDesktopEvent } from '../app/events';
 import { BaseWindow, WebContentsView, session, ipcMain, type BrowserWindow } from 'electron';
@@ -58,6 +59,7 @@ export class HomeViewer {
     });
     const view = new WebContentsView({
       webPreferences: {
+        devTools: DEVTOOLS_ENABLED,
         session: jar,
         sandbox: true,
         contextIsolation: true,

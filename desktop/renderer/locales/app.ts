@@ -233,6 +233,7 @@ export const messages = {
   discardAndClose: { en: 'Discard and close', zh: '放弃并关闭' },
   pluginCategories: { en: 'Plugin categories', zh: '设置中的插件类型' },
   officialPlugins: { en: 'Official plugins', zh: '官方插件' },
+  noOfficialPluginsInstalled: { en: 'No official plugins installed.', zh: '尚未安装官方插件。' },
   noOfficialPluginsInstalledAddOne: {
     en: 'No official plugins installed. Add one from Plugins in the tool library.',
     zh: '尚未安装官方插件，可在工具库的 Plugin 中添加。',
@@ -250,6 +251,7 @@ export const messages = {
     en: 'Start with a small idea today.',
     zh: '今天，从一个小想法开始。',
   },
+  appliesToChatContent: { en: 'Applies to chat messages', zh: '应用于对话正文' },
   appliesToChatAndTownContent: {
     en: 'Applies to chat and Town content',
     zh: '应用于对话与 Town 正文',

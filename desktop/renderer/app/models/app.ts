@@ -1,4 +1,5 @@
-import { HOME_DEV } from '../../../shared/home/api';
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
+import { canOpenView } from '../../shared/lib/navigation';
 import { defaultPermissionMode, type PermissionMode } from '../../../shared/security';
 import { resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
@@ -37,11 +38,13 @@ import { PluginsModel } from '../../plugins/model';
 import { hostPluginContext } from '../../plugins/context';
 import { WorkspaceModel } from './workspace';
 import { TownModel } from '../../town/models/town';
+import { ToolLibrary } from '../../shared/models/kit-library';
 import type { HistoryScope } from '../../chat/models/scenes';
 import {
   CHAT_HISTORY_LIMIT_KEY,
   DEFAULT_CHAT_HISTORY_LIMIT,
   chatCacheScope,
+  historyEnvironment,
   chatHistoryLimit,
   validChatHistoryLimit,
 } from '../../../shared/chat/history';
@@ -236,7 +239,7 @@ export class AppModel extends Store {
   private get homeChatScope() {
     const state = this.homeState;
     if (state?.desktopAccess !== 'home' || !state.chatBeingId || !state.accountId) return '';
-    return `home:${HOME_DEV ? 'dev:' : ''}${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
+    return `home:${historyEnvironment}${encodeURIComponent(state.accountId)}:${encodeURIComponent(state.chatBeingId)}`;
   }
   get homeOnly() {
     return this.homeState?.desktopAccess === 'locked' || this.homeState?.desktopAccess === 'home';
@@ -277,7 +280,7 @@ export class AppModel extends Store {
       homeOnly: this.homeOnly,
       id: this.homeOnly ? this.homeState?.chatBeingId : this.snapshot?.settings.being,
       chatName: this.homeOnly ? this.homeHeartName : this.chatBeingName,
-      townName: this.town.displayName,
+      townName: this.town?.displayName,
       profileName: this.homeState?.beingName,
     });
   }
@@ -314,7 +317,8 @@ export class AppModel extends Store {
       this.homeHeartName = undefined;
       this.chatBeingName = undefined;
       this.rereading = false;
-      this.town.pairing.dispose();
+      if (this.town) this.town.pairing.dispose();
+      else this.kits.reset();
       this.chatConnectorTarget = undefined;
       this.chatReauthorizationIntents.clear();
     }
@@ -360,7 +364,7 @@ export class AppModel extends Store {
   }
   refreshBeingModel = () => {
     const settings = this.snapshot?.settings;
-    if (settings && this.hasToken) {
+    if (HEART_MODELS_ENABLED && settings && this.hasToken) {
       void this.beingModel.refresh((path, init) =>
         beingModelRequest(settings.endpoint, path, init),
       );
@@ -707,7 +711,8 @@ export class AppModel extends Store {
     (data) => this.post(data),
     () => Boolean(this.chatSource),
   );
-  readonly town: TownModel;
+  readonly town?: TownModel;
+  readonly kits: ToolLibrary;
   readonly plugins: PluginsModel;
   constructor(readonly api: DesktopAPI) {
     super();
@@ -725,23 +730,26 @@ export class AppModel extends Store {
         }
       },
     });
-    this.town = new TownModel(
-      api,
-      this.toast,
-      this.navigate,
-      this.workspace.scenes,
-      () => {
-        this.navigate('chat');
-        this.workspace.toggle(true);
-      },
-      (data) => this.post(data),
-      () => this.changed(),
-      () => Boolean(this.chatSource && !this.chatLoading),
-      () => {
-        if (this.settingsRoute !== 'town') this.beginSettingsRoute('town');
-      },
-    );
-    this.town.plugins = this.plugins;
+    if (TOWN_ENABLED) {
+      this.town = new TownModel(
+        api,
+        this.toast,
+        this.navigate,
+        this.workspace.scenes,
+        () => {
+          this.navigate('chat');
+          this.workspace.toggle(true);
+        },
+        (data) => this.post(data),
+        () => this.changed(),
+        () => Boolean(this.chatSource && !this.chatLoading),
+        () => {
+          if (this.settingsRoute !== 'town') this.beginSettingsRoute('town');
+        },
+      );
+      this.town.plugins = this.plugins;
+    }
+    this.kits = this.town?.tools ?? new ToolLibrary(api, this.toast);
   }
   start() {
     void this.plugins.refresh();
@@ -772,10 +780,12 @@ export class AppModel extends Store {
       this.plugins.start(),
       this.subscribe(syncPluginContext),
       this.workspace.subscribe(syncPluginContext),
-      this.town.subscribe(syncPluginContext),
       cleanupWorkspace,
       () => stopHome?.(),
-      this.town.start(),
+      // Connectors also use the local Kit installer when Town is unavailable.
+      ...(this.town
+        ? [this.town.subscribe(syncPluginContext), this.town.start()]
+        : [() => this.kits.reset()]),
       this.api.onNotificationOpen(() => {
         if (this.startup === 'ready') void this.openNotification();
       }),
@@ -844,6 +854,8 @@ export class AppModel extends Store {
     }
   };
   navigate = (view: string, id?: string) => {
+    if (!this.town && view === 'plugin-library') return this.openPluginSettings();
+    if (!canOpenView(view)) return;
     if (
       this.view === 'work' &&
       view !== 'work' &&
@@ -856,7 +868,7 @@ export class AppModel extends Store {
       this.openPortalSettings();
       return;
     }
-    if (view === 'plugin-library') {
+    if (view === 'plugin-library' && this.town) {
       view = 'kits';
       this.town.groveKind = 'plugin';
       this.town.pluginKind = 'town';
@@ -869,7 +881,7 @@ export class AppModel extends Store {
     }
     this.view = view;
     this.workspace.enter(view);
-    this.town.show(view, id);
+    this.town?.show(view, id);
     this.changed();
   };
   chatRefresh?: { id: string; sceneId?: string };
@@ -994,7 +1006,7 @@ export class AppModel extends Store {
       this.post({ type: 'beings:scene-sbs-request', revision });
       this.post({ type: 'beings:history-scope-request', revision });
     }
-    this.town.updateLive();
+    this.town?.updateLive();
     this.post({ type: 'beings:search-request', query: this.searchOpen ? this.search : '' });
     this.changed();
   }
@@ -1143,6 +1155,7 @@ export class AppModel extends Store {
     this.connectionDraft.showSettings();
   }
   openTownSettings() {
+    if (!this.town) return;
     this.beginSettingsRoute('town');
     void this.town.pairing.show();
   }
@@ -1282,15 +1295,15 @@ export class AppModel extends Store {
     this.settingsForwardRoute = '';
     this.view = 'chat';
     this.workspace.enter('chat');
-    this.town.show('chat');
+    this.town?.show('chat');
     this.revealChat();
   }
   returnFromPlace = () => {
     if (this.settingsRoute === 'portal') this.returnToClientSettings();
-    else this.town.returnToSource();
+    else this.town?.returnToSource();
   };
   forwardFromPlace = () => {
-    this.town.forwardToDestination();
+    this.town?.forwardToDestination();
   };
   async openClientSettings(preserveHistory = false) {
     this.settingsRoute = '';
@@ -1305,6 +1318,14 @@ export class AppModel extends Store {
     await this.run(async () => {
       const target = await this.api.takeNotificationTarget();
       if (!target || revision !== this.initializeRevision) return;
+      if (target.channel !== 'scenes') {
+        if (!this.town) return;
+        if (target.channel === 'mail') this.town.tabs.mail = 'inbox';
+        if (target.channel === 'firesides') {
+          if (target.firesideId) this.town.selectedRing = target.firesideId;
+          this.town.ringSearch = '';
+        }
+      }
       this.closeClientSettings();
       this.closeSettings();
       this.diagnosticsOpen = false;
@@ -1320,11 +1341,6 @@ export class AppModel extends Store {
         await this.changeChatSession('select', target.sceneId);
         this.navigate('chat');
         return;
-      }
-      if (target.channel === 'mail') this.town.tabs.mail = 'inbox';
-      if (target.channel === 'firesides') {
-        if (target.firesideId) this.town.selectedRing = target.firesideId;
-        this.town.ringSearch = '';
       }
       // Open the normal group page, with its room list and selected group.
       // directId is reserved for content links and bypasses that page.

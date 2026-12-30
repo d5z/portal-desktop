@@ -1,3 +1,5 @@
+import { TOWN_ENABLED } from '../shared/environment';
+import type { TownAPI } from '../shared/town/types';
 import { t } from './locales';
 import { localeRuntime, locale } from '../shared/i18n';
 import { invoke, subscribe } from './ipc';
@@ -104,7 +106,7 @@ async function connectorRequest(
   return value;
 }
 
-const api: DesktopAPI = {
+const api: Omit<DesktopAPI, keyof TownAPI> & Partial<TownAPI> = {
   onWindowFullscreen: subscribe('beings:window-fullscreen'),
   locale,
   onLocaleChanged: (callback) =>
@@ -217,7 +219,7 @@ const api: DesktopAPI = {
     onHostRequest: subscribe('beings:plugin-host-request'),
     list: () => invoke('beings:plugins-list'),
     importLocal: () => invoke('beings:plugins-import'),
-    installGrove: (id) => invoke('beings:plugins-install', id),
+    ...(TOWN_ENABLED && { installGrove: (id) => invoke('beings:plugins-install', id) }),
     setSidebarSlotVisible: (id, slot, visible) =>
       invoke('beings:plugins-sidebar-slot-visible', id, slot, visible),
     setEnabled: (id, enabled) => invoke('beings:plugins-enable', id, enabled),
@@ -265,21 +267,28 @@ const api: DesktopAPI = {
   appearance: (theme) => invoke('beings:appearance', theme),
   desktopTheme: (change) => invoke('beings:desktop-theme', change),
   exportDesktopTheme: (variant, palette) => invoke('beings:export-desktop-theme', variant, palette),
-  town: (query) => invoke('beings:town', query),
-  townLive: () => invoke('beings:town-live'),
-  reconnectTown: () => invoke('beings:town-reconnect'),
-  sendTown: (input) => invoke('beings:town-send', input),
-  onTownLive: subscribe('beings:town-live'),
-  townAuth: () => invoke('beings:town-auth'),
-  pairTown: (input) => invoke('beings:town-pair', input),
-  autoPairTown: (input) => invoke('beings:town-auto-pair', input),
-  cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
-  saveTownToken: (token) => invoke('beings:town-token', token),
+  ...(TOWN_ENABLED &&
+    ({
+      town: (query) => invoke('beings:town', query),
+      townLive: () => invoke('beings:town-live'),
+      reconnectTown: () => invoke('beings:town-reconnect'),
+      sendTown: (input) => invoke('beings:town-send', input),
+      onTownLive: subscribe('beings:town-live'),
+      townAuth: () => invoke('beings:town-auth'),
+      pairTown: (input) => invoke('beings:town-pair', input),
+      autoPairTown: (input) => invoke('beings:town-auto-pair', input),
+      cancelTownPair: (requestId) => invoke('beings:town-pair-cancel', requestId),
+      saveTownToken: (token) => invoke('beings:town-token', token),
+      openTownLink: (route) => invoke('beings:town-open', route),
+    } satisfies TownAPI)),
   localKits: () => invoke('beings:kits'),
   deleteKit: (name) => invoke('beings:kit-delete', name),
   importKit: () => invoke('beings:kit-import'),
   prepareKit: async (id, releaseId) => {
-    if (!releaseId) return invoke('beings:kit-prepare', id);
+    if (!releaseId) {
+      if (!TOWN_ENABLED) throw new Error(t('kitInstallerMissing'));
+      return invoke('beings:kit-prepare', id);
+    }
     const detail = await connectorRequest('app-detail', [releaseId]);
     if (
       detail.kind !== 'local_kit' ||
@@ -300,7 +309,6 @@ const api: DesktopAPI = {
   installKit: (input) => invoke('beings:kit-install', input),
   discardKit: (ticket) => invoke('beings:kit-discard', ticket),
   openKits: () => invoke('beings:kits-open'),
-  openTownLink: (route) => invoke('beings:town-open', route),
   snapshot: () => invoke('beings:snapshot'),
   save: async (input) => {
     if (input.subagentInherit === undefined && !input.subagentSetup)

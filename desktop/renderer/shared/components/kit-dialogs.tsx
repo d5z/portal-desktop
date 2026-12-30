@@ -1,11 +1,11 @@
-import { t } from '../../locales/town';
-import { t as commonText } from '../../shared/locales/common';
+import { t } from '../locales/kits';
+import { t as commonText } from '../locales/common';
 import { Fragment } from 'react';
-import type { TownModel } from '../models/town';
-import { useModel } from '../../shared/hooks/use-model';
-import { Dialog } from '../../shared/components/dialog';
-export function KitInstall({ model }: { model: TownModel }) {
-  const tools = useModel(model).tools,
+import type { ToolLibrary } from '../models/kit-library';
+import { useModel } from '../hooks/use-model';
+import { Dialog } from './dialog';
+export function KitInstall({ model }: { model: ToolLibrary }) {
+  const tools = useModel(model),
     plan = tools.plan;
   return (
     <Dialog
@@ -90,8 +90,8 @@ export function KitInstall({ model }: { model: TownModel }) {
   );
 }
 
-export function KitDelete({ model }: { model: TownModel }) {
-  const tools = useModel(model).tools,
+export function KitDelete({ model }: { model: ToolLibrary }) {
+  const tools = useModel(model),
     kit = tools.pendingDelete;
   return (
     <Dialog

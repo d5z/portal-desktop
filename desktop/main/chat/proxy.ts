@@ -47,7 +47,7 @@ export function upstreamRequest(request: Request, connection: Connection) {
   ) {
     throw new Error('API route not allowed');
   }
-  const url = new URL(connection.endpoint + local.pathname);
+  const url = new URL(connection.endpoint.replace(/\/$/, '') + local.pathname);
   for (const key of ['limit', 'after']) {
     const value = local.searchParams.get(key);
     if (value !== null && /^\d{1,16}$/.test(value)) url.searchParams.set(key, value);

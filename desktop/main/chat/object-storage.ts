@@ -1,4 +1,14 @@
 import { t } from '../locales/chat';
+import { ENVIRONMENT, GATEWAY_ORIGIN, HEART_ORIGIN } from '../../shared/environment';
+
+export function attachmentGateway(endpoint: string) {
+  const origin = new URL(endpoint).origin;
+  if (ENVIRONMENT === 'cn') return origin === HEART_ORIGIN ? GATEWAY_ORIGIN : undefined;
+  const gateway = process.env.PORTAL_ATTACHMENT_GATEWAY_URL;
+  const heart = storageOrigin(process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || HEART_ORIGIN);
+  if (origin !== heart || (heart !== HEART_ORIGIN && !gateway)) return;
+  return storageOrigin(gateway || GATEWAY_ORIGIN);
+}
 export function storageOrigin(raw: string) {
   const url = new URL(raw);
   if (

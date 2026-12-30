@@ -2,14 +2,14 @@
 
 English · [简体中文](README_CN.md) · [Download](https://github.com/d5z/portal-desktop/releases) · [Release notes](desktop/RELEASE_NOTES.md)
 
-Connect an existing Being to discuss goals, run tasks on your computer and review the results. The client also brings Town, files and a browser into the same window.
+Connect an existing Being to discuss goals, run tasks on your computer and review the results. You can also manage files and browse the web in the same window.
 
 ## First connection
 
 1. Install the release for your platform and processor. On macOS, move the app to Applications before opening it.
-2. Choose **Connect my Being** and paste your complete Loom link. It contains credentials. Keep it out of screenshots and issue reports.
-3. Review the Portal name, workspace and tool permissions, then save and connect. The local engine and the connection to your Being have separate status indicators.
-4. To use Town, pair your account from the Town view. The client manages this identity separately.
+2. Stable builds connect to CN. Sign in to use the Being linked to your account. Switching from a preview build requires a new sign-in and leaves the preview profile intact. If you connect manually, keep your Loom link private because it contains credentials.
+3. If your connection supports local Portal, review its name, workspace and tool permissions before saving.
+4. RC and Beta builds use PRE. Pair your account in Town to access Bonfire, Firesides and direct messages. Stable builds omit Town.
 
 Reopen a closed window from the tray or Dock. Quitting stops the temporary Portal started with the client. A separately enabled background Portal can continue running. Client login startup and the background service have separate settings.
 
@@ -52,7 +52,7 @@ Click **×** at the far right of the input bar to exit beingdive and return to t
 
 **Sync with Being** sends the preview as one message in the original chat, without attaching steps, screenshots or logs. Choose **Skip** or dismiss the prompt to discard it. Chat alone does not trigger a prompt. Switching Beings, signing out or quitting the client closes the bar and discards pending summaries.
 
-This feature requires a valid Loom token. Relay-only connections are unsupported. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
+The button appears only for connections with a valid Loom token. CN accounts connected automatically through Home use relay credentials, so the button stays hidden. Text and voice requests authenticate with the current Being's token at the [upstream execution and voice proxies](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18) on `101.132.86.87`. If you host your own service, verify that these proxies may receive your token before using the bar.
 
 Desktop control starts off. beingdive opens its permission settings if desktop control is off for this Being or if macOS permissions are missing. Turn on desktop control and save, or cancel to continue with text and voice. Once permissions are in place, beingdive opens with the input focused. This device remembers the setting for the current client profile, Home account and Being. To revoke access, click the gear, turn the switch off and save.
 
@@ -127,7 +127,7 @@ For an existing checkout, run `git submodule update --init --recursive` before b
 | `pnpm run build:chat` followed by `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Goal planning from chat in Electron |
 | `pnpm run test:subagent-runtime` | Local Portal and built-in executor |
 | `pnpm run test:subagent-runtime --windows-restart` | Isolated Windows process cleanup and task recovery after forced and graceful restarts |
-| `pnpm run test:all` | Build, Rust tests and desktop regressions with reports in `test-results/` |
+| `pnpm run test:all` | Build an RC by default, check both desktop channels and run Rust and desktop regressions with reports in `test-results/` |
 | `pnpm run package` or `pnpm run make` | Build an application directory or distributable packages |
 | `pnpm run dev:web` | Start the [standalone web client](web/README.md) |
 

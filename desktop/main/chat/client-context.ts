@@ -1,4 +1,5 @@
 import type { ChatScene } from '../../shared/chat/scenes';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { BrowserWindow } from 'electron';
 import { t } from '../locales/chat';
 import type { ClientCommandRequest } from '../../shared/capabilities/types';
@@ -18,6 +19,7 @@ export class ClientContextReader {
       const window = new BrowserWindow({
         show: false,
         webPreferences: {
+          devTools: DEVTOOLS_ENABLED,
           sandbox: true,
           contextIsolation: true,
           nodeIntegration: false,

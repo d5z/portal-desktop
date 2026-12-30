@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { profileName } from './profile';
 import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
@@ -58,7 +59,7 @@ function homeOwner(connection: Connection) {
     .digest('hex');
 }
 
-const defaultWorkspace = () => path.join(os.homedir(), 'portal-desktop Workspace');
+const defaultWorkspace = () => path.join(os.homedir(), profileName + ' Workspace');
 
 export class SettingsStore {
   private storedConnection: Connection | null = null;

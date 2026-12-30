@@ -1,9 +1,12 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/app';
 
 export const baseSettingsTabs = localized(() => [
   { id: 'portal', label: 'Portal', group: 'connection', icon: 'settings-portal' as const },
-  { id: 'town', label: 'Town', group: 'connection', icon: 'settings-town' as const },
+  ...(TOWN_ENABLED
+    ? [{ id: 'town', label: 'Town', group: 'connection', icon: 'settings-town' as const }]
+    : []),
   {
     id: 'work-agents',
     label: t('executors'),

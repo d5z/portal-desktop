@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import type { CapabilityArguments } from '../../shared/capabilities/types';
 import { AgentError } from '../agent-bridge/protocol';
 import { localized } from '../../shared/i18n';
@@ -117,11 +118,13 @@ export const workCommands = localized((): Record<string, WorkCommand> => ({
     path: '/api/work/items/order',
     args: 'id, before (empty for last), stage',
   },
-  assign: {
-    method: 'PATCH',
-    path: '/api/work/items/:item_id/assignee',
-    args: 'assignee: {townId,display?} | null',
-  },
+  ...(TOWN_ENABLED && {
+    assign: {
+      method: 'PATCH',
+      path: '/api/work/items/:item_id/assignee',
+      args: 'assignee: {townId,display?} | null',
+    },
+  }),
   note: { method: 'POST', path: '/api/work/items/:item_id/notes', args: 'value, request_id?' },
   artifact: {
     method: 'POST',

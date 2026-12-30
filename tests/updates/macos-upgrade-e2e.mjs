@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
+import { parseReleaseTag } from '../../scripts/release-tag.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 import { interceptRelease } from '../support/upgrade-release.mjs';
 
@@ -42,9 +43,11 @@ const archive = path.join(out, 'make/zip/darwin', process.arch, `${name}-${pkg.v
 const dmg = path.join(out, 'make', `${pkg.productName}-${pkg.version}-${process.arch}.dmg`);
 const expectedBundle = JSON.parse(await readFile(path.join(candidate, 'Contents/Resources/runtime-bundle.json'), 'utf8'));
 const releaseVersion = expectedBundle.releaseVersion ?? pkg.version;
+const { channel } = parseReleaseTag('v' + releaseVersion);
 const archiveBytes = await readFile(archive), asset = `Being-${releaseVersion}-macos-${process.arch}.zip`;
 const sums = `${sha(archiveBytes)}  ${asset}\n`;
-const previousVersion = pkg.version.replace(/\d+$/, number => String(Number(number) - 1));
+// Like Windows, keep the synthetic stable baseline outside the 0.1.x GitHub migration range.
+const previousVersion = channel === 'stable' ? '0.0.1' : pkg.version.replace(/\d+$/, number => String(Number(number) - 1));
 assert.notEqual(previousVersion, pkg.version);
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "portal-upgrade 中文 ' ")));
 const profile = path.join(root, 'profile'), workspace = path.join(root, 'workspace'), kits = path.join(root, 'kits');
@@ -155,7 +158,7 @@ try {
   await writeFile(path.join(profile, 'user-file.txt'), 'Keep user data');
   const requestLog = path.join(root, 'release-requests.log');
   await app.evaluate(interceptRelease, {
-    version: releaseVersion, asset, sums, file: archive, requests: requestLog,
+    version: releaseVersion, channel, asset, sums, file: archive, requests: requestLog,
     repository: process.env.PORTAL_DESKTOP_UPDATE_REPOSITORY || 'd5z/portal-desktop',
   });
   const exited = new Promise(resolve => app.process().once('exit', resolve));

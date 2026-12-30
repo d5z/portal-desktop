@@ -83,7 +83,10 @@ it('offers just the new directory, serializes overlapping decisions and rechecks
     run(path.join(folder, 'two'), 'write', true),
   ]);
   expect(confirm).toHaveBeenCalledOnce();
-  expect(confirm.mock.calls[0][0].location).toMatchObject({ folder: true, path: folder });
+  expect(confirm.mock.calls[0][0].location).toMatchObject({
+    folder: true,
+    path: path.join(await realpath(outside), 'new'),
+  });
   await mkdir(folder);
   const first = results.find((value) => value.startsWith('allow-once:'))!;
   await access.committed(first.slice('allow-once:'.length));

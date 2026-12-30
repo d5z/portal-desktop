@@ -22,8 +22,8 @@ export function registerDiagnosticsIpc(options: {
   store: SettingsStore;
   portal: PortalSupervisor;
   background: BackgroundPortal;
-  townLive: TownLive;
-  townCredentials: TownCredentials;
+  townLive?: TownLive;
+  townCredentials?: TownCredentials;
   secretStorage: SecretStorage;
   errorLog: ClientErrorLog;
   startedAt: string;
@@ -98,7 +98,7 @@ export function registerDiagnosticsIpc(options: {
               : 'warning',
         detail: portal.state.message,
       });
-    if (store.connectionAllowed)
+    if (store.connectionAllowed && townLive)
       checks.push({
         name: 'Town',
         status: townLive.state.phase === 'connected' ? 'ok' : 'warning',
@@ -186,7 +186,11 @@ export function registerDiagnosticsIpc(options: {
   });
   const collectLogs = async (destination: string, signal?: AbortSignal) => {
     const connection = store.connection;
-    const secrets = [connection?.token || '', connection?.relaySecret || '', townCredentials.token];
+    const secrets = [
+      connection?.token || '',
+      connection?.relaySecret || '',
+      townCredentials?.token || '',
+    ];
     const runtimeDirectories = [
       background.installedService?.root || '',
       portal.state.runtimePath || '',

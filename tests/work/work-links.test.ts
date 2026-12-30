@@ -108,7 +108,6 @@ it('opens another Work session from chat or an already open import view without 
   app.work.selectedId = ids[0];
   app.work.details = [{ taskId: ids[0], steps: [{ at: 1, kind: 'message', output: 'Previous conversation' }] }];
   const request = vi.spyOn(app.work, 'request').mockResolvedValue({ taskId: ids[1], steps: [{ at: 2, kind: 'message', output: 'Selected conversation' }] });
-  vi.spyOn(app.town, 'show').mockImplementation(() => {});
   app.openWork(ids[1]);
   expect(app.view).toBe('work');
   expect(app.work.selected?.id).toBe(ids[1]);

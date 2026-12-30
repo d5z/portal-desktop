@@ -1,3 +1,4 @@
+import { attachmentGateway } from './object-storage';
 import { t } from '../locales/chat';
 import type { Connection } from './connection';
 import { generationSnapshot } from '../../shared/files/generation';
@@ -6,19 +7,6 @@ const route =
   /^\/api\/being-service\/v1\/generations\/(gen_[A-Za-z0-9_-]{1,124}|by-request\/[A-Za-z0-9_-]{1,128})$/;
 export function imageGenerationRoute(path: string) {
   return path.startsWith('/api/being-service/v1/generations');
-}
-function origin(raw: string) {
-  const url = new URL(raw);
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== '/'
-  )
-    throw new Error('Invalid gateway');
-  return url.origin;
 }
 async function readBody(response: Response) {
   const limit = 1024 * 1024;
@@ -65,13 +53,8 @@ export async function handleImageGeneration(
     return Response.json({ error: t('imageReceiptMismatch') }, { status: 409 });
   if (connection.authMode === 'relay_header')
     return Response.json({ error: t('imageQueriesRequireLoomAuthentication') }, { status: 409 });
-  const gateway = origin(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
-  const heart = origin(process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town');
-  if (
-    new URL(connection.endpoint).origin !== heart ||
-    (heart !== 'https://echo.beings.town' && !process.env.PORTAL_ATTACHMENT_GATEWAY_URL)
-  )
-    return Response.json({ error: t('thisHeartHasNoMatchingImage') }, { status: 409 });
+  const gateway = attachmentGateway(connection.endpoint);
+  if (!gateway) return Response.json({ error: t('thisHeartHasNoMatchingImage') }, { status: 409 });
   const response = await fetcher(`${gateway}${local.pathname}`, {
     method: 'GET',
     headers: {

@@ -1,3 +1,4 @@
+import { ENVIRONMENT } from '../environment';
 import { HOME_BASE_URL, HOME_DEV, HOME_ORIGIN } from '../home/api';
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -341,7 +342,10 @@ export function connectorToolResults(
 }
 
 // Keep raw replies for card detection. Home management URLs are not user-facing.
-const homeBase = String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?`;
+const homeBase =
+  ENVIRONMENT === 'cn'
+    ? HOME_BASE_URL.replaceAll('.', '\\.') + '/?'
+    : String.raw`https://(?:dev\.beings\.town/being-home|home\.beings\.town)/?`;
 const managementURL = String.raw`${homeBase}#(?:kit-connector|kit-installed|kit-install)/${uuid}(?:/${uuid})?(?![a-z0-9/_-])`;
 const linkLabel = /(?:链接[：:]|\blink:)[ \t]*(?:\r?\n[ \t]*)?/;
 const managementLink = new RegExp(
@@ -363,7 +367,7 @@ const missingCardHint = new RegExp(
 );
 
 export function connectorReplyText(text: string, hasCard = false) {
-  if (!/beings\.town/i.test(text)) return text;
+  if (!/https:\/\//i.test(text)) return text;
   const body = text.replace(managementLink, '');
   if (!landingPage.test(body) || (!hasCard && !connectionHint.test(text)))
     return body === text ? text : body.trim();
@@ -406,6 +410,7 @@ export function connectorInstallReply(text: string): ConnectionAction | undefine
     if (url.origin === HOME_ORIGIN && path === homeInstallURL.pathname.replace(/\/$/, '')) {
       releases.add(release.toLowerCase());
     } else if (
+      ENVIRONMENT === 'cn' ||
       url.origin !== otherHomeInstallURL.origin ||
       path !== otherHomeInstallURL.pathname.replace(/\/$/, '')
     ) {

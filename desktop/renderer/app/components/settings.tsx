@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { baseSettingsTabs, pluginSettingsTab } from './settings-tabs';
 import { t } from '../../locales/app';
@@ -44,9 +45,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
   useSyncExternalStore(model.subscribe, () =>
     model.clientSettingsOpen || model.settingsRoute ? model.getVersion() : -1,
   );
-  useSyncExternalStore(model.town.subscribe, () =>
-    model.settingsRoute === 'town' ? model.town.getVersion() : -1,
-  );
+  const town = useModel(model.settingsRoute === 'town' ? model.town : undefined);
   const app = model;
   const plugins = useModel(app.plugins);
   const [pluginKind, setPluginKind] = useState<'town' | 'dsh'>('town');
@@ -94,7 +93,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
     app.saving ||
     modelBusy ||
     leaving ||
-    (route === 'town' && app.town.pairing.busy && !app.town.pairing.autoPairId);
+    Boolean(town?.pairing.busy && !town.pairing.autoPairId);
   const leave = useCallback(
     async (close = false, discard = false) => {
       if (busy) return false;
@@ -103,20 +102,20 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
         return false;
       }
       setConfirmClose(false);
-      if (route === 'town') {
+      if (town) {
         setLeaving(true);
         try {
-          await app.town.pairing.close();
+          await town.pairing.close();
         } finally {
           setLeaving(false);
         }
-        if (app.town.pairing.open) return false;
+        if (town.pairing.open) return false;
       }
       if (close) app.closeClientSettings();
       else app.returnToClientSettings();
       return true;
     },
-    [app, busy, route],
+    [app, busy, town],
   );
   useEffect(() => {
     dshRuntime.closeSettings = open ? () => leave(true) : undefined;
@@ -150,7 +149,7 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
           : route;
   useLayoutEffect(() => {
     if (routeTab) setTab(routeTab);
-    if (routeTab === 'plugins') setPluginKind('dsh');
+    if (TOWN_ENABLED && routeTab === 'plugins') setPluginKind('dsh');
   }, [routeTab]);
   const activeTab = routeTab || tab;
   const portalConfigOpen =
@@ -520,7 +519,11 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                   </div>
                 )}
                 {!plugins.library.plugins.length && (
-                  <p className="field-help">{t('noOfficialPluginsInstalledAddOne')}</p>
+                  <p className="field-help">
+                    {TOWN_ENABLED
+                      ? t('noOfficialPluginsInstalledAddOne')
+                      : t('noOfficialPluginsInstalled')}
+                  </p>
                 )}
               </div>
               <div
@@ -546,14 +549,16 @@ export const ClientSettings = memo(function ClientSettings({ model }: { model: A
                 />
               )}
             </div>
-            <div
-              id="settings-panel-town"
-              role="tabpanel"
-              aria-labelledby="settings-tab-town"
-              hidden={activeTab !== 'town'}
-            >
-              {open && activeTab === 'town' && <TownAuth model={app.town} embedded inline />}
-            </div>
+            {TOWN_ENABLED && (
+              <div
+                id="settings-panel-town"
+                role="tabpanel"
+                aria-labelledby="settings-tab-town"
+                hidden={activeTab !== 'town'}
+              >
+                {town && <TownAuth model={town} embedded inline />}
+              </div>
+            )}
             <div
               id="settings-panel-models"
               role="tabpanel"

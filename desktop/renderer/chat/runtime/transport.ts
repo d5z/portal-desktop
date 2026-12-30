@@ -1,3 +1,4 @@
+import { ENVIRONMENT, HEART_MODELS_ENABLED } from '../../../shared/environment';
 import { chatNetworkFailure, chatResponseFailure } from '../../../shared/chat/network';
 import { messageMarker } from '../attachments/services/messages';
 import {
@@ -245,7 +246,7 @@ export function createChatTransport(
     configHeaders,
     homeChat,
     // Web Portal supports the model routes. Native Home sessions only expose chat.
-    canConfigureSbs: homeSession === null,
+    canConfigureSbs: HEART_MODELS_ENABLED && homeSession === null,
     cacheEndpoint,
     get revision() {
       return chatRequestRevision;
@@ -278,6 +279,7 @@ export function createConnectionMonitor(
 ) {
   const { setTimeout, clearTimeout, listen, visibilityState } = scheduler;
   const { fetch, apiUrl, browserScenePayload, homeChat } = transport;
+  const probeActiveStream = homeChat || ENVIRONMENT === 'cn';
   let connState = state.connection || 'connecting';
   let healthTimer: ReturnType<typeof setTimeout> = null;
   let healthBackoff = 0;
@@ -316,7 +318,7 @@ export function createConnectionMonitor(
     healthInFlight = true;
     clearTimeout(healthTimer);
     try {
-      const r = await fetch(apiUrl(homeChat ? '/api/stream/active' : '/health'), {
+      const r = await fetch(apiUrl(probeActiveStream ? '/api/stream/active' : '/health'), {
         method: 'GET',
         cache: 'no-store',
         signal: AbortSignal.timeout(6000),
@@ -325,7 +327,7 @@ export function createConnectionMonitor(
 
       let commit = '';
       try {
-        if (homeChat) await r.body?.cancel();
+        if (probeActiveStream) await r.body?.cancel();
         else commit = (await r.text()).trim().split(/\s+/)[1] || '';
       } catch {}
       if (lifetime.aborted) return;

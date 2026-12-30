@@ -39,6 +39,24 @@ flowchart TD
 | Web 部署 | [浏览器入口](../web/main.tsx) · [服务入口](../web/server.mjs) · [部署方式](../web/README.md) | 浏览器负责页面和本地连接，独立服务负责静态资源与转接 |
 | 插件 | [SDK](../plugins/sdk/README.md) · [宿主](../desktop/main/plugins) · [兼容性](../plugins/DSH-COMPATIBILITY.md) | SDK 定义公开契约，宿主校验权限并释放订阅 |
 
+### 桌面包的服务环境
+
+[构建脚本](../scripts/home-environment.mjs)用[最终发布渠道](../scripts/release-tag.mjs)给主进程、preload 和渲染页注入同一个环境。打包时优先使用 `CI_COMMIT_TAG`，其次为 `PORTAL_DESKTOP_RELEASE_TAG`，未指定时采用 `package.json` 的正式版本。GitHub 迁移包以实际 RC 版本选择环境。启动后不能通过页面、配置文件或更新响应切换服务。
+
+| 桌面包 | Home、连接器和套件目录 | 用户中心 | Being Service 和桌面更新 | 小镇 |
+| --- | --- | --- | --- | --- |
+| 正式版 `cn-vX.Y.Z` | `https://api.meetbeing.cn` | `https://account.meetbeing.cn/account/` | `https://api.meetbeing.cn` | 关闭 |
+| `vX.Y.Z-rc.N` 和 `vX.Y.Z-beta.N` | `https://home.beings.town` | `https://home.beings.town/account/` | `https://beings.town` | 保留 |
+
+CN 首版与 RC 共用基础版本 `0.1.22`。GitLab 从 GitHub 读取 `cn-v0.1.22`，按原标签锁定提交、校验子模块并保存构建回执。客户端与安装文件用 `0.1.22`，CN 更新接口及 OSS 目录用 `v0.1.22` 和 `stable`。GitHub 的 `v0.1.22` 永久保留给 RC 4 迁移。新包由 GitLab 构建，禁用 `PORTAL_DESKTOP_GITHUB_MIGRATION`，无需 GitHub Release。
+
+`pnpm start` 沿用开发配置。默认使用 PRE，仓库根目录的 `.portal-home.local.json` 设置 `{"environment":"dev"}` 时使用 DEV Home。该文件不影响发行包。独立 Web 沿用自己的环境配置。
+
+- [服务能力](../desktop/shared/environment.ts)决定是否组装小镇、注册协议和展示入口。CN 不加载小镇凭据、不启动长连接，也不允许插件、旧链接或通知打开小镇。Home 应用目录、连接器和本地 Kit 仍可使用。渠道附件和媒体任务关闭，聊天文件沿用内联发送路径。
+- CN 正式包在创建主窗口、插件窗口、悬浮输入框、内置浏览器、云电脑视图和后台聊天窗口时禁用 Electron DevTools。应用菜单和快捷键列表不提供入口，F12 不打开开发者工具。RC、Beta 和开发模式保留调试功能。
+- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。当前 CN 连接不开放 Heart 模型设置和设备 Relay。可使用本机 Portal 的连接仍可配置子代理模型。
+- 上海 CN 的本机档案和登录会话按 API 主机名隔离，默认使用 `portal-desktop-api.meetbeing.cn` 档案和 `~/portal-desktop-api.meetbeing.cn Workspace`。首次切换需登录，原有档案和工作目录保留。PRE 继续使用已有档案。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
+
 ### 模块和依赖方向
 
 - 跨进程协议按功能归入 [chat](../desktop/shared/chat)、[town](../desktop/shared/town)、[plugins](../desktop/shared/plugins)、[work](../desktop/shared/work)、[home](../desktop/shared/home)、[files](../desktop/shared/files) 和 [subagent](../desktop/shared/subagent)。[host](../desktop/shared/host) 维护窗口、系统、工具库和 Portal 的宿主接口。[桌面接口](../desktop/shared/types.ts)组合这些能力，保留设置和快照。功能协议不依赖聚合接口或 IPC 映射。插件作者使用[公开 SDK](../plugins/sdk)，宿主内部的[清单](../desktop/shared/plugins/manifest.ts)和[命令参数校验](../desktop/shared/plugins/agent.ts)独立维护。
@@ -77,7 +95,7 @@ Being 信息使用[原生模态框](../desktop/renderer/shared/components/dialog
 
 首次打开桌面对话时，[迁移器](../desktop/renderer/chat/history/migrate.ts)通过临时隐藏帧读取旧 `beings://chat` 存储，按原账号和会话范围分批复制到桌面源。只补缺失记录，所有事务完成后再标记成功并启动聊天。失败可重试，旧数据保留。打包后运行 `node tests/chat/desktop-history-migration.mjs` 验证离线升级和重启。
 
-[历史缓存](../desktop/renderer/chat/history/history-cache.ts)保留 Home 和已关联 Loom 账号的完整范围。开发环境的 `home:dev:`、`loom:dev:` 与正式环境的 `home:`、`loom:` 分别保存消息、同步游标、图片预览和历史版本。开发环境不会自动读取同名的正式库。旧版未标记环境的账号库需单独核实来源、账号、Being 和历史版本后再恢复，只补缺失记录，保留目标游标。客户端在内存中记录最多 320 对服务端已确认相邻、但序号不连续的消息编号。空闲轮询保留这些记录，手动刷新、全量重载或切换历史版本时清空，便于下次翻页发现补发的消息。运行 `node tests/chat/history-cache.mjs` 验证隔离、重开和补读。
+[历史缓存](../desktop/renderer/chat/history/history-cache.ts)保留 Home 和已关联 Loom 账号的完整范围。CN 使用 `home:cn:`、`loom:cn:`，DEV 使用 `home:dev:`、`loom:dev:`，PRE 沿用 `home:`、`loom:`。各环境分别保存消息、同步游标、图片预览和历史版本。旧版未标记环境的账号库需单独核实来源、账号、Being 和历史版本后再恢复，只补缺失记录，保留目标游标。客户端在内存中记录最多 320 对服务端已确认相邻、但序号不连续的消息编号。空闲轮询保留这些记录，手动刷新、全量重载或切换历史版本时清空，便于下次翻页发现补发的消息。运行 `node tests/chat/history-cache.mjs` 验证隔离、重开和补读。
 
 旧聊天导入只在同一历史版本的旧库中存在当前账号库缺少的 `seq` 时提示。确认归属后按写入时的实际数据去重，显示新增和跳过的数量。等待期间同步已补齐时提示无需导入。
 
@@ -132,7 +150,7 @@ Windows 的[前台进程管理器](../desktop/main/portal/supervisor.ts)和[后�
   桌面端[查找和安装 CLI](../desktop/main/home/feishu-cli-install.ts)时优先尊重 `FEISHU_CLI_BIN`。未指定路径且常用目录及应用私有目录中都没有 CLI 时，用户发起本机接入或修复才会触发本机 `install`。主进程按平台校验官方发行包的 SHA-256，解压到临时目录后原子替换可执行文件。查询状态、云端接入和 Web 不安装。目录写操作必须匹配 Home 领取回执中的原始操作、连接和期限，回执只消费一次。本机通过系统对话框选择文件，云端交互复用[文件确认框](../desktop/renderer/connectors/components/feishu-review.tsx)。用 `node scripts/sync-feishu-cli-catalog.mjs <Beings-Town> [--check]` 同步或核对命令目录。
 - **会话恢复**　桌面和 Web 复用[目录校验](../desktop/shared/chat/scenes.ts)，检查名称、重复 ID 和当前会话归属。[桌面](../desktop/main/chat/scene.ts)与 [Web](../web/scenes.ts)各自管理存储、旧版 ID 格式及恢复策略。读取失败时保留原数据。Web 按 Being 端点使用同一把 Web Lock，首次初始化、新建和删除对话都在锁内读取并写回目录。运行 `node tests/web-scenes-tabs.mjs` 验证双标签并发新建和刷新恢复。
 - **随包插件**　[打包清单](../desktop/main/plugins/bundled.ts)由 Forge 和插件宿主共用。安装请求只能按清单 ID 选择受信目录，宿主读取包后核对 manifest，再请求用户确认。见[多插件与身份错配测试](../tests/plugins/bundled-plugins.test.ts)。
-- **Town 状态**　[配对模型](../desktop/renderer/town/models/pairing.ts)管理一次弹窗的凭据和取消操作。配对成功先退出忙碌状态，再刷新列表。[工具库](../desktop/renderer/town/models/tool-library.ts)持有本机清单、安装票据和删除确认。Town 和连接器共用安装进度，切换账号时释放旧票据，旧请求不能写入当前清单。
+- **Town 状态**　[配对模型](../desktop/renderer/town/models/pairing.ts)管理一次弹窗的凭据和取消操作。配对成功先退出忙碌状态，再刷新列表。[工具库](../desktop/renderer/shared/models/kit-library.ts)持有本机清单、安装票据和删除确认。Town 和连接器共用安装进度，切换账号时释放旧票据，旧请求不能写入当前清单。
 - **DSH 插件**　[宿主协议](../desktop/shared/plugins/dsh.ts)定义进程消息和配置快照。[本地服务](../desktop/main/plugins/dsh/local-services.ts)校验外部参数后再写配置。插件作者使用的接口见 [SDK](../plugins/sdk/dsh.d.ts)，兼容范围和测试命令见[兼容性说明](../plugins/DSH-COMPATIBILITY.md)。
 
 ### 沿一条事件找代码
@@ -281,7 +299,7 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 客户端随包分发 macOS 的 `beingdive.app` 和 Windows 的 `beingdive.exe`。改名后沿用原有的 macOS 签名标识和 `being-skydive` 配置目录，保留已有的桌面控制开关、模型选择和任务日志。上游服务路径和客户端内部 IPC 名称保持不变。
 
-macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)在发送键旁显示 beingdive 按钮。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
+macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)仅在主进程快照中的 `skydiveAvailable` 为真时显示 beingdive 按钮。生成快照和实际启动时共用同一套登录校验。CN 自动绑定仅提供中继凭据，保留对话的 `deliveryScope`，隐藏此入口。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
 [启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, controlScope, theme}`。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
 
@@ -510,6 +528,10 @@ Antigravity 的按需询问参考 Orca 的[模式映射](https://github.com/stab
 
 ## English
 
+GitLab reads the GitHub source tag `cn-vX.Y.Z` for CN releases. The installed version is `X.Y.Z` and the CN update API uses `vX.Y.Z`. The original GitHub tag `v0.1.22` remains the RC 4 migration tag.
+
+The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
+
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 
 Town follows the [Harness client package layout](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client) within each process. [Chat session selection](../desktop/renderer/app/models/chat-sessions.ts) belongs to the shell. The shell mounts the [React conversation](../desktop/renderer/chat/desktop-conversation.tsx) directly. Each conversation has its own [host](../desktop/renderer/shared/services/chat-host.ts) and releases listeners on unmount. Each [SSE decoder](../desktop/renderer/chat/runtime/sse.ts) has its own `eventsource-parser`. Shared [Markdown components](../desktop/renderer/shared/components/markdown) use `marked` for token traversal. [Icons](../desktop/renderer/shared/icons/icon.tsx) use named `lucide-react` imports alongside custom glyphs.
@@ -530,7 +552,7 @@ Web and Desktop share the [activity indicator](../desktop/renderer/shared/compon
 
 Desktop and Web read `GET /v1/me` to distinguish an unprovisioned computer from a closed one. For a matching account and Being, `unprovisioned` allows first launch when `computer_enabled` is true, the file system is enabled and storage is ready. Only clicking **Create and start** sends `POST /v1/me/computer/ensure` with an idempotency key. Refresh follows Home's lifecycle until the instance exists. Closed resources require explicit reopening through cloud data management.
 
-[Desktop IPC contracts](../desktop/shared/host/ipc.ts) connect [main handlers](../desktop/main/app/ipc.ts) and [preload calls](../desktop/preload/ipc.ts). Requests reuse `DesktopAPI` signatures unless preload converts the payload, such as a file to a path. Main checks the sender, origin and business inputs. Preload exposes named methods and strips Electron events from [notifications](../desktop/main/app/events.ts). The caller owns the unsubscribe function. Main skips destroyed or detached frames and resumes notifications on the next live frame. If the launching terminal disconnects, [console output](../desktop/main/app/console-output.ts) logs write errors `EIO` and `EPIPE` once per stream. [Home routes](../desktop/shared/home/api.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat/scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
+[Desktop IPC contracts](../desktop/shared/host/ipc.ts) connect [main handlers](../desktop/main/app/ipc.ts) and [preload calls](../desktop/preload/ipc.ts). Requests reuse `DesktopAPI` signatures unless preload converts the payload, such as a file to a path. Main checks the sender, origin and business inputs. Preload exposes named methods and strips Electron events from [notifications](../desktop/main/app/events.ts). The caller owns the unsubscribe function. Main skips destroyed or detached frames and resumes notifications on the next live frame. If the launching terminal disconnects, [console output](../desktop/main/app/console-output.ts) logs write errors `EIO` and `EPIPE` once per stream. [Home routes](../desktop/shared/home/api.ts) define the method, path and accepted JSON fields for both the client and [request dispatch](../desktop/main/home/network.ts). In development and preview builds, DevTools shows the Home query, request body and original response. Preload translates conflicts for the UI. Desktop and Web share [scene directory validation](../desktop/shared/chat/scenes.ts) while each keeps its storage and legacy ID rules. Forge and the plugin host read the same [list of bundled plugins](../desktop/main/plugins/bundled.ts).
 
 On macOS, the [native window module](../desktop/main/app/macos-window.m) centers the system buttons in the navigation rail and preserves their original hit areas. The layout is reapplied on resize and after leaving fullscreen. The [main window](../desktop/main/app/window.ts) reports native fullscreen changes and resends its state after each page load. The [shell](../desktop/renderer/main.tsx) toggles `html[data-fullscreen]` to give the outer workspace square corners, an opaque background and no outline. Inner panels keep their own radii. See the [window lifecycle test](../tests/app/client-lifecycle.mjs).
 
@@ -542,7 +564,7 @@ The main process owns [local Town credentials](../desktop/main/town/credentials.
 
 Shared contracts live under [chat](../desktop/shared/chat), [town](../desktop/shared/town), [work](../desktop/shared/work), [plugins](../desktop/shared/plugins), [home](../desktop/shared/home), [files](../desktop/shared/files) and [subagent](../desktop/shared/subagent). The [desktop API](../desktop/shared/types.ts) composes feature protocols and [host capabilities](../desktop/shared/host). Feature protocols stay independent of the assembled API and IPC map.
 
-The [pairing dialog](../desktop/renderer/town/models/pairing.ts) releases its credentials before refreshing the page. Town and Connectors share the [installation state](../desktop/renderer/town/models/tool-library.ts). Switching identities invalidates pending reads and discards installation tickets. The [DSH protocol](../desktop/shared/plugins/dsh.ts) defines host messages and configuration snapshots. [Local services](../desktop/main/plugins/dsh/local-services.ts) validate external inputs before committing changes.
+The [pairing dialog](../desktop/renderer/town/models/pairing.ts) releases its credentials before refreshing the page. Town and Connectors share the [installation state](../desktop/renderer/shared/models/kit-library.ts). Switching identities invalidates pending reads and discards installation tickets. The [DSH protocol](../desktop/shared/plugins/dsh.ts) defines host messages and configuration snapshots. [Local services](../desktop/main/plugins/dsh/local-services.ts) validate external inputs before committing changes.
 
 The renderer shares [activity views](../desktop/renderer/shared/components/chat-activity.tsx) and [attachment actions](../desktop/renderer/shared/components/attachment-download.tsx). The app shell composes [model settings](../desktop/renderer/app/components/model-settings.tsx). The [desktop](../desktop/renderer/app/styles.scss) and [Web](../web/styles.scss) style entries each load the shared styles they use. The [Web shell](../web/page.tsx) checks the sender, origin and current frame revision before acting on a message.
 
@@ -620,7 +642,7 @@ Intelligent UI shows available content as it streams. A completed reply offers A
 
 On first open, the desktop [storage migration](../desktop/renderer/chat/history/migrate.ts) reads the former `beings://chat` origin through a temporary hidden frame. It copies only missing records in batches, preserves account and scene scopes, and starts chat after the final commit. A retry keeps the original data intact. Run `node tests/chat/desktop-history-migration.mjs` against a packaged build to verify offline history and restart.
 
-The [history cache](../desktop/renderer/chat/history/history-cache.ts) keeps the full Home or linked Loom scope. Development scopes (`home:dev:` and `loom:dev:`) have separate messages, cursors, image previews and epochs from production. Development never falls back to a production account database. Before recovering an unmarked account database, verify its environment, account, Being and epoch. Add only missing rows and retain the destination cursor. The client remembers up to 320 pairs of nonconsecutive sequence numbers that the server returned as neighbors. Idle polls retain these pairs. Manual refreshes, full reloads and history epoch changes clear them so later reads can discover backfills. Run `node tests/chat/history-cache.mjs` to verify isolation, reopening and gap recovery.
+The [history cache](../desktop/renderer/chat/history/history-cache.ts) keeps the full Home or linked Loom scope. CN (`home:cn:`, `loom:cn:`), DEV (`home:dev:`, `loom:dev:`) and PRE (the existing `home:`, `loom:` scopes) keep separate messages, cursors, image previews and epochs. Before recovering an unmarked account database, verify its environment, account, Being and epoch. Add only missing rows and retain the destination cursor. The client remembers up to 320 pairs of nonconsecutive sequence numbers that the server returned as neighbors. Idle polls retain these pairs. Manual refreshes, full reloads and history epoch changes clear them so later reads can discover backfills. Run `node tests/chat/history-cache.mjs` to verify isolation, reopening and gap recovery.
 
 Offer legacy chat import only when the current account cache lacks a message sequence from the same epoch. After ownership confirmation, report inserted and skipped counts from the committed transaction. If sync filled the gaps in the meantime, tell the user no import was needed.
 

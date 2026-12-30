@@ -1,5 +1,6 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { marked, type Tokens, type Token } from 'marked';
+import { TOWN_ENABLED } from '../../../../shared/environment';
 import { homeFileReference } from '../../../../shared/files/being';
 import { workResultFileResource } from '../../../../shared/work/location';
 import {
@@ -10,6 +11,8 @@ import {
 } from '../../../../shared/files/local';
 import type { WorkFileReference } from '../../../../shared/work/domain';
 import {
+  canOpenView,
+  isTownLink,
   placeFromURL,
   placeNames,
   workTaskReferences,
@@ -183,7 +186,7 @@ export function createMarkdownLinks(
     let end = 0;
     for (const match of text.matchAll(termPattern)) {
       const view = terms[match[0].toLowerCase()];
-      if (linked.has(view)) continue;
+      if (!canOpenView(view) || linked.has(view)) continue;
       linked.add(view);
       parts.push(plain(text.slice(end, match.index)));
       parts.push(
@@ -218,6 +221,7 @@ export function createMarkdownLinks(
     );
   }
   function code(value: string, language?: string): ReactNode {
+    if (!TOWN_ENABLED && !language && isTownLink(value.trim())) return value;
     const local =
       previewLocalFile && language === undefined ? previewFileReference(value) : undefined;
     const snapshot = local && fileLinks?.get(deliveryLinkKey(local));
@@ -250,7 +254,7 @@ export function createMarkdownLinks(
 
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
-    // Town routes such as /api/scrolls/note also look like extensionless files.
+    if (!TOWN_ENABLED && isTownLink(destination)) return render(link.tokens, false);
     const place = placeFromURL(destination);
     const local = previewLocalFile && !place ? previewFileReference(destination, true) : undefined;
     // A snapshot has no live filesystem fallback, even for an empty manifest.

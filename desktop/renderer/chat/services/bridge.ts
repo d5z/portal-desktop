@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/chat-runtime';
 import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { receiveShortcutBindings } from '../../shared/shortcuts';
@@ -741,6 +742,7 @@ export function createChatBridge(state: ChatState) {
           return;
         case 'beings:town-reply': {
           if (
+            !TOWN_ENABLED ||
             typeof data.id !== 'string' ||
             typeof data.text !== 'string' ||
             !data.text.trim() ||

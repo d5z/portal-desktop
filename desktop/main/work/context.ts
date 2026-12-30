@@ -150,19 +150,22 @@ export async function workContext(
         'results [work_id …]',
         'context {snapshot,offset} (legacy)',
         'models {executor}',
-        'share {item_id} (status draft; send via Town only when requested)',
+        ctx.host.contactDirectory
+          ? 'share {item_id} (status draft; send via Town only when requested)'
+          : 'share {item_id} (status draft)',
         'start-with-files {project_id?,executor?,modelSelection?,message?}; user selects attachments in the client',
         'send-with-files {task_id,message?,modelSelection?}',
         'steer-with-files {task_id,expected_turn_id? (required for external sessions),message?}',
         'sessions',
         'recent-artifacts',
-        'contacts',
+        ...(ctx.host.contactDirectory ? ['contacts'] : []),
         'open-codex {task_id}',
         'delivery-file {item_id,resultId,source} (preview link)',
         'reveal-file {item_id,resultId,source}',
       ],
     });
   if (id === 'contacts') {
+    if (!ctx.host.contactDirectory) throw new AgentError(t('unknownCommand', { command }), 400);
     const response = await ctx.host.contactDirectory(signal ?? new AbortController().signal);
     if (!response.ok) throw new Error(await response.text());
     return pagedContext(ctx, endpoint, id, await response.text());

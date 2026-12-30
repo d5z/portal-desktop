@@ -47,7 +47,7 @@ for legacy in ([False, True] if not ext and version == '0.1.22-rc.4' else [False
 
 // These cases launch native Python ZIP inspection and the publication process.
 describe('release staging', { timeout: 30_000 }, () => {
-it.each(['v0.1.22', 'v0.1.22-rc.5', 'v0.1.23-rc.1', 'v0.1.22-beta.1'])('does not publish a GitHub changelog for %s', async tag => {
+it.each(['cn-v0.1.22', 'cn-v0.1.23', 'v0.1.22', 'v0.1.22-rc.5', 'v0.1.23-rc.1', 'v0.1.22-beta.1'])('does not publish a GitHub changelog for %s', async tag => {
   await expect(execute(process.execPath, ['scripts/publish-changelog.mjs', tag], { env: {} }))
     .rejects.toThrow('Only stable releases');
 });
@@ -102,6 +102,15 @@ it.skipIf(process.platform === 'win32')('publishes both Mac architectures and Wi
     .map(async name => `${sha(await readFile(path.join(output, name)))}  ${name}`));
   expect(sums).toBe(expected.join('\n') + '\n');
   await expect(stage('release')).rejects.toThrow('must be empty');
+});
+
+it.skipIf(process.platform === 'win32')('stages the CN source tag with numeric public filenames', async () => {
+  const { root, stage } = await releaseFixture('0.1.22', '0.1.22');
+  await stage('cn', 'target', 'cn-v0.1.22');
+  const files = await readdir(path.join(root, 'cn'));
+  expect(files).toContain('Being-0.1.22-macos-arm64.dmg');
+  expect(files).toContain('Being-0.1.22-windows-x64-Setup.exe');
+  expect(files.some(name => /cn-|rc\./.test(name))).toBe(false);
 });
 
 it.skipIf(process.platform === 'win32')('stages the exact RC 4 build with numeric Being filenames and matching checksums only on GitHub', async () => {

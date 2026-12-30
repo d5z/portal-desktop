@@ -1,3 +1,5 @@
+import { CHANNEL_ATTACHMENTS_ENABLED } from '../../../shared/environment';
+
 // One chat frame owns one connection. Only the host adapter knows how to authorize requests.
 type BrowserAttachments = {
   endpoint: string;
@@ -10,6 +12,12 @@ export function bindBrowserAttachments(adapter: BrowserAttachments) {
 }
 export function hasBrowserAttachments(capability: 'read' | 'write' = 'read') {
   return !!browser && (capability === 'read' || !browser.readOnly);
+}
+// File encoding and delivery must agree about whether the channel gateway is available.
+export function usesAttachmentGateway(desktop: boolean, params: URLSearchParams) {
+  return desktop
+    ? CHANNEL_ATTACHMENTS_ENABLED && !params.has('home_session')
+    : hasBrowserAttachments('write');
 }
 export function attachmentFetch(endpoint: string, path: string, init: RequestInit = {}) {
   if (browser) {

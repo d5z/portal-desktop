@@ -9,6 +9,7 @@ import type { SettingsStore } from '../app/settings';
 import type { BackgroundPortal } from '../portal/background';
 import type { PortalSupervisor } from '../portal/supervisor';
 import { postChatStream } from './chat-post';
+import { supportsSkydive } from './connection';
 import { ChatProxy } from './proxy';
 import { ChatSessions, loadDesktopScene } from './scene';
 import { withScenePortal } from './scene-portal';
@@ -70,6 +71,7 @@ export async function createDesktopChat(options: {
       const snapshot = () => ({
         settings: store.snapshotSettings,
         deliveryScope: store.connection ? deliveryScope(store.connection) : undefined,
+        skydiveAvailable: supportsSkydive(store.connection),
         portal: store.connectionAllowed
           ? portal.state
           : { phase: 'stopped' as const, message: '', logs: [] },

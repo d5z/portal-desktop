@@ -2,14 +2,14 @@
 
 [English](README.md) · 简体中文 · [下载客户端](https://github.com/d5z/portal-desktop/releases) · [版本说明](desktop/RELEASE_NOTES.md)
 
-连接已有的 Being，在同一个窗口里讨论需求、分派本机工作、检查交付，也可以浏览小镇和管理文件。
+连接 Being，在同一个窗口里讨论需求、分派本机工作、检查交付和管理文件。
 
 ## 首次连接
 
 1. 安装对应系统和处理器的发行包。macOS 用户先将应用拖入「应用程序」再打开。
-2. 选择「连接我的 Being」，粘贴完整的 Loom 连接链接。链接包含访问凭据，请勿把它放进问题报告或截图。
-3. 确认 Portal 名称、工作目录和工具权限，保存并连接。本机运行状态与 Being 连接状态可以分别查看。
-4. 需要使用 Town 时，在小镇入口完成配对。Town 身份与 Being 连接分开管理。
+2. 正式包连接 CN。登录后使用账号绑定的 Being。首次从预览版切换到正式版时需要重新登录，原有档案仍保留在本机。若使用手动连接，请保管好含凭据的 Loom 链接。
+3. 使用本机 Portal 时，确认名称、工作目录和工具权限，再保存并连接。可用性取决于当前 Being 的连接方式。
+4. RC 和 Beta 包沿用 PRE，在小镇入口完成配对后可使用篝火、围炉和私信。正式包不包含小镇功能。
 
 关闭窗口后可从托盘或 Dock 返回。退出客户端会停止随客户端启动的临时 Portal。单独启用的后台 Portal 可在客户端退出后继续工作。客户端自启和后台服务分别设置。
 
@@ -52,7 +52,7 @@ macOS 开启「屏幕录制」后，对话右上角会实时预览目标窗口�
 
 点「同步到 Being」会把预览文字作为一条消息发回原对话，不附加操作步骤、截图或日志。点「不同步」或关闭提示即可放弃。只聊天或未执行任务时不会询问。切换 Being、退出登录或退出客户端会关闭悬浮栏并放弃同步。
 
-此功能需要有效的 Loom Token，仅有中继凭据的连接无法使用。使用文字或语音时，悬浮栏会用当前 Being 的 Token 访问[上游固定的执行与语音代理](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18)（`101.132.86.87`）。自建服务用户请先确认该代理可以使用你的凭据。
+只有具备有效 Loom Token 的连接才会显示此按钮。CN 正式版通过 Home 自动连接时仅有中继凭据，因此不显示此按钮。使用文字或语音时，悬浮栏会用当前 Being 的 Token 访问[上游固定的执行与语音代理](https://github.com/wpyNJU/being-computer-use/blob/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b/being_cu/config.py#L16-L18)（`101.132.86.87`）。自建服务用户请先确认该代理可以使用你的凭据。
 
 桌面控制默认关闭。当前 Being 未开启桌面控制或缺少 macOS 系统权限时，打开 beingdive 会直接显示「连接与权限」。开启「允许查看屏幕并控制鼠标和键盘」并保存，或点「取消」继续使用文字和语音。权限齐全时会直接进入输入框。本机会按客户端配置、Home 账号和 Being 记住开关状态。要撤销当前 Being 的桌面控制权限，点击齿轮，关闭开关并保存即可。
 
@@ -127,7 +127,7 @@ pnpm start
 | `pnpm run build:chat` 后执行 `node tests/work/work-electron.mjs --work-chat-collaboration-plan` | Electron 主对话与目标方案 |
 | `pnpm run test:subagent-runtime` | 本机 Portal 和内置执行器 |
 | `pnpm run test:subagent-runtime --windows-restart` | 在 Windows 独立测试环境验证强杀、正常退出和重启后的进程回收与任务恢复 |
-| `pnpm run test:all` | 包含构建、Rust 测试和桌面回归，结果写入 `test-results/` |
+| `pnpm run test:all` | 默认构建 RC 测试包，验证正式包与 RC 的差异，并运行 Rust 测试和桌面回归，结果写入 `test-results/` |
 | `pnpm run package` 或 `pnpm run make` | 生成可运行应用或分发包 |
 | `pnpm run dev:web` | 启动[独立网页版](web/README.md) |
 

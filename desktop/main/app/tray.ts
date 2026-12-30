@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { app, Menu, nativeImage, Tray } from 'electron';
 import { CLIENT_NAME, brandingPath } from './branding';
 import { watchSystemTheme } from './system-theme';
@@ -108,7 +109,9 @@ export function installApplicationMenu(showWindow: () => void, showUpdates: () =
       label: t('view'),
       submenu: [
         { role: 'reload', label: t('reload') },
-        { role: 'toggleDevTools', label: t('toggleDevTools') },
+        ...(DEVTOOLS_ENABLED
+          ? [{ role: 'toggleDevTools' as const, label: t('toggleDevTools') }]
+          : []),
         { role: 'resetZoom', label: t('resetZoom') },
         { role: 'zoomIn', label: t('zoomIn') },
         { role: 'zoomOut', label: t('zoomOut') },

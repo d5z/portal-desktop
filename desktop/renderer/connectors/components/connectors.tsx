@@ -890,7 +890,7 @@ function ConnectorManager({
               }
               localPreparing={prepareBusy}
               onInstallLocal={() => installLocal(selected)}
-              onDeleteLocal={(localKit) => model.town.tools.requestDelete(localKit)}
+              onDeleteLocal={(localKit) => model.kits.requestDelete(localKit)}
               installations={installations}
               accountId={accountId}
               onAccount={(account) => {

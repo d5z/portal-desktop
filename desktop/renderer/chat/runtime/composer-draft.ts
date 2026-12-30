@@ -1,4 +1,4 @@
-import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
+import { usesAttachmentGateway } from '../../shared/services/attachment-transport';
 import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide, feedbackGuide } from '../services/composer-command-context';
@@ -38,8 +38,7 @@ export function createComposerDraft(
 ) {
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
-  const gateway =
-    (state.desktop && !state.params.has('home_session')) || hasBrowserAttachments('write');
+  const gateway = usesAttachmentGateway(state.desktop, state.params);
 
   // Unconfirmed text belongs to this tab and scene, never to history or the dispatch queue.
   const scope = state.params.get('chat_cache_scope') || state.params.get('history_scope');

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, assert, expect, it, vi } from 'vitest';
 import { DesktopNotifications } from '../../desktop/main/app/notifications';
 import { AppModel } from '../../desktop/renderer/app/models/app';
 import type { DesktopAPI } from '../../desktop/shared/types';
@@ -118,6 +118,7 @@ it('opens pending notifications after initialization, choosing the inbox instead
     snapshot: async () => ({ settings: { hasToken: false }, portal: {} }),
     takeNotificationTarget: async () => { const value = target; target = null; return value; },
   } as unknown as DesktopAPI);
+  assert.isDefined(model.town);
   const show = vi.spyOn(model.town, 'show').mockImplementation(() => {});
   model.town.tabs.mail = 'sent'; model.clientSettingsOpen = true;
   await model.initialize();

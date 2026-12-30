@@ -1,10 +1,11 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { assert, describe, expect, it, vi, afterEach } from "vitest";
 import { AppModel } from "../../desktop/renderer/app/models/app";
 import { initializeLocale, locale } from '../../desktop/shared/i18n';
 import { TownModel } from '../../desktop/renderer/town/models/town';
 import { firesideMemberCount, firesideMemberDetails, firesideMembers } from '../../desktop/renderer/town/models/data';
 import { WorkspaceModel } from "../../desktop/renderer/app/models/workspace";
 import { SceneStore } from "../../desktop/renderer/shared/models/scene";
+import { ChatHost } from '../../desktop/renderer/shared/services/chat-host';
 import {
   feedMessages,
   filterMessages,
@@ -58,6 +59,8 @@ describe('independent workspace panels', () => {
   });
   it('preserves chat and right-page state until their explicit controls change it', () => {
     const app = new AppModel(api().value);
+    assert.isDefined(app.town);
+    expect(app.kits).toBe(app.town.tools);
     vi.spyOn(app.town, 'show').mockImplementation(() => {});
     app.navigate('firesides');
     expect(app.chatSplitOpen).toBe(true);
@@ -115,6 +118,7 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.chatBeingName = '  ';
   app.homeState.beingName = '小柳';
   expect(app.beingDisplayName).toBe('小柳');
+  assert.isDefined(app.town);
   app.town.live = { ...live(), display: '柳树' };
   expect(app.beingDisplayName).toBe('柳树');
   app.setHeartName(' Being ');
@@ -235,6 +239,24 @@ describe('permission change feedback (PB-146)', () => {
     expect(app.toastMessage).toBe('');
   });
 
+  it('keeps a pending permission commit when a snapshot reloads the same account', async () => {
+    const gate = deferred<'supervised'>();
+    const { app, snapshot } = permissions({ setToolApprovalMode: () => gate.promise });
+    app.openConnectionSettings('portal');
+    app.chatLoading = false;
+    const save = app.changePermissionMode('supervised');
+    const source = app.chatSource;
+    app.applySnapshot(snapshot, true);
+    expect(app.chatSource).not.toBe(source);
+    expect(app.permissionBusy).toBe(true);
+    gate.resolve('supervised');
+    expect(await save).toBe(true);
+    expect(app.snapshot?.settings.permissionMode).toBe('supervised');
+    expect(app.form?.permissionMode).toBe('supervised');
+    expect(app.permissionBusy).toBe(false);
+    expect(app.toastMessage).toBe('');
+  });
+
   it('uses the committed mode without another read and preserves a newer Portal event and draft', async () => {
     const read = vi.fn().mockRejectedValue(new Error('snapshot unavailable'));
     const gate = deferred<'supervised'>();
@@ -252,20 +274,29 @@ describe('permission change feedback (PB-146)', () => {
     expect(app.toastMessage).toBe('');
   });
 
-  it.each(['reload', 'scene'])('keeps a pending permission commit through a same-account %s', async transition => {
+  it.each(['refresh', 'scene'])('keeps a pending permission commit through a same-account %s', async transition => {
     const gate = deferred<'supervised'>();
     const { app, snapshot } = permissions({ setToolApprovalMode: () => gate.promise });
     app.openConnectionSettings('portal');
     app.chatLoading = false;
     const save = app.changePermissionMode('supervised');
-    const source = app.chatSource;
-    if (transition === 'reload') {
+    if (transition === 'refresh') {
+      const host = new ChatHost(app.chatSource, {
+        ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+      });
+      app.chatHost = host;
+      host.receive = vi.fn();
       app.refreshChat();
-      expect(app.chatSource).not.toBe(source);
+      expect(app.chatSource).toBe(host.source);
+      expect(app.chatRefresh?.id).toBeTruthy();
+      expect(host.receive).toHaveBeenCalledWith(expect.objectContaining({
+        data: { type: 'beings:chat-refresh', id: app.chatRefresh?.id, revision: host.revision },
+      }));
     } else {
       app.applySnapshot({ ...snapshot, chatScene: otherScene });
     }
     expect(app.permissionBusy).toBe(true);
+    expect(app.permissionMode).toBe('full-access');
     gate.resolve('supervised');
     expect(await save).toBe(true);
     expect(app.snapshot?.settings.permissionMode).toBe('supervised');
@@ -969,6 +1000,7 @@ describe("React desktop state lifecycle", () => {
       return result({ messages: [{ content: 'fresh bonfire' }] });
     });
     const app = new AppModel(api({ town: query }).value);
+    assert.isDefined(app.town);
     app.navigate('seeds', 'pending-seed');
     await settle();
     expect(app.town.detailLoading).toBe(true);
@@ -1251,6 +1283,7 @@ describe("React desktop state lifecycle", () => {
   it("routes direct Town authentication requests through the shared settings frame", async () => {
     const app = new AppModel(api().value);
     app.applySnapshot(state());
+    assert.isDefined(app.town);
     await app.town.pairing.show();
     expect(app.settingsRoute).toBe("town");
     expect(app.town.pairing.open).toBe(true);

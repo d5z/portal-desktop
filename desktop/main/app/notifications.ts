@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/app';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -61,7 +62,8 @@ export class DesktopNotifications {
       if (!Object.hasOwn(defaults, key) || typeof value !== 'boolean')
         throw new Error(t('invalidNotificationSwitch'));
     }
-    return { ...this.preferences, ...patch };
+    const next = { ...this.preferences, ...patch };
+    return TOWN_ENABLED ? next : { ...defaults, enabled: next.enabled, scenes: next.scenes };
   }
   get state(): NotificationSettings {
     const supported = this.options.supported();
@@ -69,7 +71,10 @@ export class DesktopNotifications {
       preferences: { ...this.preferences },
       supported,
       message:
-        this.warning || (supported ? t('backgroundAlertsHelp') : t('notificationsUnsupported')),
+        this.warning ||
+        (supported
+          ? t(TOWN_ENABLED ? 'backgroundAlertsHelp' : 'chatAlertsHelp')
+          : t('notificationsUnsupported')),
     };
   }
   async save(patch: unknown) {
@@ -154,7 +159,10 @@ export class DesktopNotifications {
     if (!this.preferences.enabled) throw new Error(t('enableDesktopNotificationsFirst'));
     if (!this.options.supported()) throw new Error(t('notificationsUnsupported'));
     if (
-      !this.show({ title: t('testNotification'), body: t('desktopNotificationsAreWorkingYouCan') })
+      !this.show({
+        title: t('testNotification'),
+        body: t(TOWN_ENABLED ? 'desktopNotificationsAreWorkingYouCan' : 'chatAlertTest'),
+      })
     )
       throw new Error(this.warning);
   }

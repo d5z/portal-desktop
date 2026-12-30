@@ -90,6 +90,8 @@ Choose additional checks based on the files and behavior your change affects. Fo
 | Change / 改动 | Local checks / 本地检查 |
 | --- | --- |
 | Desktop code / 桌面代码 | `pnpm run check`, `pnpm test` |
+| Release environments / 桌面包环境 | `pnpm run build:chat`, `node tests/app/desktop-environments-electron.mjs` (stable and RC, isolated profiles and mock services / 正式版与 RC，独立档案和模拟服务) |
+| CN package / CN 成品 | `node tests/app/cn-package-electron.mjs` (packaged stable app, mock keychain / 正式版安装包，模拟钥匙串) |
 | Desktop updates / 客户端更新 | `pnpm test tests/updates`, `node tests/updates/update-progress.mjs` |
 | DEV feedback / DEV 问题反馈 | `pnpm test tests/home/feedback.test.ts tests/chat/composer-commands.test.ts`, `pnpm run build:chat`, `node tests/home/feedback-electron.mjs`, `node tests/app/logs-electron.mjs` (real ZIP collection with fixture logs, simulated Being, Home and object storage, no tickets created / 使用测试日志实际打包，模拟 Being、Home 和对象存储，不创建真实工单) |
 | Home cloud data / Home 云端数据 | `pnpm test tests/home/privacy.test.ts`, `node tests/home/privacy-electron.mjs` (isolated Home fixture / 使用隔离的模拟服务) |
@@ -140,25 +142,33 @@ After packaging the desktop client, run `node tests/work/work-plugin-install-ele
 
 ### Continuous integration / 持续集成
 
-[Desktop CI](.github/workflows/desktop-tests.yml) tests the pull request merge result with its recorded Heart Portal revision. If your change updates the submodule, push its commits before updating the client reference. To reproduce a PR build, check out the same merge commit and run `git submodule update --init --recursive`.
+GitHub hosts the client source and version tags. Pull requests, branch pushes and tags do not start GitHub builds or tests. [Desktop tests](.github/workflows/desktop-tests.yml) and [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) are manual workflows. They follow both repositories’ `main` branches. The [legacy release workflow](.github/workflows/release.yml) requires a verified historical tag run.
 
-[桌面端 CI](.github/workflows/desktop-tests.yml) 验证 PR 合并结果及其记录的 Heart Portal 提交。涉及子模块改动时，先推送子模块提交，再更新客户端引用。复现 PR 构建时，检出相同的合并提交，运行 `git submodule update --init --recursive`。
+GitHub 托管客户端源码和版本标签。PR、分支推送和标签均不会触发 GitHub 自动构建或测试。[桌面测试](.github/workflows/desktop-tests.yml)和 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml) 仅供手动运行，跟随两个仓库的 `main` 分支。[历史发布工作流](.github/workflows/release.yml)仅接受已通过预检的旧标签运行编号。
 
-Automatic tests on pushes to `main` are paused. PRs and manual [Desktop CI](.github/workflows/desktop-tests.yml) runs cover static checks, Web and SDK packaging, Vitest, Rust and desktop regression tests. On Windows, CI sets `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1` to test task registration, upgrades and rollback. On macOS, the full subagent runtime suite includes context compaction. You can also run [Windows Portal recovery](.github/workflows/windows-portal-recovery.yml) manually.
+### Desktop releases / 桌面发布
 
-推送到 `main` 时的自动测试已暂停。PR 和手动触发的[桌面端 CI](.github/workflows/desktop-tests.yml) 负责静态检查、Web 和 SDK 打包、Vitest、Rust 和桌面回归测试。Windows 设置 `PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS=1`，验证计划任务注册、升级和回滚。macOS 的子代理完整运行时测试已覆盖上下文压缩。也可手动运行 [Windows Portal 恢复测试](.github/workflows/windows-portal-recovery.yml)。
+Push any Heart Portal changes first. Update the submodule pointer, the base version in `package.json` and the release notes below. After merging into `main`, tag the reviewed commit and push only the new tag. GitLab polls the tags hourly, verifies the commit belongs to `main` and builds the pinned client and submodule for macOS arm64, macOS x64 and Windows x64. GitLab runs tests, verifies the packages and registers a draft in the matching service. Review the draft before release.
 
-Manual runs of these two test workflows use both repositories’ `main` branches. To reproduce this setup in a clean checkout of the client’s `main` branch, run `git submodule update --init --remote -- heart-portal`. The tracked branch is set in [.gitmodules](.gitmodules).
+先推送 Heart Portal 的改动，再更新子模块引用、`package.json` 基础版本和对应的版本说明。合入 `main` 后，给已审核的提交打标签，只推送该标签。独立的 GitLab 桌面发布项目每小时扫描 GitHub 标签，确认提交已进入 `main`，锁定源码和子模块，构建 macOS arm64、macOS x64 与 Windows x64。通过测试和验包后，流水线按渠道签名、上传并在对应服务登记草稿，审核后上线。
 
-手动运行这两项测试时，CI 使用两个仓库的 `main` 分支。要复现这一配置，在干净的客户端 `main` 分支运行 `git submodule update --init --remote -- heart-portal`。子模块跟踪的分支由 [.gitmodules](.gitmodules) 指定。
+| GitHub tag / 源码标签 | App / 客户端版本 | Service / 服务 | Update API tag / 更新接口标签 | Notes / 说明 |
+| --- | --- | --- | --- | --- |
+| `cn-v0.1.22` | `0.1.22` | CN · stable | `v0.1.22` | [CN](desktop/RELEASE_NOTES_CN.md) |
+| `v0.1.22-rc.8` | `0.1.22-rc.8` | PRE · rc | `v0.1.22-rc.8` | [RC](desktop/RELEASE_NOTES.md) |
+| `v0.1.22-beta.1` | `0.1.22-beta.1` | PRE · beta | `v0.1.22-beta.1` | [Beta](desktop/RELEASE_NOTES.md) |
 
-For desktop releases, merge into `main` and push a new version tag. After tag validation, [GitHub Actions](.github/workflows/release.yml) builds all three targets in parallel from the tagged commit and pinned Heart Portal revision. It checks macOS DMG installation and ZIP upgrades, Windows NSIS installation and upgrades, then validates the combined artifacts and checksums. Tag builds skip the general regression suite. GitHub retains RC packages as workflow artifacts. During migration, GitLab picks up the same tag on its next scheduled check, builds, verifies and signs the packages, uploads them to OSS and registers a release draft.
+For `cn-v0.1.22`, GitLab runs the full package tests, signing and notarization on explicit dispatch only. The signed packages stay on the build machines. Scheduled delivery, OSS uploads and update registration are disabled for this tag.
 
-桌面版本合入 `main` 后推送新版本标签。[GitHub Actions](.github/workflows/release.yml) 在标签预检通过后，直接用标签对应的提交和锁定的 Heart Portal 子模块并行构建三个平台，跳过通用回归测试。各平台分别验证 macOS DMG 安装和 ZIP 升级、Windows NSIS 安装和升级，随后统一核对三端产物和校验和。GitHub 保留 RC 构建产物。迁移期间，GitLab 在下一次定时检查时发现同一标签，负责构建、验包、签名、上传 OSS 和登记发布草稿。
+`cn-v0.1.22` 仅在明确触发时执行完整测试、签名和公证。成品留在构建机上。此标签跳过定时交付，不上传 OSS，也不在更新服务登记。
 
-The desktop suite runs on macOS and Windows. Use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all` on macOS and `pnpm run test:all` on Windows. Hosted macOS runners skip the login service tests. Check `test-results/summary.md` for failures and skipped steps.
+Keep the original GitHub tag `v0.1.22` for the [RC 4 migration](docs/desktop-update-migration.md). The `cn-` prefix belongs only to stable source tags. To check an existing tag without uploading, run the protected GitLab pipeline with `MODE=check` and `RELEASE_TAG`. A scheduled delivery runs separately. Avoid starting another package job for a tag already dispatched.
 
-桌面测试覆盖 macOS 和 Windows。在 macOS 上运行 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all`，在 Windows 上运行 `pnpm run test:all`。托管的 macOS 运行器会跳过登录服务测试。失败和跳过的步骤见 `test-results/summary.md`。
+保留 GitHub 原有的 `v0.1.22` 供 [RC 4 迁移](docs/desktop-update-migration.md)使用。`cn-` 只用于正式版源码标签。手动验包时在受保护的 GitLab 流水线填写 `MODE=check` 和 `RELEASE_TAG`，该次验包不上传。定时交付仍会单独执行，已派发的标签不要再手动启动制包。
+
+The desktop suite runs on macOS and Windows. The packaged Town tests use a preview build. A stable release tag selects an RC only for the test package. Use a preview package with `--reuse-package`. Use `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all` on macOS and `pnpm run test:all` on Windows. Hosted macOS runners skip the login service tests. Check `test-results/summary.md` for failures and skipped steps.
+
+桌面测试覆盖 macOS 和 Windows。小镇成品测试使用预览版。即使当前是正式版标签，也只为这项测试构建 RC 包。使用 `--reuse-package` 时请提供预览包。在 macOS 上运行 `PORTAL_DESKTOP_MAC_LOCAL_TEST=1 pnpm run test:all`，在 Windows 上运行 `pnpm run test:all`。托管的 macOS 运行器会跳过登录服务测试。失败和跳过的步骤见 `test-results/summary.md`。
 
 When editing GitHub Actions, run the workflow linter from the [shared checks](.github/workflows/checks.yml). Review changes to permissions and runner requirements when updating actions or reviewing [Dependabot](.github/dependabot.yml) pull requests.
 

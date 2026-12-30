@@ -307,7 +307,8 @@ try {
   await button('baiye0 待连接').waitFor();
   await settings.getByText('连接已停用，请在账号旁重新连接。', { exact: true }).waitFor();
   await button('已启用 2/3 个').waitFor();
-  assert(await settings.getByRole('switch', { name: 'create_issue', exact: true }).isChecked());
+  if (await toolsToggle.getAttribute('aria-expanded') === 'false') await toolsToggle.click();
+  assert(await writeTool.isChecked());
   await button('连接账号').click();
   await button('baiye0 已连接').waitFor();
   await button('已启用 2/3 个').waitFor();

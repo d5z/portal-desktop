@@ -1,4 +1,5 @@
 import { t } from '../locales/app';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { sendDesktopEvent } from './events';
 import { randomUUID } from 'node:crypto';
 import {
@@ -190,6 +191,7 @@ export function floatingComposerWindow(shell: BrowserWindow) {
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
+        webPreferences: { devTools: DEVTOOLS_ENABLED },
         x,
         y,
         width: launcherWidth,

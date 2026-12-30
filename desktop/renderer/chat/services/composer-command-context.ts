@@ -1,4 +1,5 @@
 // i18n-data: Stable command instructions shared with Heart and historical conversations.
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/chat';
 import { isBeingThemeDraft, type BeingThemeProposal } from '../../../shared/theme';
 import { computerUseGuide, delegatedComputerUseGuide } from '../../../shared/chat/computer-use';
@@ -169,7 +170,9 @@ export function composerGuide(
     );
   if (commands.includes('connector'))
     context.push(
-      'Connect 入口 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9 。本轮先读取，按当前 Home 工具回执逐项确认启用。',
+      TOWN_ENABLED
+        ? 'Connect 入口 https://beings.town/seeds/XwfFQNVvvU4QqiOTHFDt9 。本轮先读取，按当前 Home 工具回执逐项确认启用。'
+        : '连接应用时，按当前 Home 工具回执逐项确认启用。',
     );
   const scopedWork = scopedWorkInstructions(text, sceneId);
   if (scopedWork.length)
@@ -218,13 +221,23 @@ export function composerGuide(
     if (rest.trim())
       context.unshift(commands.includes('subagent') ? delegatedComputerUseGuide : computerUseGuide);
   } else if (commands.includes('cloud')) {
-    context.push('云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
+    context.push(
+      TOWN_ENABLED
+        ? '云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'
+        : '使用云电脑完成本轮请求。',
+    );
   }
   if (commands.includes('doc'))
-    context.push('HTML / Markdown 文档指南 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3');
+    context.push(
+      TOWN_ENABLED
+        ? 'HTML / Markdown 文档指南 https://beings.town/seeds/izFYd7gqLYeHwKFXQVSX3'
+        : '使用 HTML 或 Markdown 生成文档。',
+    );
   if (commands.includes('image'))
     context.push(
-      '出图指南 https://beings.town/seeds/x9rHgeiSThLjQXCduZ5oY 。以实际图片或工具回执为准。',
+      TOWN_ENABLED
+        ? '出图指南 https://beings.town/seeds/x9rHgeiSThLjQXCduZ5oY 。以实际图片或工具回执为准。'
+        : '生成图片，以实际图片或工具回执为准。',
     );
   if (commands.includes('subagent'))
     context.push('subagent 可并行处理独立任务，限本轮授权范围，按实际回执汇总。');

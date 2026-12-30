@@ -1,3 +1,4 @@
+import { DEVTOOLS_ENABLED, TOWN_ENABLED } from '../../shared/environment';
 import { localized } from '../../shared/i18n';
 import { t } from './locales/common';
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
@@ -5,7 +6,7 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
 export const shortcutGroups = localized(() => ({
   global: t('globalShortcuts'),
   chat: t('chat'),
-  work: t('workAndTown'),
+  work: TOWN_ENABLED ? t('workAndTown') : t('work'),
   preview: t('previewAndReading'),
   system: t('systemAndControls'),
 }));
@@ -256,7 +257,9 @@ type EditableShortcut = {
 type Bindings = Partial<Record<EditableShortcut, string | null>>;
 type Handlers = Partial<Record<EditableShortcut, (event: KeyboardEvent) => boolean | void>>;
 const storageKey = 'beings:shortcut-bindings';
-const ids = Object.keys(shortcuts()) as ShortcutId[];
+export const shortcutIds = (Object.keys(shortcuts()) as ShortcutId[]).filter(
+  (id) => (TOWN_ENABLED || id !== 'sendTown') && (DEVTOOLS_ENABLED || id !== 'devtools'),
+);
 const modifiers = ['Meta', 'Control', 'Alt', 'Shift'] as const;
 export const shortcutModifiers = mac ? modifiers : modifiers.slice(1);
 const codePattern =
@@ -400,7 +403,7 @@ function conflict(id: EditableShortcut, key: string, bindings: Bindings) {
     return t('modifierKeyRequired');
   if (!key.includes('+') && !entry.keys.includes(key) && !/^F\d+$/.test(key))
     return t('addAModifierToKeysUsed');
-  const other = ids.find((candidate) => {
+  const other = shortcutIds.find((candidate) => {
     if (candidate === id || !keysFor(candidate, bindings).includes(key)) return false;
     const rule = shortcuts()[candidate];
     if (candidate === 'cursor' && entry.keys.includes(key)) return false;
@@ -416,7 +419,7 @@ function conflict(id: EditableShortcut, key: string, bindings: Bindings) {
 function readBindings(raw: unknown) {
   const next: Bindings = {};
   if (raw && typeof raw === 'object') {
-    for (const id of ids) {
+    for (const id of shortcutIds) {
       if (!isEditableShortcut(id)) continue;
       const value = (raw as Record<string, unknown>)[id];
       if (value === null || typeof value === 'string') next[id] = value;
@@ -473,7 +476,7 @@ export function shortcutKeys(id: ShortcutId, state = bindings) {
 }
 export function builtinShortcutForKey(key: string) {
   const normalized = key.replace(/NumpadEnter$/, 'Enter').replace(/Numpad([0-9])$/, 'Digit$1');
-  return ids.find(
+  return shortcutIds.find(
     (id) => keysFor(id, bindings).includes(key) || keysFor(id, bindings).includes(normalized),
   );
 }

@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { clauseSeparator, localeRuntime, localeTag, subscribeLocale } from '../../shared/i18n';
 import { t } from '../locales/plugins';
 import { t as commonText } from '../shared/locales/common';
@@ -49,7 +50,7 @@ export function Plugins({ model, theme, contextKey }: PluginSurfaceProps) {
         />
       ) : (
         <button className="secondary" onClick={() => plugins.manage()}>
-          {t('backToToolLibraryPlugins')}
+          {TOWN_ENABLED ? t('backToToolLibraryPlugins') : t('pluginSettings')}
         </button>
       )}
     </section>

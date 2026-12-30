@@ -1,4 +1,5 @@
 import { t } from '../locales/chat';
+import { ENVIRONMENT, HEART_ORIGIN } from '../../shared/environment';
 export interface Connection {
   endpoint: string;
   being: string;
@@ -59,7 +60,13 @@ export function homeConnection(
     (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')
   )
     return;
-  const base = url.origin + '/' + being;
+  // CN Home hands out an instance directory with header-only authentication.
+  if (
+    ENVIRONMENT === 'cn' &&
+    (endpoint !== `${HEART_ORIGIN}/${being}/` || authMode !== 'relay_header')
+  )
+    return;
+  const base = ENVIRONMENT === 'cn' ? endpoint : url.origin + '/' + being;
   return {
     endpoint: base,
     being,
@@ -69,6 +76,15 @@ export function homeConnection(
     relaySecret: authMode === 'relay_header' ? credential : '',
     link: authMode === 'loom_token' ? base + '/?token=' + encodeURIComponent(credential) : base,
   };
+}
+
+export function supportsSkydive(connection: Connection | null) {
+  return (
+    !!connection &&
+    connection.authMode !== 'relay_header' &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(connection.being) &&
+    /^[A-Za-z0-9._~-]{16,2048}$/.test(connection.token)
+  );
 }
 
 export function redact(text: string, secrets: string[] = []): string {

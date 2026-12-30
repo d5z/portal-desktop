@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 import { build as buildRenderer } from 'vite';
 import electron from 'electron';
 import { strFromU8, unzipSync } from 'fflate';
-import { desktopFixtureBanner } from '../support/desktop.mjs';
+import { previewRenderer, desktopFixtureBanner } from '../support/desktop.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'client-logs-ui-'));
@@ -28,7 +28,7 @@ try {
   await writeFile(path.join(profile, 'logs/client-runtime.log.previous'), 'first client startup\n' + 'normal client output\n'.repeat(220000) + 'last client event\n');
   await writeFile(path.join(profile, 'portal.log'), 'fixture Portal output\n'.repeat(12000) + 'Authorization: Bearer private-fixture\n');
   await writeFile(path.join(profile, 'connection.url'), 'private connection file');
-  await buildRenderer({ configFile: path.resolve('vite.renderer.config.ts'), build: { outDir: assets } });
+  await buildRenderer({ define: previewRenderer, configFile: path.resolve('vite.renderer.config.ts'), build: { outDir: assets } });
   await build({ entryPoints: ['desktop/main/main.ts'], outfile: path.join(buildDirectory, 'main.js'),
     bundle: true, platform: 'node', format: 'cjs', external: ['electron'], loader: { '.py': 'text', '.ps1': 'text' },
     banner: desktopFixtureBanner,

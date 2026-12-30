@@ -1,9 +1,8 @@
 import type { SyncFailure } from './sync';
-import { homeBase } from './environment';
+import { ENVIRONMENT, HOME_BASE_URL } from '../environment';
 import { t } from '../locales/common';
-declare const PORTAL_DESKTOP_HOME_DEV: boolean | undefined;
-export const HOME_DEV = typeof PORTAL_DESKTOP_HOME_DEV !== 'undefined' && PORTAL_DESKTOP_HOME_DEV;
-export const HOME_BASE_URL = homeBase(HOME_DEV).slice(0, -1);
+export { HOME_BASE_URL, HOME_ACCOUNT_URL } from '../environment';
+export const HOME_DEV = ENVIRONMENT === 'dev';
 export const HOME_SCHEME = HOME_DEV ? 'being-app-dev' : 'being-app';
 const homeLocation = new URL(HOME_BASE_URL);
 export const HOME_ORIGIN = homeLocation.origin;

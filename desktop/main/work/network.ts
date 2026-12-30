@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/work';
 import { pluginWorkGoals, pluginWorkTasks } from './plugin-views';
 import path from 'node:path';
@@ -74,8 +75,9 @@ const workResources = [
   workGoalPath,
   workProjectPath,
   workResultPath,
+  ...(TOWN_ENABLED ? [/^\/api\/work\/items\/work_[0-9a-f-]+\/assignee$/] : []),
   new RegExp(`^/api/work/items/work_[0-9a-f-]+/run-groups(?:/${workRequestIdPattern})?$`),
-  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|artifact-source|automation|assignee|goals|acceptance|retry-archive|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
+  /^\/api\/work\/(?:items(?:\/(?:batch|order|plan)|\/work_[0-9a-f-]+(?:\/(?:dispatch|runs|results|notes|artifacts|artifact-source|automation|goals|acceptance|retry-archive|review-start|criteria|questions|file-diff|file-copy))?)?|results(?:\/read)?)$/,
   /^\/api\/subagent\/tasks(?:\/(?:sub_|agent_)[a-zA-Z0-9_-]{1,160}(?:\/(?:messages|cancel|steer|retry))?)?$/,
 ];
 
@@ -124,7 +126,7 @@ export class WorkNetwork {
   onAccessTaskEnded?: (endpoint: string, id: string) => void;
   approvalWaitSince?: (endpoint: string, taskId: string) => number | undefined;
   readDetails!: (endpoint: string, ids: string[]) => Promise<SubagentTaskDetail[]>;
-  contactDirectory!: (signal: AbortSignal) => Promise<Response>;
+  contactDirectory?: (signal: AbortSignal) => Promise<Response>;
   openNativeSession?: (launch: Extract<AgentSessionLaunch, { kind: 'codex' }>) => Promise<void>;
   revealFile!: (file: string) => Promise<LocalFileRevealResult>;
   chooseFiles!: (mode: 'file' | 'image', title: string) => Promise<File[]>;
@@ -425,6 +427,8 @@ export class WorkNetwork {
     const ctx = this.state;
     const headers = this.responseHeaders(request);
     if (!headers) return new Response(null, { status: 403 });
+    const url = new URL(request.url);
+    if (!this.matches(url.pathname)) return new Response(null, { status: 404, headers });
     if (request.method === 'OPTIONS')
       return new Response(null, {
         status: 204,
@@ -434,8 +438,6 @@ export class WorkNetwork {
           'Access-Control-Allow-Headers': `Cache-Control, Content-Type, X-Being-Endpoint, X-Work-Scene, ${workPlanVersionHeader}, ${pluginWorkAccessHeader}`,
         },
       });
-    const url = new URL(request.url);
-    if (!this.matches(url.pathname)) return new Response(null, { status: 404, headers });
     const runtime = ctx.current();
     const agent = workAgentPath.exec(url.pathname);
     if (

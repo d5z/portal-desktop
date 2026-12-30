@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import { TOWN_ENABLED } from '../environment';
 import { validTownIdentity } from '../town/identity';
 import { workStages, type WorkStage } from './domain';
 import {
@@ -47,6 +48,7 @@ export function workDraftReference(raw: string): (WorkDraftAction & { id: string
   if (kind === 'stage' && item && encoded && Object.hasOwn(workStages, encoded))
     return { id, kind, value: encoded as WorkStage };
   if (
+    TOWN_ENABLED &&
     (kind === 'assign' || kind === 'share') &&
     item &&
     encoded?.startsWith('t_') &&

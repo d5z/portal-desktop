@@ -272,6 +272,10 @@ export const messages = {
   },
   invalidNotificationSettings: { en: 'Invalid notification settings.', zh: '无效的通知设置。' },
   invalidNotificationSwitch: { en: 'Invalid notification switch.', zh: '无效的通知开关。' },
+  chatAlertsHelp: {
+    en: 'Allow system notifications to get background alerts without message previews.',
+    zh: '请允许系统通知以接收后台提醒，通知中不显示消息正文。',
+  },
   backgroundAlertsHelp: {
     en: 'Background alerts hide message content. Allow system notifications and pair Town for direct messages, Fireside, and Bonfire.',
     zh: '后台提醒，不展示正文。请允许系统通知；私信、围炉和篝火需配对 Town。',
@@ -301,6 +305,10 @@ export const messages = {
     zh: '请先开启桌面通知。',
   },
   testNotification: { en: 'Test notification', zh: '测试通知' },
+  chatAlertTest: {
+    en: 'Desktop notifications are working.',
+    zh: '桌面通知已送出。',
+  },
   desktopNotificationsAreWorkingYouCan: {
     en: 'Desktop notifications are working. You can customize alerts for direct messages, Fireside, Bonfire, and completed chats.',
     zh: '桌面通知已送出。你可以分别设置私信、围炉、篝火和对话完成提醒。',

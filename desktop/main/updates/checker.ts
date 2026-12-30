@@ -1,10 +1,11 @@
 import { t } from '../locales/updates';
+import { GATEWAY_ORIGIN } from '../../shared/environment';
 import { gt, lt } from 'semver';
 import migration from '../../github-migration.json';
 import { updateChannel } from './version';
 import { assetName, type DesktopArtifact } from './manual-installer';
 import type { UpdateChannel, UpdateState } from '../../shared/host/system';
-const desktopApi = 'https://beings.town/api/v1/desktop';
+const desktopApi = GATEWAY_ORIGIN + '/api/v1/desktop';
 
 class UpdateServiceError extends Error {
   constructor(readonly status: number) {

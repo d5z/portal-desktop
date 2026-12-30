@@ -25,8 +25,8 @@ export function createDesktopPlugins(options: {
   directory: string;
   store: SettingsStore;
   proxy: ChatProxy;
-  town: TownClient;
-  townLive: TownLive;
+  town?: TownClient;
+  townLive?: TownLive;
   shellURL(): string;
   window(): BrowserWindow | null;
   appearance(): 'light' | 'dark';
@@ -47,7 +47,7 @@ export function createDesktopPlugins(options: {
     JSON.stringify([
       store.connection?.endpoint,
       store.connection?.token,
-      townLive.state.generation,
+      townLive?.state.generation ?? 0,
       currentPluginScene(),
     ]);
   const pluginWorkspace = new PluginWorkspace(
@@ -55,7 +55,7 @@ export function createDesktopPlugins(options: {
       key: pluginContextKey(),
       endpoint: store.connection?.endpoint || '',
       sceneId: currentPluginScene()?.scene_id || '',
-      townGeneration: townLive.state.generation,
+      townGeneration: townLive?.state.generation ?? 0,
     }),
     () => publishPluginEvent('workspace.changed'),
   );
@@ -78,7 +78,7 @@ export function createDesktopPlugins(options: {
         sceneLabel: currentPluginScene()?.scene_meta.scene_label || '',
       }),
       endpoint: () => store.connection?.endpoint || '',
-      town: (query, signal) => town.query(query, undefined, signal),
+      town: town && ((query, signal) => town.query(query, undefined, signal)),
       proxy,
       confirmChat: async (name, being, message, signal) => {
         const window = getWindow();

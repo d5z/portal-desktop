@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { t } from '../../locales/app';
 import { t as commonText } from '../../shared/locales/common';
 import { SplitChatToggle } from '../../shared/components/split-chat-toggle';
@@ -33,7 +34,7 @@ export function PlaceHeading({
           {onToggleChat && <SplitChatToggle expanded={!!chatExpanded} onToggle={onToggleChat} />}
           <h1 id="view-title">
             {title ||
-              definitions()[view]?.title ||
+              (TOWN_ENABLED && definitions()[view]?.title) ||
               (view === 'plugins'
                 ? commonText('clientPlugins')
                 : view === 'portal'

@@ -1,9 +1,14 @@
 import { existsSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import path from 'node:path';
-import { HOME_DEV } from '../../shared/home/api';
+import { ENVIRONMENT, HOME_BASE_URL } from '../../shared/environment';
 
-export const homeSessionFile = HOME_DEV ? 'home-session-dev.json' : 'home-session.json';
+// The Shanghai deployment has its own accounts. A CN test build using the
+// previous host must never supply a refresh token to this one.
+const cnHost = ENVIRONMENT === 'cn' ? new URL(HOME_BASE_URL).hostname : undefined;
+export const profileName = cnHost ? 'portal-desktop-' + cnHost : 'portal-desktop';
+export const homeSessionFile =
+  ENVIRONMENT === 'pre' ? 'home-session.json' : `home-session-${cnHost ?? ENVIRONMENT}.json`;
 const profileMarker = '.desktop-profile';
 
 // Only the normal, single-instance startup records the choice. A logout can
@@ -19,7 +24,10 @@ export function clientUserData(
 ) {
   if (override) return path.resolve(override);
   const directory = typeof appData === 'function' ? appData() : appData;
-  const current = path.join(directory, 'portal-desktop');
+  // The unqualified profiles belong to PRE, including installations that
+  // predate release channels. Never reuse their Heart connection in CN.
+  const current = path.join(directory, profileName);
+  if (cnHost) return current;
   const legacy = path.join(directory, 'Beings');
   // Keep 0.1.21's connection precedence on upgrade. Its installer also leaves
   // a recovery record in the running profile when the user is signed out.

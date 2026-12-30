@@ -161,7 +161,6 @@ export const messages = {
   checkingInstallation: { en: 'Checking installation…', zh: '正在检查安装状态…' },
   installationUnconfirmed: { en: 'Installation unconfirmed', zh: '安装状态未确认' },
   viewLocalKit: { en: 'View local Kit', zh: '查看本机 Kit' },
-  deleteLocalKit: { en: 'Delete local Kit', zh: '删除本机 Kit' },
   localKitConflict: {
     en: 'This Kit already has files on this device. See Local only for details.',
     zh: '本机已有此 Kit 的文件，请在“仅本机存在”筛选中查看异常详情。',
@@ -410,37 +409,6 @@ export const messages = {
     zh: '结果仅来自已加载的消息。可以换个关键词或放宽筛选。',
   },
   newMessagesAppearHere: { en: 'New messages appear here.', zh: '有新消息时，会显示在这里。' },
-  cancelKitDeletion: { en: 'Cancel Kit deletion', zh: '取消删除 Kit' },
-  delete: { en: 'Delete “{name}”?', zh: '确定删除「{name}」？' },
-  thisDeletesLocalKitFilesDependencies: {
-    en: 'This deletes local Kit files, dependencies, and settings. Cloud usage history is preserved.',
-    zh: '将删除本机 Kit 文件、依赖和配置，不影响云端使用历史。',
-  },
-  cancelKitInstallation: { en: 'Cancel Kit installation', zh: '取消 Kit 安装' },
-  declaredTools: { en: 'Declared tools: {count}', zh: '{count} 个声明工具' },
-  npmInstallNotice: {
-    en: 'Installs dependencies with pnpm, including package scripts. Portal will manage the Kit.',
-    zh: '将使用 pnpm 安装依赖（包括包内安装脚本），再交给 Portal 管理。',
-  },
-  pythonInstallNotice: {
-    en: 'Creates a dedicated Python environment and installs requirements.txt. Portal will manage the Kit.',
-    zh: '将创建 Kit 专用 Python 环境并安装 requirements.txt，再交给 Portal 管理。',
-  },
-  discoveryNotice: {
-    en: 'Portal will discover the Kit and start it on demand.',
-    zh: '安装完成后由 Portal 自动发现并按需启动。',
-  },
-  optional: { en: ' (optional)', zh: '（可选）' },
-  settingsAreStoredInTheKits: {
-    en: "Settings are stored in the Kit's local .env file and loaded by Portal according to the manifest.",
-    zh: '配置写入 Kit 本地 .env，由 Portal 按清单注入。',
-  },
-  refreshKitList: {
-    en: 'Portal refreshes the Kit list automatically',
-    zh: 'Portal 会自动刷新 Kit 清单',
-  },
-  installing: { en: 'Installing…', zh: '正在安装…' },
-  retryInstallation: { en: 'Retry installation', zh: '重试安装' },
   originalMessagePreviewUnavailable: {
     en: 'Original message preview unavailable',
     zh: '原消息预览不可用',
@@ -767,11 +735,6 @@ export const messages = {
     en: "Sent, but some mentions couldn't be resolved: {value}. Check the recipients. No need to resend the original message.",
     zh: '消息已发送，但部分 @ 提及未解析成功：{value}。请核对目标，无需重复发送原消息。',
   },
-  kitImported: {
-    en: '{name} imported. Portal will refresh the list automatically.',
-    zh: '{name} 已导入。Portal 将自动刷新清单。',
-  },
-  kitDeleted: { en: '{name} deleted.', zh: '{name} 已删除。' },
   townSquare: { en: 'Town Square', zh: '小镇广场' },
   exploreTownServicesAndRecentUpdates: {
     en: 'Explore Town services and recent updates.',
@@ -896,7 +859,6 @@ export const messages = {
   quotedName: { en: '“{name}”', zh: '「{name}」' },
   replyAuthor: { en: '{author}: ', zh: '{author}：' },
   replyContext: { en: '{author}: {preview}', zh: '{author}：{preview}' },
-  kitMessage: { en: '{name}: {message}', zh: '{name}：{message}' },
 } as const;
 
 declare module '../../shared/i18n' {

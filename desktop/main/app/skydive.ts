@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { Duplex, type Writable } from 'node:stream';
 import { dialogueThemeKey, type DesktopTheme } from '../../shared/theme';
-import { redact } from '../chat/connection';
+import { redact, supportsSkydive } from '../chat/connection';
 import { SkydiveDesktop } from '../computer/skydive';
 import { t } from '../locales/app';
 import { windowsEnvironment, windowsRoot } from '../platform/windows';
@@ -90,13 +90,8 @@ export function createSkydiveLauncher(
     if (!connection) throw new Error(t('skydiveLoginRequired'));
     // A queued click may originate from the previous Being, even at the same endpoint.
     if (scope !== deliveryScope(connection)) throw new Error(t('theConnectionChangedCheckAgain'));
+    if (!supportsSkydive(connection)) throw new Error(t('skydiveLoginUnsupported'));
     const { being, token } = connection;
-    if (
-      connection.authMode === 'relay_header' ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(being) ||
-      !/^[A-Za-z0-9._~-]{16,2048}$/.test(token)
-    )
-      throw new Error(t('skydiveLoginUnsupported'));
     if (active) {
       if (!active.starting) active.stdin.write('focus\n');
       return { ready: active.starting, being, signal: active.signal, finished: null };

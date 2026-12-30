@@ -9,7 +9,7 @@ import { type SettingsStore, type SecretStorage } from '../app/settings';
 import { HomeClient } from './client';
 import type { Connection } from '../chat/connection';
 import { installHomeBeingConnection } from './being-connection';
-import { HOME_BASE_URL } from '../../shared/home/api';
+import { HOME_ACCOUNT_URL } from '../../shared/home/api';
 import { HomeFiles } from './files';
 import { registerHomeIpc } from './ipc';
 import { HomeService } from './service';
@@ -108,7 +108,7 @@ export async function createDesktopHome(options: {
     home,
     () => store.connection?.endpoint || '',
   );
-  home.openBinding = () => shell.openExternal(HOME_BASE_URL + '/account/');
+  home.openBinding = () => shell.openExternal(HOME_ACCOUNT_URL + '/account/');
   options.network.account = (request) => home.accountRequest(request);
   home.beforeLogout = () => resources.cancelBeforeLogout();
   const restoreBeingConnection = installHomeBeingConnection(homeClient, home, store, {

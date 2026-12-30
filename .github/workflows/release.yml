@@ -1,7 +1,6 @@
 name: Build and test desktop packages
 on:
-  push:
-    tags: ['v*']
+  # GitLab discovers new version tags. GitHub retries require a historical run.
   workflow_dispatch:
     inputs:
       source_run:
@@ -13,7 +12,7 @@ on:
         type: boolean
         default: false
       use_macos_26:
-        description: 'Use macos-26 for Apple Silicon as on tag pushes. Uncheck to retry on macos-15.'
+        description: 'Use macos-26 for Apple Silicon. Uncheck to retry on macos-15.'
         type: boolean
         default: true
 permissions:
@@ -38,19 +37,15 @@ jobs:
           SOURCE_RUN: ${{ inputs.source_run }}
         run: |
           set -euo pipefail
-          tag=$GITHUB_REF_NAME
-          commit=$GITHUB_SHA
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
-            workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
-            gh run view "$SOURCE_RUN" --json headBranch,headSha,workflowDatabaseId,event,jobs > "$RUNNER_TEMP/source.json"
-            jq -e --argjson workflow "$workflow_id" '
-              .workflowDatabaseId == $workflow and .event == "push" and
-              any(.jobs[]; .name == "preflight" and .conclusion == "success")
-            ' "$RUNNER_TEMP/source.json" >/dev/null
-            tag=$(jq -r .headBranch "$RUNNER_TEMP/source.json")
-            commit=$(jq -r .headSha "$RUNNER_TEMP/source.json")
-          fi
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || exit 1
+          workflow_id=$(gh api "repos/$GH_REPO/actions/workflows/release.yml" --jq .id)
+          gh run view "$SOURCE_RUN" --json headBranch,headSha,workflowDatabaseId,event,jobs > "$RUNNER_TEMP/source.json"
+          jq -e --argjson workflow "$workflow_id" '
+            .workflowDatabaseId == $workflow and .event == "push" and
+            any(.jobs[]; .name == "preflight" and .conclusion == "success")
+          ' "$RUNNER_TEMP/source.json" >/dev/null
+          tag=$(jq -r .headBranch "$RUNNER_TEMP/source.json")
+          commit=$(jq -r .headSha "$RUNNER_TEMP/source.json")
           {
             echo "tag=$tag"
             echo "commit=$commit"
@@ -70,16 +65,10 @@ jobs:
           VERSION_TAG: ${{ steps.source.outputs.tag }}
           EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
           BUILD_MAIN_RC: ${{ inputs.build_main_rc }}
-          TAG_CREATED: ${{ github.event.created }}
-          TAG_FORCED: ${{ github.event.forced }}
         run: |
           set -euo pipefail
           if [[ "$(git rev-parse HEAD)" != "$EXPECTED_COMMIT" ]]; then
             echo "::error title=Moved version tag::$VERSION_TAG no longer points to the original commit"
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push && ( "$TAG_CREATED" != "true" || "$TAG_FORCED" == "true" ) ]]; then
-            echo "::error title=Reused version tag::$VERSION_TAG must be a newly created tag; use a new tag instead of moving an existing tag"
             exit 1
           fi
           release=$(node scripts/release-tag.mjs "$VERSION_TAG")
@@ -108,7 +97,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    runs-on: ${{ matrix.target == 'macos-arm64' && (github.event_name == 'push' || inputs.use_macos_26) && 'macos-26' || matrix.runner }}
+    runs-on: ${{ matrix.target == 'macos-arm64' && inputs.use_macos_26 && 'macos-26' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PORTAL_DESKTOP_UPDATE_REPOSITORY: ${{ vars.PORTAL_DESKTOP_UPDATE_REPOSITORY || github.repository }}

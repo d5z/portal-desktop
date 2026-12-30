@@ -31,7 +31,7 @@ export function createChatHost(app: AppModel, source: string) {
       if (app.chatSource === source) app.frameLoaded();
     },
     openSkydive:
-      openSkydive && scope
+      openSkydive && scope && app.snapshot?.skydiveAvailable
         ? async (sceneId) => {
             const current = () =>
               app.chatSource === source && app.snapshot?.chatScene?.scene_id === sceneId;
@@ -634,7 +634,7 @@ export function useChatBridge(
           );
         return;
       }
-      if (app.town.receiveContactDraft(message)) return;
+      if (app.town?.receiveContactDraft(message)) return;
       if (app.plugins.receiveDraft(message)) return;
       if (message.type === 'beings:scene-tasks-request') {
         const sceneIds = app.chatSceneStatuses.unobservedSceneIds(app.snapshot?.chatSessions ?? []);

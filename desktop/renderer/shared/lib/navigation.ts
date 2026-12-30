@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../../shared/environment';
 import { localized } from '../../../shared/i18n';
 import { t } from '../locales/common';
 import { workDraftReference } from '../../../shared/work/references';
@@ -10,8 +11,11 @@ import {
 } from '../../../shared/work/location';
 export { isWorkProjectId } from '../../../shared/work/location';
 
-// Hide navigation entries without invalidating saved pins or direct links.
-export const showTownEntry = (view: string) => view !== 'announcements';
+export const canOpenView = (view: string) =>
+  TOWN_ENABLED || ['chat', 'work', 'portal', 'plugins', 'ui-examples'].includes(view);
+
+// On Town builds announcements still support direct links, but have no rail entry.
+export const showTownEntry = (view: string) => TOWN_ENABLED && view !== 'announcements';
 
 export const placeNames = localized(
   () =>
@@ -51,7 +55,7 @@ export function workTaskReferences(text: string) {
 export function validPlaceTarget(value: unknown): value is PlaceTarget {
   if (!value || typeof value !== 'object') return false;
   const target = value as PlaceTarget;
-  if (!Object.hasOwn(placeNames(), target.view)) return false;
+  if (!Object.hasOwn(placeNames(), target.view) || !canOpenView(target.view)) return false;
   if (target.view === 'work')
     return target.resultId === undefined
       ? target.id === undefined ||
@@ -73,6 +77,13 @@ export function validPlaceTarget(value: unknown): value is PlaceTarget {
         (target.view !== 'seeds' || target.id !== 'help') &&
         (target.view !== 'announcements' || !['help', 'mentions', 'subscribe'].includes(target.id));
 }
+// Relative Town routes also resemble extensionless local files in Markdown.
+export const isTownLink = (raw: string) =>
+  /^https:\/\/beings\.town(?:[/?#]|$)/i.test(raw) ||
+  /^\/(?:api\/)?(?:scrolls|embers|grove|bonfire|fireside|messages|seeds|announcements|contacts)(?:[/?#]|$)/.test(
+    raw,
+  );
+
 // Only established Town read routes become desktop destinations. Other links stay links.
 export function placeFromURL(raw: string): PlaceTarget | null {
   if (raw.startsWith('beings://subagent/sub_')) {
@@ -88,13 +99,7 @@ export function placeFromURL(raw: string): PlaceTarget | null {
     };
     return validPlaceTarget(target) ? target : null;
   }
-  if (
-    !raw.startsWith('https://beings.town/') &&
-    !/^\/(?:api\/)?(?:scrolls|embers|grove|bonfire|fireside|messages|seeds|announcements|contacts)(?:[/?#]|$)/.test(
-      raw,
-    )
-  )
-    return null;
+  if (!TOWN_ENABLED || !isTownLink(raw)) return null;
   try {
     const url = new URL(raw, 'https://beings.town');
     if (

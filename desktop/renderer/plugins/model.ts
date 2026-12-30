@@ -1,3 +1,4 @@
+import { TOWN_ENABLED } from '../../shared/environment';
 import { t } from '../locales/plugins';
 import { Store, errorText } from '../shared/models/store';
 import type {
@@ -239,7 +240,7 @@ export class PluginsModel extends Store {
     this.changed();
   }
   manage() {
-    this.selected = undefined;
+    if (TOWN_ENABLED) this.selected = undefined;
     this.navigate('plugin-library');
     this.changed();
   }

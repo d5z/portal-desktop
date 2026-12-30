@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { useEffect, useState } from 'react';
 import { useLocale } from '../../shared/hooks/use-locale';
 import { t } from '../../locales/app';
@@ -142,7 +143,11 @@ export function GeneralSettings({
           <button className="settings-page-link" onClick={onOpenNotifications}>
             <span>
               <strong>{t('notificationSettings')}</strong>
-              <small>{t('desktopDirectMessagesFiresideAndChat')}</small>
+              <small>
+                {TOWN_ENABLED
+                  ? t('desktopDirectMessagesFiresideAndChat')
+                  : t('chatCompletionNotifications')}
+              </small>
             </span>
             <Icon name="chevron-right-20" />
           </button>
@@ -154,26 +159,28 @@ export function GeneralSettings({
       >
         <h3 id="settings-system-heading">{t('system')}</h3>
         <div className="settings-section-card">
-          <SettingsItem
-            label={t('autonomousWake')}
-            htmlFor="settings-sbs"
-            description={
-              app.beingConnected && !app.hasToken
-                ? t('chatIsAvailableAutonomousWakeSettings')
-                : app.sbsKnown
-                  ? t('allowBeingToThinkAndAct')
-                  : t('connectBeingToSyncThisSetting')
-            }
-          >
-            <input
-              id="settings-sbs"
-              type="checkbox"
-              role="switch"
-              checked={app.sbsKnown && app.sbsEnabled}
-              disabled={!app.hasToken || !app.sbsKnown || app.chatLoading || busy}
-              onChange={() => app.toggleSbs()}
-            />
-          </SettingsItem>
+          {HEART_MODELS_ENABLED && (
+            <SettingsItem
+              label={t('autonomousWake')}
+              htmlFor="settings-sbs"
+              description={
+                app.beingConnected && !app.hasToken
+                  ? t('chatIsAvailableAutonomousWakeSettings')
+                  : app.sbsKnown
+                    ? t('allowBeingToThinkAndAct')
+                    : t('connectBeingToSyncThisSetting')
+              }
+            >
+              <input
+                id="settings-sbs"
+                type="checkbox"
+                role="switch"
+                checked={app.sbsKnown && app.sbsEnabled}
+                disabled={!app.hasToken || !app.sbsKnown || app.chatLoading || busy}
+                onChange={() => app.toggleSbs()}
+              />
+            </SettingsItem>
+          )}
           <SettingsItem
             label={t('launchAtLogin')}
             htmlFor="client-startup-input"

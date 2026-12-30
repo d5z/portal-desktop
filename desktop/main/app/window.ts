@@ -1,4 +1,5 @@
 import { locale, localeRuntime } from '../../shared/i18n';
+import { DEVTOOLS_ENABLED } from '../../shared/environment';
 import { sendDesktopEvent } from './events';
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import { existsSync } from 'node:fs';
@@ -79,7 +80,8 @@ export function createMainWindow(options: MainWindowOptions) {
       options.recoverPlugins?.();
       return;
     }
-    if (input.type !== 'keyDown' || input.key !== 'F12' || input.isAutoRepeat) return;
+    if (!DEVTOOLS_ENABLED || input.type !== 'keyDown' || input.key !== 'F12' || input.isAutoRepeat)
+      return;
     event.preventDefault();
     if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools();
     else window.webContents.openDevTools({ mode: 'detach' });
@@ -221,6 +223,7 @@ export function clientWindowOptions(
     autoHideMenuBar: process.platform === 'win32',
     trafficLightPosition: { x: 8, y: 12 },
     webPreferences: {
+      devTools: DEVTOOLS_ENABLED,
       additionalArguments: ['--town-locale=' + locale, ...additionalArguments],
       preload: path.join(__dirname, 'preload.js'),
       sandbox: true,

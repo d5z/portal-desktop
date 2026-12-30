@@ -1,4 +1,5 @@
-import { objectGrant, storageOrigin } from './object-storage';
+import { CHANNEL_ATTACHMENTS_ENABLED } from '../../shared/environment';
+import { attachmentGateway, objectGrant } from './object-storage';
 import { t } from '../locales/chat';
 import { createHash } from 'node:crypto';
 import { MAX_ATTACHMENT_BYTES, attachmentError } from '../../shared/files/attachments';
@@ -11,6 +12,7 @@ import type { ChatScene } from '../../shared/chat/scenes';
 
 const id = '[a-zA-Z0-9_-]{1,160}';
 export function attachmentRoute(path: string, method: string) {
+  if (!CHANNEL_ATTACHMENTS_ENABLED) return false;
   if (path === '/api/attachments' || path === '/api/attachment-messages')
     return ['GET', 'POST'].includes(method);
   if (new RegExp(`^/api/attachment-messages/${id}$`).test(path))
@@ -55,15 +57,8 @@ export async function handleAttachment(
   if (connection.authMode === 'relay_header')
     return Response.json({ error: t('attachmentAuthRequired') }, { status: 409 });
   const local = new URL(request.url);
-  const gateway = storageOrigin(process.env.PORTAL_ATTACHMENT_GATEWAY_URL || 'https://beings.town');
-  const heart = storageOrigin(
-    process.env.PORTAL_ATTACHMENT_HEART_BASE_URL || 'https://echo.beings.town',
-  );
-  if (
-    new URL(connection.endpoint).origin !== heart ||
-    (heart !== 'https://echo.beings.town' && !process.env.PORTAL_ATTACHMENT_GATEWAY_URL)
-  )
-    return Response.json({ error: t('thisSelfHostedHeartHasNo') }, { status: 409 });
+  const gateway = attachmentGateway(connection.endpoint);
+  if (!gateway) return Response.json({ error: t('thisSelfHostedHeartHasNo') }, { status: 409 });
   const expected =
     request.headers.get('X-Portal-Being-Endpoint') || local.searchParams.get('endpoint');
   if (!expected || expected !== connection.endpoint)

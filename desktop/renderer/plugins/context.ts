@@ -8,11 +8,11 @@ export function hostPluginContext(app: AppModel): PluginHostContext | undefined 
   const town = app.town,
     view = app.view;
   const snapshot = app.snapshot,
-    live = town.live;
-  if (!snapshot || !live) return;
+    live = town?.live;
+  if (!snapshot || (town && !live)) return;
   const scene = app.workspace.scenes.current;
   const detail =
-    view === town.view && town.detail?.query.id === town.selectedId && !town.detailError
+    town && view === town.view && town.detail?.query.id === town.selectedId && !town.detailError
       ? town.detail
       : undefined;
   const first = detail?.fragments[0];
@@ -41,7 +41,7 @@ export function hostPluginContext(app: AppModel): PluginHostContext | undefined 
   return {
     endpoint: snapshot.settings.endpoint || '',
     sceneId: snapshot.chatScene?.scene_id || '',
-    townGeneration: live.generation,
+    townGeneration: live?.generation ?? 0,
     context: {
       revision: scene.revision,
       view,

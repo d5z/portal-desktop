@@ -116,12 +116,12 @@ export const messages = {
   },
   installationAndData: { en: 'Installation and data', zh: '安装与数据' },
   installPermissions: {
-    en: 'Plugins can access this computer and the Town page. Install scripts are off by default. You can enable them during installation. Uninstalling keeps plugin data. Reload to remove global scripts and styles.',
+    en: 'Plugins can access this computer and the app window. Install scripts are off by default. You can enable them during installation. Uninstalling keeps plugin data. Reload to remove global scripts and styles.',
     zh: '插件可访问本机宿主与页面。安装脚本默认关闭，可在安装确认中允许构建。卸载保留插件数据；部分全局脚本与样式需要重新加载页面才能移除。',
   },
   modelAvailability: {
-    en: 'Plugins use Town’s notification settings. Features that need a model check the Being model first, then the configured subagent. If neither is available, Town displays the reason. The current Being API only supports the main chat.',
-    zh: '插件通知遵循 Town 的通知设置。需要模型的能力先检查 Being 当前模型，不适配时再使用现有 subagent 配置。两者均不可用时显示原因。Being 当前接口暂不支持插件独立生成。',
+    en: 'Plugins use the app’s notification settings. Features that need a model check the Being model first, then the configured subagent. If neither is available, the app displays the reason. The current Being API only supports the main chat.',
+    zh: '插件通知遵循客户端的通知设置。需要模型的能力先检查 Being 当前模型，不适配时再使用现有 subagent 配置。两者均不可用时显示原因。Being 当前接口暂不支持插件独立生成。',
   },
   pluginSettingsTitle: { en: '{id} settings', zh: '{id} 设置' },
   searchInstalledPlugins: { en: 'Search installed plugins', zh: '搜索已安装插件' },
@@ -133,8 +133,8 @@ export const messages = {
   installedCount: { en: '{count} installed', zh: '{count} 个已安装' },
   addYourFirstPlugin: { en: 'Add your first plugin', zh: '添加你的第一个插件' },
   emptyPluginsHelp: {
-    en: 'Add panels, themes, and tools to Town with third-party plugins.',
-    zh: '安装第三方插件，为 Town 添加面板、主题和工具。',
+    en: 'Install third-party plugins to add panels, themes, and tools.',
+    zh: '安装第三方插件，为客户端添加面板、主题和工具。',
   },
   choosePluginSource: { en: 'Choose plugin source', zh: '选择插件来源' },
   noMatchingPlugins: { en: 'No matching plugins', zh: '没有匹配的插件' },

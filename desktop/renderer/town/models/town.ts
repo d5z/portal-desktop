@@ -11,7 +11,8 @@ import {
   toolPage,
   PAGE_SIZE,
 } from './pagination';
-import { ToolLibrary, type ToolEntry } from './tool-library';
+import type { ToolEntry } from './tool-library';
+import { ToolLibrary } from '../../shared/models/kit-library';
 import { Store, errorText } from '../../shared/models/store';
 import { type SceneStore, type SceneResource } from '../../shared/models/scene';
 import { queryMail, type FeedFilters, type MailTab, type SendTarget } from './feed';
@@ -144,7 +145,7 @@ export class TownModel extends Store {
         if (definitions()[this.view]) await this.load();
       },
     );
-    this.tools = new ToolLibrary(api, this.changed, toast, {
+    this.tools = new ToolLibrary(api, toast, {
       installed: async (name) => {
         if (this.view !== 'kits') return;
         if (this.tab === 'local' && !this.directId) await this.showInstalledKit(name);
@@ -184,6 +185,7 @@ export class TownModel extends Store {
     if (typeof window !== 'undefined') window.addEventListener('focus', updateCatalog);
     if (typeof document !== 'undefined')
       document.addEventListener('visibilitychange', updateCatalog);
+    const stopTools = this.tools.subscribe(this.changed);
     const stop = this.activity.start();
     return () => {
       active = false;
@@ -192,6 +194,7 @@ export class TownModel extends Store {
       if (typeof document !== 'undefined')
         document.removeEventListener('visibilitychange', updateCatalog);
       this.pairing.dispose();
+      stopTools();
       this.tools.reset();
       stop();
       this.request++;

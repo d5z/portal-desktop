@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED } from '../../../shared/environment';
 import { RailIcon } from '../../shared/icons/rail';
 import { beingMonogram } from '../../shared/lib/being-name';
 import { BeingOrb, type BeingStatus } from './being-orb';
@@ -168,7 +169,10 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       icon: undefined,
       active: app.view === key,
       plugin: false,
-      unread: key === 'bonfire' || key === 'firesides' || key === 'mail' ? town.unread(key) : false,
+      unread:
+        town && (key === 'bonfire' || key === 'firesides' || key === 'mail')
+          ? town.unread(key)
+          : false,
       open: () => app.navigate(key),
     })),
     ...plugins.navigationViews().map(({ plugin, view }) => ({
@@ -194,6 +198,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       /* Keep the session preference. */
     }
   };
+  const hasMore = showMoreFeatures && entries.length > 0;
   const visibleKeys = [
     'chat',
     'work',
@@ -309,7 +314,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
                 ref={dshRuntime.setNavigationHost}
               />
             </div>
-            {showMoreFeatures && (
+            {hasMore && (
               <RailButton
                 id="rail-more-trigger"
                 label={moreOpen ? t('collapseMoreFeatures') : t('moreFeatures')}
@@ -327,7 +332,7 @@ export function WorkspaceNavigation({ app }: { app: AppModel }) {
       <div className="rail-settings-placeholder" aria-hidden="true" />
       {createPortal(
         <AnimatePresence>
-          {showMoreFeatures && moreOpen && (
+          {hasMore && moreOpen && (
             <DockMorePanel key="dock-more" panel={morePanel} onClose={closeMore}>
               <header>
                 <div>
@@ -432,7 +437,7 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
   ]);
   const libraryActive = !hidden && !privacyOpen && tab === 'library';
   const model = useModel(app.beingModel);
-  const connected = app.hasToken;
+  const connected = HEART_MODELS_ENABLED && app.hasToken;
   useEffect(() => {
     if (hidden || !connected) return;
     app.refreshBeingModel();
@@ -510,32 +515,34 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
                       </dt>
                       <dd>{app.chatSceneTitle(app.snapshot?.chatScene?.scene_id) ?? '—'}</dd>
                     </div>
-                    <div>
-                      <dt>
-                        <Icon name="lucide-sun" />
-                        {t('autonomousWake')}
-                      </dt>
-                      <dd>
-                        <button
-                          className="being-wake-switch"
-                          type="button"
-                          role="switch"
-                          aria-label={t('autonomousWake')}
-                          aria-checked={app.sbsKnown && app.sbsEnabled}
-                          disabled={!app.hasToken || !app.sbsKnown || app.chatLoading}
-                          onClick={() => app.toggleSbs()}
-                        >
-                          <span>
-                            {app.sbsKnown
-                              ? app.sbsEnabled
-                                ? t('on')
-                                : t('off')
-                              : t('pendingSync')}
-                          </span>
-                          <span className="being-wake-track" aria-hidden="true" />
-                        </button>
-                      </dd>
-                    </div>
+                    {HEART_MODELS_ENABLED && (
+                      <div>
+                        <dt>
+                          <Icon name="lucide-sun" />
+                          {t('autonomousWake')}
+                        </dt>
+                        <dd>
+                          <button
+                            className="being-wake-switch"
+                            type="button"
+                            role="switch"
+                            aria-label={t('autonomousWake')}
+                            aria-checked={app.sbsKnown && app.sbsEnabled}
+                            disabled={!app.hasToken || !app.sbsKnown || app.chatLoading}
+                            onClick={() => app.toggleSbs()}
+                          >
+                            <span>
+                              {app.sbsKnown
+                                ? app.sbsEnabled
+                                  ? t('on')
+                                  : t('off')
+                                : t('pendingSync')}
+                            </span>
+                            <span className="being-wake-track" aria-hidden="true" />
+                          </button>
+                        </dd>
+                      </div>
+                    )}
                   </dl>
                   <h3>{t('configure')}</h3>
                   <div className="being-config-actions" {...menuGlide}>
@@ -545,25 +552,27 @@ export function BeingInfo({ app, beingStatus }: { app: AppModel; beingStatus: Be
                       <span className="being-action-copy">{t('appSettings')}</span>
                       <Icon className="being-action-chevron" name="chat-chevron-right" />
                     </button>
-                    <button
-                      className="being-action-row being-model-entry"
-                      disabled={!app.beingConnected}
-                      onClick={() => app.openModelSettings()}
-                    >
-                      <Icon name="lucide-layers" />
-                      <span className="being-action-copy">{commonText('modelSettings')}</span>
-                      <small title={model.current?.model}>
-                        {connected
-                          ? model.label ||
-                            (model.current === undefined
-                              ? t('loadingModels')
-                              : t('viewAndConfigure'))
-                          : app.beingConnected
-                            ? t('modelSettingsUnavailable')
-                            : t('connectToConfigureModels')}
-                      </small>
-                      <Icon className="being-action-chevron" name="chat-chevron-right" />
-                    </button>
+                    {HEART_MODELS_ENABLED && (
+                      <button
+                        className="being-action-row being-model-entry"
+                        disabled={!app.beingConnected}
+                        onClick={() => app.openModelSettings()}
+                      >
+                        <Icon name="lucide-layers" />
+                        <span className="being-action-copy">{commonText('modelSettings')}</span>
+                        <small title={model.current?.model}>
+                          {connected
+                            ? model.label ||
+                              (model.current === undefined
+                                ? t('loadingModels')
+                                : t('viewAndConfigure'))
+                            : app.beingConnected
+                              ? t('modelSettingsUnavailable')
+                              : t('connectToConfigureModels')}
+                        </small>
+                        <Icon className="being-action-chevron" name="chat-chevron-right" />
+                      </button>
+                    )}
                     {app.api.home?.connectorResources && (
                       <button
                         ref={cloudEntry}

@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import sdkPackage from '../../plugins/sdk/package.json' with { type: 'json' };
 import { createServer, build as buildRenderer } from 'vite';
 import electron from 'electron';
-import { desktopFixtureBanner, openNavigation, waitForChatReady } from '../support/desktop.mjs';
+import { previewRenderer, desktopFixtureBanner, openNavigation, waitForChatReady } from '../support/desktop.mjs';
 import { answerDesktopConfirmations, launchDesktop } from '../support/electron-lifecycle.mjs';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { c as archive } from 'tar';
@@ -38,7 +38,7 @@ async function run() {
   const packaged = process.argv.includes('--packaged') || process.env.PLUGIN_TEST_PACKAGED === '1';
   const rendererAssets = path.join(temporary, 'renderer');
   let url = '';
-  if (packaged) await buildRenderer({ configFile: path.join(root, 'vite.renderer.config.ts'), build: { outDir: rendererAssets } });
+  if (packaged) await buildRenderer({ define: previewRenderer, configFile: path.join(root, 'vite.renderer.config.ts'), build: { outDir: rendererAssets } });
   else {
     server = await createServer({ configFile: path.join(root, 'vite.renderer.config.ts'), server: { host: '127.0.0.1', port: 0 } });
     await server.listen(); url = `http://127.0.0.1:${server.httpServer.address().port}/`;

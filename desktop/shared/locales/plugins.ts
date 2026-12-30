@@ -80,6 +80,10 @@ export const messages = {
     zh: '向当前 Being 发起对话（发送前由客户端确认）',
   },
   ui: { en: 'Show notifications and open pages in the client', zh: '显示通知和打开客户端页面' },
+  workspacePageRead: {
+    en: 'Read the title and status of the current workspace page',
+    zh: '读取当前工作区页面的标题和状态',
+  },
   workspaceRead: {
     en: 'Read the current workspace page and selection, subject to Town access permissions',
     zh: '读取当前工作区页面和选择（资源内容仍按 Town 读取权限过滤）',

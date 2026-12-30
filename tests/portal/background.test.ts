@@ -311,7 +311,7 @@ it.skipIf(process.platform === 'win32')('shows terminal startup failure and expl
 
 it.skipIf(process.platform === 'win32')('rebuilds background policy on every permission change and reuses equivalent default settings', async () => {
   const f = await fixture();
-  for (const mode of ['supervised', 'full-access'] as const) {
+  for (const mode of ['full-access', 'supervised'] as const) {
     const previousRoot = f.service.installedService?.root;
     await f.service.enable({ ...f.settings, permissionMode: mode }, f.connection);
     const service = f.service.installedService!;

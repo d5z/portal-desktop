@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { HOME_DEV } from '../../../shared/home/api';
 import { FeedbackForm } from '../../home/components/feedback-dialog';
 import { RailIcon } from '../../shared/icons/rail';
@@ -139,7 +140,7 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
             app.snapshot?.chatScene?.scene_id,
             hasToken,
           ])}
-          readOnly={app.beingConnected && !hasToken}
+          readOnly={!HEART_MODELS_ENABLED || (app.beingConnected && !hasToken)}
           conversation={beingStatus}
           showStatus={!app.beingInfoOpen}
           connection={app.beingConnectionLabel}
@@ -328,18 +329,20 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
                             void app.run(() => app.api.installUpdate());
                           }}
                         />
-                        <button
-                          type="button"
-                          id="open-changelog"
-                          onClick={() =>
-                            void app.run(() =>
-                              app.api.openBrowser(`${TOWN_ORIGIN}/changelog?group=desktop`),
-                            )
-                          }
-                        >
-                          <Icon name="external-link" className="options-icon" />
-                          <span>{t('viewReleaseNotes')}</span>
-                        </button>
+                        {TOWN_ENABLED && (
+                          <button
+                            type="button"
+                            id="open-changelog"
+                            onClick={() =>
+                              void app.run(() =>
+                                app.api.openBrowser(`${TOWN_ORIGIN}/changelog?group=desktop`),
+                              )
+                            }
+                          >
+                            <Icon name="external-link" className="options-icon" />
+                            <span>{t('viewReleaseNotes')}</span>
+                          </button>
+                        )}
                         <button
                           id="collect-logs"
                           disabled={app.collectingLogs}
@@ -415,12 +418,14 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
                         >
                           {t('aboutBeing')}
                         </button>
-                        <button
-                          id="open-town-guide"
-                          onClick={() => void app.run(() => app.api.openTownLink('/'))}
-                        >
-                          {t('aboutTown')}
-                        </button>
+                        {TOWN_ENABLED && (
+                          <button
+                            id="open-town-guide"
+                            onClick={() => void app.run(() => app.api.openTownLink('/'))}
+                          >
+                            {t('aboutTown')}
+                          </button>
+                        )}
                         <button
                           data-chat-action="privacy"
                           disabled={!hasToken}

@@ -14,7 +14,7 @@ const [input, output, inputVersion, layout] = args;
 if (!input || !output || !inputVersion || args.length > 4 || (layout && !['target', 'legacy'].includes(layout))) {
   throw new Error('Usage: stage-release.mjs artifacts output <tag|version> [target|legacy] [--github-migration]');
 }
-const tag = inputVersion.startsWith('v') ? inputVersion : 'v' + inputVersion;
+const tag = /^(?:cn-)?v/.test(inputVersion) ? inputVersion : 'v' + inputVersion;
 const { base, version } = migration ? githubMigration(tag) : parseReleaseTag(tag);
 const assetVersion = migration ? base : version;
 const needsBridge = version === bridge.releaseVersion;

@@ -1,4 +1,5 @@
 import { chatHttpFailure, chatNetworkFailure } from '../../shared/chat/network';
+import { ENVIRONMENT } from '../../shared/environment';
 import { t } from '../locales/chat';
 import type { Connection } from './connection';
 import { upstreamRequest } from './proxy';
@@ -64,10 +65,12 @@ export async function verifyBeingConnection(
       await reader.cancel().catch(() => {});
     }
     const status = JSON.parse(Buffer.concat(chunks).toString());
+    // CN instances identify themselves by their case-sensitive ID. A display name is optional.
+    const name = status?.being_name || status?.name;
     if (
-      !status ||
-      typeof (status.being_name || status.name) !== 'string' ||
-      !(status.being_name || status.name).trim()
+      ENVIRONMENT === 'cn' && connection.authMode === 'relay_header'
+        ? status?.being_id !== connection.being
+        : typeof name !== 'string' || !name.trim()
     ) {
       throw new BeingStatusError(t('invalidStatus'));
     }

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile, copyFile, rm } from "node:fs/promises";
 import path from 'node:path';
 import postcss from 'postcss';
 import { build } from "./renderer-build.mjs";
-import { useDevHome } from './home-environment.mjs';
+import { desktopDefines } from './home-environment.mjs';
 import { copyRendererLicenses, writeThirdPartyLicenses } from './third-party-licenses.mjs';
 
 const output = path.resolve("desktop/generated");
@@ -23,7 +23,7 @@ const examplesBuild = await build({
   format: "iife",
   platform: "browser",
   jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"', PORTAL_DESKTOP_HOME_DEV: JSON.stringify(useDevHome(process.argv.includes('--development'))) },
+  define: { "process.env.NODE_ENV": '"production"', ...desktopDefines(process.argv.includes('--development')) },
   minify: true,
   outfile: path.join(output, "ui-examples.js"),
 });

@@ -1,3 +1,4 @@
+import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { useEffect, useState } from 'react';
 import { t } from '../../locales/chat';
 import { t as commonText } from '../../shared/locales/common';
@@ -25,6 +26,7 @@ export function ChatHeader({
       <header id="header">
         <SbsControl
           unavailable={homeChat}
+          readOnly={!HEART_MODELS_ENABLED}
           known={state.sbsKnown}
           enabled={state.sbsEnabled}
           origin={state.sbsStreamingOrigin}
@@ -38,16 +40,18 @@ export function ChatHeader({
           {state.displayName ?? state.name}
         </button>
         <span className="header-spacer" />
-        <a
-          href="https://beings.town"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-icon"
-          title="Beings Town"
-          aria-label="Beings Town"
-        >
-          ⌂
-        </a>
+        {TOWN_ENABLED && (
+          <a
+            href="https://beings.town"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-icon"
+            title="Beings Town"
+            aria-label="Beings Town"
+          >
+            ⌂
+          </a>
+        )}
         <button
           className="btn-icon"
           type="button"
@@ -56,19 +60,21 @@ export function ChatHeader({
         >
           🛡
         </button>
-        <button
-          id="settings-btn"
-          className="btn-icon"
-          type="button"
-          onClick={() =>
-            state.embedded && state.desktop
-              ? bridge.send({ type: 'beings:model-settings' })
-              : setPanel('model')
-          }
-          aria-label={commonText('modelSettings')}
-        >
-          ⚙
-        </button>
+        {HEART_MODELS_ENABLED && (
+          <button
+            id="settings-btn"
+            className="btn-icon"
+            type="button"
+            onClick={() =>
+              state.embedded && state.desktop
+                ? bridge.send({ type: 'beings:model-settings' })
+                : setPanel('model')
+            }
+            aria-label={commonText('modelSettings')}
+          >
+            ⚙
+          </button>
+        )}
       </header>
       {!state.mainSceneId && !state.embedded && (
         <div className="chat-history-scope">

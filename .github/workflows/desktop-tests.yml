@@ -1,7 +1,6 @@
 name: Desktop and Portal tests
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       native_background:
@@ -20,7 +19,7 @@ jobs:
   distribution:
     uses: ./.github/workflows/checks.yml
     with:
-      ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+      ref: main
 
   desktop:
     name: Client + Rust Portal (${{ matrix.os }})
@@ -37,17 +36,15 @@ jobs:
       # Hosted runners do not guarantee an interactive login/session manager.
       # Real launchd lifecycle remains enabled by default for local Mac runs.
       PORTAL_DESKTOP_TEST_BACKGROUND: '0'
-      # Fork PRs have no signing key. These packages are test-only and never published.
+      # These packages are test-only and never published.
       PORTAL_DESKTOP_MAC_LOCAL_TEST: '1'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          ref: main
           path: client
           persist-credentials: false
-          submodules: ${{ github.event_name == 'pull_request' && 'recursive' || 'false' }}
       - name: Follow Heart Portal main from .gitmodules
-        if: github.event_name != 'pull_request'
         run: git submodule update --init --remote -- heart-portal
       - uses: pnpm/action-setup@v5
         with:
@@ -148,7 +145,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run package
+      - name: Build a preview package for the Town and model settings smoke test
+        run: |
+          version=$(node -p "require('./package.json').version")
+          PORTAL_DESKTOP_RELEASE_TAG="v$version-rc.1" pnpm run package
       - run: node tests/app/electron-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()

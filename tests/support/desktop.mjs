@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { access, readFile } from 'node:fs/promises';
 
+// These standalone esbuild hosts and preloads use the PRE protocol, including Town.
+export const previewRenderer = { PORTAL_DESKTOP_ENVIRONMENT: '"pre"' };
+
 // A fixture's main.js is temporary; production Forge starts from the application root.
 export const desktopFixtureBanner = { js: `require('electron').app.setAppPath(${JSON.stringify(path.resolve('.'))});` };
 
