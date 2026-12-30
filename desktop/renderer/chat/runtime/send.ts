@@ -90,7 +90,7 @@ export function createMessageSender(
     finalizePartialBubble,
     noteStreamEcho,
   } = transcript;
-  const { prepareSend, clearComposer } = composer;
+  const { prepareSend, clearComposer, recovery } = composer;
   const { syncHistoryCursor } = history;
   const { noteLocalEcho } = history.reconciler;
   const {
@@ -291,6 +291,10 @@ export function createMessageSender(
     if (!webImageRef) showInlineFiles(localMessage, files, spliceMsg);
     const saveWebImages = attachWebImages(localMessage, files, spliceMsg, webImageRef);
     noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
+    const checkpoint =
+      !sendOptions.uiAction && !sendOptions.preserveComposer && !files.length
+        ? recovery.begin(originalText, history.historyCursor(), localMessage)
+        : undefined;
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
       clearComposer();
     const controller = new AbortController();
@@ -308,8 +312,7 @@ export function createMessageSender(
       markInlineFiles(localMessage, false);
       if (!sendOptions.attachmentDelivery && !lifetime.aborted) {
         const timedOut = e instanceof Error && e.name === 'TimeoutError';
-        if (timedOut && !sendOptions.preserveComposer && request >= admitted)
-          composer.recoverTimeout(originalText);
+        if (request >= admitted) recovery.restore(checkpoint);
         addMessageNotice(
           timedOut ? '⚠ ' + t('sendTimeout') : t('deliveryUnconfirmedCheckHistory'),
           localMessage,
@@ -318,6 +321,7 @@ export function createMessageSender(
       return;
     }
     const failure = transport.responseFailure(res);
+    if (res.ok && res.status !== 204 && !lifetime.aborted) recovery.confirm(checkpoint);
     if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
@@ -392,7 +396,7 @@ export function createMessageSender(
         !sendOptions.preserveComposer &&
         request >= admitted
       )
-        composer.recoverTimeout(originalText);
+        recovery.restore(checkpoint);
       const failureHint = sendFailureHint(failure, res.status);
       addMessageNotice(
         computerRequest && res.status >= 500
@@ -503,9 +507,19 @@ export function createMessageSender(
     turn.replayTransportOnly = false;
     setStreamScene(state.currentScene);
 
+    const track =
+      !isManualRetry &&
+      !sendOptions.preserveComposer &&
+      !sendOptions.uiAction &&
+      !sendOptions.attachmentDelivery &&
+      !filesToSend.length &&
+      !sendOptions.workDispatch;
     const localMessage = isManualRetry
       ? sendOptions.queuedMessage
-      : ensureUserMessage(sendOptions.queuedMessage, msg || `[${filesToSend.length} file(s)]`);
+      : ensureUserMessage(
+          sendOptions.queuedMessage ?? (track ? recovery.retry(text) : undefined),
+          msg || `[${filesToSend.length} file(s)]`,
+        );
     if (!webImageRef) showInlineFiles(localMessage, filesToSend, msg);
     const saveWebImages = attachWebImages(localMessage, filesToSend, msg, webImageRef);
     if (localMessage && sendOptions.feedbackDraftId)
@@ -518,6 +532,9 @@ export function createMessageSender(
       phase: 'processing',
       diagnostics: {},
     };
+    const checkpoint = track
+      ? recovery.begin(text, history.historyCursor(), localMessage)
+      : undefined;
     if (!isManualRetry) {
       noteLocalEcho('user', msg, sendingScene, localMessage);
       if (!fromQueue && !sendOptions.preserveComposer) clearComposer();
@@ -539,12 +556,12 @@ export function createMessageSender(
       const reply = turn.pendingReply;
       turn.pendingReply = null;
       stopCatchUpWatcher();
-      const confirmDraft = sendOptions.preserveComposer ? undefined : composer.recoverTimeout(text);
+      recovery.restore(checkpoint);
       const notice = addMessageNotice('⚠ ' + hint, localMessage);
       setStatus('error');
       releasePost();
       if (!reply || !notice || !turn.run?.end || turn.run.outcome !== 'error') return;
-      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id, confirmDraft };
+      const unresolved = { reply, run: turn.run, sendTimeoutNoticeId: notice.id };
       turn.unresolvedReply = unresolved;
       void history.refreshHistory().then(() => {
         if (!lifetime.aborted && turn.unresolvedReply === unresolved) wait.settleHistoryReply();
@@ -582,7 +599,12 @@ export function createMessageSender(
           body,
           signal: sendController.signal,
         },
-        !sendOptions.attachmentDelivery && !homeChat && !workRequest && !computerRequest,
+        // Web POSTs have no idempotency guarantee, including on 5xx.
+        state.desktop &&
+          !sendOptions.attachmentDelivery &&
+          !homeChat &&
+          !workRequest &&
+          !computerRequest,
         () => {
           removeThinkingIndicator();
           showFetchRetryStatus(localMessage);
@@ -627,6 +649,7 @@ export function createMessageSender(
         turn.pendingReply = null;
         return releasePost();
       }
+      recovery.restore(checkpoint);
       handleStreamError(e, msg, filesToSend, guide, localMessage);
       finalizeSendCleanup();
       return;
@@ -688,6 +711,7 @@ export function createMessageSender(
       res.body?.cancel().catch(() => {});
       return reconcileTimeout(res.status === 507 ? t('sendStorageFull') : t('sendUnavailable'));
     }
+    if (res.ok && res.status !== 204) recovery.confirm(checkpoint);
     if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
@@ -704,6 +728,7 @@ export function createMessageSender(
     }
 
     if (!res.ok) {
+      recovery.confirm(checkpoint);
       turn.pendingReply = null;
       stopCatchUpWatcher();
       if (!sendOptions.attachmentDelivery) {

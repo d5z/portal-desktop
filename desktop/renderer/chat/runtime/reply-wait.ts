@@ -14,6 +14,7 @@ export function createReplyWait(
   { state, turn, lifetime, transport, scheduler, changed }: StreamContext,
   {
     activity,
+    recovery,
     onReplyConfirmed,
     restoredHistory,
     reconcileHistory,
@@ -23,6 +24,7 @@ export function createReplyWait(
     publishStreamState,
   }: {
     activity: ReturnType<typeof createStreamActivity>;
+    recovery: ReturnType<typeof import('./send-recovery').createSendRecovery>;
     onReplyConfirmed(): void;
     restoredHistory: HistoryOptions['restoredHistory'];
     reconcileHistory: ReturnType<typeof createHistorySync>['reconcileHistory'];
@@ -86,6 +88,7 @@ export function createReplyWait(
     if (!turn.pendingReply) return;
     const answer = typeof result === 'object' ? result : undefined;
     const timeout = result === 'server-idle' || result === 'deadline' ? result : undefined;
+    if (timeout) recovery.timeout(turn.pendingReply.requestMessageId);
     const cutoff = turn.pendingReply.workLoopStopped;
     const outcome = answer ? 'done' : timeout ? 'timeout' : 'error';
     const event = cutoff ? 'work-loop-stopped' : 'no-reply';
@@ -346,6 +349,7 @@ export function createReplyWait(
   }
 
   function settleHistoryReply() {
+    recovery.reconcile();
     if (settlePendingReply()) return;
     if (
       !turn.pendingReply &&
@@ -358,9 +362,6 @@ export function createReplyWait(
         // Without a POST acknowledgement, a recent reply alone is not proof of delivery.
         const request = state.items.find((item) => item.id === reply.requestMessageId);
         if (request?.kind !== 'message' || !request.historySeq) return;
-        // The saved question confirms delivery even if the reply is still pending.
-        turn.unresolvedReply.confirmDraft?.();
-        turn.unresolvedReply.confirmDraft = undefined;
       }
       const answer = findReplyResult(reply);
       if (!answer) return;
