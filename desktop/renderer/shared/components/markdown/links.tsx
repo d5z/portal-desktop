@@ -189,11 +189,21 @@ export function createMarkdownLinks(
   },
 ) {
   const linked = new Set<PlaceView>();
-  if (onPlace)
+  // Frozen streaming blocks can skip link rendering. Count their links in source order too.
+  const firstFileLinks = new Map<string, Token>();
+  const showCards = previewLocalFile && !fileLinks && !inlineFileLinks;
+  if (onPlace || showCards)
     marked.walkTokens(tokens, (token) => {
       if (token.type !== 'link') return;
-      const target = placeFromURL((token as Tokens.Link).href);
-      if (target) linked.add(target.view);
+      const { href } = token as Tokens.Link;
+      if (onPlace) {
+        const target = placeFromURL(href);
+        if (target) linked.add(target.view);
+      }
+      if (showCards) {
+        const path = localFileReference(unescapeText(href), true);
+        if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
+      }
     });
   function workWords(
     text: string,
@@ -349,7 +359,7 @@ export function createMarkdownLinks(
     ) : homeFile ? (
       <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink>
     ) : local ? (
-      <LocalFileLink path={local} card={!inlineFileLinks}>
+      <LocalFileLink path={local} card={firstFileLinks.get(local) === link}>
         {render(link.tokens, false)}
       </LocalFileLink>
     ) : (

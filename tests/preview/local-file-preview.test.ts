@@ -11,6 +11,7 @@ import { LocalFilePreviews } from '../../desktop/main/app/local-file-preview';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
 import { LocalFileLink } from '../../desktop/renderer/shared/components/local-file-link';
 import { Markdown } from '../../desktop/renderer/shared/components/markdown';
+import { normalizeHistoryRows } from '../../desktop/renderer/chat/history/history-cache';
 import { stripClientMessageContext } from '../../desktop/renderer/chat/services/local-file-context';
 
 const directories: string[] = [];
@@ -75,6 +76,25 @@ describe('local file references', () => {
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain('unlisted');
     expect(html).toContain('missing.csv');
+  });
+  it('renders one local card per path per reply and keeps repeated labels inline', () => {
+    const render = (content: string) => renderToStaticMarkup(createElement(LocalFileAction.Provider,
+      { value: vi.fn() }, createElement(Markdown, { chat: true, content })));
+    const first = '[清单](C:/north/note.txt)';
+    const cards = (html: string) => html.match(/chat-local-file-card/g) ?? [];
+    expect(cards(render(first))).toHaveLength(1);
+    const repeated = render(first + '\n\n[再次查看](C:/north/note.txt)');
+    expect(cards(repeated)).toHaveLength(1);
+    expect(repeated).toContain('再次查看');
+    expect(cards(render(first + '\n\n[另一份](C:/south/note.txt)'))).toHaveLength(2);
+    const receipt = { seq: 42, role: 'assistant', content: first };
+    const history = normalizeHistoryRows([receipt, receipt]);
+    expect(history).toHaveLength(1);
+    expect(cards(render(history[0].content))).toHaveLength(1);
+    const snapshot = 'beings://desktop/api/work/results/agent_codex_report%3A';
+    const mixed = render(first + '\n\n[note.txt](' + snapshot + 'v1/files/0)\n\n[note.txt](' + snapshot + 'v2/files/0)');
+    expect(cards(mixed)).toHaveLength(1);
+    expect(mixed.match(/class="chat-local-file-link">note.txt/g)).toHaveLength(2);
   });
   it('keeps paths inert until the host confirms availability, preserving ordinary web links', () => {
     const markdown = createElement(Markdown, { chat: true, content: '[预览](</tmp/页面 demo.html>) 和 `/tmp/report.md` [网络](https://example.com/a.html)' });
