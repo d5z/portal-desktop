@@ -32,6 +32,7 @@ export class PortalSupervisor extends EventEmitter {
     connection: Connection;
     configPath: string;
     environment: Record<string, string>;
+    signal?: AbortSignal;
   } | null = null;
   private launchNonce = '';
   private logPublishTimer: ReturnType<typeof setTimeout> | null = null;
@@ -80,6 +81,7 @@ export class PortalSupervisor extends EventEmitter {
     settings: Settings,
     connection: Connection,
     environment: Record<string, string> = {},
+    signal?: AbortSignal,
   ) {
     if (this.stopPromise) await this.stopPromise;
     if (this.wanted || this.child) return this.state;
@@ -99,7 +101,9 @@ export class PortalSupervisor extends EventEmitter {
       (await ensurePortalRuntime(settings.portalBinary, this.directory));
     this.secrets = [connection.token, connection.relaySecret];
     const portalBinary = await prepareForegroundExecutable(this.directory, settings.portalBinary);
+    signal?.throwIfAborted();
     this.run = {
+      signal,
       settings: { ...settings, portalBinary },
       connection: { ...connection },
       configPath,
@@ -125,6 +129,7 @@ export class PortalSupervisor extends EventEmitter {
       const readyPath = path.join(this.directory, '.portal-ready.json');
       while (Date.now() < deadline) {
         const ready = await readPortalReady(readyPath, child.pid, nonce);
+        this.run?.signal?.throwIfAborted();
         // The child can exit during the read, including the last stable sample.
         if (
           this.child !== child ||
@@ -188,10 +193,14 @@ export class PortalSupervisor extends EventEmitter {
     const inherited = [
       process.env,
       environment,
+      portalClientEnvironment(this.directory),
       ...(settings.portalEnvironmentPath ? [{ PATH: settings.portalEnvironmentPath }] : []),
       {
         PORTAL_CONNECT_LINK: relayHeader ? connection.endpoint : connection.link,
+        HEART_PORTAL_WORKSPACE: undefined,
+        HEART_PORTAL_DEFAULT_WORKSPACE: settings.workspace,
         HEART_PORTAL_RELAY_STDIN: relayHeader ? '1' : undefined,
+        HEART_PORTAL_RELAY_SUBAGENT: relayHeader ? '1' : undefined,
         HEART_PORTAL_HEART_ID:
           relayHeader && connection.relayEndpoint ? connection.being : undefined,
         HEART_PORTAL_RELAY_ENDPOINT: relayHeader ? connection.relayEndpoint : undefined,
@@ -211,7 +220,6 @@ export class PortalSupervisor extends EventEmitter {
       stdio: [relayHeader ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       env: {
         ...(runtime ? managedRuntimeEnvironment(env) : env),
-        ...portalClientEnvironment(this.directory),
         HEART_PORTAL_SUPERVISED: '1',
         HEART_PORTAL_CLIENT_MANAGED: '1',
         HEART_PORTAL_STATUS_FILE: statusPath,
@@ -319,6 +327,7 @@ export class PortalSupervisor extends EventEmitter {
       });
       this.retry = setTimeout(() => {
         this.retry = null;
+        if (this.run?.signal?.aborted) return;
         this.launch();
       }, 5000);
     };

@@ -164,6 +164,7 @@ try {
   await step('home-history-cold', process.execPath, ['tests/chat/home-history-cold.mjs']);
   await step('web-chat-recovery', process.execPath, ['tests/web-chat-recovery.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
+  await step('work-session-visibility', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--work-session-visibility']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);
   await step('work-callback-questions', process.execPath, ['tests/work/work-electron.mjs', '--work-callback-questions']);
@@ -172,6 +173,8 @@ try {
   await step('work-native-ui', process.execPath, ['tests/work/work-electron.mjs']);
   await step('work-wait-checks', process.execPath, ['tests/work/work-electron.mjs', '--work-wait-checks']);
   await step('work-input-review', process.execPath, ['tests/work/work-electron.mjs', '--work-input-review']);
+  await step('work-item-lifecycle', process.execPath, ['tests/work/work-electron.mjs', '--work-item-lifecycle']);
+  await step('work-review-drafts', process.execPath, ['tests/work/work-electron.mjs', '--work-review-drafts']);
   await step('work-agent-catalog', process.execPath, ['tests/work/work-electron.mjs', '--work-agent-catalog']);
   await step('work-history-imports', process.execPath, ['tests/work/work-electron.mjs', '--work-history-imports']);
   await step('work-codex-approvals', process.execPath, ['tests/work/work-electron.mjs', '--work-codex-approvals']);

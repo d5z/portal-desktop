@@ -1,7 +1,16 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ENVIRONMENT, HOME_BASE_URL } from '../../shared/environment';
+import { beingStorageKey, ENVIRONMENT, HOME_BASE_URL } from '../../shared/environment';
+import type { Connection } from '../chat/connection';
+
+export function homeOwner(connection: Connection) {
+  const key = beingStorageKey(connection.endpoint, connection.being);
+  return createHash('sha256')
+    .update(JSON.stringify([connection.homeAccountId, key]))
+    .digest('hex');
+}
 
 // The Shanghai deployment has its own accounts. A CN test build using the
 // previous host must never supply a refresh token to this one.

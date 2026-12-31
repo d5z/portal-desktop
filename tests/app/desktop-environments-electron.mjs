@@ -1,6 +1,6 @@
 // Real shell, preload and beings:// protocol. Host IPC and network responses are isolated fixtures.
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
@@ -14,6 +14,9 @@ import { launchDesktop } from '../support/electron-lifecycle.mjs';
 delete process.env.CI_COMMIT_TAG;
 delete process.env.PORTAL_DESKTOP_GITHUB_MIGRATION;
 for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
+  const channel = town ? 'pre' : 'cn';
+  const model = town ? 'hosted-pre' : 'default';
+  const models = town ? ['glm5.3flash', model] : [model];
   process.env.PORTAL_DESKTOP_RELEASE_TAG = (suffix ? 'v' : 'cn-v') + pkg.version + suffix;
   const define = { ...desktopDefines(false), 'process.env.NODE_ENV': '"production"', 'import.meta.env.DEV': 'false' };
   const dir = await mkdtemp(path.join(os.tmpdir(), 'being-desktop-env-'));
@@ -38,18 +41,40 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
       import {createMainWindow} from './desktop/main/app/window';
       import {installApplicationMenu} from './desktop/main/app/tray';
       import {createLocalRequestHandler} from './desktop/main/app/protocol';
+      import {homeConnection} from './desktop/main/chat/connection';
+      import {HomeService} from './desktop/main/home/service';
+      import {registerPortalIpc} from './desktop/main/portal/ipc';
+      import {SubagentModelNetwork} from './desktop/main/subagent/network';
+      import {readSubagentConfig, saveSubagentPreferences} from './desktop/main/subagent/setup';
       import {HEART_ORIGIN} from './desktop/shared/environment';
       app.setPath('userData', process.env.PORTAL_DESKTOP_USER_DATA);
       protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{
         standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true
       }}]);
       const calls = globalThis.calls = [];
-      const endpoint = HEART_ORIGIN + '/fixture/';
+      const credential = 'relay-fixture-${channel}';
+      const connection = homeConnection({
+        endpoint: HEART_ORIGIN + '${town ? '/fixture/' : '/opaque/Route/'}',
+        heart_being_id:'fixture', auth_mode:'relay_header', credential,
+      }, 'owner');
+      const {endpoint, being} = connection;
+      const account = {
+        '/v1/me':{user:{id:'owner'}, being:{id:'profile',being_id:being,display_name:'Fixture'}},
+        '/v1/me/eligibility':{state:'active',can_redeem:false},
+        '/v1/me/onboarding':{status:'linked',being_id:being},
+        '/v1/me/first-use':{being_id:being,version:'1',requires_read:false},
+        '/v1/me/heart':{configured:true,origin:HEART_ORIGIN,heart_being_id:being,endpoint},
+      };
+      const service = new HomeService({
+        authenticated:true, accountId:'owner', sessionVersion:1, cancelRequests(){},
+        request:async path => account[path],
+      }, {close(){}}, () => connection, () => {});
+      service.setAutomaticConnection(1, 'ready', true);
+      const home = service.refresh();
       const scene = {scene_id:'main', scene_meta:{scene_label:'主对话'}};
-      const home = {authenticated:true, desktopAccess:'linked', accountId:'owner', viewer:'closed', sessionVersion:1};
       const replies = {
         snapshot:{deliveryScope:'fixture-owner', skydiveAvailable:${town},
-          settings:{hasToken:true, being:'fixture', endpoint, workspace:__dirname},
+          settings:{hasToken:true, being, endpoint, workspace:__dirname, portalName:'fixture', allowExec:false, kitsEnabled:false},
           portal:{phase:'stopped',logs:[]}, kits:[], chatScene:scene, chatSessions:[scene]},
         'home-state':home, 'home-refresh':home, 'home-bounds':null, 'home-connector-network-key':'fixture',
         'desktop-theme':{mode:'light',scheme:'light',themes:{}}, 'update-state':{phase:'idle'},
@@ -59,18 +84,41 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
         'scene-tasks':{endpoint,tasks:[]}, 'scene-notification':null,
         'confirmation-pending':null, 'tool-approval-pending':null, 'notification-target':null,
         'client-startup':{supported:false}, notifications:{supported:true,preferences:{enabled:true}},
-        'download-directory':'', 'subagent-status':{ready:true},
-        'subagent-config':{provider:'openai',model:'local-fixture',inherit_model:false},
+        'download-directory':'', 'subagent-status':{ready:true,health:'ok'},
         'town-live':{phase:'unpaired',revision:1,generation:1,versions:{}}, 'town-auth':{configured:false},
       };
       for (const [key,value] of Object.entries(replies))
         ipcMain.handle('beings:'+key, () => { calls.push(key); return value; });
       globalThis.portalSnapshot = replies.snapshot;
-      ipcMain.handle('beings:portal-start', () => {
-        replies.snapshot.portal = {
-          phase:'connected', messageKey:'connected', managed:true, beingEndpoint:endpoint, logs:[],
-        };
-        return replies.snapshot.portal;
+      // Both channels share the Heart ID. The gateway echoes its fixture key to exercise redaction.
+      const network = new SubagentModelNetwork(() => 'beings://desktop/', () => 'probe failed', async (url, init) => {
+        const headers = new Headers(init.headers);
+        if (headers.get('X-Env') !== '${channel}' || headers.get('Authorization') !== 'Bearer ' + credential)
+          throw new Error('Wrong gateway authorization');
+        const base = 'https://101.132.86.87/llm/fixture/v1/';
+        if (init.method === 'GET' && url === base + 'models')
+          return Response.json({object:'list',data:${JSON.stringify(models.map(id => ({id})))},echo:credential});
+        if (init.method !== 'POST' || url !== base + 'chat/completions' || JSON.parse(init.body).model !== '${model}')
+          throw new Error('Wrong gateway route or model');
+        const result = {choices:[{delta:{content:'OK'},finish_reason:'stop'}],echo:credential};
+        return new Response('data: ' + JSON.stringify(result) + '\\n\\ndata: [DONE]\\n\\n',
+          {headers:{'Content-Type':'text/event-stream'}});
+      }, () => connection);
+      const {settings} = replies.snapshot;
+      const config = () => readSubagentConfig(__dirname,settings,connection);
+      ipcMain.handle('beings:subagent-config',config);
+      registerPortalIpc({
+        handle:(key,fn) => ipcMain.handle(key,(_event,...args) => fn(...args)),
+        network, snapshot:() => replies.snapshot, exclusive:fn => fn(), beforeSave(){}, afterSave(){},
+        controller:{
+          subagentConfig:config,
+          save:(input,request) => saveSubagentPreferences(__dirname,settings,input.subagentSetup,connection,request,{
+            selfHostedModel:input.subagentSelfHostedModel,defaultThinking:input.subagentDefaultThinking,
+          }),
+          start:() => replies.snapshot.portal = {
+            phase:'connected', messageKey:'connected', managed:true, beingEndpoint:endpoint, logs:[],
+          },
+        },
       });
       app.whenReady().then(async () => {
         const handle = createLocalRequestHandler(__dirname, {handle(request) {
@@ -83,6 +131,7 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
           ]});
           return Response.json({being_name:'Fixture', routes:[], models:[], sbs_enabled:true});
         }}, {
+          subagent:network,
           connectors:{handle(request) {
             if (new URL(request.url).pathname !== '/api/v1/me/app-catalog') return new Response(null,{status:404});
             return Response.json({items:[{icon_url:'/icons/fixture.png'}]});
@@ -167,17 +216,42 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
     assert.equal(await settings.locator('#settings-tab-town').count(), Number(town));
     await settings.locator('#settings-tab-models').click();
     if (town) await settings.getByRole('tab', {name:'subagent', exact:true}).click();
-    await settings.getByRole('region', {name:'当前 subagent 模型'}).getByText('local-fixture').waitFor();
     assert.equal(await settings.getByRole('tab', {name:'Being 模型', exact:true}).count(), Number(town));
-    await application.evaluate(({BrowserWindow}) => {
+    const binding = await page.evaluate(() => window.beings.home.state());
+    assert.equal(binding.homeBound, true);
+    assert.equal(binding.subagentModelsUnavailable, false);
+    const stale = await page.evaluate(async endpoint => (await fetch('beings://desktop/llm/fixture/v1/models', {
+      headers:{'X-Portal-Being-Endpoint':endpoint},
+    })).status, town ? 'https://api.beings.global/opaque/Route/' : 'https://echo.beings.town/fixture');
+    assert.equal(stale, 409);
+    const checkGateway = async (route, button) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === 'beings://desktop/llm/fixture/v1/' + route),
+        button.click(),
+      ]);
+      assert.equal(response.status(), 200);
+      const request = response.request();
+      if (route === 'chat/completions') assert.equal(request.postDataJSON().model, model);
+      assert.doesNotMatch(JSON.stringify([request.headers(), request.postData(), await response.text()]), /relay-fixture-/);
+    };
+    await checkGateway('models', settings.locator('#subagent-change-model'));
+    const picker = settings.locator('#subagent-source');
+    await picker.locator(`option[value="hosted:${model}"]`).waitFor({state:'attached'});
+    assert.equal(await picker.inputValue(), 'hosted:' + models[0]);
+    if (town) await picker.selectOption('hosted:' + model);
+    await checkGateway('chat/completions', settings.getByRole('button',{name:'验证并应用 subagent 配置'}));
+    await settings.getByRole('region', {name:'当前 subagent 模型'}).getByRole('heading', {name:model, exact:true}).waitFor();
+    const config = await page.evaluate(() => window.beings.subagentConfig());
+    assert.equal(config.api_key_configured, true);
+    assert.doesNotMatch(JSON.stringify([binding,config]), /relay-fixture-/);
+    assert.doesNotMatch(await readFile(path.join(dir,'desktop-portal.toml'),'utf8'), /relay-fixture-/);
+    await application.evaluate(({BrowserWindow}, home) => {
       BrowserWindow.getAllWindows()[0].webContents.send('beings:home-state', {
-        authenticated:true, desktopAccess:'linked', accountId:'owner', viewer:'closed',
-        sessionVersion:1, homeBound:true, localPortalUnavailable:false, beingConnection:'ready',
-        subagentModelsUnavailable:true,
+        ...home, revision:home.revision + 1, subagentModelsUnavailable:true,
       });
-    });
+    }, binding);
     await settings.getByText('当前 Being 的鉴权方式暂不支持配置 subagent 模型。').waitFor();
-    assert.equal(await settings.getByText('local-fixture').count(), 0);
+    assert.equal(await settings.getByRole('heading', {name:model, exact:true}).count(), 0);
     await settings.locator('#settings-tab-portal').click();
     assert.equal(await settings.locator('#portal-message').textContent(), '本机 Portal 尚未启动');
     assert.equal(await settings.locator('#restart-portal').isEnabled(), false);

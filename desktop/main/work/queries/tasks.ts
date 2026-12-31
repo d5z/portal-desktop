@@ -305,6 +305,7 @@ export async function sceneProgress(
   ctx: WorkState,
   endpoint: string,
   scene: string | null,
+  local: boolean,
 ): Promise<WorkSceneProgress> {
   const [data, projects] = await Promise.all([
     ctx.items.read(endpoint),
@@ -444,7 +445,13 @@ export async function sceneProgress(
     };
   });
   if (ctx.current().endpoint !== endpoint) throw new AgentError(t('beingChanged'), 409);
-  return { records, targets };
+  return {
+    records,
+    targets,
+    hiddenProjectSessionIds: local
+      ? [...(data.hiddenProjectSessionIds ?? []), ...(data.removedItemRunIds ?? [])]
+      : undefined,
+  };
 }
 
 export function openBlockers(data: WorkData, projects?: WorkProject[]) {

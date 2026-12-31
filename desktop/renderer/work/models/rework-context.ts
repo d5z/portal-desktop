@@ -81,11 +81,68 @@ export function missingReworkFeedback(draft: string, source?: ReturnType<typeof 
   return !feedback || placeholders.some((value) => feedback === feedbackText(value));
 }
 
+export interface ReworkCheck {
+  resultId: string;
+  deliveryVersion?: number;
+  index: number;
+  criterion: string;
+  evidence: string;
+}
+
+export function reworkBullet({ criterion, evidence }: ReworkCheck) {
+  return `- ${criterion}\n  ${evidence}`;
+}
+
+export function pendingReworkChecks(
+  draft: string,
+  previous: readonly ReworkCheck[],
+  requested: readonly ReworkCheck[],
+  serialize?: (markdown: string) => string,
+) {
+  // Consume complete items in a comparison copy only. One occurrence cannot
+  // satisfy two checks, even if both their labels and their evidence match.
+  // Tiptap encodes hard breaks with two trailing spaces and can add or
+  // remove the blank line before a list. Keep all text and paragraph breaks.
+  const comparable = (text: string) =>
+    text.replace(/ {2}\n/g, '\n').replace(/\n\n(?=(?:- |\d+\. ))/g, '\n');
+  let remaining = '\n' + comparable(draft) + '\n';
+  function consume(markdown: string) {
+    const block = '\n' + comparable(markdown) + '\n';
+    const start = remaining.indexOf(block);
+    if (start < 0) return false;
+    remaining = remaining.slice(0, start) + '\n' + remaining.slice(start + block.length);
+    return true;
+  }
+  function take(check: ReworkCheck) {
+    const raw = reworkBullet(check);
+    // The editor can drop the first indent, escape text or turn a URL into a link.
+    // Only serialize generated feedback, never round-trip the user's draft.
+    return (
+      consume(raw) ||
+      consume(`- ${check.criterion}\n${check.evidence}`) ||
+      (serialize && consume(serialize(raw)))
+    );
+  }
+  const same = (a: ReworkCheck, b: ReworkCheck) =>
+    a.resultId === b.resultId &&
+    a.deliveryVersion === b.deliveryVersion &&
+    a.index === b.index &&
+    a.criterion === b.criterion &&
+    a.evidence === b.evidence;
+  const pending = requested.filter(
+    (check) => !previous.some((row) => same(row, check)) || !take(check),
+  );
+  const retained = previous.filter(
+    (row) => !requested.some((check) => same(row, check)) && take(row),
+  );
+  return { sources: [...requested, ...retained], pending };
+}
+
 export function reworkDraft(
   item: Pick<WorkItem, 'title' | 'executions' | 'runRoots'>,
   run: WorkExecutionVersion,
   summary: string,
-  feedback: string,
+  feedback: string | null,
   history: readonly WorkResult[] = [],
 ) {
   const locations = (execution: WorkExecutionVersion) => {
@@ -111,5 +168,7 @@ export function reworkDraft(
     paths = locations(earlier);
   }
   const files = paths.map((path) => `- \`${path}\``).join('\n');
+  // Structured checks are appended individually by SessionRuns.
+  if (feedback === null) return files;
   return [files, feedback || t('changesNeeded')].filter(Boolean).join('\n\n');
 }

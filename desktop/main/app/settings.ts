@@ -1,5 +1,6 @@
 import { t } from '../locales/app';
-import { beingStorageKey, ENVIRONMENT } from '../../shared/environment';
+import { ENVIRONMENT } from '../../shared/environment';
+import { homeOwner } from './profile';
 import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
@@ -17,8 +18,13 @@ import {
   type WorkspaceChange,
 } from '../portal/workspace';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { parse } from 'smol-toml';
-import { homeConnection, parseConnection, type Connection } from '../chat/connection';
+import { parse, stringify, type TomlTable } from 'smol-toml';
+import {
+  cnHeartDirectory,
+  homeConnection,
+  parseConnection,
+  type Connection,
+} from '../chat/connection';
 import { portalConfig } from '../portal/config';
 import { privateSubagent } from '../subagent/config';
 import type { Settings, SaveSettings } from '../../shared/types';
@@ -37,27 +43,29 @@ interface Stored {
 }
 type ToolPermissions = Required<Pick<Settings, 'permissionMode' | 'allowExec'>>;
 
-async function readHomeConfig(file: string, endpoint: string) {
+async function readHomeConfig(file: string, endpoint: string, owner?: string) {
   const bytes = await readFile(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   });
   if (!bytes) return;
   try {
     const document = parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
-    const { inherited_from } = privateSubagent(document);
-    if (document.subagent && (inherited_from === undefined || inherited_from === endpoint))
-      return { valid: true, bytes, workspace: configuredWorkspace(document, file) };
+    const { inherited_from, desktop_home_owner } = privateSubagent(document);
+    if (document.subagent && (!desktop_home_owner || owner === desktop_home_owner)) {
+      const workspace = configuredWorkspace(document, file);
+      if (inherited_from === undefined || inherited_from === endpoint)
+        return { valid: true, bytes, workspace };
+      // A CN instance directory may change. Only rebind an account-specific
+      // catalog whose saved owner also matches the current account and Heart ID.
+      if (owner && desktop_home_owner === owner && cnHeartDirectory(inherited_from)) {
+        (document.subagent as TomlTable).inherited_from = endpoint;
+        return { valid: true, bytes, workspace, updated: stringify(document) };
+      }
+    }
   } catch {
     // TOML diagnostics can contain model keys. Preserve the original bytes privately.
   }
   return { valid: false, bytes };
-}
-
-function homeOwner(connection: Connection) {
-  const key = beingStorageKey(connection.endpoint, connection.being);
-  return createHash('sha256')
-    .update(JSON.stringify([connection.homeAccountId, key]))
-    .digest('hex');
 }
 
 const defaultWorkspace = () =>
@@ -78,14 +86,24 @@ export class SettingsStore {
       : { permissionMode: 'supervised', allowExec: false };
   }
   private allowed = true;
+  private binding = new AbortController();
   onConnectionInvalidated?: () => void;
+  // Home can revoke access while a queued settings or startup operation is awaiting I/O.
+  get homeSignal() {
+    return this.connection?.homeAccountId ? this.binding.signal : undefined;
+  }
+  private invalidateConnection() {
+    this.binding.abort(new DOMException(t('signInToTheHomeAccount'), 'AbortError'));
+    this.binding = new AbortController();
+    this.onConnectionInvalidated?.();
+  }
   get connectionAllowed() {
     return this.allowed;
   }
   set connectionAllowed(value: boolean) {
     if (this.allowed === value) return;
     this.allowed = value;
-    if (!value) this.onConnectionInvalidated?.();
+    if (!value) this.invalidateConnection();
   }
   private published?: { settings: Settings; root: string };
   stageSettings() {
@@ -127,7 +145,7 @@ export class SettingsStore {
         previous.relaySecret !== value.relaySecret)
     ) {
       this.committedPermissions = undefined;
-      this.onConnectionInvalidated?.();
+      this.invalidateConnection();
     }
   }
   get snapshotSettings(): Settings {
@@ -185,9 +203,14 @@ export class SettingsStore {
   async prepareHomeConfig(connection: Connection, settings: Settings, savedPath?: string) {
     const owner = homeOwner(connection);
     const config = path.join(this.directory, `home-portal-${owner}.toml`);
-    const existing = await readHomeConfig(config, connection.endpoint);
+    const existing = await readHomeConfig(
+      config,
+      connection.endpoint,
+      ENVIRONMENT === 'cn' ? owner : undefined,
+    );
     if (existing) {
       if (existing.valid) {
+        if (existing.updated) await writeFileAtomically(config, existing.updated);
         // Restore the account's own directory on startup or when switching Beings.
         if (existing.workspace && (savedPath || settings.portalConfigPath !== config))
           settings.workspace = existing.workspace;
@@ -469,6 +492,8 @@ export class SettingsStore {
       ? parseConnection(input.connectionLink)
       : this.connection;
     if (!connection) throw new Error(t('enterABeingLinkFirst'));
-    return { ...connection };
+    // Home publishes a new binding on login or rotation. Ordinary settings
+    // saves should keep its live model catalog and verification.
+    return connection.homeAccountId ? connection : { ...connection };
   }
 }

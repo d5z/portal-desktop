@@ -81,8 +81,8 @@ export async function resolveSubagentModel(
     return unavailable({ key: 'subagentEndpoint' });
   const apiKey =
     value('api_key') || (provider === 'portal-custom' ? '' : env[providers[provider][1]] || '');
-  // A saved gateway belongs to the verified Loom binding. A relay grant cannot
-  // authorize it, even if the same account returns to the same Being.
+  // Plugins can resolve their configured API key. A Relay credential is private
+  // to the managed gateway and Pi, so it cannot be exported to this service.
   const gateway = subagentGatewayOrigin + subagentGatewayPath(settings.being);
   const useGateway = sub?.model_source === 'loom' || (!sub?.model_source && baseUrl === gateway);
   if (

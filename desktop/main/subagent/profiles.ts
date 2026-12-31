@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readProfiles, type Model, type PrivateSubagent, type StoredProfile } from './config';
 import type { TomlTable } from 'smol-toml';
-import type { Connection } from '../chat/connection';
+import { supportsHomePortal, type Connection } from '../chat/connection';
 import { t } from '../locales/subagent';
 import type { SubagentProfile, SubagentProfileChange } from '../../shared/subagent/tasks';
 import {
@@ -27,7 +27,11 @@ export function validateProfileChange(change: SubagentProfileChange, remove: boo
     throw new Error(t('invalidProfile'));
 }
 
-export function publicProfiles(profiles: StoredProfile[], defaultId?: string): SubagentProfile[] {
+export function publicProfiles(
+  profiles: StoredProfile[],
+  defaultId?: string,
+  relay = false,
+): SubagentProfile[] {
   return profiles.map((p) => ({
     id: p.id,
     name: p.name,
@@ -36,7 +40,7 @@ export function publicProfiles(profiles: StoredProfile[], defaultId?: string): S
     provider: p.provider,
     model: p.model,
     thinking: p.thinking,
-    api_key_configured: !!p.api_key,
+    api_key_configured: (p.self_hosted && relay) || !!p.api_key,
     ...(!p.self_hosted && p.base_url ? { base_url: p.base_url, api: p.api } : {}),
   }));
 }
@@ -51,15 +55,25 @@ export function modelFields(p: StoredProfile): Model {
   };
 }
 
-// The gateway origin always comes from Desktop. Never attach a Being credential to a saved URL.
+// Only the built-in gateway uses the current Relay binding. Never export it as a Loom link.
+export function gatewayCredential(connection: Connection) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(connection.being)) return '';
+  if (connection.authMode === 'relay_header')
+    return supportsHomePortal(connection) ? connection.relaySecret : '';
+  return connection.token;
+}
+
+// The gateway origin always comes from Desktop. Keep Relay credentials out of TOML.
 export function gatewayModel(
   connection: Connection | undefined,
   thinking?: DefaultThinking,
   model?: string,
 ): Model {
-  if (!connection || !/^[A-Za-z0-9_-]{1,128}$/.test(connection.being))
-    throw new Error(t('defaultModelConnection'));
-  return { ...defaultSubagentModel(connection.being, thinking, model), api_key: connection.token };
+  if (!connection || !gatewayCredential(connection)) throw new Error(t('defaultModelConnection'));
+  return {
+    ...defaultSubagentModel(connection.being, thinking, model),
+    ...(connection.authMode !== 'relay_header' && { api_key: connection.token }),
+  };
 }
 
 function sameRoute(a: Partial<Model>, b: Model) {
@@ -177,11 +191,11 @@ export function activateProfiles(
     document.desktop_subagent_catalogs = archived;
   }
   if (connection) {
-    profiles = profiles.map((p) =>
-      p.self_hosted
-        ? { ...p, ...gatewayModel(connection, p.thinking as DefaultThinking, p.model) }
-        : p,
-    );
+    profiles = profiles.map((p) => {
+      if (!p.self_hosted) return p;
+      const { api_key: _, ...saved } = p;
+      return { ...saved, ...gatewayModel(connection, p.thinking as DefaultThinking, p.model) };
+    });
   }
   return { profiles, defaultId };
 }

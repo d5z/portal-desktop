@@ -103,6 +103,8 @@ export function workOverviewSignal(task: WorkTaskOverview) {
 
 export interface WorkSceneProgress {
   subagentModels?: import('./types').WorkModelGroup[];
+  /** Desktop-only project visibility. The session history remains available. */
+  hiddenProjectSessionIds?: string[];
   records: WorkSplitView[];
   targets: WorkTaskOverview[];
 }

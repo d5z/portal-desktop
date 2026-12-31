@@ -4,6 +4,8 @@ import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { writeFileAtomically } from '../platform/file-operations';
 import path from 'node:path';
 import type { Settings } from '../../shared/types';
+import { ENVIRONMENT } from '../../shared/environment';
+import { homeOwner } from '../app/profile';
 import type {
   SubagentSetup,
   SubagentConfig,
@@ -20,6 +22,7 @@ import { privateSubagent, record, type Model, type PrivateSubagent } from './con
 import type { DefaultThinking } from '../../shared/subagent/model';
 import {
   activateProfiles,
+  gatewayCredential,
   gatewayModel,
   modelFields,
   publicProfiles,
@@ -78,15 +81,22 @@ export async function canUpdateProfileLive(settings: Settings, profile: Subagent
   return !(previous.desktop_retry_sync && changesDefault(profile, previous.default_profile));
 }
 
+function matchesRelayBinding(connection: Connection, settings: Settings) {
+  return (
+    connection.endpoint === settings.endpoint &&
+    connection.being === settings.being &&
+    !!gatewayCredential(connection)
+  );
+}
+
 /** Read only the public fields; never return a stored key to a renderer. */
 export async function readSubagentConfig(
   directory: string,
   settings: Settings,
-  authMode?: Connection['authMode'],
+  connection?: Connection | null,
 ): Promise<SubagentConfig> {
-  // A relay-only Portal runs without Pi. Keep the saved Loom profiles private
-  // until that binding is authorized again, including in Work's model picker.
-  if (authMode === 'relay_header')
+  const relay = connection?.authMode === 'relay_header';
+  if (connection === null || (relay && !matchesRelayBinding(connection, settings)))
     return {
       enabled: false,
       profiles: [],
@@ -108,6 +118,7 @@ export async function readSubagentConfig(
           profiles: publicProfiles(
             sameOwner ? (subagent.profiles ?? []) : [],
             subagent.default_profile,
+            relay,
           ),
         }
       : {}),
@@ -122,18 +133,25 @@ export async function readSubagentConfig(
     ...(sameOwner && subagent.default_thinking
       ? { default_thinking: subagent.default_thinking }
       : {}),
-    api_key_configured: Boolean(string('api_key')),
+    api_key_configured:
+      relay && subagent.model_source === 'loom'
+        ? sameOwner && !!subagent.validated_at
+        : Boolean(string('api_key')),
     ...(sameOwner && subagent?.validated_at ? { validated_at: subagent.validated_at } : {}),
     ...(string('base_url') ? { base_url: string('base_url'), api: string('api') } : {}),
   };
 }
 
 type SubagentPreferences = {
+  signal?: AbortSignal;
   profile?: SubagentProfileChange;
   selfHostedModel?: string;
   defaultThinking?: DefaultThinking;
   maxConcurrent?: number;
 };
+
+// Relay models contain no saved key to compare. Revalidate after sign-in or rotation.
+const verifiedRelayModels = new WeakMap<Connection, Model>();
 
 /** Desktop owns both modes; the engine reloads the selected model before each task. */
 export async function saveSubagentPreferences(
@@ -156,12 +174,16 @@ async function writeSubagentPreferences(
   request: typeof fetch = fetch,
   {
     sync,
+    signal,
     profile,
     selfHostedModel,
     defaultThinking,
     maxConcurrent,
   }: SubagentPreferences & { sync?: 'startup' | 'enable' } = {},
 ) {
+  const relay = connection?.authMode === 'relay_header';
+  if (relay && !matchesRelayBinding(connection, settings))
+    throw new Error(t('defaultModelConnection'));
   const config = defaultConfigPath(directory, settings);
   let contents: string;
   try {
@@ -177,6 +199,7 @@ async function writeSubagentPreferences(
     // Parser diagnostics may contain credentials from the failing TOML line.
     throw new Error(t('configReadFailed'));
   }
+  signal?.throwIfAborted();
   const previous = privateSubagent(document);
   const explicitlyDisabled =
     connection?.homeAccountId && previous.enabled === false && !previous.desktop_retry_sync;
@@ -221,8 +244,10 @@ async function writeSubagentPreferences(
   }
   const selfHosted = retained?.self_hosted ?? !custom;
   if (sync && selfHosted && candidate?.model && connection) {
-    const ids = await gatewayModelIds(connection, request);
+    const ids = await gatewayModelIds(connection, request, signal);
+    signal?.throwIfAborted();
     if (!ids?.length || (preferred && !ids.includes(preferred.model))) candidate.model = '';
+    else if (!retained && !ids.includes(candidate.model)) candidate.model = ids[0];
   }
   const catalog =
     sync && active && active.model === candidate?.model
@@ -233,13 +258,16 @@ async function writeSubagentPreferences(
   const selected = modelFields(primary);
   // A custom-only catalog still needs one private route for all live gateway IDs.
   const gateway =
-    connection?.token && !catalog.profiles.some((p) => p.self_hosted)
+    connection && gatewayCredential(connection) && !catalog.profiles.some((p) => p.self_hosted)
       ? gatewayModel(connection, previous.default_thinking)
       : undefined;
   const wasVerified = (model: Model) =>
     previous.enabled !== false &&
     previous.validated_at &&
     previous.inherited_from === settings.endpoint &&
+    (!relay ||
+      !primary.self_hosted ||
+      isDeepStrictEqual(verifiedRelayModels.get(connection), model)) &&
     isDeepStrictEqual({ ...previous.model }, model);
   const verified = wasVerified(selected);
   if (
@@ -256,10 +284,20 @@ async function writeSubagentPreferences(
     )
   )
     return { configPath: config, changed: false };
-  const shouldVerify = !sync || (!verified && retained?.self_hosted !== false);
+  // A legacy custom profile without a verification time cannot activate managed Pi.
+  const shouldVerify =
+    !sync || (!verified && (retained?.self_hosted !== false || (relay && !previous.validated_at)));
   if (candidate && shouldVerify) {
     try {
-      await probeSubagentModel({ ...candidate, self_hosted: selfHosted }, request);
+      await probeSubagentModel(
+        {
+          ...candidate,
+          self_hosted: selfHosted,
+          ...(relay && selfHosted && { api_key: gatewayCredential(connection) }),
+        },
+        request,
+        signal,
+      );
     } catch (error) {
       // A failed automatic switch can keep the verified route only for the same identity.
       if (
@@ -272,6 +310,8 @@ async function writeSubagentPreferences(
       throw error;
     }
   }
+  // A successful probe includes the whole response body, not only its headers.
+  signal?.throwIfAborted();
   const defaultUpdated = changesDefault(profile, active?.id);
   const { self_hosted_gateway: _, desktop_retry_sync, ...previousSettings } = previous;
   const enabled =
@@ -290,6 +330,7 @@ async function writeSubagentPreferences(
     inherit_model: true,
     model_source: primary.self_hosted ? 'loom' : 'custom',
     inherited_from: settings.endpoint,
+    ...(relay && ENVIRONMENT === 'cn' && { desktop_home_owner: homeOwner(connection) }),
     model: selected,
     ...(gateway && { self_hosted_gateway: gateway }),
     default_profile: primary.id,
@@ -297,6 +338,8 @@ async function writeSubagentPreferences(
   };
   const next = stringify(document);
   if (next !== contents) await writeFileAtomically(config, next);
+  if (relay && primary.self_hosted && defaultUpdated && shouldVerify)
+    verifiedRelayModels.set(connection, selected);
   return { configPath: config, changed: next !== contents };
 }
 
@@ -357,10 +400,12 @@ export async function syncSubagentModel(
   connection: Connection,
   request: typeof fetch = fetch,
   sync: 'startup' | 'enable' = 'startup',
+  signal?: AbortSignal,
 ): Promise<boolean> {
   return (
     await writeSubagentPreferences(directory, settings, undefined, connection, request, {
       sync,
+      signal,
     })
   ).changed;
 }
@@ -395,6 +440,7 @@ export async function setSubagentEnabled(
   directory: string,
   settings: Settings,
   enabled: boolean | 'sync-failed',
+  signal?: AbortSignal,
 ): Promise<string> {
   const config = defaultConfigPath(directory, settings);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -413,6 +459,7 @@ export async function setSubagentEnabled(
     enabled: enabled === true,
     ...(enabled === 'sync-failed' && { desktop_retry_sync: true }),
   };
+  signal?.throwIfAborted();
   await writeFileAtomically(config, stringify(document));
   return config;
 }

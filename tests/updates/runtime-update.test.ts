@@ -152,6 +152,26 @@ it('captures the failed candidate and redacted stderr before rollback removes it
 });
 
 for (const platform of ['darwin', 'win32'] as const) {
+  it(`refreshes the ${platform} launch directory after an external TOML edit with the same bundle`, async () => {
+    const f = await fixture(platform);
+    const config = path.join(f.root, 'imported.toml');
+    const settings = { ...f.settings, portalConfigPath: config, portalBinary: f.binary };
+    await writeFile(config, 'workspace = "."\n');
+    await f.updater().sync(f.binary, f.bundle, settings, f.connection);
+    const old = f.background.installedService!;
+    const workspace = path.join(f.root, 'moved');
+    await mkdir(workspace);
+    const edited = '[security]\nworkspace_root = "./moved"\n';
+    await writeFile(config, edited);
+    const current = { ...settings, workspace };
+    const result = await f.updater().sync(f.binary, f.bundle, current, f.connection);
+    expect(result.phase).toBe('updated');
+    expect(f.background.installedService!.root).not.toBe(old.root);
+    expect(f.background.installedService).toMatchObject({ cwd: workspace, configPath: config });
+    expect(await readFile(config, 'utf8')).toBe(edited);
+    expect((await f.updater().sync(f.binary, f.bundle, current, f.connection)).phase).toBe('current');
+  });
+
   it(`reuses the upgraded ${platform} registration when startup saves its generated config path`, async () => {
     const f = await fixture(platform);
     const settings = { ...f.settings, portalBinary: f.binary };

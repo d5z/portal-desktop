@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { HEART_PROXY_ENV } from '../../shared/environment';
+import os from 'node:os';
+import { ENVIRONMENT, HEART_PROXY_ENV } from '../../shared/environment';
 import { workRunGroupLimit } from '../../shared/work/executor';
 import type { Settings } from '../../shared/types';
 import { permissionMode } from '../../shared/security';
@@ -8,10 +9,15 @@ import { permissionMode } from '../../shared/security';
 export const legacyTaskRuntimeHint =
   'In the desktop task environment, use python3 or python, node and pnpm directly via portal_exec when available. Respect project environments and lockfiles. Bundled Python includes numpy, pandas, PIL, docx, pptx, openpyxl, xlsxwriter, lxml and pypdf. Use these offline before installing anything. For a first Office or data import, set timeout_secs to 120. Reopen generated files to check the result.';
 
+export function defaultKitDirectory(home = os.homedir()) {
+  return path.join(home, ENVIRONMENT === 'cn' ? '.heart-portal-cn' : '.heart-portal', 'kits');
+}
+
 export function portalClientEnvironment(directory: string) {
   return {
     HEART_PORTAL_CLIENT_FILE: path.join(directory, '.portal-client.json'),
     HEART_PORTAL_MODEL_ENV: HEART_PROXY_ENV,
+    HEART_PORTAL_DEFAULT_KITS_DIR: defaultKitDirectory(),
   };
 }
 

@@ -1,5 +1,5 @@
 import { t } from '../locales/chat';
-import { ENVIRONMENT, HEART_ORIGIN } from '../../shared/environment';
+import { ENVIRONMENT, HEART_ORIGIN, otherHeartEnvironment } from '../../shared/environment';
 export interface Connection {
   endpoint: string;
   being: string;
@@ -25,6 +25,7 @@ export function parseConnection(input: string): Connection {
   if (url.username || url.password || !/^\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)) {
     throw new Error(t('useTheFormatHttpsHostBeing'));
   }
+  if (otherHeartEnvironment(url.hostname)) throw new Error(t('otherHeartEnvironment'));
   const token = url.searchParams.get('token') || '';
   // Portal parses token verbatim rather than URL-decoding it. Restrict to URL-safe tokens.
   if (!/^[a-zA-Z0-9._~-]{1,2048}$/.test(token)) throw new Error(t('theLinkNeedsAValidToken'));
@@ -120,6 +121,7 @@ export function homeConnection(
     const url = new URL(endpoint);
     if (
       url.protocol !== 'https:' ||
+      otherHeartEnvironment(url.hostname) ||
       url.username ||
       url.password ||
       url.search ||

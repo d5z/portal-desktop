@@ -590,10 +590,13 @@ export class WorkNetwork {
           );
         return Response.json(entries, { headers });
       }
+      const local =
+        source === 'desktop' ||
+        request.headers.get('Origin') === headers['Access-Control-Allow-Origin'];
       if (url.pathname === '/api/work/progress') {
         if (request.method !== 'GET') return new Response(null, { status: 405, headers });
         const scene = request.headers.get('X-Work-Scene');
-        return Response.json(await sceneProgress(ctx, runtime.endpoint, scene), { headers });
+        return Response.json(await sceneProgress(ctx, runtime.endpoint, scene, local), { headers });
       }
       if (url.pathname === '/api/work/blockers') {
         if (request.method === 'GET') {
@@ -612,9 +615,6 @@ export class WorkNetwork {
           return await answerBlocker(ctx, runtime.endpoint, request, headers);
         return new Response(null, { status: 405, headers });
       }
-      const local =
-        source === 'desktop' ||
-        request.headers.get('Origin') === headers['Access-Control-Allow-Origin'];
       if (agent) {
         return await agentRequest(ctx, request, runtime, headers, agent, local);
       }

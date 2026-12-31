@@ -17,7 +17,7 @@ import {
   type ResourceProgress,
 } from '../../shared/home/privacy';
 import { randomUUID } from 'node:crypto';
-import type { Connection } from '../chat/connection';
+import { supportsHomePortal, type Connection } from '../chat/connection';
 import {
   matchesHomeHeart,
   type HomeAction,
@@ -181,6 +181,7 @@ export class HomeService {
       authenticating: this.client.authenticating,
     };
     const desktopAccess = this.desktopAccess;
+    const linked = desktopAccess === 'linked' ? this.connection() : null;
     const automatic =
       this.client.authenticated && this.automatic?.session === this.client.sessionVersion
         ? this.automatic
@@ -197,9 +198,8 @@ export class HomeService {
           ? 'unavailable'
           : automatic?.status,
       localPortalUnavailable: automatic?.localPortalUnavailable,
-      homeBound: desktopAccess === 'linked' && !!this.connection()?.homeAccountId,
-      subagentModelsUnavailable:
-        desktopAccess === 'linked' && this.connection()?.authMode === 'relay_header',
+      homeBound: !!linked?.homeAccountId,
+      subagentModelsUnavailable: linked?.authMode === 'relay_header' && !supportsHomePortal(linked),
       relinkRequired: this.client.desktopRelinkRequired,
       sessionVersion: this.client.sessionVersion,
       chatBeingId:

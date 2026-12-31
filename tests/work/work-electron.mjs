@@ -38,7 +38,8 @@ const sessionRuns = workCallbackQuestions || process.argv.includes('--session-ru
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
 const deliveryPreview = process.argv.includes('--work-delivery-preview');
 const deliveryDeclarations = process.argv.includes('--work-delivery-declarations');
-const workArtifactSource = deliveryPreview || deliveryDeclarations || process.argv.includes('--work-artifact-source');
+const reviewDrafts = process.argv.includes('--work-review-drafts');
+const workArtifactSource = deliveryPreview || deliveryDeclarations || reviewDrafts || process.argv.includes('--work-artifact-source');
 const workProgressDock = process.argv.includes('--work-progress-dock');
 const chatCollaboration = workProgressDock || process.argv.includes('--work-chat-collaboration') || process.argv.includes('--work-chat-collaboration-plan');
 const attentionDelivery = process.argv.includes('--attention-delivery');
@@ -860,6 +861,12 @@ workTest: try {
     await waitForWork(page);
   };
   await reloadWork();
+  if (reviewDrafts) {
+    const { runReviewDrafts } = await import('../support/work-review-drafts.mjs');
+    await runReviewDrafts({ page, root, projectDirectory, tasks, details, received, taskInstructions, output });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (deliveryDeclarations) {
     const { runDeliveryDeclarations } = await import('../support/work-delivery-declarations.mjs');
     await runDeliveryDeclarations({ page, root, projectDirectory, tasks, details });

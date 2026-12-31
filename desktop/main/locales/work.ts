@@ -1524,6 +1524,10 @@ export const messages = {
     zh: '执行状态已变化，请查看最新运行后再处理阻塞。',
   },
   thisApprovalExpired: { en: 'This approval expired.', zh: '这次审批已失效。' },
+  automationNotSaved: {
+    en: 'Changes were not saved. Retry from a local conversation on the receiving device, or open the task in Work and select Run settings.',
+    zh: '编排未保存。请在接收任务的设备上使用当前客户端对话重试，或在「事项」中打开该任务的「执行设置」。',
+  },
   automationRequired: {
     en: 'Specify prerequisites, review settings, or automatic start settings.',
     zh: '请指定前置任务、审核或自动启动设置。',

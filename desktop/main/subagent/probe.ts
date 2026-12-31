@@ -17,6 +17,7 @@ export async function probeSubagentModel(
     self_hosted?: boolean;
   },
   request: typeof fetch = fetch,
+  signal?: AbortSignal,
 ) {
   const { api, gateway, url, body } = subagentModelRequest(model);
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -27,13 +28,15 @@ export async function probeSubagentModel(
   } else if (api === 'google-generative-ai') headers['x-goog-api-key'] = model.api_key || '';
   else if (model.api_key) headers.authorization = `Bearer ${model.api_key}`;
   let response: Response;
+  const timeout = AbortSignal.timeout(60_000);
   try {
     response = await request(url, {
       method: 'POST',
       redirect: 'error',
+      credentials: 'omit',
       headers,
       body,
-      signal: AbortSignal.timeout(60_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
     throw new Error(t('probeConnectionFailed'));

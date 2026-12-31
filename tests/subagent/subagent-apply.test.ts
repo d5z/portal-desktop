@@ -9,7 +9,7 @@ import * as runtime from '../../desktop/main/updates/runtime';
 import { ClientErrorLog } from '../../desktop/main/app/error-log';
 import { MutationQueue } from '../../desktop/main/app/mutations';
 import { SettingsStore } from '../../desktop/main/app/settings';
-import { parseConnection } from '../../desktop/main/chat/connection';
+import { homeConnection, parseConnection, type Connection } from '../../desktop/main/chat/connection';
 import { kitLocation } from '../../desktop/main/kits/catalog';
 import type { ChatProxy } from '../../desktop/main/chat/proxy';
 import { BackgroundPortal } from '../../desktop/main/portal/background';
@@ -334,7 +334,7 @@ async function homeFixture() {
   vi.spyOn(os, 'homedir').mockReturnValue(path.dirname(client.file));
   const { controller, store } = client;
   const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
-  const bind = async (connection = home) => {
+  const bind = async (connection: Connection = home) => {
     await store.forgetConnection();
     await store.save(store.settings, true, connection);
     await controller.startHomeConnection(connection, 'automatic');
@@ -386,7 +386,8 @@ it('migrates a legacy generated Home TOML only when its owner is saved', async (
   legacy.settings.portalConfigPath = file;
   await writeFile(connection, JSON.stringify(legacy));
   await store.load();
-  await controller.startHomeConnection(home, 'automatic');
+  await expect(controller.startHomeConnection(home, 'automatic')).rejects.toThrow();
+  await controller.startHomeConnection(store.connection!, 'automatic');
   expect(await controller.subagentConfig()).toMatchObject({ model: 'old-model' });
   await bind({ ...home, homeAccountId: 'someone-else' });
   expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain('old-key');
@@ -394,7 +395,7 @@ it('migrates a legacy generated Home TOML only when its owner is saved', async (
   expect(await controller.subagentConfig()).toMatchObject({ model: 'old-model' });
 });
 
-it('publishes a readable private configuration before Home can launch Portal, including relay-only bindings', async () => {
+it('keeps Kits available without granting model access to an unsupported Home relay', async () => {
   const { home, store, file, controller } = await homeFixture();
   await writeFile(file, original);
   await store.forgetConnection();
@@ -404,8 +405,61 @@ it('publishes a readable private configuration before Home can launch Portal, in
   expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain('secret');
   await store.load();
   await expect(kitLocation(store.settings)).resolves.toMatchObject({ enabled: true });
+  await expect(controller.save({ ...store.settings, subagentEnabled: true })).rejects.toThrow('subagent');
+  await expect(controller.save({
+    ...store.settings, subagentSetup: custom,
+    subagentProfile: { endpoint: home.endpoint, action: 'add' },
+  })).rejects.toThrow('subagent');
   expect(await readFile(file, 'utf8')).toBe(original);
   expect(probe).not.toHaveBeenCalled();
+});
+
+it('replaces saved Loom credentials with runtime-only relay authorization and keeps custom profiles independent', async () => {
+  const { controller, store, bind, start } = await homeFixture();
+  const binding = { endpoint: 'https://echo.beings.town/Ab9', heart_being_id: 'Ab9' };
+  const loom = homeConnection({ ...binding, auth_mode: 'loom_token', credential: 'old-loom' }, 'owner')!;
+  const relay = homeConnection({ ...binding, auth_mode: 'relay_header', credential: 'new+relay=' }, 'owner')!;
+  await bind(loom);
+  const file = store.settings.portalConfigPath!;
+  const hosted = (await controller.subagentConfig()).profiles![0];
+  expect(await readFile(file, 'utf8')).toContain(loom.token);
+  await bind(relay);
+  expect(store.settings.portalConfigPath).toBe(file);
+  expect(probe.mock.lastCall![0]).toMatchObject({ self_hosted: true, api_key: relay.relaySecret });
+  expect((await controller.subagentConfig()).profiles![0]).toMatchObject({
+    id: hosted.id, selfHosted: true, isDefault: true,
+  });
+  await controller.save({
+    ...store.settings, subagentSetup: custom,
+    subagentProfile: { action: 'add', endpoint: relay.endpoint },
+  });
+  expect(probe.mock.lastCall![0]).toMatchObject({ self_hosted: false, api_key: custom.api_key });
+  expect(start).toHaveBeenCalledTimes(2);
+  const contents = await readFile(file, 'utf8');
+  expect(contents).toContain(custom.api_key);
+  expect(contents).not.toContain(loom.token);
+  expect(contents).not.toContain(relay.relaySecret);
+  const config = await controller.subagentConfig();
+  expect(config.profiles).toHaveLength(2);
+  expect(JSON.stringify(config)).not.toContain(custom.api_key);
+  expect(JSON.stringify(config)).not.toContain(relay.relaySecret);
+});
+
+it('keeps relay Portal running after model verification fails and retries without saving the credential', async () => {
+  const { controller, store, bind, start } = await homeFixture();
+  const relay = homeConnection({
+    endpoint: 'https://echo.beings.town/Ab9', heart_being_id: 'Ab9',
+    auth_mode: 'relay_header', credential: 'fixture+private=',
+  }, 'owner')!;
+  probe.mockRejectedValueOnce(new Error('HTTP 403'));
+  await bind(relay);
+  expect(start).toHaveBeenCalledOnce();
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+  await controller.start(true);
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(await controller.subagentConfig()).toMatchObject({ enabled: true, api_key_configured: true });
+  expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain(relay.relaySecret);
 });
 
 it('rejects a stale Home configuration when reconnecting directly', async () => {

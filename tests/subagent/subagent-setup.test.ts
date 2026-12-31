@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'smol-toml';
-import { parseConnection } from '../../desktop/main/chat/connection';
+import { homeConnection, parseConnection } from '../../desktop/main/chat/connection';
 import { legacyTaskRuntimeHint } from '../../desktop/main/portal/config';
 const { launch, probe } = vi.hoisted(() => ({ launch: vi.fn(), probe: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../desktop/main/subagent/probe', () => ({ probeSubagentModel: probe }));
@@ -154,6 +154,25 @@ it('never reuses the Loom token as a custom model key', async () => {
   const doc = parse(await readFile(file, 'utf8')) as any;
   expect(doc.subagent.model.api_key).toBeUndefined();
   expect(JSON.stringify(doc.desktop_model_keys || {})).not.toContain(connection.token);
+});
+
+it('verifies a legacy custom default once with its own key before enabling relay Pi', async () => {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-relay-custom-'));
+  const relay = homeConnection({
+    endpoint: 'https://echo.beings.town/SameID', heart_being_id: 'SameID',
+    auth_mode: 'relay_header', credential: 'relay-only-fixture',
+  }, 'owner')!;
+  const active = { ...settings, endpoint: relay.endpoint, being: relay.being };
+  const file = path.join(directory, 'desktop-portal.toml');
+  await writeFile(file, '[subagent]\nmodel_source="custom"\n[subagent.model]\nprovider="openai"\nmodel="fixture"\napi_key="custom-key"\n');
+  expect(await syncSubagentModel(directory, active, relay)).toBe(true);
+  expect(probe.mock.calls[0][0]).toMatchObject({ api_key: 'custom-key', self_hosted: false });
+  expect(await readSubagentConfig(directory, active, relay)).toMatchObject({
+    enabled: true, api_key_configured: true, model: 'fixture', validated_at: expect.any(Number),
+  });
+  expect(await readFile(file, 'utf8')).not.toContain(relay.relaySecret);
+  expect(await syncSubagentModel(directory, active, relay)).toBe(false);
+  expect(probe).toHaveBeenCalledOnce();
 });
 
 it('keeps custom credentials scoped to their Being and route', async () => {

@@ -14,6 +14,7 @@ import { WorkIcon } from '../../shared/icons/work-icon';
 import { WorkButton } from '../components/controls';
 import { LocalFileAction } from '../../shared/components/local-file-link';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
+import { serializeComposerMarkdown } from '../../shared/components/markdown/composer';
 import { deliveryText } from '../hooks/use-delivery-summary';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { WorkDeliveryChecks, WorkDeliveryRow } from './task-delivery';
@@ -54,7 +55,7 @@ export function WorkTaskReview({
   latestSummary: string;
   summaryNotice?: string;
   onPlace: (target: PlaceTarget) => void;
-  draftRework: (threadId: string, message: string) => void;
+  draftRework: (threadId: string) => void;
   discuss: ReactNode;
 }) {
   const deliveryThread = work.threads.find((thread) =>
@@ -288,7 +289,15 @@ export function WorkTaskReview({
           discuss={pending && !automaticReview && discuss}
           draftRework={
             (pending || canRetryArchive) && deliveryThread?.tasks.at(-1)?.status === 'done'
-              ? (message) => draftRework(deliveryThread.id, message)
+              ? (message, checks) => {
+                  work.runs.appendReworkDraft(
+                    deliveryThread.id,
+                    message,
+                    checks,
+                    serializeComposerMarkdown,
+                  );
+                  draftRework(deliveryThread.id);
+                }
               : undefined
           }
         >

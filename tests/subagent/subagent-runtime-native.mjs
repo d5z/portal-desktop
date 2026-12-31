@@ -1407,7 +1407,9 @@ try{
      const payload = JSON.parse(init.body);
      assert.equal(sent,false);
      sent=true;
-     assert.equal(payload.model, process.env.EXPECTED_MODEL);
+     const expectedId = process.env.EXPECT_ENV === 'cn' ? 'default' : process.env.EXPECTED_MODEL;
+     if (expectedId) assert.equal(payload.model, expectedId);
+     else assert.equal(Object.hasOwn(payload,'model'),false);
      const headers = new Headers(init.headers);
      let stream='';
      if (payload.model === 'fixture/new-model') {
@@ -1434,7 +1436,7 @@ try{
          }
        }
      }
-     if (payload.model !== '') {
+     if (payload.model) {
        assert.equal(payload.messages[0].role,'system');
        assert.ok(!payload.messages.some(message=>message.role==='developer'));
      }
@@ -1458,6 +1460,7 @@ try{
   [flashEndpoint,{...flash,taskKey:'fixture-pre-key',profile:{...gatewayProfile,heartEnv:'pre'}},'pre',true],
   [flashEndpoint,{...flash,modelId:gateway.subagent.model.model,taskKey:'fixture-pre-key',profile:{...gatewayProfile,heartEnv:'pre'},sessionFile:path.join(gatewayAgent,'default.jsonl')},'pre'],
   [cnBase+'/chat/completions',{...flash,taskKey:'fixture-cn-key',profile:{...gatewayProfile,baseUrl:cnBase,heartEnv:'cn'},sessionFile:path.join(gatewayAgent,'cn.jsonl')},'cn'],
+  [cnBase+'/chat/completions',{...flash,modelId:'default',taskKey:'fixture-cn-key',profile:{...gatewayProfile,baseUrl:cnBase,heartEnv:'cn'},sessionFile:path.join(gatewayAgent,'cn-default.jsonl')},'cn'],
   [flashEndpoint,{...flash,taskKey:'fixture-only',profile:gatewayProfile,sessionFile:undefined}],
   ['https://openrouter.ai/api/v1/chat/completions',{provider:'openrouter',...savedProfile}],
   ['https://api.openai.com/v1/chat/completions',{provider:'openai',...savedProfile}],
@@ -1485,7 +1488,7 @@ try{
    assert.equal(answer.content.find(part=>part.type==='text')?.text,'MEDIUM_OK');
   }
  }
- console.log('PASS managed gateway preserves an explicit empty model ID and sends X-Env, including on replay');
+ console.log('PASS managed gateway sends CN default, omits automatic PRE model and preserves explicit IDs and X-Env on replay');
  console.log('PASS split reasoning markers survive Pi session storage and a fresh worker replay');
  console.log('PASS saved OpenRouter and OpenAI profiles outside the Pi catalog use the exact model and isolated key');
  console.log('PASS medium gateway effort uses high (75) without a retry');

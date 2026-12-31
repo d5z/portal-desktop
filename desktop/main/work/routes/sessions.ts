@@ -145,13 +145,17 @@ export async function sessionRequest(
     throw new AgentError(t('visibilityRequired'), 400);
   const { endpoint, tasks } = await workSnapshot(ctx);
   if (endpoint !== runtime.endpoint) throw new AgentError(t('connectionChanged'), 409);
-  const byId = new Map(tasks.map((task) => [task.id, task]));
-  if (!byId.has(id) || rootTaskId(id, byId) !== id)
-    throw new AgentError(t('runSessionNotFound'), 404);
+  const thread = workThreads(tasks).find((row) => row.id === id);
+  if (!thread) throw new AgentError(t('runSessionNotFound'), 404);
   await ctx.items.update(endpoint, (data) => {
     const hidden = new Set(data.hiddenProjectSessionIds);
-    if (input.projectVisible) hidden.delete(id);
-    else hidden.add(id);
+    // Later turns can outlive the original root in Portal's bounded history.
+    for (const turn of thread.tasks) {
+      if (input.projectVisible) {
+        hidden.delete(turn.id);
+        if (turn.parentTaskId) hidden.delete(turn.parentTaskId);
+      } else hidden.add(turn.id);
+    }
     data.hiddenProjectSessionIds = [...hidden];
   });
   return Response.json({ id, projectVisible: input.projectVisible }, { headers });

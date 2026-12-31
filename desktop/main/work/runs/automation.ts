@@ -36,18 +36,18 @@ export function applyAutomation(
     dependsOn?: unknown;
   } | null;
   const sceneId = body?.scene_id;
-  if (
-    typeof sceneId !== 'string' ||
-    ((!plan || sceneId || body?.wakeup || body?.handoff) && !ctx.host.sceneIds().includes(sceneId))
-  )
-    throw new AgentError(t('currentConversationRequired'), 400);
-  if (
-    !body ||
-    (!Object.hasOwn(body, 'handoff') &&
-      !Object.hasOwn(body, 'wakeup') &&
-      !Object.hasOwn(body, 'dependsOn'))
-  )
+  if (!body || typeof sceneId !== 'string' || (!plan && !sceneId.trim()))
+    throw new AgentError(t('automationNotSaved'), 400);
+  const changesHandoff = Object.hasOwn(body, 'handoff');
+  const changesWakeup = Object.hasOwn(body, 'wakeup');
+  if (!changesHandoff && !changesWakeup && !Object.hasOwn(body, 'dependsOn'))
     throw new AgentError(t('automationRequired'), 400);
+  // Changing prerequisites can release a waiting rule or rewrite a legacy task_done trigger.
+  const needsLocalScene = plan
+    ? sceneId || body.wakeup || body.handoff
+    : changesHandoff || changesWakeup || current.handoff || current.wakeup;
+  if (needsLocalScene && !ctx.host.sceneIds().includes(sceneId))
+    throw new AgentError(t('automationNotSaved'), 400);
   const ids = body.dependsOn;
   if (
     ids !== undefined &&
@@ -121,8 +121,8 @@ export function applyAutomation(
   if (ctx.startingItems.has(endpoint + ':' + current.id))
     throw new AgentError(t('startingAutomation'), 409);
   if (
-    (Object.hasOwn(body, 'handoff') && current.handoff?.status === 'starting') ||
-    ((Object.hasOwn(body, 'wakeup') || ids) && current.wakeup?.status === 'starting')
+    (changesHandoff && current.handoff?.status === 'starting') ||
+    ((changesWakeup || ids) && current.wakeup?.status === 'starting')
   )
     throw new AgentError(t('checkAutomaticDispatch'), 409);
   if (
@@ -131,7 +131,7 @@ export function applyAutomation(
     !snapshot.projects.some((project) => project.id === current.projectId)
   )
     throw new AgentError(t('taskProjectUnavailable'), 409);
-  if (Object.hasOwn(body, 'handoff')) {
+  if (changesHandoff) {
     if (current.workflow && !current.workflow.callback)
       throw new AgentError(t('reviewRuleLocked'), 409);
     if (
@@ -144,7 +144,7 @@ export function applyAutomation(
     current.projectHandoffDisabled = !handoff;
   }
   const queued = workQueuedLaunch(current);
-  if (ids || Object.hasOwn(body, 'wakeup')) {
+  if (ids || changesWakeup) {
     if (
       ids &&
       ((queued && !queued.recovery.automatic) ||
@@ -153,12 +153,12 @@ export function applyAutomation(
       throw new AgentError(t('dispatchPending'), 409);
     if (ids) {
       current.dependsOn = ids.length ? [...new Set<string>(ids)] : undefined;
-      if (current.wakeup?.kind === 'task_done' && !Object.hasOwn(body, 'wakeup')) {
+      if (current.wakeup?.kind === 'task_done' && !changesWakeup) {
         const { itemId, ...rule } = current.wakeup;
         current.wakeup = ids.length ? { ...rule, kind: 'dependencies' } : undefined;
       }
     }
-    if (Object.hasOwn(body, 'wakeup')) current.wakeup = wakeup;
+    if (changesWakeup) current.wakeup = wakeup;
     if (current.wakeup?.kind === 'task_done' && current.dependsOn?.length)
       throw new AgentError(t('existingPrerequisite'), 400);
     if (current.wakeup?.kind === 'dependencies' && !current.dependsOn?.length)

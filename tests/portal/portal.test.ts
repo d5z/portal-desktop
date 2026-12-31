@@ -53,7 +53,10 @@ describe('Portal supervision', () => {
       await f.portal.start(settings, cn, { HEART_PORTAL_RELAY_ENDPOINT: 'wss://example.org/_relay', HEART_PORTAL_HEART_ID: 'other' });
       const call = f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
       expect(call[2].env).toMatchObject({
-        PORTAL_CONNECT_LINK: endpoint, HEART_PORTAL_RELAY_STDIN: '1',
+        PORTAL_CONNECT_LINK: endpoint, HEART_PORTAL_RELAY_STDIN: '1', HEART_PORTAL_RELAY_SUBAGENT: '1',
+        HEART_PORTAL_DEFAULT_KITS_DIR: path.join(os.homedir(), '.heart-portal-cn', 'kits'),
+        HEART_PORTAL_DEFAULT_WORKSPACE: settings.workspace,
+        HEART_PORTAL_MODEL_ENV: 'cn',
         HEART_PORTAL_HEART_ID: 'A_b9',
         HEART_PORTAL_RELAY_ENDPOINT: 'wss://api.beings.global/A_b9/_relay',
       });
@@ -74,6 +77,7 @@ describe('Portal supervision', () => {
       expect(call[2].stdio).toEqual(['pipe', 'pipe', 'pipe']);
       expect(call[2].env.PORTAL_CONNECT_LINK).toBe(relay.endpoint);
       expect(call[2].env.HEART_PORTAL_RELAY_STDIN).toBe('1');
+      expect(call[2].env.HEART_PORTAL_RELAY_SUBAGENT).toBe('1');
       expect(call[2].env.HEART_PORTAL_RELAY_ENDPOINT).toBeUndefined();
       expect(call[2].env.HEART_PORTAL_HEART_ID).toBeUndefined();
       expect(JSON.stringify(call).includes(relay.relaySecret)).toBe(false);
@@ -99,6 +103,21 @@ describe('Portal supervision', () => {
     await expect(f.portal.start(settings, { ...relay, homeAccountId: undefined })).rejects.toThrow();
     await expect(f.portal.start(settings, { ...relay, endpoint: 'https://example.org/A_b9' })).rejects.toThrow();
     expect(f.spawn).not.toHaveBeenCalled();
+  });
+  it('stops a revoked Home startup before spawning or during readiness checks', async () => {
+    const f = await fixture();
+    const preparing = new AbortController();
+    const launch = f.portal.start(settings, relay, {}, preparing.signal);
+    preparing.abort();
+    await expect(launch).rejects.toMatchObject({ name: 'AbortError' });
+    expect(f.spawn).not.toHaveBeenCalled();
+    const checking = new AbortController();
+    await f.portal.start(settings, relay, {}, checking.signal);
+    const ready = f.portal.waitReady();
+    checking.abort();
+    await expect(ready).rejects.toMatchObject({ name: 'AbortError' });
+    expect(f.portal.managing).toBe(false);
+    expect(f.spawn).toHaveBeenCalledOnce();
   });
   it('starts each Windows child with no previous readiness file for readers to hold open', async () => {
     const f = await fixture();
@@ -175,12 +194,18 @@ describe('Portal supervision', () => {
     try {
       for (const [key, value] of Object.entries(overrides)) vi.stubEnv(key, value);
       vi.stubEnv('HEART_PORTAL_MODEL_ENV', 'cn');
+      vi.stubEnv('HEART_PORTAL_WORKSPACE', '/other-workspace');
+      vi.stubEnv('HEART_PORTAL_DEFAULT_WORKSPACE', '/other-default');
+      vi.stubEnv('HEART_PORTAL_DEFAULT_KITS_DIR', '/other-kits');
       await f.portal.start(settings, connection, { HEART_PORTAL_RUNTIME_DIR: f.dir });
       const [, , options] = f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
       for (const key of Object.keys(overrides)) expect(options.env[key]).toBeUndefined();
       expect(options.env.PYTHONNOUSERSITE).toBe('1');
       expect(options.env.HEART_PORTAL_RUNTIME_DIR).toBe(f.dir);
       expect(options.env.HEART_PORTAL_MODEL_ENV).toBe('pre');
+      expect(options.env.HEART_PORTAL_WORKSPACE).toBeUndefined();
+      expect(options.env.HEART_PORTAL_DEFAULT_WORKSPACE).toBe(settings.workspace);
+      expect(options.env.HEART_PORTAL_DEFAULT_KITS_DIR).toBe(path.join(os.homedir(), '.heart-portal', 'kits'));
       expect(options.env.PATH!.split(path.delimiter).slice(0, 2)).toEqual([
         path.join(f.dir, process.platform === 'win32' ? 'python' : 'python/bin'),
         path.join(f.dir, 'node/bin'),
@@ -220,7 +245,7 @@ describe('Portal supervision', () => {
     const source = 'workspace = "/existing"\n[tools]\nscreenshot = true\n[security]\nexec_allowlist = ["git"]\n';
     await writeFile(config, source);
     await f.portal.start({ ...settings, portalConfigPath: config, portalEnvironmentPath: '/custom/bin:/usr/bin' }, connection,
-      { TOOL_FIXTURE_SETTING: 'preserved', HEART_PORTAL_SUPERVISED: '0', HEART_PORTAL_RELAY_STDIN: '1' });
+      { TOOL_FIXTURE_SETTING: 'preserved', HEART_PORTAL_SUPERVISED: '0', HEART_PORTAL_RELAY_STDIN: '1', HEART_PORTAL_RELAY_SUBAGENT: '1' });
     const call = f.spawn.mock.calls[0] as unknown as [string, string[], any];
     expect(call[1]).toContain(config);
     expect(call[1]).toEqual(['--config', expect.any(String), '--name', settings.portalName,
@@ -230,6 +255,7 @@ describe('Portal supervision', () => {
     expect(call[2].env.TOOL_FIXTURE_SETTING).toBe('preserved');
     expect(call[2].env.PORTAL_CONNECT_LINK).toBe(connection.link);
     expect(call[2].env.HEART_PORTAL_RELAY_STDIN).toBeUndefined();
+    expect(call[2].env.HEART_PORTAL_RELAY_SUBAGENT).toBeUndefined();
     expect(call[2].stdio[0]).toBe('ignore');
     expect(f.children[0].stdin.writableEnded).toBe(false);
     expect(call[2].env.HEART_PORTAL_SUPERVISED).toBe('1');

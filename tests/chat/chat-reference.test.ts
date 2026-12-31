@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatState, type ChatRuntime } from '../../desktop/renderer/chat/models/chat';
 import { createChatBridge } from '../../desktop/renderer/chat/services/bridge';
+import { workProgressRows } from '../../desktop/renderer/chat/models/work-progress';
+import { sceneProgressReader } from '../../desktop/renderer/work/runtime/scene-progress';
+import { workRequests } from '../../desktop/renderer/work/services/requests';
 import { HistoryCache } from '../../desktop/renderer/chat/history/history-cache';
 import { createComposerDraft } from '../../desktop/renderer/chat/runtime/composer-draft';
+import { ENVIRONMENT } from '../../desktop/shared/environment';
 import { initializeLocale, locale, localeRuntime } from '../../desktop/shared/i18n';
 import { beingThemeDraftPrompt, isBeingThemeDraft } from '../../desktop/shared/theme';
 
@@ -210,12 +214,13 @@ it.each([undefined, 'previous'])('ignores a draft, direct reply and settings fro
     expect(f.reasoning).not.toHaveBeenCalled();
   } finally { f.bridge.dispose(); }
 });
-it('sends a Town reply request immediately without replacing the visible draft or attachments', async () => {
+it('allows Town replies only outside CN and keeps the visible draft and attachments', () => {
   const f = fixture();
   f.state.draft = '保留手写草稿';
   f.state.files = [{ draftId: 1, name: 'private.txt', type: 'text/plain', base64: 'cHJpdmF0ZQ==', size: 7 }];
   f.send({ type: 'beings:town-reply', text: '请回复这条 Town 消息' });
-  expect(f.runtime.send).toHaveBeenCalledWith('请回复这条 Town 消息', []);
+  if (ENVIRONMENT === 'cn') expect(f.runtime.send).not.toHaveBeenCalled();
+  else expect(f.runtime.send).toHaveBeenCalledWith('请回复这条 Town 消息', []);
   expect(f.state.draft).toBe('保留手写草稿');
   expect(f.state.files).toHaveLength(1);
   f.bridge.dispose();
@@ -245,6 +250,91 @@ it('forwards the explicit subagent configuration state from the trusted desktop 
   expect(updateSceneTasks).toHaveBeenCalledWith([], false);
   expect(f.state.subagentConfigured).toBe(true);
   expect(f.state.subagentEnabled).toBe(false);
+  f.bridge.dispose();
+});
+
+it('recovers alerts after cold and refresh failures without a focus event or a new work write', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const sessions = ['sub_removed', 'sub_visible'].map((id, createdAt) =>
+    ({ id, sceneId: 'main', createdAt, status: 'failed' as const }));
+  const alerts = () => workProgressRows(f.state.workSplits?.progress, sessions, 'main').map(row => row.id);
+  const work = { endpoint: 'fixture', ...workRequests(() => 'fixture') };
+  let hiddenProjectSessionIds: string[] | undefined;
+  let reads = 0;
+  let catalogs = 0;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/internal/models')) {
+      catalogs++;
+      return Response.json([]);
+    }
+    reads++;
+    return hiddenProjectSessionIds
+      ? Response.json({ records: [], targets: [], hiddenProjectSessionIds })
+      : Response.json({ error: 'unavailable' }, { status: 503 });
+  });
+  const reader = sceneProgressReader(work, 'main', progress =>
+    f.send({ type: 'beings:work-splits', sceneId: 'main', progress }));
+  try {
+    await reader.refresh();
+    expect(f.state.workSplits).toMatchObject({ unavailable: true, progress: null });
+    expect(alerts()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    hiddenProjectSessionIds = ['sub_removed'];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(alerts()).toEqual(['sub_visible']);
+    expect(reads).toBe(3);
+    expect(catalogs).toBe(2);
+    expect(f.state.workSplits?.progress?.subagentModels).toEqual([]);
+    expect(f.state.workSplits?.unavailable).toBe(false);
+
+    hiddenProjectSessionIds = undefined;
+    await reader.refresh();
+    expect(f.state.workSplits?.unavailable).toBe(true);
+    expect(alerts()).toEqual(['sub_visible']);
+    hiddenProjectSessionIds = [];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(alerts()).toEqual(['sub_visible', 'sub_removed']);
+    const confirmedReads = reads;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(reads).toBe(confirmedReads);
+  } finally {
+    reader.dispose();
+    f.bridge.dispose();
+  }
+});
+
+it.each(['dispose', 'being change', 'manual refresh'])('cancels a scheduled progress retry on %s', async change => {
+  vi.useFakeTimers();
+  const read = vi.fn().mockRejectedValueOnce(new Error('unavailable'))
+    .mockResolvedValue({ records: [], targets: [] });
+  const work = { endpoint: 'fixture', workRequest: read };
+  vi.stubGlobal('fetch', async () => Response.json([]));
+  const publish = vi.fn();
+  const reader = sceneProgressReader(work, 'main', publish);
+  await reader.refresh();
+  expect(publish).toHaveBeenLastCalledWith(null);
+  if (change === 'dispose') reader.dispose();
+  if (change === 'being change') work.endpoint = 'other';
+  if (change === 'manual refresh') await reader.refresh();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(read).toHaveBeenCalledTimes(change === 'manual refresh' ? 2 : 1);
+  if (change !== 'manual refresh') expect(publish).toHaveBeenCalledExactlyOnceWith(null);
+  reader.dispose();
+});
+
+it('validates project visibility and retains the last confirmed list during a progress outage', () => {
+  const f = fixture();
+  const publish = (hiddenProjectSessionIds: unknown) => f.send({
+    type: 'beings:work-splits', sceneId: 'main', progress: { records: [], targets: [], hiddenProjectSessionIds },
+  });
+  publish(['sub_old']);
+  publish('sub_old');
+  publish([42]);
+  f.send({ type: 'beings:work-splits', sceneId: 'main', progress: null });
+  expect(f.state.workSplits).toMatchObject({ unavailable: true, progress: { hiddenProjectSessionIds: ['sub_old'] } });
+  publish([]);
+  expect(f.state.workSplits).toMatchObject({ unavailable: false, progress: { hiddenProjectSessionIds: [] } });
   f.bridge.dispose();
 });
 
@@ -286,8 +376,26 @@ it('accepts a syncing desktop task but rejects an unrecognized status', () => {
   f.send({ ...message, tasks: [{ ...task, status: 'invalid' }] });
   f.send({ ...message, tasks: [task, null] });
   f.send({ ...message, tasks: [{ ...task, turns: '1' }] });
+  f.send({ ...message, tasks: [{ ...task, parentTaskId: 42 }] });
   expect(updateSceneTasks).toHaveBeenCalledTimes(1);
   expect(updateSceneTasks).toHaveBeenCalledWith([task], true);
+  f.bridge.dispose();
+});
+
+it('applies the Portal history limit only to finished turns when forwarding live work', () => {
+  const f = fixture();
+  const updateSceneTasks = vi.fn();
+  Object.assign(f.runtime, { updateSceneTasks });
+  const publish = (tasks: object[]) => f.send({ type: 'beings:scene-tasks', endpoint: null, tasks });
+  const history = Array.from({ length: 200 }, (_, i) =>
+    ({ id: 'sub_' + i, sceneId: 'room', status: 'done', createdAt: i }));
+  const live = [
+    { id: 'sub_live', sceneId: 'room', status: 'running', createdAt: 201 },
+    { id: 'sub_queue', sceneId: 'room', status: 'queued', createdAt: 202 },
+  ];
+  publish([...history, ...live]);
+  publish([...history, { ...live[0], status: 'failed' }]);
+  expect(updateSceneTasks).toHaveBeenCalledExactlyOnceWith([...history, ...live], false);
   f.bridge.dispose();
 });
 

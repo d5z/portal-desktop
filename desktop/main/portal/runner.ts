@@ -24,12 +24,21 @@ export function launchAgent(label: string, root: string): string {
 }
 export const macConnectionExport = (root: string) =>
   `export PORTAL_CONNECT_LINK="$(cat ${sh(path.join(root, 'connection.url'))})"`;
-function environmentEntries(environment: Record<string, string>) {
+function environmentEntries(environment: Record<string, string>, workspace: string) {
   const entries: [string, string | undefined][] = Object.entries(environment).filter(
     ([key, value]) =>
       /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string' && !value.includes('\0'),
   );
   if (environment.HEART_PORTAL_RUNTIME_DIR) entries.push(...Object.entries(runtimeOverrides));
+  // Background services use a saved Loom link, never a foreground Home pipe.
+  entries.push(
+    ['HEART_PORTAL_WORKSPACE', undefined],
+    ['HEART_PORTAL_DEFAULT_WORKSPACE', workspace],
+    ['HEART_PORTAL_RELAY_STDIN', undefined],
+    ['HEART_PORTAL_RELAY_SUBAGENT', undefined],
+    ['HEART_PORTAL_HEART_ID', undefined],
+    ['HEART_PORTAL_RELAY_ENDPOINT', undefined],
+  );
   return entries;
 }
 export function unixRunner(
@@ -65,7 +74,7 @@ fi
 if [ "$((now - previous))" -ge 60 ]; then crashes=0; fi
 if [ "$crashes" -ge 6 ]; then printf '%s' crash-limit > "$failure"; exit 0; fi
 printf '%s %s\\n' "$now" "$((crashes + 1))" > "$attempt"
-${environmentEntries(environment)
+${environmentEntries(environment, settings.workspace)
   .map(([key, value]) => (value === undefined ? `unset ${key}\n` : `export ${key}=${sh(value)}\n`))
   .join(
     '',
@@ -114,7 +123,7 @@ if (Test-Path -LiteralPath $failure) {
   Write-PortalSupervisorLog 'recovery-paused: use Start Portal to reset the failure marker'
   exit 0
 }
-${environmentEntries(environment)
+${environmentEntries(environment, settings.workspace)
   .map(([key, value]) => `$env:${key}=${value === undefined ? '$null' : ps(value)}\n`)
   .join('')}${windowsModulePath}$stage = 'decrypt-credential'
 $env:PORTAL_CONNECT_LINK = [System.Net.NetworkCredential]::new('', (Get-Content -LiteralPath (Join-Path $root 'connection.dpapi') -Raw | ConvertTo-SecureString)).Password

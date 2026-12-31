@@ -1,9 +1,15 @@
 import type { SubagentConfig, SubagentSetup } from './tasks';
+import { HEART_PROXY_ENV } from '../environment';
 
 export const defaultThinkingLevels = ['off', 'low', 'medium', 'high'] as const;
 export type DefaultThinking = (typeof defaultThinkingLevels)[number];
 
-export const defaultSelfHostedModelId = 'glm5.3flash';
+export const defaultSelfHostedModelId = HEART_PROXY_ENV === 'cn' ? 'default' : 'glm5.3flash';
+
+// An empty ID is a local preference. The gateway rejects it on the wire.
+export function gatewayRequestModel(model: string, environment: typeof HEART_PROXY_ENV) {
+  return environment === 'cn' ? 'default' : model || undefined;
+}
 
 export const subagentGatewayOrigin = 'https://101.132.86.87';
 
@@ -79,7 +85,10 @@ export function providerBaseUrl(provider: string) {
 
 /** The probe and its renderer-visible relay share the exact upstream request. */
 export function subagentModelRequest(
-  model: Pick<SubagentSetup, 'provider' | 'model' | 'base_url' | 'api'> & { thinking?: string },
+  model: Pick<SubagentSetup, 'provider' | 'model' | 'base_url' | 'api'> & {
+    thinking?: string;
+    self_hosted?: boolean;
+  },
 ) {
   const [baseUrl, api] =
     model.provider === 'portal-custom' ? [model.base_url!, model.api!] : providers[model.provider];
@@ -118,8 +127,12 @@ export function subagentModelRequest(
     default: {
       // Ask for text only: some gateways return tool calls whenever tools are
       // advertised, even with tool_choice set to 'none'.
+      const id =
+        gateway && model.self_hosted
+          ? gatewayRequestModel(model.model, HEART_PROXY_ENV)
+          : model.model;
       body = {
-        model: model.model,
+        model: id,
         messages: [{ role: 'user', content: prompt }],
         // Reasoning tokens count toward the limit even for a one-word reply.
         max_tokens: gateway ? 2048 : 64,

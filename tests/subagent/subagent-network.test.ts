@@ -2,12 +2,46 @@ import { expect, it, vi } from 'vitest';
 import type { SaveSettings, Snapshot } from '../../desktop/shared/types';
 import { SubagentModelNetwork } from '../../desktop/main/subagent/network';
 import { probeSubagentModel } from '../../desktop/main/subagent/probe';
+import { homeConnection } from '../../desktop/main/chat/connection';
 
 const endpoint = 'beings://desktop/llm/alice/v1/chat/completions';
 const model = { provider: 'portal-custom', model: 'glm5.3flash', thinking: 'medium', api: 'openai-completions', base_url: 'https://101.132.86.87/llm/alice/v1', api_key: 'private-token' };
 const sse = 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
 const input: SaveSettings = { workspace: '/workspace', portalBinary: '/portal', portalName: 'desktop', autoStart: false, allowExec: true, kitsEnabled: true, subagentInherit: true };
 const snapshot: Snapshot = { settings: { ...input, endpoint: 'https://example.org/alice', being: 'alice', hasToken: true }, portal: { phase: 'connected', message: '已连接', logs: [] } };
+
+it('expires a model edit when another Home binding takes over the same Heart', async () => {
+  const bind = (owner: string) => homeConnection({
+    endpoint: 'https://echo.beings.town/alice', heart_being_id: 'alice',
+    auth_mode: 'relay_header', credential: owner + '-fixture',
+  }, owner)!;
+  let active = bind('first');
+  const upstream = vi.fn<typeof fetch>();
+  const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => active);
+  const applied = vi.fn();
+  network.save = async (_, request) => {
+    await probeSubagentModel({ ...model, self_hosted: true, api_key: active.relaySecret }, request);
+    applied();
+    return snapshot;
+  };
+  const prepare = () => {
+    const pending = network.prepare(input, active);
+    return new Request(pending.url, {
+      method: 'POST', body: pending.body, headers: { 'X-Subagent-Access': pending.key },
+    });
+  };
+  const first = prepare();
+  active = bind('second');
+  expect((await network.handle(first)).status).toBe(409);
+  expect(upstream).not.toHaveBeenCalled();
+  upstream.mockImplementationOnce(async () => {
+    active = bind('third');
+    return new Response(sse);
+  });
+  expect((await network.handle(prepare())).ok).toBe(false);
+  expect(upstream).toHaveBeenCalledOnce();
+  expect(applied).not.toHaveBeenCalled();
+});
 function fixture(shell = 'beings://desktop/') {
   const report = vi.fn(() => '安全错误信息');
   const upstream = vi.fn<typeof fetch>().mockImplementation(async () => new Response(sse, { headers: { 'Content-Type': 'text/event-stream' } }));

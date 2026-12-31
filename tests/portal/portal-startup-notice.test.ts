@@ -19,10 +19,12 @@ import { ExternalPortalObserver } from '../../desktop/main/portal/external';
 import { OrphanPortalRecovery } from '../../desktop/main/portal/orphan';
 import { PortalSupervisor } from '../../desktop/main/portal/supervisor';
 import { PortalTakeover } from '../../desktop/main/portal/takeover';
+import { SubagentModelNetwork } from '../../desktop/main/subagent/network';
 import * as ready from '../../desktop/main/chat/ready';
 import * as resources from '../../desktop/main/app/resources';
 import * as runtime from '../../desktop/main/updates/runtime';
 import type { PortalState } from '../../desktop/shared/host/portal';
+import type { Snapshot } from '../../desktop/shared/types';
 import { PortalRuntimeError } from '../../desktop/shared/errors';
 
 vi.mock('../../desktop/main/app/confirmation', () => ({ showConfirmation: vi.fn() }));
@@ -121,8 +123,21 @@ async function homeFixture() {
   return { ...client, home };
 }
 
+function mockRelayModels() {
+  return vi.mocked(net.fetch).mockReset().mockImplementation(async (url) => {
+    const route = new URL(String(url)).pathname;
+    if (route.endsWith('/api/status')) return Response.json({ name: 'Alice' });
+    if (route.endsWith('/models'))
+      return Response.json({ object: 'list', data: [{ id: 'glm5.3flash' }] });
+    if (route.endsWith('/chat/completions'))
+      return new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    throw new Error('Unexpected gateway request');
+  });
+}
+
 async function relayFixture() {
   const { directory, controller, portal, store } = await createClient();
+  const models = mockRelayModels();
   store.connection = null;
   store.settings.workspace = directory;
   const endpoint = 'https://echo.beings.town/Ab9';
@@ -188,7 +203,9 @@ async function relayFixture() {
     client,
     { open: vi.fn(), close: vi.fn() },
     () => store.savedConnection,
-    vi.fn(),
+    ({ desktopAccess }) => {
+      store.connectionAllowed = desktopAccess === 'linked' || desktopAccess === 'legacy';
+    },
   );
   const verify = vi.fn<typeof fetch>(async (input, init) => {
     expect(input).toBe(endpoint + '/api/status');
@@ -206,16 +223,78 @@ async function relayFixture() {
     stopPortal: stop,
     startPortal: (connection) => controller.startHomeConnection(connection, 'automatic'),
   });
-  return { client, home, store, queue, upstream, endpoint, verify, start, stop, restore };
+  return { client, controller, directory, home, store, queue, upstream, endpoint, verify, models, start, stop, restore };
 }
 
+it('cancels a revoked Home launch before a catalog fallback, without pausing the next login', async () => {
+  const { client, directory, home, store, queue, upstream, models, start, stop, restore } =
+    await relayFixture();
+  let finish!: (response: Response) => void;
+  models.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  restore();
+  await vi.waitFor(() => expect(models).toHaveBeenCalledOnce());
+  const signal = models.mock.calls[0][1]?.signal;
+  const file = store.settings.portalConfigPath!;
+  const before = await readFile(file, 'utf8');
+  upstream.conflicted = true;
+  await home.refresh();
+  expect(store.connection).toBeNull();
+  // Even a gateway that finishes despite cancellation cannot trigger a probe.
+  finish(new Response(null, { status: 503 }));
+  await queue.revision;
+  expect(signal?.aborted).toBe(true);
+  expect(models).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(await readFile(file, 'utf8')).toBe(before);
+  await expect(readFile(path.join(directory, 'portal-takeover.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  upstream.conflicted = false;
+  await client.refreshBeingConnection();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
+it('discards a live profile edit revoked between response headers and the final event', async () => {
+  const { controller, store, queue, endpoint, start, restore } = await relayFixture();
+  restore();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  await queue.revision;
+  const file = store.settings.portalConfigPath!;
+  const before = await readFile(file, 'utf8');
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const response = new Response(new ReadableStream<Uint8Array>({ start(stream) { body = stream; } }));
+  const network = new SubagentModelNetwork(
+    () => 'beings://desktop/', String, async () => response, () => store.connection,
+  );
+  network.save = async (input, request) => {
+    await controller.save(input, request);
+    return { settings: store.snapshotSettings } as Snapshot;
+  };
+  const ticket = network.prepare({
+    ...store.settings,
+    subagentProfile: { action: 'add', endpoint },
+    subagentSetup: { provider: 'openai', model: 'new-model', api_key: 'fixture', thinking: 'off' },
+  }, store.snapshotSettings);
+  const pending = network.handle(new Request(ticket.url, {
+    method: 'POST', body: ticket.body, headers: { 'X-Subagent-Access': ticket.key },
+  }));
+  await vi.waitFor(() => expect(response.bodyUsed).toBe(true));
+  store.connectionAllowed = false;
+  body.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+  body.close();
+  expect((await pending).status).toBe(409);
+  expect(() => network.result(ticket.key)).toThrow();
+  expect(await readFile(file, 'utf8')).toBe(before);
+  expect(start).toHaveBeenCalledOnce();
+});
+
 it('starts PRE Portal only after Home and Heart agree and rotates its private credential', async () => {
-  const { client, home, store, upstream, endpoint, verify, start, stop, restore } =
+  const { client, home, store, upstream, endpoint, verify, models, start, stop, restore } =
     await relayFixture();
   upstream.heartId = 'ab9';
   restore();
   await vi.waitFor(() => expect(home.state.beingConnection).toBe('unavailable'));
   expect(verify).not.toHaveBeenCalled();
+  expect(models).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
   upstream.heartId = 'Ab9';
   await client.refreshBeingConnection();
@@ -223,7 +302,7 @@ it('starts PRE Portal only after Home and Heart agree and rotates its private cr
   expect(home.state).toMatchObject({
     desktopAccess: 'linked',
     localPortalUnavailable: false,
-    subagentModelsUnavailable: true,
+    subagentModelsUnavailable: false,
   });
   expect(start.mock.calls[0][1]).toMatchObject({
     token: '',
@@ -239,6 +318,12 @@ it('starts PRE Portal only after Home and Heart agree and rotates its private cr
   await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
   expect(stop).toHaveBeenCalledOnce();
   expect(start.mock.calls[1][1].relaySecret).toBe(upstream.credential);
+  expect(models).toHaveBeenLastCalledWith('https://101.132.86.87/llm/Ab9/v1/chat/completions',
+    expect.objectContaining({
+      headers: expect.objectContaining({ authorization: 'Bearer ' + upstream.credential, 'X-Env': 'pre' }),
+    }),
+  );
+  expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain(upstream.credential);
   await store.load();
   expect(store.savedConnection).toMatchObject({
     token: '',
@@ -295,8 +380,9 @@ it.each(['refresh', 'library'])(
   },
 );
 
-it('retries relay Portal manually and saves regular settings without allowing Loom model changes', async () => {
+it('retries relay Portal manually and applies model settings only for supported bindings', async () => {
   const { controller, portal, store, directory } = await homeFixture();
+  await store.forgetConnection();
   const connection = homeConnection(
     {
       endpoint: 'https://echo.beings.town/alice',
@@ -307,26 +393,29 @@ it('retries relay Portal manually and saves regular settings without allowing Lo
     'account',
   )!;
   await store.save({ ...store.settings, workspace: directory }, true, connection);
-  vi.mocked(net.fetch).mockImplementation(async () => Response.json({ name: 'Alice' }));
+  const models = mockRelayModels();
   const start = vi.spyOn(portal, 'start').mockResolvedValue(portal.state);
   vi.spyOn(portal, 'waitReady').mockResolvedValue(undefined);
   await controller.start();
   await controller.start(true);
   expect(await controller.subagentConfig()).toMatchObject({
-    enabled: false,
-    profiles: [],
-    model: '',
-    api_key_configured: false,
+    enabled: true,
+    profiles: [{ selfHosted: true, isDefault: true }],
+    model: 'glm5.3flash',
+    api_key_configured: true,
   });
   await controller.save({ ...store.settings, portalName: 'new-name' });
   expect(start).toHaveBeenCalledTimes(3);
   expect(start.mock.calls.at(-1)?.[0].portalName).toBe('new-name');
-  await expect(controller.save({ ...store.settings, subagentEnabled: true })).rejects.toThrow(
-    'subagent',
-  );
-  expect(start).toHaveBeenCalledTimes(3);
+  await controller.save({ ...store.settings, subagentEnabled: false });
+  expect((await controller.subagentConfig()).enabled).toBe(false);
+  await controller.save({ ...store.settings, subagentEnabled: true });
+  expect((await controller.subagentConfig()).enabled).toBe(true);
+  expect(start).toHaveBeenCalledTimes(5);
+  models.mockClear();
   const unsupported = { ...connection, endpoint: 'https://other.example/alice' };
   await expect(controller.startHomeConnection(unsupported, 'manual')).rejects.toThrow('鉴权');
+  expect(models).not.toHaveBeenCalled();
   await expect(readFile(path.join(directory, 'portal-takeover.json'))).rejects.toMatchObject({
     code: 'ENOENT',
   });

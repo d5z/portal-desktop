@@ -18,6 +18,12 @@ export function assertDesktopProtocols(protocols) {
     throw new Error('Bundled Portal is missing the relay header protocol. Run pnpm run build:portal.');
   if (protocols.instanceRelayProtocol !== 2)
     throw new Error('Bundled Portal is missing the instance relay protocol. Run pnpm run build:portal.');
+  if (protocols.kitDirectoryProtocol !== 1)
+    throw new Error('Bundled Portal is missing the managed Kit directory protocol. Run pnpm run build:portal.');
+  if (protocols.relaySubagentProtocol !== 1)
+    throw new Error('Bundled Portal is missing the relay subagent protocol. Run pnpm run build:portal.');
+  if (protocols.workspaceDefaultProtocol !== 1)
+    throw new Error('Bundled Portal is missing the workspace default protocol. Run pnpm run build:portal.');
 }
 
 export function checkPortalCapabilities(binary) {

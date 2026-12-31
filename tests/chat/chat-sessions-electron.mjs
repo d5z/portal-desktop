@@ -10,6 +10,7 @@ import { waitForChatReady } from '../support/desktop.mjs';
 const budgetReview = process.argv.includes('--budget-review');
 const deliveryVersions = process.argv.includes('--delivery-versions');
 const dockSpacing = process.argv.includes('--work-dock-spacing');
+const sessionVisibility = process.argv.includes('--work-session-visibility');
 const historyRefresh = process.argv.includes('--history-refresh');
 const nativeReport = budgetReview
   ? JSON.parse(await readFile('test-results/subagent/native-results.json', 'utf8'))
@@ -90,7 +91,8 @@ review: try {
       }}),
       platform: process.platform, snapshot: () => ipcRenderer.invoke('beings:snapshot'),
       notifySceneActivity: (endpoint, activity, sends) => ipcRenderer.invoke('beings:scene-notification', endpoint, activity, sends),
-      sceneTasks: () => Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
+      sceneTasks: () => ${sessionVisibility} ? ipcRenderer.invoke('beings:scene-tasks') : Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
+      onSceneTasks: callback => { const listener = (_, snapshot) => callback(snapshot); ipcRenderer.on('beings:scene-tasks', listener); return () => ipcRenderer.removeListener('beings:scene-tasks', listener); },
       onWorkChanged: callback => { const listener = (_, endpoint) => callback(endpoint); ipcRenderer.on('work-changed', listener); return () => ipcRenderer.removeListener('work-changed', listener); },
       changeChatSession: (operation,value,endpoint) => ipcRenderer.invoke('beings:chat-session',operation,value,endpoint),
     });
@@ -104,6 +106,7 @@ review: try {
     import {HomeFiles} from './desktop/main/home/files';
     import {registerLocalProtocol, configureLocalSession} from './desktop/main/app/protocol';
     import {WorkNetwork} from './desktop/main/work/network';
+    import {workTaskList, workThreads} from './desktop/shared/work/view';
     app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
     protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
     app.whenReady().then(async () => {
@@ -273,6 +276,32 @@ review: try {
         new MutationQueue().run,()=>undefined,()=>{});
       const window = new BrowserWindow({width:1100,height:800,show:true,title:${JSON.stringify(budgetReview?'Subagent 预算界面测试':'')},webPreferences:{preload:${JSON.stringify(path.join(directory,'preload.cjs'))},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       work.onChanged=endpoint=>window.webContents.send('work-changed',endpoint);
+      if (${sessionVisibility}) {
+        const file = require('node:path').join(__dirname, 'portal-tasks.json');
+        const fs = require('node:fs');
+        if (fs.existsSync(file)) {
+          runningTasks.push(...JSON.parse(fs.readFileSync(file,'utf8')));
+          // Deliver Portal history before the first local Work response on restart.
+          const ready = new Promise(resolve => { globalThis.fixture.releaseProgress = resolve; });
+          const handle = work.handle.bind(work);
+          work.handle = async (request, source) => {
+            if (new URL(request.url).pathname === '/api/work/progress') {
+              await ready;
+              if (!globalThis.fixture.progressRestored)
+                return Response.json({ error: 'Work unavailable on restart' }, { status: 503 });
+            }
+            return handle(request, source);
+          };
+        }
+        ipcMain.handle('beings:scene-tasks', () => work.readTasks());
+        globalThis.fixture.publishTasks = async tasks => {
+          runningTasks.splice(0, runningTasks.length, ...tasks);
+          fs.writeFileSync(file, JSON.stringify(tasks));
+          window.webContents.send('beings:scene-tasks', await work.readTasks());
+        };
+        globalThis.fixture.projectIds = snapshot => workTaskList(snapshot, workThreads(snapshot.tasks), 'project').map(row => row.id);
+        history.push({seq:7, role:'user', scene_id:original.scene_id, at:'2026-01-01T00:00:00Z', content:'请核对 A 的材料'});
+      }
       if (${budgetReview}) window.on('page-title-updated', event => event.preventDefault());
       await window.loadURL('beings://desktop/');
     });
@@ -293,6 +322,19 @@ review: try {
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (sessionVisibility) {
+    const { checkSessionVisibility } = await import('./work-session-visibility.mjs');
+    await checkSessionVisibility(application, page, async () => {
+      await application.close();
+      application = await electron.launch({ args: [path.join(directory, 'main.cjs')], env: { ...process.env } });
+      const next = await application.firstWindow();
+      next.on('pageerror', error => errors.push(error.message));
+      await waitForChatReady(next);
+      return { application, page: next };
+    });
+    assert.deepEqual(errors, []);
+    break review;
+  }
   if (process.argv.includes('--history-stop')) {
     const { checkHistoryStop } = await import('./history-stop.mjs');
     await checkHistoryStop(application, page);

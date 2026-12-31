@@ -37,6 +37,7 @@ export const PORTAL_TASK_STATUSES = [
   'timeout',
 ] as const;
 export const SCENE_TASK_STATUSES = [...PORTAL_TASK_STATUSES, 'unknown'] as const;
+export const SCENE_TASK_HISTORY_LIMIT = 200;
 
 export interface NativeQuestion {
   id: string;

@@ -428,6 +428,15 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
         const owner = current.items.find((row) => row.id === ownerId);
         if (owner) (owner.runRoots ??= {})[taskId] = root;
       }
+      // Portal appends parents before children. Keep the visibility of later
+      // turns even after both the original root and its first child expire.
+      for (const key of ['hiddenProjectSessionIds', 'removedItemRunIds'] as const) {
+        if (!followups.length || !current[key]?.length) continue;
+        const ids = new Set(current[key]);
+        for (const { id, parentTaskId } of internal.tasks)
+          if (parentTaskId && ids.has(parentTaskId)) ids.add(id);
+        current[key] = [...ids];
+      }
       for (const { old, reason } of revisedErrors) {
         const result = current.results.find(
           (row) => row.id === old.id && row.summary === old.summary,

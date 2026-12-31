@@ -173,17 +173,108 @@ export async function runWorkItemLifecycle({ page, baseline }) {
 
   await detail.getByRole('button', { name: '添加说明', exact: true }).click();
   const description = detail.getByRole('textbox', { name: '说明', exact: true });
+  const waitForPatch = id => page.waitForResponse(r =>
+    r.url() === 'beings://desktop/api/work/items/' + id && r.request().method() === 'PATCH');
+  const saveButton = detail.getByRole('button', { name: '保存说明', exact: true });
+  const saveDescription = async id => {
+    const [response] = await Promise.all([waitForPatch(id), saveButton.click()]);
+    return response;
+  };
   await description.fill('保留我正在输入的内容');
-  await request('items/' + simple.id, 'PATCH', { description: '另一个入口保存了说明' });
+  await request('items/' + simple.id, 'PATCH', { description: '另一个入口保存了说明', expectedVersion: 2 });
   await refresh();
-  await detail.getByRole('button', { name: '保存说明', exact: true }).click();
+  const conflict = await saveDescription(simple.id);
+  assert.deepEqual(conflict.request().postDataJSON(), { description: '保留我正在输入的内容', expectedVersion: 2 });
+  assert.equal(conflict.status(), 409);
   await detail.getByRole('alert').waitFor();
   assert.equal(await description.inputValue(), '保留我正在输入的内容');
   await capture('02-concurrent-description');
+  await detail.getByRole('button', { name: '载入最新说明', exact: true }).waitFor();
   await detail.getByRole('button', { name: '取消', exact: true }).click();
   assert.equal((await read(simple.id)).description, '另一个入口保存了说明');
 
   await openList();
+  // The title advances the plan version without changing the description's baseline.
+  const booth = await request('items', 'POST', { title: '展台布置', description: '东厅摆两桌', labels: ['展务'] });
+  await refresh();
+  await task(booth.id).click();
+  await detail.getByRole('button', { name: '编辑说明', exact: true }).click();
+  await description.fill('东厅摆三桌');
+  await description.press('Escape');
+  await detail.getByRole('button', { name: '打开完整任务' }).click();
+  await detail.getByRole('button', { name: booth.title, exact: true }).click();
+  const boothTitle = detail.getByRole('textbox', { name: '标题', exact: true });
+  await boothTitle.fill('春展布置');
+  await boothTitle.press('Enter');
+  await heading('春展布置').waitFor();
+  await page.getByRole('button', { name: '返回任务预览', exact: true }).click();
+  await detail.getByRole('button', { name: '继续编辑说明', exact: true }).click();
+  assert.equal(await description.inputValue(), '东厅摆三桌');
+  const saved = await saveDescription(booth.id);
+  assert.deepEqual(saved.request().postDataJSON(), { description: '东厅摆三桌', expectedVersion: 2 });
+  assert.equal(saved.status(), 200);
+  await detail.getByRole('button', { name: '编辑说明', exact: true }).waitFor();
+  await detail.getByRole('button', { name: '关闭任务预览', exact: true }).click();
+  await task(booth.id).click();
+  await heading('春展布置').waitFor();
+  await detail.getByText('东厅摆三桌', { exact: true }).waitFor();
+  await detail.getByRole('button', { name: '关闭任务预览', exact: true }).click();
+  const stored = await read(booth.id);
+  assert.deepEqual(stored.labels, booth.labels);
+  assert.deepEqual(stored.planHistory.map(({ version, title, description }) => [version, title, description]), [
+    [1, '展台布置', '东厅摆两桌'],
+    [2, '春展布置', '东厅摆两桌'],
+    [3, '春展布置', '东厅摆三桌'],
+  ]);
+
+  // A title edit advances our draft's write condition, but a competing description
+  // can still win between preparing the PATCH and sending it to the real save route.
+  await task(booth.id).click();
+  await detail.getByRole('button', { name: '编辑说明', exact: true }).click();
+  await description.fill('东厅摆四桌');
+  await request('items/' + booth.id, 'PATCH', { title: '秋展布置', expectedVersion: 3 });
+  await refresh();
+  await heading('秋展布置').waitFor();
+  await page.evaluate(id => {
+    const send = window.fetch;
+    const gate = Promise.withResolvers();
+    window.fetch = async (...args) => {
+      if (args[0] === 'beings://desktop/api/work/items/' + id && args[1]?.method === 'PATCH') {
+        window.fetch = send;
+        window.releaseDescription = gate.resolve;
+        await gate.promise;
+      }
+      return send(...args);
+    };
+  }, booth.id);
+  await saveButton.click();
+  await page.waitForFunction(() => !!window.releaseDescription);
+  assert.equal(await description.isEditable(), false);
+  const [winner, committed] = await Promise.all([
+    waitForPatch(booth.id),
+    request('items/' + booth.id, 'PATCH', { description: '东厅摆六桌', expectedVersion: 4 }),
+  ]);
+  assert.equal(winner.status(), 200);
+  assert.equal(committed.planHistory.at(-1).version, 5);
+  assert.equal(committed.description, '东厅摆六桌');
+  const [stale] = await Promise.all([
+    waitForPatch(booth.id),
+    page.evaluate(() => window.releaseDescription()),
+  ]);
+  assert.deepEqual(stale.request().postDataJSON(), { description: '东厅摆四桌', expectedVersion: 4 });
+  assert.equal(stale.status(), 409);
+  const loadLatest = detail.getByRole('button', { name: '载入最新说明', exact: true });
+  await loadLatest.waitFor();
+  assert.equal(await detail.getByRole('alert').innerText(), (await stale.json()).error);
+  assert.equal(await description.inputValue(), '东厅摆四桌');
+  await capture('02-description-in-flight');
+  await loadLatest.click();
+  assert.equal(await description.inputValue(), '东厅摆六桌');
+  assert.equal(await detail.getByRole('alert').isVisible(), false);
+  await detail.getByRole('button', { name: '关闭任务预览', exact: true }).click();
+  assert.deepEqual(await read(booth.id), committed);
+  console.log('Description PATCH results', [conflict, saved, winner, stale].map(r => [r.request().postDataJSON(), r.status()]));
+
   const sidebar = page.getByRole('complementary', { name: '事项导航', exact: true });
   const currentNav = sidebar.locator('[aria-current="page"]');
   const createDialog = page.getByRole('dialog', { name: '新建任务', exact: true });

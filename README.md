@@ -8,7 +8,7 @@ Connect an existing Being to discuss goals, run tasks on your computer and revie
 
 1. Install the release for your platform and processor. On macOS, move the app to Applications before opening it.
 2. Stable builds connect to CN. Sign in to use the Being linked to your account. Switching from a preview build requires a new sign-in and leaves the preview profile intact. If you connect manually, keep your Loom link private because it contains credentials.
-3. On CN, signing in through Home connects local Portal to your Being via device Relay. Check the Portal name and workspace in **Settings → Portal** and review tool permissions before use. Relay-only connections cannot run the built-in Pi executor.
+3. On CN, signing in through Home connects local Portal to your Being via device Relay. Check the Portal name and workspace in **Settings → Portal** and review tool permissions before use. After model verification, both CN and PRE Home connections support the built-in Pi executor. CN offers the gateway model `default`. PRE lists the available model IDs.
 4. RC and Beta builds use PRE. Pair your account in Town to access Bonfire, Firesides and direct messages. Stable builds omit Town.
 
 Reopen a closed window from the tray or Dock. Portal for a Home-linked Being stops when you quit the client. With a manual connection, a separately enabled background Portal can continue running. Client login startup and the background service have separate settings.

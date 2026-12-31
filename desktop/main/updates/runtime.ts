@@ -221,6 +221,8 @@ export class RuntimeUpdater {
       if (
         installed &&
         digest(installed) === bundle.sha256 &&
+        // An external TOML can move the workspace without changing the bundle.
+        previous.cwd === settings.workspace &&
         previous.runtimeId === bundle.taskRuntimeId &&
         (!runtime || previous.environment?.HEART_PORTAL_RUNTIME_DIR === runtime)
       ) {

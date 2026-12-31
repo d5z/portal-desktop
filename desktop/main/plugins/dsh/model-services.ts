@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { gatewayRequestModel } from '../../../shared/subagent/model';
 import {
   modelCompatibilityText,
   subagentModelName,
@@ -146,7 +147,9 @@ export async function installModelServices(
           },
           signal: options.signal,
           body: JSON.stringify({
-            model: options.model,
+            model: current.heartEnv
+              ? gatewayRequestModel(options.model, current.heartEnv)
+              : options.model,
             messages,
             stream: true,
             ...(options.temperature === undefined ? {} : { temperature: options.temperature }),

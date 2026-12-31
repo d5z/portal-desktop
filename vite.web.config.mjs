@@ -10,8 +10,9 @@ import { createProxy } from './web/proxy.mjs';
 import { defaultThemes, dialoguePresets } from './desktop/shared/theme.ts';
 
 export default defineConfig(async ({ command }) => {
-  const dev = process.env.WEB_DEPLOY_ENV
-    ? process.env.WEB_DEPLOY_ENV === 'dev'
+  const deployment = process.env.WEB_DEPLOY_ENV;
+  const dev = deployment
+    ? deployment === 'dev'
     : command === 'serve'
       ? useDevHome(true)
       : process.env.BEING_HOME_BASE_URL === 'https://dev.beings.town/being-home/';
@@ -37,7 +38,9 @@ export default defineConfig(async ({ command }) => {
     ]);
   }
   return {
-    define: { PORTAL_DESKTOP_HOME_DEV: JSON.stringify(dev) },
+    define: {
+      PORTAL_WEB_ENVIRONMENT: JSON.stringify(deployment === 'cn' ? 'cn' : dev ? 'dev' : 'pre'),
+    },
     publicDir,
     root: 'web',
     base: './',

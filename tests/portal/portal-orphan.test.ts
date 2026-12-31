@@ -31,7 +31,7 @@ it.skipIf(process.platform === 'win32')('matches CN relay orphans by trusted hos
   vi.resetModules();
   vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'cn');
   try {
-    const { homeConnection } = await import('../../desktop/main/chat/connection');
+    const { homeConnection, parseConnection } = await import('../../desktop/main/chat/connection');
     const { OrphanPortalRecovery } = await import('../../desktop/main/portal/orphan');
     const endpoint = 'https://api.beings.global/ZoneA/Route%7e1/';
     const relay = homeConnection({ endpoint, heart_being_id: 'Ab9', auth_mode: 'relay_header', credential: 'fixture' }, 'owner')!;

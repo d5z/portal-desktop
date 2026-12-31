@@ -8,13 +8,8 @@ import {
   type RefObject,
 } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
-import { Marked, type marked } from 'marked-editor';
-import { TableKit } from '@tiptap/extension-table';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import { safeLink } from './markdown';
+import { composerMarkdownOptions } from './markdown/composer';
 import { EditorState, Selection } from '@tiptap/pm/state';
 import type { Extensions } from '@tiptap/core';
 import { detectStructuredText, hasStructuredTextSuffix } from '../lib/structured-text';
@@ -66,27 +61,12 @@ export function MarkdownEditor({
   sourcePaste.current = onSourcePaste;
   const lastValue = useRef(value);
   const wantsFocus = useRef(false);
-  // Tiptap registers tokenizers that capture this editor's MarkdownManager.
-  // Its option is typed as the callable singleton, but it only uses the instance API.
-  const [markdown] = useState(() =>
-    Markdown.configure({
-      marked: new Marked() as unknown as typeof marked,
-      markedOptions: { gfm: true, breaks: true },
-    }),
-  );
+  const [baseExtensions] = useState(() => {
+    const { extensions, ...options } = composerMarkdownOptions();
+    return [...extensions, Markdown.configure(options)];
+  });
   const editor: Editor | null = useEditor({
-    extensions: [
-      StarterKit.configure({
-        link: { openOnClick: false, isAllowedUri: (url) => Boolean(safeLink(url)) },
-        underline: false,
-        trailingNode: false,
-      }),
-      TableKit,
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      markdown,
-      ...extensions,
-    ],
+    extensions: [...baseExtensions, ...extensions],
     content: value,
     contentType: 'markdown',
     immediatelyRender: false,
