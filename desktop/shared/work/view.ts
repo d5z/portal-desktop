@@ -1,6 +1,6 @@
 import { localizedLabels, localized } from '../i18n';
 import { t } from '../locales/work';
-import type { SceneTask } from '../subagent/tasks';
+import type { SceneTask, SubagentStep } from '../subagent/tasks';
 import type { WorkSnapshot } from './types';
 import {
   withoutWorkOutputDirectory,
@@ -64,6 +64,24 @@ export const workStatus: Record<SceneTask['status'], string> = localizedLabels({
   budget_exhausted: () => t('limitReached'),
   timeout: () => t('timedOut'),
 });
+
+// Status comes from tool receipts. A progress message can also describe intended work.
+export function timeoutProgress(steps: SubagentStep[] | undefined, preview?: string) {
+  const completed = steps?.findLast((step) => step.kind === 'tool-result' && !step.failed);
+  const last = steps?.findLast((step) => step.kind === 'tool' || step.kind === 'tool-result');
+  const text =
+    steps?.findLast((step) => step.kind === 'message' && step.output?.trim())?.output || preview;
+  return [
+    completed?.name
+      ? t('lastSuccessfulTool', { name: completed.name })
+      : t(steps ? 'noSuccessfulTool' : 'activityUnavailable'),
+    last?.name && (last.failed || last.kind === 'tool') && t('unfinishedTool', { name: last.name }),
+    text && t('timeoutProgress', { text: text.trim().slice(0, 1000) }),
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function workTurnRequest(
   request: string | undefined,
   item: WorkItem | undefined,

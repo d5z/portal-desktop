@@ -6,6 +6,7 @@ import type { WorkData } from '../items';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkTaskDetail } from '../../../../plugins/sdk';
 import {
+  hasWorkOutput,
   workReadDelivery,
   workReadExcerpt,
   workReadPage,
@@ -160,7 +161,7 @@ export async function readItem(
     if (!item) throw new AgentError(t('workItemNotFound'), 404);
     if (action === 'results') {
       const rows = data.results
-        .filter((result) => result.workItemId === id && result.deliveryVersion !== undefined)
+        .filter((result) => result.workItemId === id && hasWorkOutput(result))
         .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))
         .map(workReadDelivery);
       return Response.json(workReadPage(rows, query.get('cursor')), { headers });

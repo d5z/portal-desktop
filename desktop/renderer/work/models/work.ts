@@ -246,6 +246,7 @@ export class WorkModel extends Store {
   error = '';
   syncError = '';
   submissionIssue?: {
+    sizeFailure?: 'submission';
     id: string;
     executor: string;
     title: string;
@@ -463,8 +464,9 @@ export class WorkModel extends Store {
       },
     };
   }
-  setTaskDetailSection(section: TaskDetailSection, open = true) {
+  setTaskDetailSection(section: TaskDetailSection, open = true, rule?: 'wakeup' | 'handoff') {
     this.viewDisclosures.set(this.viewKey + ':' + section, open);
+    if (rule) this.viewDisclosures.set(this.viewKey + ':automation:' + rule, open);
     this.changed();
   }
   private rememberView(origin?: TaskViewOrigin) {

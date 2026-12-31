@@ -1,6 +1,7 @@
 import { workFileTarget } from '../../shared/components/work-artifact-file';
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/work';
+import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { Dialog } from '../../shared/components/dialog';
 import { WorkSearchField, WorkButton, WorkIconButton } from '../components/controls';
@@ -198,6 +199,7 @@ export function WorkProjectOverview({
                     title,
                     files,
                     historical,
+                    partial,
                     canOpenDelivery,
                   }) => {
                     const summary =
@@ -207,7 +209,10 @@ export function WorkProjectOverview({
                     return (
                       <li key={id} className={styles.overviewResult}>
                         <div>
-                          <strong title={owner?.title || title}>{owner?.title || title}</strong>
+                          <strong title={owner?.title || title}>
+                            {partial && workText('partialFiles') + ' · '}
+                            {owner?.title || title}
+                          </strong>
                           <div className={styles.resourceActions}>
                             {!!owner?.artifacts.length && (
                               <WorkButton compact onClick={() => work.select(owner.id)}>

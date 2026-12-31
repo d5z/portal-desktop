@@ -137,10 +137,12 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
     const execution = executions.get(entry.id);
     const status = entry.result?.status ?? execution?.run.status;
     const receipt = execution?.run ?? entry.result;
+    const manifest = entry.result?.files ?? execution?.run.files;
+    const partial = status === 'timeout' && !!manifest?.length;
     if (
       receipt?.deliveryError ||
       workAwaitingContinuation(receipt) ||
-      (status && status !== 'done')
+      (status && status !== 'done' && !partial)
     )
       return [];
     const source = sessions.get(entry.taskId);
@@ -158,7 +160,6 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
     const project = projects.get(projectId);
     const directory =
       entry.result?.workdir || root?.workdir || owner?.workspace?.directory || project?.directory;
-    const manifest = entry.result?.files ?? execution?.run.files;
     if (manifest) {
       // A partial recent index must never add files to a loaded manifest or renumber its URLs.
       entry.files.clear();
@@ -197,8 +198,9 @@ export function workResultRows(work: WorkModel, scopeProjectId?: string) {
         projectName: project?.name,
         title,
         sourceName,
-        historical,
-        canOpenDelivery: !!execution,
+        partial,
+        historical: partial || historical,
+        canOpenDelivery: !!execution && !partial,
         directory,
         deliveryVersion,
       },
@@ -479,6 +481,10 @@ export function WorkResultsPanel({
       (!searchResult.filePath || (file?.snapshotUrl || file?.path) === searchResult.filePath),
   );
   const selected = visible.find((row) => row.id === selectedResultId);
+  const canContinue =
+    selected?.partial &&
+    selected.owner?.stage === 'blocked' &&
+    selected.owner.executions?.at(-1)?.resultId === selected.id;
 
   useLayoutEffect(() => {
     if (!selected?.id) return;
@@ -585,7 +591,7 @@ export function WorkResultsPanel({
                     },
                   ]
                 : []),
-              ...(row.owner && source
+              ...(row.owner && source && !row.partial
                 ? [
                     {
                       label: t('saveVersionBesideOriginal'),
@@ -633,7 +639,7 @@ export function WorkResultsPanel({
                 },
               ]
             : []),
-          ...(row.result
+          ...(row.result && !row.partial
             ? [
                 {
                   label: t('reviewWithBeing'),
@@ -734,13 +740,15 @@ export function WorkResultsPanel({
                   const source = (!scopeProjectId && projectName) || owner?.title || row.sourceName;
                   const showSource = source && (!grid || !!file || source !== displayTitle);
                   const actions = resultMenu(row);
-                  const review = first && awaitingReview(row) && (
+                  const review = (row.partial || (first && awaitingReview(row))) && (
                     <button
                       className={styles.resultReview}
                       type="button"
-                      onClick={() => openDelivery(row)}
+                      onClick={(event) =>
+                        row.partial ? openResult(row, event) : openDelivery(row)
+                      }
                     >
-                      {t('inReview')}
+                      {row.partial ? workText('partialFiles') : t('inReview')}
                     </button>
                   );
                   return (
@@ -897,6 +905,7 @@ export function WorkResultsPanel({
                 <h3>{selected.title}</h3>
                 <div className={styles.resultDetailMeta}>
                   {dateLabel(selected.at)}
+                  {selected.partial && <span>{workText('partialFiles')}</span>}
                   {selected.deliveryVersion && <span>{deliveryName(selected)}</span>}
                   {selected.result?.portalCallback && (
                     <BeingReceipt state={selected.result.portalCallback} />
@@ -916,7 +925,9 @@ export function WorkResultsPanel({
                 {!!selected.files.length && (
                   <section
                     className={styles.resultMaterials}
-                    aria-label={commonText('deliveredFiles')}
+                    aria-label={
+                      selected.partial ? workText('partialFiles') : commonText('deliveredFiles')
+                    }
                   >
                     <h4>{t('files')}</h4>
                     <ul className={styles.resultFileIndex}>
@@ -946,7 +957,7 @@ export function WorkResultsPanel({
                         title={selected.sourceName}
                         onClick={() => work.select(selected.taskId, selected.id)}
                       >
-                        {t('viewRunHistory')}
+                        {canContinue ? t('continueOriginalRun') : t('viewRunHistory')}
                       </WorkButton>
                     )}
                   </div>

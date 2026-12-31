@@ -1,9 +1,11 @@
 import { t } from '../../locales/work';
+import { WorkRequestTooLarge } from '../../../shared/work/request-size';
 import type { DesktopAPI } from '../../../shared/types';
 import { isActiveTaskStatus, type SceneTask } from '../../../shared/subagent/tasks';
 import {
   WorkSubmissionRejected,
   workPlanVersionToken,
+  workTitleFromMessage,
   type WorkModelSelection,
 } from '../../../shared/work/domain';
 import {
@@ -281,8 +283,9 @@ export class SessionRuns {
       this.work.submissionIssue = {
         id: crypto.randomUUID(),
         executor,
-        title: draft.trim().split('\n')[0] || project?.name || t('standaloneRunSession'),
+        title: workTitleFromMessage(message) || project?.name || t('standaloneRunSession'),
         reason: (error as Error).message,
+        sizeFailure: error instanceof WorkRequestTooLarge ? 'submission' : undefined,
         ...(error instanceof WorkSubmissionRejected &&
           this.retryAction(
             submission,
@@ -462,6 +465,7 @@ export class SessionRuns {
         taskId: task.id,
         inputTurnId: task.executor ? turnId : undefined,
         reason: (error as Error).message,
+        sizeFailure: error instanceof WorkRequestTooLarge ? 'submission' : undefined,
         ...(error instanceof WorkSubmissionRejected &&
           this.retryAction(submission, stillTargeted, () => this.send(false, sceneId, turnId))),
       };
@@ -520,6 +524,7 @@ export class SessionRuns {
         taskId: task.id,
         inputTurnId: task.executor ? turnId : undefined,
         reason: (error as Error).message,
+        sizeFailure: error instanceof WorkRequestTooLarge ? 'submission' : undefined,
       };
       throw error;
     } finally {

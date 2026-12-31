@@ -585,9 +585,11 @@ export async function itemRequest(
     const run = item.executions?.find((row) => row.resultId === input?.resultId);
     const file =
       run && executionFiles(data.results, run)?.find((row) => row.source === input?.source);
-    if (!run || !file) throw new AgentError(t('fileVersionNotFound'), 404);
+    if (!run?.deliveryVersion || !file) throw new AgentError(t('fileVersionNotFound'), 404);
     if (action === 'file-diff') {
-      const previous = item.executions?.find((row) => row.resultId === input.from);
+      const previous = item.executions?.find(
+        (row) => row.deliveryVersion && row.resultId === input.from,
+      );
       const key = workFileVersionKey(run, file.source);
       const before =
         previous &&

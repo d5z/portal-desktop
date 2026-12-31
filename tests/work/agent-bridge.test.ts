@@ -17,6 +17,7 @@ import { DeepSeekAdapter, deepseekDetail } from '../../desktop/main/agent-bridge
 import { workOutputDirectoryPrompt } from '../../desktop/shared/work/prompts';
 import { WorkNetwork } from '../../desktop/main/work/network';
 import { newWorkItem, recordPlanChange, WorkItems } from '../../desktop/main/work/items';
+import { WorkRequestTooLarge } from '../../desktop/shared/work/request-size';
 import { workExecutors, workSessionTransport } from '../../desktop/shared/work/transport';
 function adapter(id: string): AgentAdapter {
   return { id, name: id, status: async () => ({ id, name: id, available: true }), list: async () => ({ projects: [], tasks: [] }),
@@ -651,6 +652,25 @@ it('uploads an internal Subagent file before submitting its receipt with the pro
   expect(JSON.parse(String(startInit?.body))).toEqual({
     brief: 'Review the clip', workdir: '/project', scene_id: 'scene-a', file_receipts: ['receipt'],
   });
+});
+
+it('distinguishes an oversized upload from rejection of the assembled turn', async () => {
+  const file = new File(['test'], 'appendix.txt');
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ error: { limit_bytes: 1024 } }, { status: 413 }))
+    .mockResolvedValueOnce(Response.json({ receipt_id: 'ok' }))
+    .mockResolvedValueOnce(new Response('<html>too large</html>', { status: 413 }));
+  const session = workSessionTransport('internal', 'being', 'scene', transport);
+  const upload = session.start('/project', 'Review', undefined, [file]);
+  await expect(upload).rejects.toBeInstanceOf(WorkRequestTooLarge);
+  await expect(upload).rejects.toThrow(/上传.*appendix.txt.*HTTP 413.*1024 B.*移除/);
+  expect(transport).toHaveBeenCalledTimes(1);
+  const task = { id: 'sub_read', sceneId: 'scene', status: 'failed', createdAt: 0 } as const;
+  const send = session.send(task, 'Read', { action: 'messages', files: [file] });
+  await expect(send).rejects.toBeInstanceOf(WorkRequestTooLarge);
+  await expect(send).rejects.toThrow(/提交失败.*HTTP 413.*未受理.*缩短/);
+  await expect(send).rejects.not.toThrow(/appendix.txt|html|MiB/);
+  expect(transport).toHaveBeenCalledTimes(3);
 });
 
 it('uses the original file name for an attachment-only task and follow-up', async () => {

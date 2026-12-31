@@ -16,7 +16,7 @@ import { WorkIcon } from '../../shared/icons/work-icon';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { ChatMessageMarkdown } from '../../shared/components/markdown';
 import { workStatus } from '../../../shared/work/view';
-import type { TaskDetailSection, WorkModel } from '../models/work';
+import type { WorkModel } from '../models/work';
 import type { TaskTextField } from '../models/items';
 import { WorkChoiceList, WorkPopover } from '../components/picker';
 import { WorkMaterialEditor } from '../components/artifacts';
@@ -30,25 +30,6 @@ import { cleanContent } from '../../shared/lib/clean-content';
 import { WorkResultBody, workResultRows } from '../components/results';
 import styles from '../components/item-details.module.scss';
 import workStyles from '../work.module.scss';
-
-export function revealWorkTaskSection(
-  work: WorkModel,
-  section: TaskDetailSection,
-  focus = 'summary, h3 button',
-) {
-  const view = work.viewKey;
-  work.setTaskDetailSection(section);
-  requestAnimationFrame(() => {
-    if (work.viewKey !== view) return;
-    const region = document.querySelector<HTMLElement>(
-      `#work-item-details [data-task-section="${section}"]`,
-    );
-    const history = region?.closest<HTMLDetailsElement>('[data-task-history]');
-    if (history) history.open = true;
-    region?.scrollIntoView({ block: 'nearest' });
-    region?.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
-  });
-}
 
 export function canCompleteTask(item: WorkItem, items: WorkItem[]) {
   return (

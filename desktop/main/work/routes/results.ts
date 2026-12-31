@@ -5,7 +5,13 @@ import { t } from '../../locales/work';
 import { pluginWorkResult } from '../plugin-views';
 import { AgentError } from '../../agent-bridge/protocol';
 import type { PluginWorkResultPage } from '../../../../plugins/sdk';
-import { workReadDelivery, workReadExcerpt, workReadPage, workReadText } from '../reads';
+import {
+  hasWorkOutput,
+  workReadDelivery,
+  workReadExcerpt,
+  workReadPage,
+  workReadText,
+} from '../reads';
 import { resultPage, resultWithPortalCallback } from '../queries/results';
 import type { WorkEndpoint, WorkState } from '../runtime';
 
@@ -106,7 +112,7 @@ export async function resultRequest(
       const rows = data.results
         .filter(
           (row) =>
-            row.deliveryVersion !== undefined &&
+            hasWorkOutput(row) &&
             (item !== null ? row.workItemId === item : !scene || row.sceneId === scene),
         )
         .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))

@@ -20,7 +20,7 @@ import { bindDeliveryDirectory, planDeliveryDirectory } from './output';
 import type { RunVersions, WorkState } from '../runtime';
 import type { RunSubmission } from './requests';
 import { followUpBytes, sessionPromptError } from '../../../shared/work/attachments';
-import { withoutWorkOutputDirectory } from '../../../shared/work/prompts';
+import { timeoutFileHint, withoutWorkOutputDirectory } from '../../../shared/work/prompts';
 import { executorPrompt } from '../prompts';
 
 export function pendingTurn(root: string, turn: AgentTurn) {
@@ -182,9 +182,8 @@ export async function followUpMessage(
   if (answers) text = `${answers}\n\n${text}`;
   const hasInput = !!parts || !!text.trim();
   // Pi continues a child task, while native sessions reuse the same task ID across turns.
-  const previous =
-    pendingPlanVersion ??
-    (owner && (workRunExecution(owner, taskId)?.planVersion ?? owner.runPlans?.[taskId]));
+  const run = owner && workRunExecution(owner, taskId);
+  const previous = pendingPlanVersion ?? run?.planVersion ?? owner?.runPlans?.[taskId];
   const plan = hasInput ? owner?.planHistory?.at(-1) : undefined;
   const updated = plan && plan.version !== (previous ?? 1);
   const review = owner && isReviewRun(owner, taskId);
@@ -194,9 +193,12 @@ export async function followUpMessage(
       : undefined;
   if (output) text = withoutWorkOutputDirectory(text);
   if (updated) text += '\n\n' + executorPrompt.updatedPlan(plan, !!review);
+  const drafts = output && !pendingPlanVersion && run?.status === 'timeout' && run.files;
+  if (drafts && drafts.length)
+    text += timeoutFileHint + JSON.stringify(drafts.map((file) => file.path));
   if (output) text += output.prompt;
   // Unchanged native turns retain their executor's existing prompt limits.
-  if (!parts || updated) {
+  if (!parts || updated || drafts) {
     const bytes =
       Buffer.byteLength(text) +
       (blocks?.slice(0, -1).reduce((sum, block) => sum + Buffer.byteLength(block.text), 0) ?? 0);

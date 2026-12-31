@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useState, type ReactNode } from 'react';
 import * as Collapsible from '@radix-ui/react-collapsible';
@@ -261,17 +262,20 @@ export function WorkDeliveryRow({
     : run.status === 'done' && run.deliveryVersion
       ? t('delivered')
       : workStatus[run.status];
-  const title = run.deliveryVersion
-    ? t('deliveryVersion', { deliveryVersion: run.deliveryVersion })
-    : run.progressOnly
-      ? t('progressOnly')
-      : run.noOutput
-        ? t('noFinalOutput')
-        : run.needsInput
-          ? t('requestedDetails')
-          : review
-            ? t('reviewResult')
-            : t('runResult');
+  const partial = run.status === 'timeout' && !!run.files?.length;
+  const title = partial
+    ? workText('partialFiles')
+    : run.deliveryVersion
+      ? t('deliveryVersion', { deliveryVersion: run.deliveryVersion })
+      : run.progressOnly
+        ? t('progressOnly')
+        : run.noOutput
+          ? t('noFinalOutput')
+          : run.needsInput
+            ? t('requestedDetails')
+            : review
+              ? t('reviewResult')
+              : t('runResult');
   const versions = [
     run.goalRevision && t('goalVVersion', { version: run.goalRevision.version }),
     run.planVersion && t('requirementsVersion', { planVersion: run.planVersion }),
@@ -339,7 +343,8 @@ export function WorkDeliveryRow({
             <summary className={styles.detailDisclosure}>
               <WorkIcon name="file" width="14" height="14" />
               <span>
-                {commonText('deliveredFiles')} <small>{run.files.length}</small>
+                {partial ? workText('partialFiles') : commonText('deliveredFiles')}{' '}
+                <small>{run.files.length}</small>
               </span>
               <WorkIcon name="chevron-right" width="14" height="14" />
             </summary>

@@ -58,7 +58,11 @@ export async function checkClose(
     (stage === 'review' || stage === 'done') &&
     closing.some((item) => {
       const latest = item.executions?.at(-1);
-      return latest?.deliveryError || workAwaitingContinuation(latest);
+      return (
+        latest?.deliveryError ||
+        workAwaitingContinuation(latest) ||
+        (latest?.status === 'timeout' && latest.files?.length)
+      );
     })
   )
     throw new AgentError(t('waitForNewDelivery'), 409);

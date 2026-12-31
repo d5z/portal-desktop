@@ -91,6 +91,7 @@ export interface SceneTask {
   brief?: string;
   turns?: number;
   error?: string;
+  requestTooLarge?: true;
   /** Provider failure eligible for a preselected fallback executor. */
   executorFailure?: true;
 }

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { workDispatchReply } from '../../shared/work/prompts';
 import {
   workAcceptedDelivery,
+  workFailureReason,
   workLatestDelivery,
   workPlanVersionToken,
   workProjectProgress,
@@ -528,6 +529,11 @@ export async function workContext(
         });
       }
     }
+    if (
+      response?.status === 413 &&
+      ['run', 'start', 'send', 'retry', 'steer', 'resolve-blocker'].includes(command)
+    )
+      throw new Error(await workFailureReason(response));
     if (response && !response.ok)
       throw new Error((await response.text()) || t('operationFailed', { status: response.status }));
     if (command === 'run') {

@@ -1,5 +1,6 @@
 import { localized } from '../../../shared/i18n';
 import { t } from '../../locales/chat';
+import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import { useContext, useState } from 'react';
 import { LocalFileAction, LocalFilePreviewOpen } from '../../shared/components/local-file-link';
@@ -61,6 +62,10 @@ export function WorkTaskPreview({
   const previewOpen = useContext(LocalFilePreviewOpen);
   const isGoal = task.id.startsWith('goal_');
   const { inputRequest, result, prerequisiteId } = task;
+  const partial = result?.status === 'timeout' && !!result.files.length;
+  const showSummary =
+    result?.summary && (result.status !== 'timeout' || result.summary !== task.decision);
+  const showResult = result && (result.status !== 'timeout' || partial || showSummary);
   const asking = !!openWorkQuestion(task);
   const context = [task.project, task.parent].filter(Boolean).join(' / ');
   const [note, setNote] = useState<string>();
@@ -187,29 +192,31 @@ export function WorkTaskPreview({
             <p>{task.decision}</p>
           </section>
         )}
-        {(result || !!task.criteria?.length) && (
+        {(showResult || !!task.criteria?.length) && (
           <section className={styles.previewReview}>
-            {result && (
+            {result && showResult && (
               <>
                 <h3 className={styles.previewLabel}>
-                  {result.status === 'done' && (task.stage === 'review' || task.stage === 'done')
-                    ? t('currentDelivery')
-                    : t('latestRunResult')}
+                  {partial
+                    ? workText('partialFiles')
+                    : result.status === 'done' && (task.stage === 'review' || task.stage === 'done')
+                      ? t('currentDelivery')
+                      : t('latestRunResult')}
                 </h3>
                 {!!result.files.length && (
                   <ul
                     className={styles.deliveryFiles}
-                    aria-label={commonText('deliveredFiles')}
+                    aria-label={partial ? workText('partialFiles') : commonText('deliveredFiles')}
                     role="list"
                   >
                     {result.files.map((file) => (
                       <li key={file.source || file.path}>
-                        <WorkArtifactFile file={file} />
+                        <WorkArtifactFile file={file} historical={partial} />
                       </li>
                     ))}
                   </ul>
                 )}
-                {result.summary && (
+                {showSummary && (
                   // Only the delivery manifest pairs originals with their snapshots.
                   <LocalFileAction.Provider value={undefined}>
                     {result.files.length ? (

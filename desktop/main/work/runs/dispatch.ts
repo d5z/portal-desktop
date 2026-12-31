@@ -563,6 +563,7 @@ export async function startItem(
         });
         return Response.json(launchStatus(ctx, endpoint, saved), { status: 202, headers });
       }
+      if (response.status === 413) launch.sizeFailure = 'submission';
       const switching = await failLaunch(
         ctx,
         endpoint,
@@ -573,7 +574,7 @@ export async function startItem(
         response.status === 429 ||
           response.status === 402 ||
           response.status === 503 ||
-          executorFailure.test(reason),
+          (!launch.sizeFailure && executorFailure.test(reason)),
         automatic ? undefined : { executor, instruction: selection?.instruction },
         headers,
       );
@@ -885,6 +886,7 @@ async function saveLaunch(
         checkOnly: launch.status === 'unconfirmed',
         sceneId: launch.sceneId,
         reason: launch.error || t('dispatchFailed'),
+        sizeFailure: launch.sizeFailure,
         ...attempt,
       });
     item.launches = [...(item.launches || []).filter((row) => row.id !== launch.id), launch];

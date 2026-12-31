@@ -264,6 +264,7 @@ export function workReadTask(
       no_output: !awaitingDispatch && !active ? recorded?.noOutput : undefined,
       needs_input: !awaitingDispatch && !active ? recorded?.needsInput : undefined,
       status: latestStatus,
+      partial_files: latestStatus === 'timeout' ? (recorded?.files?.length ?? 0) : undefined,
       executor: queued
         ? 'internal'
         : session?.runtimeExecutor ||
@@ -294,12 +295,19 @@ export function workReadTask(
   };
 }
 
+export function hasWorkOutput(result: WorkResult) {
+  return (
+    result.deliveryVersion !== undefined || (result.status === 'timeout' && !!result.files?.length)
+  );
+}
+
 export function workReadDelivery(result: WorkResult) {
   return {
     id: result.id,
     run_id: result.taskId,
     item_id: result.workItemId,
     status: result.status,
+    partial: result.status === 'timeout' && result.files?.length ? true : undefined,
     delivery_error: workReadExcerpt(result.deliveryError, 500),
     delivery_directory: result.deliveryDirectory,
     needs_input: result.needsInput,

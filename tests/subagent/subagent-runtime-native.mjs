@@ -42,8 +42,9 @@ if (defaultWorkDirectoryOnly) {
  const workModule=path.join(root,'work-network.cjs');
  await build({stdin:{contents:`export { WorkNetwork } from './desktop/main/work/network';
  export { publicSceneTasks } from './desktop/main/subagent/tasks';
+ export { readSubagentActivity } from './desktop/main/subagent/activity';
  export { subagentModelGroups } from './desktop/main/work/model-selection';`,resolveDir:process.cwd()},bundle:true,platform:'node',target:'node22',format:'cjs',outfile:workModule});
- const {WorkNetwork,publicSceneTasks,subagentModelGroups}=createRequire(import.meta.url)(workModule);
+ const {WorkNetwork,publicSceneTasks,readSubagentActivity,subagentModelGroups}=createRequire(import.meta.url)(workModule);
  openWorkNetwork=()=>{
   const endpoint=desktopEndpoint;
   const scene='subagent-test-scene';
@@ -54,9 +55,7 @@ if (defaultWorkDirectoryOnly) {
    JSON.parse(await readFile(path.join(root,'state/ledger.json'),'utf8').catch(error=>{
     if(error.code==='ENOENT')return '{"tasks":[]}';throw error;
    })),new Set([scene]))});
-  network.readDetails=async(_endpoint,ids)=>Promise.all(ids.map(async taskId=>({
-   taskId,steps:[{kind:'message',output:await readFinal(taskId,12000)}],
-  })));
+  network.readDetails=async(_endpoint,ids)=>Promise.all(ids.map(taskId=>readSubagentActivity(path.join(root,'state'),taskId)));
   return network;
  };
 }
@@ -113,6 +112,13 @@ const readSheet=[
 const python=`import json,pathlib,sys,sqlite3,zipfile; assert 'portal-runtime' in sys.executable; p=pathlib.Path('python-结果.json'); p.write_text(json.dumps({'sum':total,'text':'你好','python':sys.executable},ensure_ascii=False),encoding='utf-8'); db=sqlite3.connect('task.sqlite'); db.execute('create table t(v integer)'); db.execute('insert into t values(?)',(total,)); db.commit(); z=zipfile.ZipFile('task.zip','w'); z.write(p); z.close(); print('PYTHON_TASK_OK')`;
 const node=`const fs=require('node:fs');if(!process.execPath.includes('portal-runtime'))throw Error('HOST_NODE');const d=JSON.parse(fs.readFileSync('python-结果.json','utf8'));if(d.sum!==12||d.text!=='你好')throw Error('BAD_DATA');d.node=process.execPath;fs.writeFileSync('node-result.json',JSON.stringify(d));console.log('NODE_TASK_OK')`;
 const sampleText='MATCH 甲\nMATCH 乙\nend';
+const manual='# 北馆导览\n[场馆视频](tour.mp4)\n联系方式';
+const readDocument=[
+ ['portal_file_write',{path:'manual.md',content:manual}],
+ ['portal_file_write',{path:'draft.txt',content:'已保存的中间结果'}],
+ ['portal_file_read',{path:'manual.md'}],
+];
+const readHeading=[['portal_file_read',{path:'manual.md',offset:0,limit:1}]];
 let archiveReply,archiveWorkdir;
 const archiveReads=[];
 const reworkQuestions={
@@ -122,6 +128,8 @@ const reworkQuestions={
 const revisedPlan={description:'给北馆志愿者',specification:'更新会场安排',acceptanceCriteria:['写明日期','保留文件名']};
 const loopEdit=old_text=>['portal_file_edit',{path:'loop.txt',old_text,new_text:'verified'}];
 const steps={
+ readKnown:readDocument,readUnknown:readDocument,
+ readKnownSlice:readHeading,readUnknownSlice:readHeading,
  repeatedEdit:Array(4).fill(loopEdit('private-needle')),
  correctedEdit:[
   loopEdit('private-needle'),loopEdit('private-needle'),loopEdit('another-needle'),loopEdit('another-needle'),
@@ -343,6 +351,20 @@ const server=createServer(async(req,res)=>{
   const results=currentMessages.filter(m=>m.role==='tool');const index=results.length;
   let batch;
   let step=computerModelStep(name,d.tools??[],results,currentMessages)??steps[name]?.[index];
+  if(steps[name]===readDocument && index===readDocument.length){
+   assert.ok(results.at(-1).content.includes(manual));
+   const known=name==='readKnown';
+   res.writeHead(413,{'Content-Type':known?'application/json':'text/plain','x-should-retry':'true'});
+   res.end(known?JSON.stringify({error:{message:'manual.md exceeds 3 MiB',object:'manual.md',limit_bytes:3145728}}):'Request Entity Too Large');
+   return;
+  }
+  if(steps[name]===readHeading){
+   assert.match(JSON.stringify(d.messages[promptIndex].content),/只读取第一行/);
+   if(index) {
+    assert.match(results[0].content,/北馆导览/);
+    assert.doesNotMatch(results[0].content,/tour\.mp4|联系方式/);
+   }
+  }
   let archiveAnswer;
   if(name==='archiveWorker'||name==='archiveConsumer'){
    const prompt=d.messages[promptIndex].content.map(block=>block.text).join("\n");
@@ -926,6 +948,44 @@ async function runDefaultWorkDirectoryCases() {
  assert.equal(requests.filter(row=>row.case==='workDirectoryB').at(-1).model,'model-a');
  console.log('PASS persisted Desktop profiles, concurrent Work assignments, follow-up switch and default (real Portal + Pi)');
  console.log('PASS work-default-directory (real Portal + Pi; local model fixture)');
+
+ for(const name of ['readKnown','readUnknown']) {
+  const item=await post('work/items',{title:'CASE:'+name+' 读取整份导览',executor:'internal'});
+  const receipt=await post('work/items/'+item.id+'/runs',{scene_id,executor:'internal',request_id:'read'});
+  const current=async()=>(await workNetwork.snapshot()).items.find(row=>row.id===item.id);
+  const failed=await finish(receipt);
+  assert.equal(failed.status,'failed');
+  await workNetwork.collectResults();
+  const task=(await workNetwork.readTasks()).tasks.find(row=>row.id===receipt.task_id);
+  const blocker=(await blockers()).find(row=>row.taskId===task.id);
+  assert.equal((await current()).stage,'blocked');
+  assert.equal(blocker?.reason,task.error);
+  assert.equal(blocker.sizeFailure,'afterRead');
+  assert.match(task.error,/HTTP 413.*页码或章节.*工作目录/);
+  if(name==='readKnown') assert.match(task.error,/manual\.md.*3 MiB/);
+  else assert.doesNotMatch(task.error,/manual\.md|tour\.mp4|视频|MiB/);
+  assert.equal(requests.filter(row=>row.case===name).length,readDocument.length+1);
+  const draft=path.join(task.workdir,'draft.txt');
+  assert.equal(await readFile(draft,'utf8'),'已保存的中间结果');
+  const note='CASE:'+name+'Slice 只读取第一行';
+  const children=async()=>(await workNetwork.readTasks()).tasks.filter(row=>row.parentTaskId===task.id);
+  assert.equal((await children()).length,0);
+  await post('work/blockers',{id:blocker.id,action:'retry',note});
+  const [child]=await children();
+  assert.equal((await finish({task_id:child.id})).status,'done');
+  await workNetwork.collectResults();
+  assert.equal((await children()).length,1);
+  assert.equal(child.session,task.session);
+  assert.equal((await current()).stage,'review');
+  assertSamePath(child.workdir,task.workdir);
+  assert.ok(child.userMessage.includes(note));
+  assert.equal(requests.filter(row=>row.case===name+'Slice').length,readHeading.length+1);
+  assert.equal(await readFile(draft,'utf8'),'已保存的中间结果');
+  assert.equal(await readFile(path.join(task.workdir,'manual.md'),'utf8'),manual);
+  assert.ok(!(await blockers()).some(row=>row.taskId===task.id));
+  report.cases.push({name,rawError:failed.error,reason:blocker.reason,step:blocker.sizeFailure,note,status:'done'});
+  console.log('PASS',name,'HTTP 413 followed by one narrower read in the original folder (real Portal + Pi)');
+ }
 
  // Text questions are completed turns. Follow up explicitly in the same Pi session.
  const original=snapshot.results.entries.find(row=>row.taskId===second.id);

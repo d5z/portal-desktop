@@ -34,12 +34,14 @@ const catalogProgram = path.join(root, 'CLI 目录', process.platform === 'win32
 const liveAgent = process.argv.find(arg => arg.startsWith('--live-agent='))?.split('=')[1];
 if (liveAgent) assert(['codex','agv','parallel'].includes(liveAgent));
 const workCallbackQuestions = !!liveAgent || process.argv.includes('--work-callback-questions');
-const sessionRuns = workCallbackQuestions || process.argv.includes('--session-runs');
+const workRequestSize = process.argv.includes('--work-request-size');
+const sessionRuns = workRequestSize || workCallbackQuestions || process.argv.includes('--session-runs');
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
 const deliveryPreview = process.argv.includes('--work-delivery-preview');
 const deliveryDeclarations = process.argv.includes('--work-delivery-declarations');
 const reviewDrafts = process.argv.includes('--work-review-drafts');
-const workArtifactSource = deliveryPreview || deliveryDeclarations || reviewDrafts || process.argv.includes('--work-artifact-source');
+const timeoutResults = process.argv.includes('--work-timeout-results');
+const workArtifactSource = deliveryPreview || deliveryDeclarations || reviewDrafts || timeoutResults || process.argv.includes('--work-artifact-source');
 const workProgressDock = process.argv.includes('--work-progress-dock');
 const chatCollaboration = workProgressDock || process.argv.includes('--work-chat-collaboration') || process.argv.includes('--work-chat-collaboration-plan');
 const attentionDelivery = process.argv.includes('--attention-delivery');
@@ -84,7 +86,7 @@ const details = Object.fromEntries(tasks.map(task => [task.id, {taskId:task.id, 
   ...(task.status==='done'?[{kind:'message',at:task.createdAt+3000,output:'### 反馈整理完成\n\n主要反馈集中在 **文件导出** 和 **任务进度** 两个方面。\n\n- 导出后保留文件位置，方便继续查看。\n- 为后台工作展示状态及最近结果。\n\n已将详细建议写入 `feedback-summary.md`，可以继续补充优先级。'}]:[]),
 ]}]));
 details.sub_report.steps.at(-1).output += '\n\n[打开报告](<results/Work preview.html>)';
-if (chatCollaboration || liveAgent || workArtifactSource) tasks.splice(0);
+if (workRequestSize || chatCollaboration || liveAgent || workArtifactSource) tasks.splice(0);
 const received=[];
 let missedDispatch;
 const sessionRunFixture = { offline: false };
@@ -172,6 +174,13 @@ const server=createServer(async(req,res)=>{
     assert.equal(req.url,`/api/subagent/dispatches/${missedDispatch}/resolve`);
     assert.deepEqual(JSON.parse(body),{admission:'fixture-epoch'});
     res.setHeader('Content-Type','application/json');res.end(JSON.stringify({status:'not_accepted'}));return;
+  }
+  if (workRequestSize && req.url === '/api/subagent/tasks') {
+    if (Buffer.byteLength(body) > 2 * 1024 * 1024 || body.includes('fixture-oversized-rule')) {
+      res.writeHead(413, { 'Content-Type': 'text/plain' }).end('Request body exceeds 2 MiB');
+      return;
+    }
+    if (JSON.parse(body).brief === '断网对照') return req.socket.destroy();
   }
   if(body.includes('force-failure')) {res.writeHead(429,{'Content-Type':'text/plain'});res.end('raw upstream rate limit');return;}
   if (sessionRunFixture.rejectStop && req.url.endsWith('/cancel')) {
@@ -293,6 +302,9 @@ workTest: try {
   ].join('\n');
   await writeFile(managedFile,reportHtml('首版工作报告','草稿'));
   const assets=path.join(root,'assets');await mkdir(assets);await mkdir(output,{recursive:true});
+  if (timeoutResults && process.env.PB_DIR) {
+    for (const name of ['pptx-preview.js','pptx-preview.html']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
+  }
   if (chatFixture) {
     for (const name of ['legacy-storage.js','desktop-chat.css','highlight.css']) await copyFile(path.join('desktop/generated',name),path.join(assets,name));
   }
@@ -323,7 +335,7 @@ workTest: try {
       app.homeState = { authenticated: true, desktopAccess: 'linked', beingName: 'My Being', viewer: 'closed' };
     }
     app.api.changeChatSession=async()=>app.snapshot;
-    if (${workCallbackQuestions}) app.api.onWorkBlockersChanged=window.beings.onWorkBlockersChanged;
+    if (${workCallbackQuestions || workRequestSize}) app.api.onWorkBlockersChanged=window.beings.onWorkBlockersChanged;
     app.town.show=view=>{app.town.view=view;app.town.changed()};
     app.chatSplitOpen=true;
     if (${chatFixture}) app.chatSource='beings://chat/?scene_id=scene-main&revision=work-fixture' + (${chatCollaboration} ? '&main_scene_id=scene-main' : '');
@@ -337,6 +349,8 @@ workTest: try {
     import {app,BrowserWindow,ipcMain,net,protocol} from 'electron';
     import {ClientBrowser} from './desktop/main/browser/browser';
     import {WorkNetwork} from './desktop/main/work/network';
+    import {publicSceneTasks} from './desktop/main/subagent/tasks';
+    if (${workRequestSize}) globalThis.fixtureSceneTasks = publicSceneTasks;
     import {subagentModelGroups} from './desktop/main/work/model-selection';
     import {SubagentModelNetwork} from './desktop/main/subagent/network';
     import {AgentBridge} from './desktop/main/agent-bridge/registry';
@@ -783,7 +797,7 @@ workTest: try {
         window.webContents.send('beings:work-changed',endpoint);
         plugins?.publish('work.changed');
       };
-      if (${workCallbackQuestions}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
+      if (${workCallbackQuestions || workRequestSize}) network.onBlockersChanged=()=>window.webContents.send('beings:work-blockers-changed');
       globalThis.fixtureSplit=split=>network.saveSplit('fixture-being','scene-main',split);
       const commands=await createDesktopCommands({directory:${JSON.stringify(root)},store:{effectivePermissions:{allowExec:true,get permissionMode(){return workPermission();}},connection:{endpoint:'fixture-being'}},
         exclusive:operation=>operation(), closePluginSessions:()=>{},
@@ -861,6 +875,12 @@ workTest: try {
     await waitForWork(page);
   };
   await reloadWork();
+  if (workRequestSize) {
+    const { runRequestSize } = await import('../support/work-request-size.mjs');
+    await runRequestSize({ app, page, tasks, details, received, output, fixturePng });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (reviewDrafts) {
     const { runReviewDrafts } = await import('../support/work-review-drafts.mjs');
     await runReviewDrafts({ page, root, projectDirectory, tasks, details, received, taskInstructions, output });
@@ -876,6 +896,12 @@ workTest: try {
   if (deliveryPreview) {
     const { runDeliveryPreview } = await import('../support/work-delivery-preview.mjs');
     await runDeliveryPreview({ app, page, projectDirectory, tasks, details, output });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
+  if (timeoutResults) {
+    const { runTimeoutResults } = await import('../support/work-timeout-results.mjs');
+    await runTimeoutResults({ page, projectDirectory, tasks, details, output });
     assert.deepEqual(errors, []);
     break workTest;
   }

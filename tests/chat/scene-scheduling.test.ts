@@ -88,6 +88,25 @@ it('only exposes bounded, scene-scoped task status and generic auth errors', () 
   expect(publicSceneTasks({tasks:[provider]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 400）：unsupported response_format; api_key=[redacted]');
   expect(publicSceneTasks({tasks:[{...task,error:'502 <html>Bad Gateway</html>'}]}, new Set(['a']))[0].error).toBe('模型服务返回错误（HTTP 502）：Bad Gateway');
 });
+it('only exposes confirmed size details and keeps model rejections separate from connection failures', () => {
+  const failure = (error: string) => publicSceneTasks({ tasks: [{
+    task_id: 'sub_read', status: 'failed', created_ms: 1, error,
+  }] }, new Set(), ['private-name'])[0];
+  const known = failure('413 manual.md exceeds 3 MiB');
+  expect(known.requestTooLarge).toBe(true);
+  expect(known.error).toMatch(/HTTP 413.*manual.md.*3 MiB.*页码或章节.*工作目录/);
+  expect(failure('413 请求体超过 2 MiB；不应展示的正文').error).toMatch(/上限为 2 MiB。请缩短/);
+  expect(failure('413 Local Pi request exceeds the 2 MiB model limit.').error).toContain('发送前检测到');
+  for (const detail of ['<html>Request Entity Too Large</html>', 'rate limit', 'invalid {', '{"error":{"object":"private-name.mp4","message":"secret"}}']) {
+    const task = failure('HTTP 413 ' + detail);
+    expect(task.error).toContain('HTTP 413');
+    expect(task.executorFailure).toBeUndefined();
+    expect(task.error).not.toMatch(/MiB|\.mp4|private-name|secret|html|超限对象/);
+  }
+  expect(failure('connection reset').requestTooLarge).toBeUndefined();
+  expect(failure('HTTP 502 request body exceeds 2 MiB').requestTooLarge).toBeUndefined();
+});
+
 it('retains unscoped task metadata while presenting it beside the current scene turn', () => {
   const task = { task_id: 'unscoped', status: 'running', created_ms: 10 };
   const output = publicSceneTasks({ tasks: [task, { ...task, task_id: 'null', scene_id: null },

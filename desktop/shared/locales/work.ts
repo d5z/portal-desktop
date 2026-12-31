@@ -140,6 +140,15 @@ export const messages = {
   syncing: { en: 'Syncing', zh: '同步中' },
   limitReached: { en: 'Limit reached', zh: '已达限额' },
   timedOut: { en: 'Timed out', zh: '已超时' },
+  partialFiles: { en: 'Unfinished files', zh: '部分成果（未完成）' },
+  timeoutProgress: { en: 'Last progress update: {text}', zh: '最后进度说明：{text}' },
+  lastSuccessfulTool: { en: 'Last successful tool: {name}', zh: '最后执行成功的工具：{name}' },
+  noSuccessfulTool: { en: 'No successful tool call recorded.', zh: '未记录到成功的工具调用。' },
+  activityUnavailable: {
+    en: 'Run history is temporarily unavailable.',
+    zh: '执行记录暂时无法读取。',
+  },
+  unfinishedTool: { en: 'Unfinished step: {name}', zh: '未完成的操作：{name}' },
   untitledSession: { en: 'Untitled session', zh: '未命名会话' },
   subagentTask: { en: 'Subagent task', zh: '子智能体任务' },
   connectionRequestFailed: {
@@ -181,6 +190,19 @@ export const messages = {
   attachmentUploadFailed: {
     en: 'Could not upload {name} ({status}): {value}',
     zh: '附件 {name} 上传失败（{status}）：{value}',
+  },
+  oversizedObject: {
+    en: 'The service identified “{object}”.',
+    zh: '服务报告的超限对象为「{object}」。',
+  },
+  sizeLimit: { en: 'The limit is {limit}.', zh: '上限为 {limit}。' },
+  submissionTooLarge: {
+    en: 'Submission rejected because the request was too large (HTTP 413). {details} Shorten the instructions, remove attachments or submit in batches.',
+    zh: '提交失败，请求过大（HTTP 413），本次提交未受理。{details}请缩短说明、减少附件或分批提交。',
+  },
+  uploadTooLarge: {
+    en: 'Upload of “{name}” failed (HTTP 413). {details} Compress or remove the file, then submit again.',
+    zh: '上传「{name}」时请求过大（HTTP 413），本次提交未受理。{details}请压缩或移除该文件后重新提交。',
   },
   workRequestFailed: {
     en: 'Work request failed ({status}): {value}',

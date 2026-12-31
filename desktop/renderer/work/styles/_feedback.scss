@@ -28,6 +28,14 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-compact);
 }
+.timeoutSummary {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: var(--lh-reading);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .hint {
   margin: 0;
   padding: 8px 0;

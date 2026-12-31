@@ -6,6 +6,7 @@ import {
   lstat,
   mkdir,
   open,
+  opendir,
   readFile,
   realpath,
   rm,
@@ -16,6 +17,8 @@ import path from 'node:path';
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff';
 import { deliveryManifest } from './delivery-manifest';
 import { deliveryFileReference } from '../../shared/files/local';
+import { isRecentWorkArtifact } from '../../shared/work/view';
+import { listSeparator } from '../../shared/i18n';
 import { AgentError } from '../agent-bridge/protocol';
 import {
   workDirectoryKey,
@@ -29,6 +32,47 @@ import {
 import { directoryProject } from '../agent-bridge/project-identity';
 
 export const workDeliveryFileLimit = 20;
+
+/** A timeout has no final manifest. Only the folder allocated for this turn is evidence. */
+export async function archiveTimeoutFiles(
+  projectDirectory: string,
+  output: string | undefined,
+  archive: DeliveryArchive,
+) {
+  const files: WorkDeliveryFile[] = [];
+  if (!output) return { files, notice: t('timeoutFilesUnchecked') };
+  const store = path.join(projectDirectory, 'deliveries');
+  let unchecked = false;
+  try {
+    if (workDirectoryKey(await realpath(output)) !== workDirectoryKey(output))
+      throw new AgentError(t('defaultDirectoryMoved'), 403);
+    for await (const entry of await opendir(output, { recursive: true })) {
+      if (!entry.isFile() || !isRecentWorkArtifact(entry.name) || /^(?:\.|~\$)/.test(entry.name))
+        continue;
+      if (files.length === workDeliveryFileLimit) {
+        unchecked = true;
+        break;
+      }
+      const source = path.join(entry.parentPath, entry.name);
+      try {
+        const file = await archiveWorkDelivery(store, output, source, output, archive);
+        if (file.bytes) files.push(file);
+      } catch {
+        unchecked = true;
+      }
+    }
+  } catch {
+    unchecked = true;
+  }
+  const notice = [
+    files.length &&
+      t('timeoutDrafts', { files: files.map((file) => file.name).join(listSeparator) }),
+    unchecked ? t('timeoutFilesUnchecked') : !files.length && t('noTimeoutFiles'),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return { files, notice };
+}
 
 type DeliveryPlan = Pick<
   WorkPlanVersion,

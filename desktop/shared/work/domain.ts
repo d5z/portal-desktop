@@ -1,4 +1,5 @@
 import { t } from '../locales/work';
+import { requestSizeDetails } from './request-size';
 import { localizedLabels, listSeparator } from '../i18n';
 import type { WorkModelGroup } from './types';
 
@@ -987,6 +988,7 @@ export type WorkLaunch = {
   sceneId: string;
   taskId?: string;
   error?: string;
+  sizeFailure?: 'submission';
   fallback?: { executor: string; instruction?: string; reason?: string };
   replaces?: string;
 } & (
@@ -1106,6 +1108,8 @@ export async function workFailure(
   response: Response,
 ): Promise<{ reason: string; capacity?: number; turnChanged?: true }> {
   const text = (await response.text()).trim();
+  if (response.status === 413)
+    return { reason: t('submissionTooLarge', { details: requestSizeDetails(text) }) };
   let reason = text;
   let detail;
   if (response.headers.get('content-type')?.includes('json') && text) {
@@ -1145,6 +1149,7 @@ export async function workFailureReason(response: Response) {
 }
 
 export interface WorkBlocker {
+  sizeFailure?: 'submission' | WorkResult['sizeFailure'];
   inputRequest?: WorkInputRequest;
   /** Native sessions reuse a task ID. Pin the turn that raised this blocker. */
   inputTurnId?: string;
@@ -1175,6 +1180,9 @@ export type WorkDispatchFailure = { itemId: string; launchId: string; blockerId:
 export type WorkFailureTarget = { taskId: string; resultId: string } | WorkDispatchFailure;
 
 export interface WorkResult {
+  sizeFailure?: 'model' | 'afterRead';
+  /** Retry only the activity read. The original output folder may have changed by then. */
+  pendingActivity?: { fileNotice?: string };
   /** Original output folder for this turn, distinct from both cwd and immutable snapshots. */
   deliveryDirectory?: string;
   inputQuestions?: WorkInputQuestion[];

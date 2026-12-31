@@ -276,10 +276,17 @@ export async function subagentRequest(
     if (request.signal.aborted) throw new AgentError(t('cancelledOrChanged'), 409);
     if (action === 'messages' && ['unknown', 'queued'].includes(task.status))
       throw new AgentError(t('waitForRunStatus'), 409);
+    if (
+      action === 'messages' &&
+      task.requestTooLarge &&
+      (typeof input.message !== 'string' || !input.message.trim())
+    )
+      throw new AgentError(t('narrowScopeToContinue'), 400);
     if (action === 'retry' && !task.executor) {
       // Portal addresses a single turn by task ID. Never forward Work's local condition.
       if (input.input_turn_id !== undefined && input.input_turn_id !== task.id)
         throw workTurnChanged(t('retryTurnChanged'));
+      if (task.requestTooLarge) throw new AgentError(t('narrowScopeToContinue'), 409);
       delete input.input_turn_id;
     } else if (action === 'retry' || input.input_turn_id !== undefined) {
       if (input.input_turn_id === undefined) throw workTurnChanged(t('retryTurnRequired'));

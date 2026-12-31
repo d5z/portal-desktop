@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { WorkRequestTooLarge } from '../../../shared/work/request-size';
 import {
   WorkSubmissionRejected,
   workFailureReason,
@@ -27,6 +28,8 @@ export function workRequests(endpoint: () => string) {
         ...(body ? { body: JSON.stringify(body) } : {}),
       },
     );
+    if (response.status === 413 && body && resource === 'tasks')
+      throw new WorkRequestTooLarge(await workFailureReason(response));
     if (!response.ok && resource === 'tasks') {
       const message = t('workRequestFailed', {
         status: response.status,
@@ -66,6 +69,12 @@ export function workRequests(endpoint: () => string) {
       },
       body: body && JSON.stringify(body),
     });
+    if (
+      response.status === 413 &&
+      method === 'POST' &&
+      (path.endsWith('/runs') || path === 'blockers')
+    )
+      throw new WorkRequestTooLarge(await workFailureReason(response));
     const value = response.headers.get('Content-Type')?.includes('application/json')
       ? await response.json()
       : { error: await response.text() };

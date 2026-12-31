@@ -31,7 +31,8 @@ import { WorkButton } from './controls';
 import popoverStyles from './picker.module.scss';
 import { WorkProjectEditor } from '../projects/project-editor';
 import { sessionDiscussion } from '../models/session-history';
-import { canCompleteTask, revealWorkTaskSection } from '../tasks/task-document';
+import { canCompleteTask } from '../tasks/task-document';
+import { revealRunSettings } from '../tasks/reveal-run-settings';
 import type { WorkTaskMenuAction } from '../tasks/task-row';
 import styles from '../work.module.scss';
 
@@ -367,7 +368,7 @@ export function useWorkActions(
         group: 'open',
         run: () => {
           if (work.itemId !== item.id || work.selectedId) open();
-          revealWorkTaskSection(work, 'task-workflow');
+          revealRunSettings(work);
         },
       });
       const reopen = item.stage === 'done' || item.stage === 'cancelled';

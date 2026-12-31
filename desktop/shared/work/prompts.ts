@@ -72,6 +72,8 @@ export const workDeliveryInstruction =
   '在最终回复中，用 Markdown 文件链接列出本轮实际交付的文件。路径含空格或括号时用尖括号包裹；引用其他任务的文件时只写文件名。';
 const outputHint =
   '\n\n新增交付文件请保存到本轮交付目录，项目变更保留在工作目录。最终回复用 Markdown 绝对路径链接列出本轮交付文件。本轮交付目录：';
+export const timeoutFileHint =
+  '\n\n上轮超时，以下文件是未完成的只读快照。请先核对，续作时另存副本，保留原件。快照路径：';
 
 export function workOutputDirectoryPrompt(directory: string) {
   return outputHint + JSON.stringify(directory);
@@ -79,9 +81,9 @@ export function workOutputDirectoryPrompt(directory: string) {
 
 export function withoutWorkOutputDirectory(text: string) {
   const index = text.lastIndexOf(outputHint);
-  return index >= 0 && /^"[^\n]+"$/.test(text.slice(index + outputHint.length))
-    ? text.slice(0, index)
-    : text;
+  if (index < 0 || !/^"[^\n]+"$/.test(text.slice(index + outputHint.length))) return text;
+  const draft = text.lastIndexOf(timeoutFileHint, index);
+  return text.slice(0, draft >= 0 ? draft : index);
 }
 
 export const workContinuationContext = '\n\n当前任务要求（仅作本轮工作背景）\n';

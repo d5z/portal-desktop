@@ -337,6 +337,16 @@ export function WorkConversation({
                   key={task.id}
                   task={task}
                   steps={steps}
+                  timeoutSummary={
+                    task.status === 'timeout'
+                      ? work.results.entries.find((result) => result.id === task.id)?.summary
+                      : undefined
+                  }
+                  timeoutFiles={
+                    task.status === 'timeout'
+                      ? conversationItem?.executions?.find((run) => run.resultId === task.id)?.files
+                      : undefined
+                  }
                   request={workTurnRequest(input, conversationItem, firstRunId, work.goals)}
                   detail={!work.detailLoading}
                   endpoint={endpoint}
@@ -614,7 +624,7 @@ export function WorkConversation({
                       <WorkIcon name="stop" width="14" height="14" />
                     </IconButton>
                   )}
-                  {failed && !retryUnavailable && (
+                  {failed && !latest.requestTooLarge && !retryUnavailable && (
                     <button
                       type="button"
                       disabled={work.sending || !work.ready || syncing || archiving}

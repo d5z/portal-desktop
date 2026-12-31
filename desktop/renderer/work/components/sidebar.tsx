@@ -2,6 +2,7 @@ import { localized } from '../../../shared/i18n';
 import type { WorkModel } from '../models/work';
 import type { useWorkActions } from './actions';
 import { t } from '../../locales/work';
+import { t as workText } from '../../../shared/locales/work';
 import { t as commonText } from '../../shared/locales/common';
 import {
   useContext,
@@ -328,6 +329,7 @@ export function useWorkSidebar(
           icon: 'file',
           description: [
             result.projectName || result.sourceName,
+            result.partial && workText('partialFiles'),
             result.deliveryVersion &&
               t('deliveryVersion', { deliveryVersion: result.deliveryVersion }),
           ]
@@ -346,6 +348,7 @@ export function useWorkSidebar(
             icon: 'file' as const,
             description: [
               result.title,
+              result.partial && workText('partialFiles'),
               result.deliveryVersion &&
                 t('deliveryVersion', { deliveryVersion: result.deliveryVersion }),
             ]

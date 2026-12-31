@@ -140,6 +140,19 @@ export function applyAutomation(
       awaitingResult(current, state)
     )
       throw new AgentError(t('waitForReview'), 409);
+    // A rejected workflow review left the item blocked. Only an explicit rule
+    // save can resume it. Keep the original workflow receipt intact.
+    const last = current.launches?.at(-1);
+    if (
+      !plan &&
+      handoff &&
+      current.stage === 'blocked' &&
+      current.workflow?.reviewError &&
+      current.handoff?.status === 'failed' &&
+      last?.id === current.handoff.id &&
+      last.sizeFailure === 'submission'
+    )
+      setWorkStage(current, 'review');
     current.handoff = handoff || undefined;
     current.projectHandoffDisabled = !handoff;
   }
@@ -300,6 +313,7 @@ export async function dispatchRules(ctx: WorkState, endpoint: string) {
               rule: key,
               sceneId: saved.sceneId,
               reason: failure,
+              sizeFailure: launch?.sizeFailure,
             });
           if (owner?.workflow && !owner.workflow.callback && key === 'handoff') {
             owner.workflow.reviewError = failure;

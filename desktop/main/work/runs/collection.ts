@@ -6,11 +6,12 @@ import {
   type WorkBlocker,
   type WorkResult,
 } from '../../../shared/work/domain';
-import { archiveWorkResult, DeliveryArchive } from '../deliveries';
+import { archiveTimeoutFiles, archiveWorkResult, DeliveryArchive } from '../deliveries';
 import { agentTaskId, executorFailure } from '../../agent-bridge/protocol';
 import { agentSnapshotCacheMs } from '../../agent-bridge/registry';
 import {
   applyWorkOutcome,
+  blockerReason,
   isReviewRun,
   queueBlocker,
   recordWorkExecution,
@@ -85,14 +86,26 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       .filter((item) => ctx.startingItems.has(endpoint + ':' + item.id))
       .flatMap((item) => item.runIds),
   );
-  const uncollected = internal.tasks.filter(
-    (task) =>
+  const candidates = internal.tasks.filter((task) => {
+    const old = existing.get(task.id);
+    if (old) {
+      // Older clients may have recorded only a generic error.
+      return (
+        !!old.pendingActivity ||
+        (old.status === 'failed' &&
+          !!task.error &&
+          (task.error !== old.summary || (!!task.requestTooLarge && !old.sizeFailure)))
+      );
+    }
+    return (
       task.endedAt &&
       task.endedAt >= data.since &&
-      !known.has(task.id) &&
-      !(task.parentTaskId && submitting.has(rootTaskId(task.id, internalById))),
-  );
-  const completed = uncollected.filter((task) => task.status === 'done').slice(0, 200);
+      !(task.parentTaskId && submitting.has(rootTaskId(task.id, internalById)))
+    );
+  });
+  const completed = candidates
+    .filter((task) => task.status === 'done' || task.status === 'timeout' || task.requestTooLarge)
+    .slice(0, 200);
   const details = completed.length
     ? await ctx.host
         .readDetails(
@@ -102,9 +115,30 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
         .catch(() => [])
     : [];
   const byTask = new Map(details.map((detail) => [detail.taskId, detail]));
-  for (const task of uncollected) {
+  const revisions: {
+    old: WorkResult;
+    update: Pick<WorkResult, 'summary' | 'sizeFailure' | 'pendingActivity'>;
+  }[] = [];
+  for (const task of candidates) {
     const detail = byTask.get(task.id);
     if (!resultStatus(task.status) || (task.status === 'done' && !detail)) continue;
+    const old = existing.get(task.id);
+    if (old?.pendingActivity && !detail) continue;
+    const output = workTurnOutput(task, detail?.steps);
+    const pendingActivity =
+      !detail && (task.status === 'timeout' || task.requestTooLarge) ? {} : undefined;
+    if (old) {
+      const notice = old.pendingActivity?.fileNotice;
+      revisions.push({
+        old,
+        update: {
+          summary: notice ? notice + '\n' + output.summary : output.summary,
+          sizeFailure: output.sizeFailure,
+          pendingActivity,
+        },
+      });
+      continue;
+    }
     results.push({
       id: task.id,
       taskId: task.id,
@@ -112,7 +146,8 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
       executor: 'internal',
       status: task.status,
       title: withoutWorkOutputDirectory(task.brief || '') || t('builtInSubagent'),
-      ...workTurnOutput(task, detail?.steps ?? []),
+      ...output,
+      pendingActivity,
       at: task.endedAt!,
       ...(task.callback && { internalCallback: task.callback }),
       executorFailure: task.executorFailure,
@@ -339,66 +374,64 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     );
     return next ? [{ item, previous, next }] : [];
   });
-  // Existing Work receipts can still contain the generic reason from an older client.
-  const revisedErrors = data.results.flatMap((old) => {
-    const reason = runs.get(old.taskId)?.error;
-    return old.executor === 'internal' &&
-      old.status === 'failed' &&
-      reason &&
-      reason !== old.summary
-      ? [{ old, reason }]
-      : [];
-  });
   await using archive = new DeliveryArchive();
-  if (results.some((result) => result.status === 'done')) {
+  const outputs = results.filter(
+    (result) => result.status === 'done' || result.status === 'timeout',
+  );
+  if (outputs.length) {
     const projects = await ctx.projects.list(endpoint);
     await Promise.all(
-      results
-        .filter((result) => result.status === 'done')
-        .map(async (result) => {
-          const root = rootTaskId(result.taskId, runs);
-          const session = runs.get(root)?.session;
-          const item = data.items.find(
-            (row) =>
-              row.runIds.includes(root) ||
-              row.launches?.some((launch) => {
-                const recovery = launch.recovery;
-                return (
-                  recovery &&
-                  (recovery.executor === 'internal'
-                    ? session === `work-${recovery.key}`
-                    : recovery.nativeId &&
-                      root === agentTaskId(recovery.executor, recovery.nativeId))
-                );
-              }),
+      outputs.map(async (result) => {
+        const root = rootTaskId(result.taskId, runs);
+        const session = runs.get(root)?.session;
+        const item = data.items.find(
+          (row) =>
+            row.runIds.includes(root) ||
+            row.launches?.some((launch) => {
+              const recovery = launch.recovery;
+              return (
+                recovery &&
+                (recovery.executor === 'internal'
+                  ? session === `work-${recovery.key}`
+                  : recovery.nativeId && root === agentTaskId(recovery.executor, recovery.nativeId))
+              );
+            }),
+        );
+        const directory =
+          runs.get(result.taskId)?.workdir ||
+          runs.get(root)?.workdir ||
+          item?.executionDirectory?.directory ||
+          item?.workspace?.directory ||
+          (item?.useWorkDirectory
+            ? undefined
+            : projects.find((row) => row.id === item?.projectId)?.directory);
+        result.workdir = directory;
+        if (result.executor === 'internal') {
+          result.deliveryDirectory = item?.runDeliveryDirectories?.[result.taskId];
+          if (!result.deliveryDirectory && result.taskId === root && session)
+            result.deliveryDirectory = item?.launches?.find(
+              (launch) => launch.recovery && session === `work-${launch.recovery.key}`,
+            )?.recovery?.deliveryDirectory;
+        }
+        if (
+          (!item && (!directory || !ctx.projects.ownsExecutionDirectory(endpoint, directory))) ||
+          (item && isReviewRun(item, root))
+        )
+          return;
+        if (result.needsInput || result.noOutput) return;
+        if (result.status === 'timeout') {
+          const { files, notice } = await archiveTimeoutFiles(
+            ctx.projectDirectory,
+            result.deliveryDirectory,
+            archive,
           );
-          const directory =
-            runs.get(result.taskId)?.workdir ||
-            runs.get(root)?.workdir ||
-            item?.executionDirectory?.directory ||
-            item?.workspace?.directory ||
-            (item?.useWorkDirectory
-              ? undefined
-              : projects.find((row) => row.id === item?.projectId)?.directory);
-          result.workdir = directory;
-          if (result.executor === 'internal') {
-            result.deliveryDirectory = item?.runDeliveryDirectories?.[result.taskId];
-            if (!result.deliveryDirectory && result.taskId === root && session)
-              result.deliveryDirectory = item?.launches?.find(
-                (launch) => launch.recovery && session === `work-${launch.recovery.key}`,
-              )?.recovery?.deliveryDirectory;
-          }
-          if (
-            (!item && (!directory || !ctx.projects.ownsExecutionDirectory(endpoint, directory))) ||
-            (item && isReviewRun(item, root))
-          )
-            return;
-          if (result.needsInput || result.noOutput) return;
-          Object.assign(
-            result,
-            await archiveWorkResult(ctx.projectDirectory, result, item, archive),
-          );
-        }),
+          result.summary = notice + '\n' + result.summary;
+          if (result.pendingActivity) result.pendingActivity.fileNotice = notice;
+          if (files.length) result.files = files;
+          return;
+        }
+        Object.assign(result, await archiveWorkResult(ctx.projectDirectory, result, item, archive));
+      }),
     );
   }
   if (
@@ -407,7 +440,7 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
     boundTurns.size ||
     finished.size ||
     availabilityChanges.length ||
-    revisedErrors.length ||
+    revisions.length ||
     callbackChanges.length ||
     continuations.length ||
     continuationRoots.length ||
@@ -437,15 +470,22 @@ async function collect(ctx: WorkState, runtime: WorkEndpoint) {
           if (parentTaskId && ids.has(parentTaskId)) ids.add(id);
         current[key] = [...ids];
       }
-      for (const { old, reason } of revisedErrors) {
+      for (const { old, update } of revisions) {
         const result = current.results.find(
           (row) => row.id === old.id && row.summary === old.summary,
         );
-        if (result) result.summary = reason;
+        if (!result) continue;
         const blocker = current.blockers?.find(
-          (row) => row.taskId === old.taskId && row.reason === old.summary,
+          (row) =>
+            row.taskId === old.taskId &&
+            !row.checkOnly &&
+            row.reason === blockerReason(old.summary),
         );
-        if (blocker) blocker.reason = reason;
+        Object.assign(result, update);
+        if (blocker) {
+          blocker.reason = blockerReason(result.summary);
+          blocker.sizeFailure = result.sizeFailure;
+        }
       }
       for (const { pending, agent, unavailable, unknown } of availabilityChanges) {
         const saved = current.pending.find(

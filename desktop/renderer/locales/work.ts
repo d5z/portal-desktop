@@ -706,6 +706,15 @@ export const messages = {
   openTask: { en: 'Open task', zh: '打开任务' },
   executorTaskBlocked: { en: '{executor} · Task blocked', zh: '{executor} · 任务执行受阻' },
   reasonForBlocker: { en: 'Reason for blocker', zh: '受阻原因' },
+  submissionRejected: { en: '{executor} · Submission rejected', zh: '{executor} · 提交未受理' },
+  editSubmission: { en: 'Edit input', zh: '返回修改' },
+  afterFileRead: { en: 'Model request after reading a file', zh: '读取文件后的模型请求' },
+  narrowScope: { en: 'Continue with a smaller scope', zh: '缩小范围后继续' },
+  revisedScope: { en: 'Revised instructions or reading range', zh: '调整后的要求或读取范围' },
+  scopeExample: {
+    en: 'For example, read only the first chapter and skip embedded media.',
+    zh: '例如，只读取第一章的正文，跳过嵌入的媒体。',
+  },
   noRunResult: {
     en: 'No result yet. Check the run history first.',
     zh: '尚未收到执行结果，请先核对运行记录。',

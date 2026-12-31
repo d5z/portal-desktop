@@ -1,4 +1,5 @@
 import { CHAT_SCENE_ACTIVITY_LABELS } from '../../../shared/chat/activity';
+import { timeoutProgress } from '../../../shared/work/view';
 import { localized, listSeparator, localeTag } from '../../../shared/i18n';
 import { t } from '../../locales/portal';
 import { t as commonText } from '../../shared/locales/common';
@@ -133,7 +134,10 @@ export function SubagentTaskPanel({
   const detail = details.find((item) => item.taskId === selectedId);
   const steps = detail?.steps || [];
   const resultStep =
-    !selected || isActiveTaskStatus(selected.status) || selected.status === 'unknown'
+    !selected ||
+    isActiveTaskStatus(selected.status) ||
+    selected.status === 'unknown' ||
+    selected.status === 'timeout'
       ? undefined
       : steps.filter((step) => step.kind === 'message').at(-1);
   const execution = steps.filter(
@@ -311,6 +315,9 @@ export function SubagentTaskPanel({
               <p className={styles.error} role="alert">
                 {selected.error}
               </p>
+            )}
+            {selected.status === 'timeout' && detail && (
+              <p className={styles.result}>{timeoutProgress(steps, selected.resultPreview)}</p>
             )}
             <details className={styles.steps} aria-label={t('subagentReasoning')}>
               <summary className={styles.processSummary}>

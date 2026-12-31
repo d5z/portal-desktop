@@ -35,6 +35,7 @@ export function WorkFileHistory({
   const files = useMemo(() => {
     const history = new Map<string, FileVersion[]>();
     for (const run of item.executions || []) {
+      if (!run.deliveryVersion) continue;
       for (const file of run.files || []) {
         const key = workFileVersionKey(run, file.source);
         const versions = history.get(key);

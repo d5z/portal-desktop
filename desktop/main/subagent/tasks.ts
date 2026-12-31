@@ -1,4 +1,5 @@
 import { t } from '../locales/subagent';
+import { requestSizeDetails } from '../../shared/work/request-size';
 import { watch, type FSWatcher } from 'node:fs';
 import { lstat, readFile } from 'node:fs/promises';
 import { STATUS_CODES } from 'node:http';
@@ -41,7 +42,8 @@ export function publicSceneTasks(
       ...(task.scene_id && CALLBACK_STATES.includes(task.callback)
         ? {
             callback: task.callback,
-            ...(task.status === 'done' && typeof task.result_head === 'string'
+            ...((task.status === 'done' || task.status === 'timeout') &&
+            typeof task.result_head === 'string'
               ? { resultPreview: redactSubagentText(task.result_head, secrets).slice(0, 2048) }
               : {}),
           }
@@ -84,9 +86,22 @@ export function publicSceneTasks(
 }
 
 // Work must not infer whether to retry from translated text. Keep raw diagnostics in Portal.
-function taskFailure(raw: string, secrets: string[]): Pick<SceneTask, 'error' | 'executorFailure'> {
+function taskFailure(
+  raw: string,
+  secrets: string[],
+): Pick<SceneTask, 'error' | 'executorFailure' | 'requestTooLarge'> {
   const http = raw.match(/^(?:HTTP\s+)?([45]\d\d)\b[:\s-]*/i);
   const status = http?.[1];
+  const detailText = raw.slice(http?.[0].length ?? 0);
+  if (/^Local Pi request exceeds/i.test(detailText))
+    return { error: t('requestLimit'), requestTooLarge: true };
+  if (status === '413')
+    return {
+      error: t('payloadTooLarge', {
+        details: requestSizeDetails(redactSubagentText(detailText, secrets)),
+      }),
+      requestTooLarge: true,
+    };
   if (/^subagent exited without a status/i.test(raw)) return { error: t('executorExited') };
   const idle = raw.match(/^The model made no progress for (\d+) seconds/i);
   if (idle) return { error: t('idle', { seconds: idle[1] }) };
@@ -100,14 +115,12 @@ function taskFailure(raw: string, secrets: string[]): Pick<SceneTask, 'error' | 
     return { error: t('toolProtocolFailed') };
   if (/reached its output limit again/i.test(raw)) return { error: t('outputExhausted') };
   if (/exact token repetition/i.test(raw)) return { error: t('repeatedOutput') };
-  if (/Local Pi request exceeds/i.test(raw)) return { error: t('requestLimit') };
   if (
     /不支持图片输入|(?:does not support|unsupported|not supported|only supports text).{0,60}(?:image|visual)|(?:image|image_url|visual).{0,60}(?:not supported|unsupported|not allowed)/i.test(
       raw,
     )
   )
     return { error: t('imageUnsupported') };
-  if (status === '413') return { error: t('payloadTooLarge') };
   if (status === '401') return { error: t('unauthorized') };
   if (status === '403') return { error: t('forbidden') };
   if (status === '429') return { error: t('httpRateLimit'), executorFailure: true };
@@ -119,7 +132,7 @@ function taskFailure(raw: string, secrets: string[]): Pick<SceneTask, 'error' | 
     return { error: t('modelMissing'), executorFailure: true };
   if (/^(terminated|connection (?:reset|closed))$/i.test(raw.trim()))
     return { error: t('streamDisconnected') };
-  let detail = raw.slice(http?.[0].length ?? 0);
+  let detail = detailText;
   if (detail.startsWith('{')) {
     try {
       const body = JSON.parse(detail);

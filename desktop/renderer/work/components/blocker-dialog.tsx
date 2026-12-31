@@ -12,6 +12,7 @@ import { beingTaskActions } from '../../../shared/work/view';
 import { Dialog } from '../../shared/components/dialog';
 import { WorkInputForm } from '../../shared/components/work-input-form';
 import { WorkExecutorMark } from '../sessions/executor-mark';
+import { revealRunSettings } from '../tasks/reveal-run-settings';
 import { WorkIcon } from '../../shared/icons/work-icon';
 import type { WorkModel } from '../models/work';
 import type { AppModel } from '../../app/models/app';
@@ -133,6 +134,9 @@ function Decision({
   close: () => void;
   submission?: WorkModel['submissionIssue'];
 }) {
+  const editSubmission = request.sizeFailure === 'submission';
+  const narrowScope = request.sizeFailure === 'model' || request.sizeFailure === 'afterRead';
+  const requiresReply = request.needsInput || narrowScope;
   const retryUnavailable =
     !submission &&
     !request.checkOnly &&
@@ -145,7 +149,7 @@ function Decision({
     );
   const retryBlocked = retryUnavailable || (submission?.canRetry && !submission.canRetry());
   const [choice, choose] = useState<'retry' | 'abandon' | undefined>(
-    request.needsInput ? 'retry' : undefined,
+    requiresReply ? 'retry' : undefined,
   );
   const [note, setNote] = useState('');
   const [addingNote, setAddingNote] = useState(false);
@@ -248,7 +252,11 @@ function Decision({
           <h2 id="work-blocker-title" ref={title} tabIndex={-1}>
             {request.title}
           </h2>
-          <p>{request.progressOnly ? t('progressOnly') : t('executorTaskBlocked', { executor })}</p>
+          <p>
+            {request.progressOnly
+              ? t('progressOnly')
+              : t(editSubmission ? 'submissionRejected' : 'executorTaskBlocked', { executor })}
+          </p>
         </div>
       </header>
       <div className={styles.body}>
@@ -257,9 +265,11 @@ function Decision({
             <strong>
               {request.progressOnly
                 ? t('runDetails')
-                : request.needsInput
-                  ? t('requestedDetails')
-                  : t('reasonForBlocker')}
+                : request.sizeFailure === 'afterRead'
+                  ? t('afterFileRead')
+                  : request.needsInput
+                    ? t('requestedDetails')
+                    : t('reasonForBlocker')}
             </strong>
             <button
               type="button"
@@ -272,7 +282,7 @@ function Decision({
           </div>
           {request.needsInput ? <InputReason reason={request.reason} /> : <p>{request.reason}</p>}
         </div>
-        {request.checkOnly ? (
+        {editSubmission ? null : request.checkOnly ? (
           <p>{t('noRunResult')}</p>
         ) : (
           <RadioGroup.Root
@@ -290,9 +300,11 @@ function Decision({
               </span>
               {request.progressOnly
                 ? t('continueOriginalRun')
-                : request.needsInput
-                  ? t('provideDetailsAndContinue')
-                  : t('retryThisTask')}
+                : narrowScope
+                  ? t('narrowScope')
+                  : request.needsInput
+                    ? t('provideDetailsAndContinue')
+                    : t('retryThisTask')}
             </RadioGroup.Item>
             <RadioGroup.Item value="abandon">
               <span className={styles.decisionMark}>
@@ -302,12 +314,16 @@ function Decision({
             </RadioGroup.Item>
           </RadioGroup.Root>
         )}
-        {(request.needsInput || addingNote) && (
+        {(requiresReply || addingNote) && (
           <label className={styles.blockNote}>
-            {request.needsInput ? t('replyToExecutor') : commonText('additionalNotes')}
+            {narrowScope
+              ? t('revisedScope')
+              : request.needsInput
+                ? t('replyToExecutor')
+                : commonText('additionalNotes')}
             <textarea
               autoFocus
-              placeholder={t('notesForTheExecutorOrBeing')}
+              placeholder={t(narrowScope ? 'scopeExample' : 'notesForTheExecutorOrBeing')}
               maxLength={2000}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -345,12 +361,27 @@ function Decision({
             {t('decideLater')}
           </button>
         )}
-        {!request.needsInput && !request.checkOnly && !submission && !addingNote && (
+        {!requiresReply && !editSubmission && !request.checkOnly && !submission && !addingNote && (
           <button disabled={busy} onClick={() => setAddingNote(true)}>
             {t('addNote')}
           </button>
         )}
-        {request.checkOnly ? (
+        {editSubmission ? (
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              if (request.itemId) {
+                app.openWork(request.itemId);
+                if (request.rule && app.work.itemId === request.itemId)
+                  revealRunSettings(app.work, request.rule);
+              }
+              close();
+            }}
+          >
+            {t('editSubmission')}
+          </button>
+        ) : request.checkOnly ? (
           <button
             disabled={busy}
             onClick={() => {
@@ -368,11 +399,13 @@ function Decision({
             disabled={
               !choice ||
               busy ||
-              (choice === 'retry' && (retryBlocked || (request.needsInput && !note.trim())))
+              (choice === 'retry' && (retryBlocked || (requiresReply && !note.trim())))
             }
             onClick={() => choice && void answer(choice)}
           >
-            {request.needsInput && choice === 'retry' ? t('provideDetailsAndContinue') : t('ok')}
+            {requiresReply && choice === 'retry'
+              ? t(narrowScope ? 'narrowScope' : 'provideDetailsAndContinue')
+              : t('ok')}
           </button>
         )}
       </footer>

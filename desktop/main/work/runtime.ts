@@ -134,7 +134,8 @@ export class WorkState {
         if (!previous.blockers?.length && !current.blockers?.length) return;
         const before = openBlockers(previous);
         const after = openBlockers(current);
-        const added = after.filter((row) => !before.some((old) => old.id === row.id));
+        const previousById = new Map(before.map((row) => [row.id, row]));
+        const added = after.filter((row) => !previousById.has(row.id));
         // A failure updates the in-app dialog without taking focus. Otherwise the
         // next background failure in a separate commit looks like foreground work.
         let showWindow = false;
@@ -168,7 +169,14 @@ export class WorkState {
               });
           } else if (shouldPromptWorkBlocker(blocker)) showWindow = true;
         }
-        if (added.length || before.length !== after.length)
+        // Late activity can clarify an open decision without creating a new one.
+        if (
+          before.length !== after.length ||
+          after.some((row) => {
+            const old = previousById.get(row.id);
+            return !old || old.reason !== row.reason || old.sizeFailure !== row.sizeFailure;
+          })
+        )
           host.onBlockersChanged?.(endpoint, showWindow);
       },
     );

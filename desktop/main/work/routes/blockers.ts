@@ -32,6 +32,8 @@ export async function answerBlocker(
       throw new AgentError(t(answers === undefined ? 'approvalExpired' : 'answerChanged'), 409);
     if (row.checkOnly && action !== 'ignore')
       throw new AgentError(t('checkExecutorStatusFirst'), 409);
+    if (action === 'retry' && row.sizeFailure === 'submission')
+      throw new AgentError(t('editBeforeDispatch'), 409);
     let reply = note.trim();
     if (answers !== undefined) {
       const questions = row.inputRequest?.questions;
@@ -51,6 +53,7 @@ export async function answerBlocker(
     }
     const item = data.items.find((item) => item.id === row.itemId);
     if (action === 'retry' && !row.rule) {
+      if (row.sizeFailure && !reply) throw new AgentError(t('narrowScopeToContinue'), 400);
       if (row.needsInput && !reply) throw new AgentError(t('enterAFollowUpMessage'), 400);
       let response: Response;
       if (row.launchId && item) {

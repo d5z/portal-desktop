@@ -1,4 +1,5 @@
 import { t } from '../../locales/work';
+import { PartialFiles } from '../components/partial-files';
 import { localized, localeTag } from '../../../shared/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
 import { WorkExecutorMark } from '../sessions/executor-mark';
@@ -81,10 +82,12 @@ export function WorkTaskExecution({
   const error = primary?.task?.error;
   const preview = error === attentionReason ? '' : error;
   const summary =
-    preview ||
-    (showPreview && primary?.task?.resultPreview
-      ? markdownText(primary.task.resultPreview).trim().slice(0, 240)
-      : '');
+    status === 'timeout' && attentionReason
+      ? ''
+      : preview ||
+        (showPreview && primary?.task?.resultPreview
+          ? markdownText(primary.task.resultPreview).trim().slice(0, 240)
+          : '');
   const delivered =
     visibleResultId && primary?.result?.resultId === visibleResultId && status === 'done';
   const awaitingContinuation = status === 'done' && workAwaitingContinuation(primary?.result);
@@ -113,11 +116,12 @@ export function WorkTaskExecution({
             onClick={() => work.select(primary.id)}
           >
             <WorkIcon name="open" width="14" height="14" />
-            {t('viewRun')}
+            {status === 'timeout' && stage === 'blocked' ? t('continueOriginalRun') : t('viewRun')}
           </button>
         )}
       </header>
       {!delivered && summary && <p className={detail.executionPreview}>{summary}</p>}
+      {status === 'timeout' && <PartialFiles files={primary?.result?.files} />}
       {notice && (
         <div className={detail.dispatchReceipt}>
           <span role="status">{notice}</span>

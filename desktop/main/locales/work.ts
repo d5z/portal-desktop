@@ -1330,6 +1330,14 @@ export const messages = {
     zh: '请使用执行器原生附件接口或事项的选文件命令。',
   },
   enterAFollowUpMessage: { en: 'Enter a follow-up message.', zh: '请提供续聊内容。' },
+  editBeforeDispatch: {
+    en: 'Edit the task or automation rule before submitting again.',
+    zh: '请修改任务要求或自动化规则后重新派发。',
+  },
+  narrowScopeToContinue: {
+    en: 'Send a follow-up with shorter instructions or a smaller reading range.',
+    zh: '请在原会话补充更简短的要求或更小的读取范围后继续。',
+  },
   missingTurnId: {
     en: 'Portal did not return a turn ID. Check the original task’s run history.',
     zh: 'Portal 未返回执行轮次 ID，请查看原任务的运行记录。',
@@ -1670,6 +1678,18 @@ export const messages = {
   },
   runBudgetExhausted: { en: 'Run budget exhausted', zh: '执行额度已用尽' },
   runTimedOut: { en: 'Run timed out', zh: '执行超时' },
+  noTimeoutFiles: {
+    en: 'No files to resume from were found in this run’s output folder.',
+    zh: '本轮交付目录中未找到可续用文件。',
+  },
+  timeoutFilesUnchecked: {
+    en: 'The output folder or some of its files could not be checked.',
+    zh: '无法核对本轮交付目录或其中的部分文件。',
+  },
+  timeoutDrafts: {
+    en: 'Unfinished files: {files}. Check them before continuing in the same session.',
+    zh: '未完成的文件：{files}。请核对后在原会话继续。',
+  },
   runInterrupted: { en: 'Run interrupted', zh: '执行已中断' },
   executorFailure: { en: 'The executor reported a task failure', zh: '执行器报告任务失败' },
   untitledSession: { en: 'Untitled session', zh: '未命名会话' },

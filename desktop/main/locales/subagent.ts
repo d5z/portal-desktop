@@ -440,8 +440,8 @@ export const messages = {
     zh: '执行已中断，请先查看执行记录和已写入的文件，确认进度后再重试。',
   },
   taskTimeout: {
-    en: 'The task reached its time limit. Review existing outputs and narrow the remaining work before continuing.',
-    zh: '任务已达到执行时限。请核对已有产物，缩小剩余任务范围后再继续。',
+    en: 'The task reached its time limit.',
+    zh: '任务已达到执行时限。',
   },
   executorExited: {
     en: 'Executor exited unexpectedly. Check the run history and saved files before trying again.',
@@ -480,16 +480,16 @@ export const messages = {
     zh: '模型服务检测到连续重复输出，已中止本轮生成。',
   },
   requestLimit: {
-    en: 'The request exceeded 2 MiB before sending. Shorten the input or tool arguments.',
-    zh: '发送前检测到模型请求超过 2 MiB。请缩短本轮输入或工具参数。',
+    en: 'Pi stopped the model request before sending it because it exceeded 2 MiB. Shorten the instructions or read a smaller section. Session details shows the working folder for saved files.',
+    zh: '执行中，Pi 在发送前检测到模型请求超过 2 MiB。请缩短说明或缩小读取范围。可在「会话信息」中查看工作目录，查找已保存的文件。',
   },
   imageUnsupported: {
     en: 'This model cannot receive images. Choose a model with image support or provide text and captions.',
     zh: '当前模型无法接收图片。请切换支持图片的模型，或提供文字与字幕。',
   },
   payloadTooLarge: {
-    en: 'Model request too large (HTTP 413). Check the task directory for saved files.',
-    zh: '模型服务拒绝了过大的请求（HTTP 413）。可在任务目录查看已保存的文件。',
+    en: 'During execution, the model service rejected the request as too large (HTTP 413). {details} Shorten the instructions, reduce attachments or specify pages or sections to read. Find saved files in the working folder listed under Session details.',
+    zh: '任务执行中，模型服务拒绝了过大的请求（HTTP 413）。{details}请缩短说明、减少附件，或指定要读取的页码或章节。可在「会话信息」中查看工作目录，查找已保存的文件。',
   },
   unauthorized: {
     en: 'Model authentication failed (HTTP 401). Check endpoint credentials in Model settings.',

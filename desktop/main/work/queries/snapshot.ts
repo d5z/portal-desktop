@@ -294,7 +294,9 @@ export async function workSnapshot(ctx: WorkState): Promise<WorkSnapshot> {
       ? await portalCapability(runtime).catch(() => undefined)
       : undefined;
   const recentArtifacts = new Map<string, WorkRecentArtifact>();
-  const deliveries = data.results.filter((result) => result.files?.length).sort(compareWorkResults);
+  const deliveries = data.results
+    .filter((result) => result.status === 'done' && result.files?.length)
+    .sort(compareWorkResults);
   for (const result of deliveries) {
     for (const [index, file] of (result.files || []).entries()) {
       // Keep the recent list for finished deliverables. The run still holds every archived file.

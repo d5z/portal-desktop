@@ -1,4 +1,5 @@
 import { t } from '../locales/work';
+import { requestSizeDetails, WorkRequestTooLarge } from './request-size';
 import type { WorkModelGroup } from './types';
 import { isUnsupportedCodexMethod } from './executor';
 import {
@@ -387,6 +388,13 @@ export function workSessionTransport(
         headers: { ...headers, 'Content-Type': 'application/octet-stream' },
         body: file,
       });
+      if (response.status === 413)
+        throw new WorkRequestTooLarge(
+          t('uploadTooLarge', {
+            name: file.name,
+            details: requestSizeDetails((await response.text()).trim()),
+          }),
+        );
       if (!response.ok)
         throw new WorkSubmissionRejected(
           t('attachmentUploadFailed', {
@@ -419,6 +427,7 @@ export function workSessionTransport(
     });
     if (!response.ok) {
       const { reason, turnChanged } = await workFailure(response);
+      if (response.status === 413) throw new WorkRequestTooLarge(reason);
       const message = t('workRequestFailed', { status: response.status, value: reason });
       if (turnChanged) throw new WorkTurnChanged(message);
       if ([401, 402, 403, 404, 429].includes(response.status))

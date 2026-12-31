@@ -2,6 +2,7 @@ import { t } from '../locales/work';
 import { randomUUID } from 'node:crypto';
 import { unresolvedToolDenial } from '../agent-bridge/denial';
 import type { SceneTask, SubagentStep } from '../../shared/subagent/tasks';
+import { timeoutProgress } from '../../shared/work/view';
 import {
   hasWorkChoices,
   workAwaitingContinuation,
@@ -85,9 +86,24 @@ export function setContinuedRun(item: WorkItem, active: NonNullable<WorkItem['ac
 
 /** Only use a closing message as the report. Earlier text may just announce a tool call. */
 export function workTurnOutput(
-  task: Pick<SceneTask, 'status' | 'error' | 'executor'>,
-  steps: SubagentStep[],
-): Pick<WorkResult, 'summary' | 'needsInput' | 'noOutput' | 'inputQuestions'> {
+  task: Pick<SceneTask, 'status' | 'error' | 'executor' | 'resultPreview' | 'requestTooLarge'>,
+  steps: SubagentStep[] | undefined,
+): Pick<WorkResult, 'summary' | 'needsInput' | 'noOutput' | 'inputQuestions' | 'sizeFailure'> {
+  if (task.status === 'timeout')
+    return {
+      summary: [task.error || t('runTimedOut'), timeoutProgress(steps, task.resultPreview)].join(
+        '\n',
+      ),
+    };
+  steps ??= [];
+  if (task.requestTooLarge)
+    return {
+      summary: task.error || t('executorFailure'),
+      sizeFailure:
+        steps.findLast((step) => step.kind === 'tool')?.name === 'portal_file_read'
+          ? 'afterRead'
+          : 'model',
+    };
   if (task.status !== 'done')
     return {
       summary:
@@ -169,7 +185,8 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, submitte
       else if (!isReviewRun(item, result.taskId))
         run.deliveryVersion = (workLatestDelivery(item)?.deliveryVersion ?? 0) + 1;
     }
-    if (run.deliveryVersion && result.files?.length) run.files = result.files;
+    if ((run.deliveryVersion || run.status === 'timeout') && result.files?.length)
+      run.files = result.files;
     executions.push(run);
   } else {
     run.planVersion ??= result.planVersion;
@@ -185,6 +202,8 @@ export function recordWorkExecution(item: WorkItem, result: WorkResult, submitte
   } else if (run.deliveryError) {
     result.deliveryError = run.deliveryError;
     delete result.files;
+  } else if (run.status === 'timeout') {
+    result.files = run.files;
   } else if (run.deliveryVersion) {
     // A replay cannot replace the file list bound to an existing result ID.
     delete result.deliveryError;
@@ -244,6 +263,10 @@ export function supplementWorkDelivery(
   });
 }
 
+export function blockerReason(reason: string) {
+  return reason.trim().slice(0, 2000);
+}
+
 export function queueBlocker(
   data: WorkData,
   blocker: Omit<WorkBlocker, 'id' | 'inputRequest'>,
@@ -259,7 +282,7 @@ export function queueBlocker(
   const id = randomUUID();
   data.blockers.push({
     ...blocker,
-    reason: blocker.reason.slice(0, 2000),
+    reason: blockerReason(blocker.reason),
     id,
     ...(questions?.length && { inputRequest: { id, questions } }),
   });
@@ -333,6 +356,7 @@ export function applyWorkOutcome(data: WorkData, result: WorkResult | undefined,
                 ? t('noFinalOutput')
                 : fallback[result.status as keyof typeof fallback]),
         needsInput: result.needsInput,
+        sizeFailure: result.sizeFailure,
       },
       result.needsInput ? result.inputQuestions : undefined,
     );

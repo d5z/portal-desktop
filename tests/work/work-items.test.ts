@@ -895,7 +895,8 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     const open = () => {
       const network = new WorkNetwork(() => 'beings://desktop/', () => ({ directory, endpoint }));
       network.readTasks = async () => ({ endpoint, tasks, subagentReady: true });
-      network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'message', at: at + 3, output: 'Recovery delivered' }] }));
+      network.readDetails = async (_endpoint, ids) => ids.map(taskId => ({ taskId, steps: [{ kind: 'message', at: at + 3,
+        output: taskId === 'sub_revision' ? '修订了封面' : 'Recovery delivered' }] }));
       network.onChanged = onChanged;
       return network;
     };
@@ -968,7 +969,8 @@ it.each(['running', 'finished', 'previously collected'] as const)('syncs a %s na
     expect(await progress()).toMatchObject({ stage: 'in_progress', execution: { taskId: revision.id } });
     Object.assign(revision, { status: 'timeout', endedAt: at + 5, error: '修订执行超时' });
     await network.collectResults();
-    expect(await progress()).toMatchObject({ stage: 'blocked', result: { id: revision.id, status: 'timeout' }, decision: '修订执行超时' });
+    expect(await progress()).toMatchObject({ stage: 'blocked', result: { id: revision.id, status: 'timeout', files: [] },
+      decision: expect.stringMatching(/修订执行超时[\s\S]*修订了封面/) });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -1760,7 +1762,8 @@ it('hands off review and wakes on a dependency, all children, or time only once'
       return Response.json({ task_id: id }, { status: 201 });
     }
     if (String(url).endsWith('/tasks')) {
-      expect(body.defer_callback).toBe(true);
+      if (body.brief.includes('核对完整文稿')) return new Response('Too large', { status: 413 });
+      expect(body.defer_callback).toBe(body.brief.includes('仅核对第一页') ? undefined : true);
       const id = 'sub_' + (submitted.length + 1);
       submitted.push({ id, sceneId: body.scene_id, workdir: body.workdir, brief: body.brief, status: 'running', createdAt: Date.now() });
       return Response.json({ task_id: id });
@@ -2131,6 +2134,30 @@ it('hands off review and wakes on a dependency, all children, or time only once'
     expect((await retry.snapshot()).items?.find(item => item.id === quiet.id)).toMatchObject({
       stage: 'review', latestCallback: 'suppressed', handoff: { status: 'started' },
     });
+
+    const oversized = await reviewCommand('create', { ...fields, title: '编排复核超限' });
+    const reviewRule = (instruction: string) => reviewCommand('automate', {
+      item_id: oversized.id, scene_id: 'scene', handoff: { executor: 'internal', instruction },
+    });
+    await reviewRule('核对完整文稿');
+    await reviewCommand('run', { item_id: oversized.id });
+    const author = submitted.at(-1)!;
+    author.status = 'done';
+    bridge.invalidate();
+    await retry.collectResults();
+    const current = async () => (await retry.snapshot()).items!.find(item => item.id === oversized.id)!;
+    expect(await current()).toMatchObject({
+      stage: 'blocked', workflow: { callback: { delivered: true } }, handoff: { status: 'failed' },
+    });
+    const receipts = workflowCallbacks.length;
+    const attempts = submitted.length;
+    await reviewRule('仅核对第一页');
+    await retry.collectResults();
+    await retry.collectResults();
+    expect(submitted).toHaveLength(attempts + 1);
+    expect(submitted.at(-1)?.brief).toContain('仅核对第一页');
+    expect((await current()).handoff?.runId).toBe(submitted.at(-1)?.id);
+    expect(workflowCallbacks).toHaveLength(receipts);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -2192,6 +2219,7 @@ it('queues budget and launch failures for the active Being, retries with a note,
     expect((await (await request('work/blockers', undefined, reopened)).json()).some((row: WorkItem) => row.title === site.title)).toBe(false);
     const restarted = new WorkNetwork(() => 'beings://desktop/', runtime);
     restarted.readTasks = network.readTasks;
+    restarted.readDetails = async () => [];
     expect(await (await request('work/blockers', undefined, restarted)).json()).toEqual(issues);
     expect((await request('work/blockers', { id: issues[0].id, action: 'abandon' }, restarted)).ok).toBe(true);
     expect((await (await request('work/items/' + item.id, undefined, restarted)).json()).stage).toBe('cancelled');

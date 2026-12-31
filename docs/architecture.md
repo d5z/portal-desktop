@@ -470,6 +470,10 @@ Codex 续跑时，[适配器](../desktop/main/agent-bridge/codex.ts)先读取并
 
 [任务摘要](../desktop/main/work/reads.ts)区分执行状态、派发状态和交付。未确认的派发用原请求核对。阻塞问题重复提交同一答案可读回原记录。`pending_resume` 表示仍在等待续跑，写入同一会话的续跑回执后才设置 `resumedTaskId`。Being 审核先记录发送回执，再用 `delivery.review-start` 核对场景、交付和计划版本，记录接手时间。验收单独校验。
 
+[提交请求](../desktop/shared/work/transport.ts)收到 HTTP 413 时保留草稿和附件，返回修改后由用户再次发送。手动派发、自动启动和自动复核都会保存提交超限的原因，重启后仍需返回修改，不能从阻塞弹窗直接重试或自动切换备用执行器。自动规则的「返回修改」会展开执行设置，定位到对应的指令框。编排复核派发超限并发出失败回执后，重新保存复核规则会恢复复核，原回执保留。
+
+已启动的内置任务在[模型请求超限](../desktop/main/subagent/tasks.ts)后保留工作目录。上一条工具调用为读取文件时，阻塞弹窗注明该步骤。仅显示服务明确报告的对象和上限。填写更小的读取范围后，确认通过原会话的 `/messages` 续跑。主进程拒绝对超限轮次直接调用 `/retry` 或提交空白消息。用 `node tests/work/work-electron.mjs --work-request-size` 验证提交、断网和续跑，用 `pnpm run test:subagent-runtime --work-default-directory` 核对实际工具读取范围和中间文件。
+
 [追加指令](../desktop/renderer/work/runtime/session-runs.ts)绑定编辑时所见的轮次。列表和详情不一致、读取失败或重新核对期间，发送、快捷键和提交被拒后的重试都暂停。确认新轮只更新草稿目标。成功回执只清理该次提交的内容。
 
 [返工草稿](../desktop/renderer/work/models/rework-context.ts)留在原执行会话。再次起草时按交付结果、版本和分项序号核对标准与意见。使用生成意见的原文和编辑器序列化后的副本比对，保留用户原文。成果路径单独去重和补齐，首次读取失败后可再次起草。不同分项或不同交付即使文字相同也各自起草。手改与保存的意见不同时，保留手改并追加保存的意见，由用户核对后发送。

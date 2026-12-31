@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -24,10 +24,17 @@ it('marks dispatch receipts but not task cancellation or detail queries as inter
   expect(scheduling('task.get', { item_id: 'work_1' })).toBe(false);
 });
 
-async function fixture() {
+async function fixture(portal?: typeof fetch) {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'work-dispatch-')));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const endpoint = 'test';
+  if (portal) {
+    for (const name of ['.portal-ready.json', '.portal-work.json'])
+      await writeFile(
+        path.join(directory, name),
+        JSON.stringify({ pid: 7, nonce: 'test', port: 9000, token: 'test' }),
+      );
+  }
   const adapter = (id: string) => ({
     id,
     name: id,
@@ -44,11 +51,12 @@ async function fixture() {
   const open = () => {
     const network = new WorkNetwork(
       () => 'beings://desktop/',
-      () => ({ directory, endpoint }),
+      () => ({ directory, endpoint, pid: portal ? 7 : undefined }),
+      portal,
     );
     network.bridge = new AgentBridge([codex, other]);
     network.sceneIds = () => ['scene'];
-    network.readTasks = vi.fn(async () => ({ endpoint, tasks: [] }));
+    network.readTasks = vi.fn(async () => ({ endpoint, tasks: [], subagentReady: !!portal }));
     const command = async (action: string, input: object | string) =>
       JSON.parse(
         await network.context(
@@ -62,6 +70,123 @@ async function fixture() {
   const ledger = () => new WorkItems(path.join(directory, 'work-projects', 'items'));
   return { ...open(), open, ledger, directory, endpoint, codex, other };
 }
+
+it.each(['Request body exceeds 2 MiB', 'Request body exceeds 2 MiB. Not a rate limit.'])(
+  'keeps the rejected plan editable and starts only the reduced dispatch after HTTP 413: %s',
+  async (body) => {
+    const original = '打包所有平台、构建日志和调试符号';
+    const reduced = '仅打包 macOS';
+    const attempts: string[] = [];
+    const { command, network, endpoint, ledger, other } = await fixture(async (url, init) => {
+      expect(new URL(String(url)).pathname).toBe('/api/subagent/tasks');
+      const { brief } = JSON.parse(String(init?.body));
+      attempts.push(brief);
+      if (brief.includes(original))
+        return new Response(body, { status: 413, headers: { 'Content-Type': 'text/plain' } });
+      return Response.json({ task_id: 'sub_reduced' }, { status: 201 });
+    });
+    const { id } = await command('create', {
+      title: '打包',
+      description: original,
+      executor: 'internal',
+    });
+    const change = (suffix: string, method: string, input: object) =>
+      network.handle(
+        new Request(`beings://desktop/api/work/items/${id}${suffix}`, {
+          method,
+          headers: { 'Content-Type': 'application/json', 'X-Being-Endpoint': endpoint },
+          body: JSON.stringify(input),
+        }),
+      );
+    const dispatch = () =>
+      change('/runs', 'POST', { scene_id: 'scene', request_id: 'package', fallback_executor: 'agv' });
+    const rejected = await dispatch();
+    await network.collectResults();
+    expect(other.start).not.toHaveBeenCalled();
+    expect(rejected.status).toBe(413);
+    expect(rejected.headers.get('content-type')).toBe('text/plain');
+    expect(await rejected.text()).toBe(body);
+    const { items, blockers } = await ledger().read(endpoint);
+    const [item] = items;
+    expect(item.description).toBe(original);
+    expect(item.runIds).toEqual([]);
+    expect(item.activeRun).toBeUndefined();
+    expect(item.stage).toBe('todo');
+    expect(item.launches?.at(-1)?.status).toBe('failed');
+    expect(blockers?.[0]?.sizeFailure).toBe('submission');
+    const reason = blockers?.[0]?.reason;
+    expect(reason).toContain('HTTP 413');
+    expect(reason).toContain('2 MiB');
+    expect(reason).toMatch(/提交|派发/);
+    expect(reason).toMatch(/缩短|精简|减少/);
+    const replay = await network.handle(
+      new Request('beings://desktop/api/work/blockers', {
+        method: 'POST',
+        headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: blockers![0].id, action: 'retry' }),
+      }),
+    );
+    expect(replay.status).toBe(409);
+    expect((await change('', 'PATCH', { description: reduced, expectedVersion: 1 })).ok).toBe(true);
+    expect(attempts).toHaveLength(1);
+    expect((await dispatch()).status).toBe(201);
+    expect((await dispatch()).status).toBe(200);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toContain(reduced);
+    expect(attempts[1]).not.toContain(original);
+    expect((await ledger().read(endpoint)).items[0].runIds).toEqual(['sub_reduced']);
+  },
+);
+
+it.each(['wakeup', 'handoff'] as const)(
+  'keeps a rejected automatic %s editable across restarts without replaying the request',
+  async (rule) => {
+    const attempts: string[] = [];
+    const { network, command, open, endpoint } = await fixture(async (_, init) => {
+      const { brief } = JSON.parse(String(init?.body));
+      attempts.push(brief);
+      return brief.includes('完整文稿')
+        ? new Response('Request body exceeds 2 MiB', { status: 413 })
+        : Response.json({ task_id: 'sub_reduced' }, { status: 201 });
+    });
+    const { id } = await command('create', { title: '核对', executor: 'internal' });
+    const post = (target: WorkNetwork, path: string, body: object) =>
+      target.handle(
+        new Request('beings://desktop/api/work/' + path, {
+          method: 'POST',
+          headers: { 'X-Being-Endpoint': endpoint, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    if (rule === 'handoff') await command('update', { item_id: id, stage: 'review' });
+    const configure = (target: WorkNetwork, instruction: string) =>
+      post(target, 'items/' + id + '/automation', {
+        scene_id: 'scene',
+        [rule]: { executor: 'internal', instruction, ...(rule === 'wakeup' && { kind: 'ready' }) },
+      });
+    expect((await configure(network, '完整文稿')).ok).toBe(true);
+    await network.collectResults();
+    const restarted = open();
+    const [issue] = await restarted.command('blockers', {});
+    expect(issue).toMatchObject({
+      rule,
+      sizeFailure: 'submission',
+      reason: expect.stringContaining('413'),
+    });
+    expect(
+      (await post(restarted.network, 'blockers', { id: issue.id, action: 'retry' })).status,
+    ).toBe(409);
+    await restarted.network.collectResults();
+    expect(attempts).toHaveLength(1);
+    expect((await configure(restarted.network, '只核对首页')).ok).toBe(true);
+    await restarted.network.collectResults();
+    expect(attempts).toEqual([
+      expect.stringContaining('完整文稿'),
+      expect.stringContaining('只核对首页'),
+    ]);
+    expect(await restarted.command('blockers', {})).toEqual([]);
+  },
+);
 
 const revision = { prompt: '修改要求', answer: '保留中文标题，删除附录。\n请附上原始数据📎' };
 const revisions = [{ prompt: '格式', answer: 'PDF' }, revision, { prompt: '署名', answer: '李' }];

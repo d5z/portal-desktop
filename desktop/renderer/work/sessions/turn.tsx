@@ -13,7 +13,9 @@ import { LocalFileDirectory } from '../../shared/components/local-file-link';
 import type { PlaceTarget } from '../../shared/lib/navigation';
 import { ChatActivity } from '../../shared/components/chat-activity';
 import type { ActivityEntry, Run } from '../../shared/models/chat-activity';
-import { workStatus } from '../../../shared/work/view';
+import { timeoutProgress, workStatus } from '../../../shared/work/view';
+import type { WorkDeliveryFile } from '../../../shared/work/domain';
+import { PartialFiles } from '../components/partial-files';
 import { withoutWorkReceiptInstructions, workReceiptMarker } from '../../../shared/work/prompts';
 import { WorkAttachmentTile } from './attachment';
 import styles from '../work.module.scss';
@@ -22,6 +24,8 @@ export const WorkTurn = memo(
   function WorkTurn({
     task,
     steps,
+    timeoutSummary,
+    timeoutFiles,
     request,
     detail,
     endpoint,
@@ -29,6 +33,8 @@ export const WorkTurn = memo(
   }: {
     task: SceneTask;
     steps: SubagentStep[];
+    timeoutSummary?: string;
+    timeoutFiles?: WorkDeliveryFile[];
     request?: string;
     detail: boolean;
     endpoint: string;
@@ -251,25 +257,34 @@ export const WorkTurn = memo(
           );
       });
     }
-    const notice = (
-      <>
-        {task.error && (
-          <p className={styles.error} role="alert">
-            {task.error}
+    const notice =
+      task.status === 'timeout' ? (
+        <>
+          <p className={styles.timeoutSummary} role="status">
+            {timeoutSummary ||
+              [task.error, timeoutProgress(steps, task.resultPreview)].filter(Boolean).join('\n')}
           </p>
-        )}
-        {!active && !statusUnknown && task.status !== 'done' && !task.error && (
-          <p className={styles.hint}>{workStatus[task.status]}</p>
-        )}
-        {detail &&
-          !active &&
-          !statusUnknown &&
-          !task.error &&
-          !steps.some((step) => step.kind === 'message') && (
-            <p className={styles.hint}>{t('noReplyHint')}</p>
+          <PartialFiles files={timeoutFiles} />
+        </>
+      ) : (
+        <>
+          {task.error && (
+            <p className={styles.error} role="alert">
+              {task.error}
+            </p>
           )}
-      </>
-    );
+          {!active && !statusUnknown && task.status !== 'done' && !task.error && (
+            <p className={styles.hint}>{workStatus[task.status]}</p>
+          )}
+          {detail &&
+            !active &&
+            !statusUnknown &&
+            !task.error &&
+            !steps.some((step) => step.kind === 'message') && (
+              <p className={styles.hint}>{t('noReplyHint')}</p>
+            )}
+        </>
+      );
     return (
       <LocalFileDirectory.Provider value={task.workdir}>
         <article
@@ -297,6 +312,8 @@ export const WorkTurn = memo(
   },
   (previous, next) =>
     previous.steps === next.steps &&
+    previous.timeoutSummary === next.timeoutSummary &&
+    previous.timeoutFiles === next.timeoutFiles &&
     previous.request === next.request &&
     previous.detail === next.detail &&
     previous.endpoint === next.endpoint &&
