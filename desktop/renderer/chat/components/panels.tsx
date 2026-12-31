@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { t } from '../../locales/chat';
 import { Icon } from '../../shared/icons/icon';
 import styles from './about-being.module.scss';
@@ -32,6 +33,10 @@ export function ChatInfoPanels({
   panel: ChatPanel;
   close: () => void;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (panel === 'being') title.current?.focus({ preventScroll: true });
+  }, [panel]);
   const soul = state.soul;
   const connectionLabels: Record<string, string> = {
     online: t('aboutOnline'),
@@ -54,17 +59,19 @@ export function ChatInfoPanels({
         onClose={close}
         aria-labelledby="about-being-title"
       >
-        <button
-          className="btn-close"
-          type="button"
-          aria-label={t('closeBeingInfo')}
-          onClick={close}
-        >
-          ✕
-        </button>
         <header className={styles.brand}>
           <span aria-hidden="true" />
-          <h2 id="about-being-title">{t('aboutBeing')}</h2>
+          <h2 id="about-being-title" tabIndex={-1} ref={title}>
+            {t('aboutBeing')}
+          </h2>
+          <button
+            className={styles.close}
+            type="button"
+            aria-label={t('closeBeingInfo')}
+            onClick={close}
+          >
+            <Icon name="chat-close" aria-hidden="true" />
+          </button>
         </header>
         <div id="soul-name">{state.displayName || soul.name || state.name}</div>
         <div className={styles.status} data-state={state.connection} role="status">
@@ -93,7 +100,7 @@ export function ChatInfoPanels({
             rel="noopener noreferrer"
           >
             {t('aboutDownload')}
-            <Icon name="arrow-up-right-16" />
+            <Icon name="chat-external-link" aria-hidden="true" />
           </a>
         )}
         <LegalLinks />

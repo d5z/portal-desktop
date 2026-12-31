@@ -1,5 +1,5 @@
 .card:global(#soul-card) {
-  padding: 24px 24px 12px;
+  padding: 16px 24px 12px;
 
   :global(#soul-born) {
     margin-bottom: 16px;
@@ -55,7 +55,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 26px 24px 0;
+  margin: 0 -8px 22px 0;
 
   span {
     width: 30px;
@@ -66,8 +66,53 @@
 
   h2 {
     margin: 0;
+    outline: none;
     font-size: 16px;
     font-weight: 600;
+  }
+}
+
+.brand .close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-inline-start: auto;
+  padding: 0;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    stroke: currentcolor;
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--text);
+    background: var(--surface-tint);
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: -2px;
+  }
+
+  &:active {
+    background: color-mix(in srgb, currentcolor 12%, transparent);
+  }
+
+  @media (pointer: coarse) {
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -116,6 +161,8 @@
   svg {
     width: 16px;
     height: 16px;
+    stroke: currentcolor;
+    fill: none;
   }
 
   &:hover {

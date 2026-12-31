@@ -9,8 +9,8 @@
   overflow-wrap: anywhere;
   color: var(--text);
   background: var(--bg-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border: 0;
+  border-radius: var(--radius-dialog, 20px);
   padding: var(--space-2xl) min(5%, var(--space-2xl));
   text-align: center;
   box-shadow: var(--shadow-modal);
@@ -18,12 +18,6 @@
 
 #soul-card::backdrop {
   background: var(--scrim-modal);
-}
-
-#soul-card .btn-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
 }
 
 #soul-name {
