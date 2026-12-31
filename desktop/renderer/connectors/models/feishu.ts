@@ -1,4 +1,4 @@
-import type { FeishuReadTool } from '../../../shared/home/feishu';
+import type { FeishuBot, FeishuReadTool } from '../../../shared/home/feishu';
 import type { PersonalView } from '../../../shared/home/feishu-cli';
 import { t } from '../../locales/home';
 
@@ -13,7 +13,22 @@ const statusKeys = {
   offline: 'fsOffline',
 } as const;
 
-export function feishuStatus(state: keyof typeof statusKeys) {
+export function feishuStatus(
+  state: keyof typeof statusKeys,
+  publication?: FeishuBot['publication_status'],
+) {
+  switch (publication) {
+    case 'reviewing':
+      return t('fsReviewing');
+    case 'unpublished':
+      return t('fsUnpublished');
+    case 'rejected':
+      return t('fsRejected');
+    case 'unknown':
+      return t('fsPublishUnknown');
+    case 'updating':
+      return t('fsUpdating');
+  }
   return t(statusKeys[state]);
 }
 
@@ -30,6 +45,21 @@ const personalStatusKeys = {
 export function personalStatus(view: PersonalView) {
   if (view.state === 'connected' && view.account) return view.account;
   return t(personalStatusKeys[view.state]);
+}
+
+export function feishuStartingHint(publication?: FeishuBot['publication_status']) {
+  switch (publication) {
+    case 'unpublished':
+      return t('fsUnpublishedHint');
+    case 'reviewing':
+      return t('fsReviewingHint');
+    case 'rejected':
+      return t('fsRejectedHint');
+    case 'unknown':
+      return t('fsPublishUnknownHint');
+    default:
+      return t('fsStartingHint');
+  }
 }
 
 const scopes: Record<FeishuReadTool, string> = {

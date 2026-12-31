@@ -4,6 +4,18 @@ export const messages = {
   feishuName: { en: 'Feishu bot and account', zh: '飞书 · Bot 与 CLI' },
   fcBot: { en: 'Bot', zh: '飞书机器人' },
   fcPersonal: { en: 'Personal account', zh: '我的飞书账号' },
+  fcBotDescription: {
+    en: 'Receive messages, respond to commands and chat with Being through a Feishu bot.',
+    zh: '通过飞书机器人接收消息、响应指令，与 Being 对话。',
+  },
+  fcPersonalDescription: {
+    en: 'Access Feishu messages, documents and calendars using your personal account.',
+    zh: '以你的个人身份访问飞书消息、文档、日历等内容。',
+  },
+  fcAttachmentNotice: {
+    en: 'When you download or export a file, the model may receive text excerpts before you save it. Binary files provide metadata only.',
+    zh: '下载或导出文件时，模型可能在你保存前收到文本片段。二进制文件仅返回元数据。',
+  },
   fcActive: { en: 'Personal account connected', zh: '个人账号已连接' },
   fcBotMissing: {
     en: 'To have Being automatically reply to direct messages in Feishu, connect the app under Bot.',
@@ -199,6 +211,27 @@ export const messages = {
   fsExpired: { en: 'Confirmation expired', zh: '确认已过期' },
   fsStarting: { en: 'Bot starting', zh: '机器人连接中' },
   fsOnline: { en: 'Bot online', zh: '机器人在线' },
+  fsReviewing: { en: 'Waiting for admin approval', zh: '等待管理员审批' },
+  fsUnpublished: { en: 'Waiting for publication', zh: '等待应用发布' },
+  fsRejected: { en: 'Release rejected', zh: '发布审批未通过' },
+  fsPublishUnknown: { en: 'Publication unverified', zh: '发布状态待确认' },
+  fsUpdating: { en: 'Bot online · Update under review', zh: '机器人在线，新版本审批中' },
+  fsReviewingHint: {
+    en: 'Feishu is reviewing this app. Being will connect automatically after publication. You can leave this page.',
+    zh: '应用已提交审批。审批通过并发布后，机器人会自动接入，可以离开此页面。',
+  },
+  fsUnpublishedHint: {
+    en: 'Check the release in the Feishu Developer Console. Being will connect automatically once the app is published.',
+    zh: '请在飞书开放平台的「版本管理与发布」查看进度。发布后会自动接入，无需重新绑定。',
+  },
+  fsRejectedHint: {
+    en: 'Review the feedback in the Feishu Developer Console and resubmit. Being will connect automatically after publication.',
+    zh: '请在飞书开放平台查看驳回原因并重新提交。发布后会自动接入，无需重新绑定。',
+  },
+  fsPublishUnknownHint: {
+    en: 'Your app is linked. Being will keep checking its release. If already published, check the app version read permission in Feishu.',
+    zh: '已保留连接，正在后台核实发布状态。如果应用已发布，请在飞书开放平台检查读取应用版本的权限。',
+  },
   fsStopped: { en: 'Bot disabled', zh: '机器人已停用' },
   fsOffline: { en: 'Bot offline', zh: '机器人离线' },
   fsScope: {
@@ -301,8 +334,8 @@ export const messages = {
     zh: '请在飞书中创建应用。5 分钟内审批通过后，机器人会自动连接。超时后，请在这里填写应用 ID 和密钥。',
   },
   fsResumeHint: {
-    en: 'Reopen Feishu to continue your application. If you already submitted it, wait for approval. Being will connect automatically.',
-    zh: '可以重新打开飞书，继续上次申请。已提交的申请无需重复创建，审批通过后将自动接入。',
+    en: 'Reopen Feishu to finish creating your app. Being will check its publication status automatically.',
+    zh: '可以重新打开飞书，继续上次申请。创建完成后会自动检查发布状态，无需重复创建。',
   },
   fsCancelCreation: { en: 'Cancel setup', zh: '取消创建' },
   fsKeepWaiting: { en: 'Keep waiting', zh: '继续等待' },

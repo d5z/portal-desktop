@@ -69,6 +69,7 @@ export function FeishuPersonal(props: FeishuPersonalOptions) {
     <section className={styles.panel} aria-busy={busy}>
       {dialog}
       <p className={buttons.note}>{local ? t('fcLocalHint') : t('fcCloudHint')}</p>
+      <p className={buttons.note}>{t('fcAttachmentNotice')}</p>
       <div className={buttons.setup}>
         <div className={styles.line}>
           <div className={styles.account}>

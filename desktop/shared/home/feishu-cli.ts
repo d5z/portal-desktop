@@ -17,7 +17,15 @@ export const personalFileExtensions = [
   'webp',
 ];
 export const personalUploadLimit = 384 * 1024;
-export const personalDownloadLimit = 4 * 1024 * 1024;
+export const personalDownloadLimit = 128 * 1024 * 1024;
+export function configuredDownloadLimit(value = '32') {
+  const mib = Number(value);
+  if (!/^[1-9][0-9]{0,2}$/.test(value) || mib * 1024 * 1024 > personalDownloadLimit)
+    throw new Error('Invalid FEISHU_CLI_MAX_DOWNLOAD_MIB');
+  return mib * 1024 * 1024;
+}
+
+export const downloadExtensions = [...personalFileExtensions, 'log', 'json', 'jsonl', 'tsv'];
 export const personalTools = [
   'list_chats',
   'list_messages',

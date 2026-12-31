@@ -124,6 +124,9 @@ try {
       await page.locator('[data-state]').first().waitFor();
     };
     await show(starting);
+    const botHint = page.getByText(/通过飞书机器人接收消息|Receive messages, respond to commands/);
+    const personalHint = page.getByText(/以你的个人身份访问飞书消息|Access Feishu messages/);
+    await botHint.waitFor();
     const spinner = page.locator('[role=status] .connector-loading-spinner');
     assert.equal(
       await spinner.evaluate((el) => getComputedStyle(el).animationName),
@@ -151,6 +154,11 @@ try {
     assert.equal(await reads(), initial + 4);
     assert.equal(await page.evaluate(() => window.lookups), 1);
     await page.getByRole('tab', { name: /我的飞书账号|Personal account/ }).click();
+    await personalHint.waitFor();
+    assert.equal(await botHint.count(), 0);
+    await page
+      .getByText(/模型可能在你保存前收到文本片段|model may receive text excerpts/)
+      .waitFor();
     await page.getByText(/授权信息加密保存在云端|encrypted in the cloud/).waitFor();
     await focus();
     await page.clock.fastForward(60000);
@@ -268,6 +276,44 @@ try {
     const count = (await writes()).length;
     await page.clock.fastForward(60000);
     assert.equal((await writes()).length, count);
+    // Closing the challenge must reconcile both an immediate and a delayed approval.
+    const verified = { ...online, settings: { ...settings, owner_verified: true } };
+    await set({
+      result: {
+        ...online,
+        settings: { ...settings, pairing_receipt: receipt, pairing_code: 'c'.repeat(32) },
+      },
+    });
+    for (const delayed of [false, true]) {
+      await show(online);
+      await verify.click();
+      await page.getByText(/\/pair-being/).waitFor();
+      const beforeClose = await reads();
+      if (delayed) {
+        // Wait for the initial status read to finish before advancing the polling clock.
+        await set({ bot: { ...online, settings: { ...settings, private_chat: false } } });
+        await page.keyboard.press('Escape');
+        await page
+          .getByRole('switch', { name: /私聊收发|Direct messages/, checked: false })
+          .waitFor();
+      } else {
+        await set({ bot: verified });
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: /^关闭$|^Close$/ })
+          .click();
+      }
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+      await page.waitForFunction((n) => window.reads > n, beforeClose);
+      if (delayed) {
+        await set({ bot: verified });
+        await page.clock.fastForward(6000);
+      }
+      await button(/重新验证|Verify again/).waitFor();
+      const settled = await reads();
+      await page.clock.fastForward(60000);
+      assert.equal(await reads(), settled);
+    }
     assert.deepEqual(errors, []);
     console.log(
       'PASS: Feishu status, chat, polling, verification and unlink on ' +

@@ -28,7 +28,8 @@ const { outputFiles } = await build({
       window.show = () => root.render(<FeishuDetail kit={{name:'Feishu Bot', expectedBeingId: window.desktop ? 'bot' : undefined}} {...client} />);
       window.leave = () => root.render(null);
       window.fetch = async (url, init) => {
-        const path = new URL(url).pathname;
+        // Headless Chrome does not register Electron's custom standard scheme.
+        const path = new URL(String(url).replace('beings://desktop/', 'https://desktop/')).pathname;
         if (path === '/v1/me') return Response.json({user:{id:'user'}, being:{id:'profile', being_id:'chat'}});
         if (path !== '/v1/me/feishu-bot') throw Error('Unexpected route');
         const reply = fields => Response.json({being_id: 'bot', ...fields});
@@ -246,6 +247,53 @@ try {
     await choices.first().click();
     assert.equal(await guests.isChecked(), false);
     assert.deepEqual(await writes(), previousWrites);
+    const status = page.locator('.connector-detail [role=status]').first();
+    const chat = button(/打开飞书会话|Open bot chat/);
+    const reviewing = {
+      state: 'starting',
+      settings: connected(false).settings,
+      publication_status: 'reviewing',
+    };
+    const live = { ...connected(false), publication_status: 'published' };
+    for (const mode of ['create', 'existing']) {
+      await reopenDetail(idle);
+      if (mode === 'create') {
+        await set({ writeReply: { ...link, ...ticket } });
+        await create.click();
+        await resume.waitFor();
+        await set({ statusReply: reviewing });
+        await focus();
+      } else {
+        await existing.click();
+        await input.fill('cli_example');
+        await page.locator('input[name=app_secret]').fill('test-fixture-only');
+        await set({ writeReply: reviewing, statusReply: reviewing });
+        await button(/接入机器人|Connect bot/).click();
+      }
+      await status.filter({ hasText: /等待管理员审批|Waiting for admin approval/ }).waitFor();
+      const actions = await writes();
+      assert.equal(await chat.count(), 0);
+      assert.equal(await resume.count(), 0);
+      assert.equal(await create.count(), 0);
+      await advanceFiveMinutes();
+      await set({ statusReply: live });
+      // Stay on the same page. Publication must be picked up by polling alone.
+      await chat.waitFor({ timeout: 12000 });
+      assert.match(await status.innerText(), /机器人在线|Bot online/);
+      assert.deepEqual(await writes(), actions);
+    }
+    for (const [publication_status, text] of [
+      ['unknown', /发布状态待确认|Publication unverified/],
+      ['unpublished', /等待应用发布|Waiting for publication/],
+      ['rejected', /发布审批未通过|Release rejected/],
+    ]) {
+      await reopenDetail({ ...reviewing, publication_status });
+      await status.filter({ hasText: text }).waitFor();
+      assert.equal(await chat.count(), 0);
+    }
+    await reopenDetail({ ...live, publication_status: 'updating' });
+    await status.filter({ hasText: /新版本审批中|Update under review/ }).waitFor();
+    await chat.waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS: Feishu registration on ' + (desktop ? 'Desktop' : 'Web'));
     await page.close();

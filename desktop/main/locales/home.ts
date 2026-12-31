@@ -1,6 +1,10 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
+  feishuAttachmentSaveFailed: {
+    en: 'Could not save the attachment. Check your connection, file name and save location.',
+    zh: '无法另存附件。请检查连接、文件名或保存位置。',
+  },
   credentialsUnreadable: {
     en: 'Could not read Home sign-in details. Reconnect to Home.',
     zh: '无法读取 Home 登录信息，请重新连接。',

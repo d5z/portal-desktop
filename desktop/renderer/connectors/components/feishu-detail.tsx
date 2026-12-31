@@ -9,7 +9,7 @@ import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { Toast } from '../../shared/components/toast';
 import { Icon } from '../../shared/icons/icon';
 import type { FeishuEntry } from '../models/catalog';
-import { feishuStatus } from '../models/feishu';
+import { feishuStartingHint, feishuStatus } from '../models/feishu';
 import type { BotToolAPI } from '../hooks/use-connector-tools';
 import { useFeishuBot } from '../hooks/use-feishu-bot';
 import { FeishuVerification } from './feishu-verification';
@@ -129,6 +129,8 @@ export function FeishuDetail({
       await run(action, { confirmed: bot });
   };
   const appId = bot?.app_id;
+  // Older Homes use starting for a reconnect and can still provide a working chat link.
+  const showChat = bound && !(state === 'starting' && bot?.publication_status);
   const chatUrl = chatAppId && feishuChatUrl(chatAppId);
   const registrationId = bot?.registration_id;
   const stopWaiting = async (next: 'cancel' | 'existing') => {
@@ -319,9 +321,11 @@ export function FeishuDetail({
           </div>
         </section>
       )}
-      {state === 'starting' && <p className="field-help">{t('fsStartingHint')}</p>}
+      {state === 'starting' && (
+        <p className="field-help">{feishuStartingHint(bot?.publication_status)}</p>
+      )}
       {state === 'offline' && <p className="field-help">{t('fsOfflineHint')}</p>}
-      {bound && chatAppId === null && <p className="field-help">{t('fsChatUnavailable')}</p>}
+      {showChat && chatAppId === null && <p className="field-help">{t('fsChatUnavailable')}</p>}
       {bot && !setup && state !== 'pending' && (
         <>
           {settings ? (
@@ -352,7 +356,12 @@ export function FeishuDetail({
                                   : t('fsVerifyOffline')}
                             </span>
                             <FeishuVerification
-                              key={state + ':' + bot.app_id}
+                              key={JSON.stringify([
+                                bot.being_id,
+                                bot.app_id,
+                                state,
+                                sessionVersion?.(),
+                              ])}
                               request={request}
                               appId={bot.app_id}
                               verified={!!settings.owner_verified}
@@ -441,15 +450,23 @@ export function FeishuDetail({
         onChange={setTab}
       />
       <div role="tabpanel" id={tabs + '-panel'} aria-labelledby={tabs + '-' + tab}>
+        <p className={styles.note}>
+          {t(tab === 'bot' ? 'fcBotDescription' : 'fcPersonalDescription')}
+        </p>
         {tab === 'bot' ? (
           <>
             <div className={styles.summary}>
-              <div className={styles.status} role="status" data-state={expired ? 'expired' : state}>
-                {state === 'starting' && (
+              <div
+                className={styles.status}
+                role="status"
+                data-publication={bot?.publication_status}
+                data-state={expired ? 'expired' : state}
+              >
+                {state === 'starting' && !bot?.publication_status && (
                   <span className="connector-loading-spinner" aria-hidden="true" />
                 )}
                 {state
-                  ? feishuStatus(expired ? 'expired' : state)
+                  ? feishuStatus(expired ? 'expired' : state, bot?.publication_status)
                   : error?.kind === 'restricted'
                     ? t('fsAccessRestricted')
                     : busy
@@ -458,7 +475,7 @@ export function FeishuDetail({
                 {bot && <span className={styles.beingId}>{bot.being_id}</span>}
               </div>
               <div className={styles.actions}>
-                {bound && (
+                {showChat && (
                   <button
                     type="button"
                     className={state === 'disabled' ? styles.secondary : styles.primary}
