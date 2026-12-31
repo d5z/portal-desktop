@@ -188,13 +188,17 @@ export function ModelResults({
                     {capabilities(model) && (
                       <span className="llm-model-caps">{capabilities(model)}</span>
                     )}
-                    <span className="llm-model-meta">
-                      <span>{model.id}</span>
-                      <span>
-                        {model.release_date?.slice(0, 7)}
-                        {model.source === 'catalog' ? t('unverified') : ''}
+                    {(routeId !== 'self-hosted' ||
+                      model.release_date ||
+                      model.source === 'catalog') && (
+                      <span className="llm-model-meta">
+                        {routeId !== 'self-hosted' && <span>{model.id}</span>}
+                        <span>
+                          {model.release_date?.slice(0, 7)}
+                          {model.source === 'catalog' ? t('unverified') : ''}
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </button>
                   {selected?.id === model.id && (
                     <div ref={confirmation} className="llm-confirm">

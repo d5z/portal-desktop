@@ -166,6 +166,62 @@ describe("React chat runtime lifecycle", () => {
       expect(state.configStatusClass).toBe('error');
     } finally { runtime.dispose(); }
   });
+  it.each([true, false])('checks a stale self-hosted PATCH echo without repeating the write (saved=%s)', async saved => {
+    const original = { provider: 'self-hosted', model: 'glm5.3flash' };
+    const target = { provider: 'self-hosted', model: 'deepseek-v41-flash-1017' };
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push((init.method || 'GET') + ' ' + new URL(url).pathname);
+      return init.method === 'PATCH' ? response({ ok: true, config: original }) : response(saved ? target : original);
+    });
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    state.config = original;
+    state.beingModel.setCurrent(original);
+    try {
+      const result = await runtime.applyConfigChange(target);
+      expect(calls).toEqual(['PATCH /api/llm/config', 'GET /api/llm/config']);
+      expect(result?.ok).toBe(saved);
+      expect(state.configStatusClass).toBe(saved ? 'success' : 'error');
+      expect(state.config).toEqual(saved ? target : original);
+      expect(state.beingModel.label).toBe(state.config.model);
+    } finally { runtime.dispose(); }
+  });
+  it('reconciles the details panel after a switch and on a cold read without trusting self-hosted names', async () => {
+    const original = { provider: 'self-hosted', model: 'glm5.3flash' };
+    const target = { provider: 'self-hosted', model: 'deepseek-v41-flash-1017' };
+    const model = new ChatState().beingModel;
+    const routes = { current: { ...original, name: target.model } };
+    const request = vi.fn(async (path: string) => response(path.endsWith('/routes') ? routes : target));
+    await model.refresh(request);
+    expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/llm/routes', '/api/llm/config']);
+    expect(model.current).toMatchObject(target);
+    model.rememberCatalog('self-hosted', [{ id: target.model, name: original.model }]);
+    expect(model.label).toBe(target.model);
+
+    model.confirm(target);
+    model.reconcile(target, original);
+    expect(model.label).toBe(target.model);
+    model.reconcile(original, original);
+    expect(model.label).toBe(original.model);
+    model.reconcile(null, target);
+    expect(model.current).toBeNull();
+    model.reconcile(undefined, original);
+    expect(model.current).toMatchObject(original);
+
+    const other = { provider: 'openai', model: 'previous' };
+    const cold = new ChatState().beingModel;
+    await cold.refresh(async path => response(path.endsWith('/routes') ? { current: other } : target));
+    expect(cold.current).toMatchObject(target);
+    cold.confirm(target);
+    cold.reconcile(other, {});
+    expect(cold.current).toMatchObject(target);
+    const fallback = new ChatState().beingModel;
+    await fallback.refresh(async path => {
+      if (path.endsWith('/routes')) return response({ current: { ...other, name: 'Other' } });
+      throw new Error('Config unavailable');
+    });
+    expect(fallback.label).toBe('Other');
+  });
   it.each(['edit', 'remove', 'read-error'])('does not send stale text or incomplete attachments after %s during file reading', async change => {
     let reader!: { onload(): void; onerror(): void; result: string; readyState: number };
     vi.stubGlobal('FileReader', class {

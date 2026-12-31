@@ -147,6 +147,7 @@ export const messages = {
   unableToLoadModelSettings: { en: 'Unable to load model settings', zh: '无法读取模型配置' },
   noModelConfigured: { en: 'No model configured', zh: '尚未配置模型' },
   custom: { en: 'Custom', zh: '自定义' },
+  newCustomModel: { en: 'New configuration', zh: '新增配置' },
   reasoningDepth: { en: 'Reasoning depth', zh: '思考深度' },
   collapseModelPicker: { en: 'Collapse model picker', zh: '收起模型选择' },
   backToModel: { en: '← Back to model', zh: '← 返回模型' },

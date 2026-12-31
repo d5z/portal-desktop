@@ -22,8 +22,9 @@ const bundle = await build({
     const entry={key:'connect:${release}',action:{kind:'connect',releaseId:'${release}',reference:'being-home/${release}'}};
     const root=createRoot(document.getElementById('root'));
     const noop=()=>{};
+    const bridge={subscribeConnectorCards:()=>noop};
     window.view=(mode)=>root.render(mode==='card'?
-      <WebConnectorSession connection={account}><WebConnectorCard entries={[entry]} onRecord={noop} onCancel={noop}/></WebConnectorSession>:
+      <WebConnectorSession connection={account}><WebConnectorCard bridge={bridge} entries={[entry]} onRecord={noop} onCancel={noop}/></WebConnectorSession>:
       <Model connection={mode==='direct'?direct:account} close={noop} onBusy={noop} onDetailChange={noop}/>);
     window.view('card');
   `,
@@ -42,7 +43,11 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(4500);
   let mode = 'blocked';
-  const config = { provider: 'demo', model: 'alpha', thinking: 'medium', has_api_key: true };
+  const history = [
+    { provider: 'openai', model: 'beta', base_url: 'https://writing.test/v1' },
+    { provider: 'openai', model: 'beta', base_url: 'https://translation.test/v1' },
+  ];
+  const config = { provider: 'demo', model: 'alpha', thinking: 'medium', has_api_key: true, history };
   await page.route('**/*', (route) => {
     const req = route.request(),
       url = new URL(req.url()),
@@ -62,12 +67,22 @@ try {
       if (path.endsWith('/config')) {
         if (req.method() === 'PATCH') {
           Object.assign(config, req.postDataJSON());
+          if (config.provider === 'openai') {
+            const { provider, model, base_url } = config;
+            return ok({ ok: true, config: { provider, model, base_url } });
+          }
           return ok({ ok: true, config });
         }
         return ok(config);
       }
       if (path.endsWith('/routes'))
-        return ok({ routes: [{ id: 'demo', name: 'Demo', has_key: true }], current: config });
+        return ok({
+          routes: [
+            { id: 'demo', name: 'Demo', has_key: true },
+            { id: 'openai', name: 'OpenAI', base_url: 'https://catalog.test/v1', has_key: true },
+          ],
+          current: config,
+        });
       if (path.endsWith('/models'))
         return ok({
           models: [
@@ -162,8 +177,35 @@ try {
   assert.equal(config.model, 'beta');
   assert(calls.some(([method, path]) => method === 'PATCH' && path === '/api/llm/config'));
   assert(calls.some(([, path]) => path === '/api/llm/models?route=demo'));
+  const change = page.locator('.llm-current-top .llm-custom-link');
+  await change.click();
+  await page.getByRole('button', { name: 'OpenAI', exact: true }).click();
+  await page.locator('.llm-model-row').filter({ hasText: 'Beta' }).waitFor();
+  assert.equal(await page.locator('.llm-model-list .provider-group-label').count(), 0);
+  await page.locator('#Heart-llm-picker .llm-route-list button:last-child').click();
+  const custom = page.locator('.llm-custom-form .llm-model-row');
+  assert.equal(await custom.count(), 2);
+  await custom.filter({ hasText: 'translation.test' }).click();
+  assert.equal(await page.locator('#Heart-llm-custom-base_url').inputValue(), history[1].base_url);
+  assert.equal(await page.locator('#Heart-llm-custom-key').inputValue(), '');
+  assert.equal(config.provider, 'demo', 'Choosing a saved endpoint must not apply it');
+  const patch = page.waitForRequest(
+    (req) => req.method() === 'PATCH' && new URL(req.url()).pathname === '/api/llm/config',
+  );
+  const refreshed = page.waitForResponse(
+    (res) => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/llm/config',
+  );
+  await page.locator('.llm-custom-form .btn-apply').click();
+  assert.deepEqual((await patch).postDataJSON(), history[1]);
+  assert.deepEqual((await (await refreshed).json()).history, history);
+  await change.click();
+  assert.match(
+    await page.locator('.llm-custom-form .llm-model-row.selected').innerText(),
+    /translation\.test/,
+  );
+  assert.equal(await page.locator('#Heart-llm-custom-base_url').inputValue(), history[1].base_url);
   assert.deepEqual(errors, []);
-  console.log('Home access check, direct model settings, reasoning save and model picker passed');
+  console.log('Home access, direct model settings, reasoning save and custom model history passed');
 } finally {
   await browser.close();
 }

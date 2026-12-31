@@ -37,7 +37,7 @@ try {
 
   await page.evaluate(() => {
     window.libraryCalls = []; window.historyCalls = 0;
-    window.fixtureCurrentModel = 'glm5.3';
+    window.fixtureCurrentModel = 'glm5.3flash';
     const fetchUpstream = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = new URL(String(input), location.href);
@@ -49,18 +49,19 @@ try {
           const config = { provider: 'self-hosted', model };
           return Promise.resolve(Response.json({ ok: true, config }));
         }
-        return Promise.resolve(Response.json({ provider: 'self-hosted', model: window.fixtureCurrentModel }));
+        const active = { provider: 'self-hosted', model: window.fixtureCurrentModel };
+        return Promise.resolve(Response.json({ ...active, history: [active] }));
       }
       if (url.pathname === '/api/llm/routes') {
         return Promise.resolve(window.fixtureModelReadGate).then(() => Response.json({
           routes: [{ id: 'self-hosted', name: '自部署', keyless_in_loom: true }],
-          current: { provider: 'self-hosted', model: window.fixtureCurrentModel },
+          current: { provider: 'self-hosted', model: 'glm5.3flash', name: 'GLM 5.3 Flash' },
         }));
       }
       if (url.pathname === '/api/llm/models' && url.searchParams.get('route') === 'self-hosted') {
         return Promise.resolve(Response.json({ models: [
-          { id: 'glm5.3', name: 'GLM 5.3' },
           { id: 'glm5.3flash', name: 'deepseek-v41-flash-1017' },
+          { id: 'deepseek-v41-flash-1017', name: 'deepseek-v41-flash-1017' },
         ] }));
       }
       return fetchUpstream(input, init);
@@ -91,16 +92,29 @@ try {
   await toggle.click();
   assert.equal(await details.getAttribute('aria-selected'),'true', 'Sidebar opens details by default');
   const modelPreview = page.locator('.being-model-entry small');
-  await modelPreview.filter({ hasText: /^GLM 5\.3$/ }).waitFor();
+  await modelPreview.filter({ hasText: /^glm5\.3flash$/ }).waitFor();
   await page.locator('.being-model-entry').click();
   const settings = page.locator('#client-settings-dialog');
   await settings.getByRole('button', { name: '更换', exact: true }).click();
+  const rows = settings.locator('.llm-model-row');
+  assert.equal(await rows.first().innerText(), 'glm5.3flash', 'Recent models use their saved ID');
+  await settings.getByRole('searchbox', { name: '搜索模型' }).fill('deepseek');
   await settings.getByRole('button', { name: /deepseek-v41-flash-1017/ }).click();
   await settings.getByRole('button', { name: '试连并切换', exact: true }).click();
   // The Home row must update while settings is still open and the follow-up GET is pending.
   await modelPreview.filter({ hasText: /^deepseek-v41-flash-1017$/ }).waitFor({ state: 'attached' });
-  assert.equal(await modelPreview.getAttribute('title'), 'glm5.3flash');
+  assert.equal(await modelPreview.getAttribute('title'), 'deepseek-v41-flash-1017');
+  assert.equal(await page.evaluate(() => window.fixtureCurrentModel), 'deepseek-v41-flash-1017');
   await page.evaluate(() => window.resumeModelReads());
+  await page.waitForFunction(() => document.activeElement?.textContent === '更换');
+  const current = settings.locator('#Heart-llm-current');
+  assert.equal(await current.locator('.model-detail').getAttribute('title'), 'deepseek-v41-flash-1017');
+  await settings.getByRole('button', { name: '关闭客户端设置' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('.being-model-entry').click();
+  await current.locator('.model-detail').filter({hasText:'自部署'}).waitFor();
+  assert.equal(await current.locator('.model-name').innerText(), 'deepseek-v41-flash-1017');
+  assert.equal(await modelPreview.getAttribute('title'), 'deepseek-v41-flash-1017');
   await settings.getByRole('button', { name: '关闭客户端设置' }).click();
   assert.ok(await details.isVisible());
   assert.equal(await toggle.count(), 0, 'The opener stays hidden after leaving settings');

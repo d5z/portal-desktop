@@ -1,5 +1,6 @@
 import { t } from '../../locales/chat-runtime';
-import { llmPaths, type ConfigResult, type LlmConfig } from '../../../shared/llm';
+import { llmPaths, type LlmConfig } from '../../../shared/llm';
+import { readModelUpdate } from '../models/being-model';
 import type { ChatState, RuntimeOptions } from '../models/chat';
 
 import { readLlmResponse } from '../../shared/services/being-model';
@@ -60,7 +61,9 @@ export function createModelSettings(
         headers: configHeaders(),
         body: JSON.stringify(patch),
       });
-      const data = await readLlmResponse<ConfigResult>(res);
+      const data = await readModelUpdate(res, patch, () =>
+        fetch(apiUrl(llmPaths.config), { cache: 'no-store' }),
+      );
       if (data.needs_key) {
         setConfigStatus(data.error || t('enterTheProvidersApiKey'), 'error');
         return { ...data, ok: false, http_status: data.http_status || res.status };

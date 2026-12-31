@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { llmCatalogPath, llmPaths } from '../../../shared/llm';
 import { t } from '../../locales/chat';
 import { useModel } from '../../shared/hooks/use-model';
 import { readLlmResponse } from '../../shared/services/being-model';
 import type { ChatRuntime, ChatState } from '../models/chat';
 import { modelRoutesUnsupported, type ActiveBeingModel } from '../models/being-model';
+import { customModelId, modelHistory } from '../models/model-history';
 
 interface Route {
   id: string;
@@ -49,18 +50,31 @@ export function useModelCatalog(
   const [reloadRoutes, setReloadRoutes] = useState(0);
   const [reloadModels, setReloadModels] = useState(0);
   const cache = useRef(new Map<string, ModelList>());
+  const configRead = useRef<Promise<void> | null>(null);
   const routeRead = useRef<AbortController | null>(null);
   const modelRead = useRef<AbortController | null>(null);
   const active = beingModel.current === undefined ? state.config : beingModel.current;
   const activeProvider = active?.provider || '';
   const activeModel = active?.model || '';
-  const currentRoute = routes.find((item) => item.id === activeProvider);
-  const current = cache.current.get(activeProvider)?.models.find((item) => item.id === activeModel);
-  const currentName = beingModel.label || current?.name || activeModel;
+  const history = useMemo(
+    () => modelHistory(state.config.history, routes),
+    [state.config.history, routes],
+  );
+  const currentCustom =
+    state.config.provider === activeProvider && state.config.model === activeModel
+      ? history.custom.get(customModelId(state.config))
+      : undefined;
+  const currentRoute = currentCustom
+    ? undefined
+    : routes.find((item) => item.id === activeProvider);
+  const current = currentCustom
+    ? undefined
+    : cache.current.get(activeProvider)?.models.find((item) => item.id === activeModel);
+  const currentName = currentCustom?.model || beingModel.label || current?.name || activeModel;
   const currentHasKey = currentRoute
     ? Boolean(currentRoute.has_key || currentRoute.keyless_in_loom)
     : state.config.has_api_key;
-  const catalogRoute = selectedRoute ?? activeProvider;
+  const catalogRoute = selectedRoute ?? (currentCustom ? 'custom' : activeProvider);
   const route = routes.find((item) => item.id === catalogRoute);
   const list = (catalogResult?.route === catalogRoute
     ? catalogResult.list
@@ -69,7 +83,7 @@ export function useModelCatalog(
 
   useEffect(() => {
     if (!open || legacy) return;
-    void runtime.loadLlmConfig();
+    configRead.current = runtime.loadLlmConfig();
   }, [open, runtime, legacy]);
   useEffect(() => {
     cache.current.clear();
@@ -98,8 +112,9 @@ export function useModelCatalog(
         if (!response.ok) throw new Error(data.error || t('couldNotLoadRoutes'));
         if (!Array.isArray(data.routes)) throw new Error(t('invalidRouteListTryAgain'));
         setRoutes(data.routes);
-        if (data.current !== undefined && revision === beingModel.confirmedRevision)
-          beingModel.setCurrent(data.current);
+        await configRead.current;
+        if (!signal.aborted && revision === beingModel.confirmedRevision)
+          beingModel.reconcile(data.current, state.config);
       })
       .catch((error) => {
         if (!signal.aborted) setRouteError(error.message);
@@ -108,7 +123,7 @@ export function useModelCatalog(
         if (!signal.aborted) setRouteLoading(false);
       });
     return () => controller.abort();
-  }, [open, runtime, legacy, reloadRoutes, beingModel]);
+  }, [open, runtime, legacy, reloadRoutes, beingModel, state]);
 
   useEffect(() => {
     if (
@@ -133,7 +148,10 @@ export function useModelCatalog(
         if (!response.ok) throw new Error(data.error || t('couldNotLoadModels'));
         const value: ModelList = {
           models: (Array.isArray(data.models) ? data.models : [])
-            .slice()
+            // Self-hosted names can be another model's ID, including in search and history.
+            .map((model) =>
+              catalogRoute === 'self-hosted' ? { ...model, name: undefined } : model,
+            )
             .sort(
               (a, b) =>
                 (b.release_date || '').localeCompare(a.release_date || '') ||
@@ -184,6 +202,8 @@ export function useModelCatalog(
     routeError,
     route,
     currentRoute,
+    currentCustom,
+    history,
     current,
     currentName,
     activeProvider,

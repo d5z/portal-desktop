@@ -10,19 +10,51 @@ import electronPath from 'electron';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 const root = await mkdtemp(path.join(os.tmpdir(), 'town-model-network-'));
 const requests = [];
+const glm = 'glm5.3flash', deepseek = 'deepseek-v41-flash-1017';
+const models = [{id:glm,name:deepseek},{id:deepseek,name:deepseek}];
+const completions = [];
+let heart = {provider:'openai',model:'being-only',thinking:'medium'};
+let staleRoute, rollback = false;
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   let body = ''; for await (const chunk of req) body += chunk;
   requests.push({path:url.pathname, method:req.method, body});
+  if (url.pathname === '/v1/chat/completions') {
+    completions.push(JSON.parse(body).model);
+    res.writeHead(200, {'Content-Type':'text/event-stream'});
+    return res.end('data: [DONE]\n\n');
+  }
   assert.equal(url.searchParams.get('token'), 'fixture-token');
+  if (url.pathname.endsWith('/api/chat/stream')) {
+    // The next turn is routed by the fixture's saved config, without a model hint from the page.
+    assert.equal(JSON.parse(body).model, undefined);
+    assert.equal(heart.base_url, hostedBase);
+    const response = await fetch(heart.base_url + '/chat/completions', {
+      method:'POST',body:JSON.stringify({model:heart.model}),
+    });
+    res.writeHead(response.status, {'Content-Type':'text/event-stream'});
+    return res.end(await response.text());
+  }
   assert.equal(req.headers['x-relay-secret'], 'fixture-secret');
   if (url.pathname.endsWith('/keys')) { res.writeHead(429, {'Content-Type':'text/plain'}); res.end('fixture raw key rejection'); return; }
   res.setHeader('Content-Type', 'application/json');
-  if (url.pathname.endsWith('/config')) return res.end(JSON.stringify(req.method==='PATCH' ? {ok:true, config:{provider:'openai',model:'changed-being'}} : {provider:'openai',model:'being-only',thinking:'medium'}));
-  res.end(JSON.stringify(url.pathname.endsWith('/routes') ? {routes:[{id:'openai',name:'OpenAI',has_key:true},{id:'self-hosted',name:'Hosted'}]} : {models:[{id:'being-only',name:'Being only'}]}));
+  if (url.pathname.endsWith('/config')) {
+    if (req.method === 'GET') return res.end(JSON.stringify(heart));
+    const patch = JSON.parse(body);
+    if (rollback) return res.end(JSON.stringify({ok:true,rolled_back:true,config:heart}));
+    if (patch.model) staleRoute = {provider:heart.provider,model:heart.model,name:heart.model};
+    heart = {...heart,...patch};
+    return res.end(JSON.stringify({ok:true,config:heart}));
+  }
+  if (url.pathname.endsWith('/routes')) return res.end(JSON.stringify({routes:[
+    {id:'openai',name:'OpenAI',has_key:true},
+    {id:'self-hosted',name:'自部署',keyless_in_loom:true,base_url:hostedBase},
+  ],current:staleRoute}));
+  res.end(JSON.stringify({models:url.searchParams.get('route')==='self-hosted' ? models : [{id:'being-only',name:'Being only'}]}));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const endpoint = `http://127.0.0.1:${server.address().port}/fixture`;
+const hostedBase = new URL('/v1', endpoint).href;
 let app;
 try {
   const assets = path.join(root, 'assets'); await mkdir(assets);
@@ -83,15 +115,17 @@ try {
         const c=await readSubagentConfig(root,settings);
         return {enabled:true,configured:true,ready:true,inheritModel:c.inherit_model,provider:c.provider,model:c.model,health:'ok'};
       });
-      const proxy=new ChatProxy(()=>connection,(url,init)=>net.fetch(String(url),init));
+      const proxy=new ChatProxy(()=>connection,(url,init)=>net.fetch(String(url),init),
+        {scene_id:'fixture',scene_meta:{client:'desktop',scene_label:'fixture'}});
       registerLocalProtocol(${JSON.stringify(assets)}, proxy, { subagent: modelNetwork });
       const window=new BrowserWindow({width:1100,height:850,webPreferences:{preload:${JSON.stringify(path.join(root,'preload.cjs'))},contextIsolation:true,sandbox:true,nodeIntegration:false}});
       await window.loadURL('beings://desktop/');
     });
     app.on('window-all-closed',()=>app.quit());
   `},bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:path.join(root,'main.cjs')});
-  app=await launchDesktop({executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}});
-  const page=await app.firstWindow(); page.setDefaultTimeout(12000);
+  const launch=()=>launchDesktop({executablePath:electronPath,args:[path.join(root,'main.cjs')],env:{...process.env,PORTAL_DESKTOP_USER_DATA:root,PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN:'1'}});
+  app=await launch();
+  let page=await app.firstWindow(); page.setDefaultTimeout(12000);
   page.on('pageerror',error=>console.error('PAGE',error.message));
   page.on('console',message=>{if(message.type()==='error')console.error('CONSOLE',message.text());});
   const network=[];
@@ -270,6 +304,71 @@ try {
   await picker.selectOption('hosted:hosted-second');
   await applyGatewayModel('hosted-second');
   console.log('PASS: catalog recovery keeps the gateway default across a concurrency edit until a named model is selected.');
+
+  const selection = model => ({provider:'self-hosted',model,base_url:hostedBase});
+  heart = selection(glm);
+  staleRoute = {provider:heart.provider,model:glm,name:deepseek};
+  await page.reload();
+  const checks = [], switches = [];
+  const verifyHeart = async (stage, model, previous) => {
+    const overview = page.locator('#Heart-llm-current');
+    await overview.locator('.model-detail').filter({hasText:'自部署'}).waitFor();
+    const count = completions.length;
+    const {config, current} = await page.evaluate(async () => {
+      const config = await (await fetch('beings://chat/api/llm/config')).json();
+      const {current} = await (await fetch('beings://chat/api/llm/routes')).json();
+      const turn = await fetch('beings://chat/api/chat/stream', {
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'probe'}),
+      });
+      if (!turn.ok) throw new Error('Chat probe failed: ' + turn.status);
+      await turn.text();
+      return {config,current};
+    });
+    const label = await overview.locator('.model-name').innerText();
+    assert.equal(label, model);
+    assert.equal(await overview.locator('.model-detail').getAttribute('title'), model);
+    assert.equal(current.model, previous);
+    assert.deepEqual(config, selection(model));
+    assert.deepEqual(completions.slice(count), [model]);
+    checks.push({stage,label,config,current,completion:completions.at(-1)});
+  };
+  const switchHeart = async model => {
+    await page.locator('#Heart-llm-current button').click();
+    const names = page.locator('#Heart-llm-model-list .model-option-name');
+    await names.first().waitFor();
+    assert.deepEqual((await names.allTextContents()).sort(), [deepseek,glm]);
+    const selected = names.filter({hasText:model});
+    await selected.click();
+    assert.doesNotMatch(await selected.locator('..').innerText(), model === glm ? /deepseek/ : /glm/);
+    const confirmation = page.locator('.llm-confirm');
+    assert.ok((await confirmation.locator('p').innerText()).includes(model));
+    if (!switches.length) await page.locator('#settings-panel').screenshot({path:'output/playwright/heart-catalog.png'});
+    const saved = page.waitForResponse(r=>r.url()==='beings://chat/api/llm/config' && r.request().method()==='PATCH');
+    await confirmation.getByRole('button',{name:'试连并切换'}).click();
+    const response = await saved;
+    const patch = response.request().postDataJSON(), result = await response.json();
+    assert.deepEqual(patch, selection(model));
+    assert.equal(response.status(), 200);
+    assert.deepEqual(result.config, selection(rollback ? glm : model));
+    switches.push({patch,status:response.status(),result});
+  };
+  await verifyHeart('initial',glm,glm);
+  await switchHeart(deepseek);
+  await verifyHeart('switch',deepseek,glm);
+  await app.close();
+  app=await launch();
+  page=await app.firstWindow();
+  await verifyHeart('restart',deepseek,glm);
+  await page.locator('#settings-panel').screenshot({path:'output/playwright/heart-restart.png'});
+  await switchHeart(glm);
+  await verifyHeart('reverse',glm,deepseek);
+  rollback = true;
+  await switchHeart(deepseek);
+  await page.getByRole('alert').filter({hasText:'已恢复上次可用配置'}).waitFor();
+  await page.locator('#Heart-llm-picker .step2-back').click();
+  await verifyHeart('rollback',glm,deepseek);
+  await writeFile('output/playwright/heart-model.json', JSON.stringify({kind:'Electron with loopback Heart and completions fixtures',models,switches,checks},null,2));
+  console.log('PASS: Heart catalog collisions, exact PATCH, stale routes, process restart, reverse switch, rollback and next loopback completion.');
   await writeFile('output/playwright/review-model-network.json',JSON.stringify({kind:'Actual Electron and production protocol/preload/UI; isolated model responses',network,raw,failedBody,requests},null,2));
   console.log('PASS: native Electron Network paths/status/raw responses, default/custom models, failed verification rollback, Being/subagent independence. Model responses are fixtures; no production credentials used.');
 } catch(error) { if(app){const pages=app.windows();for(const page of pages){console.error((await page.locator('body').innerText().catch(()=>'' )).slice(-5000));}} throw error;

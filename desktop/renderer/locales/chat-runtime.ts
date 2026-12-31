@@ -201,6 +201,10 @@ export const messages = {
     zh: '无法读取模型设置，请检查 Being 连接。',
   },
   applyingSettings: { en: 'Applying settings…', zh: '正在应用设置…' },
+  modelSwitchUnconfirmed: {
+    en: 'Heart did not confirm the selected model. Reopen settings to check the active model.',
+    zh: 'Heart 未确认所选模型，请重新打开设置核对当前模型。',
+  },
   enterTheProvidersApiKey: {
     en: 'Enter the provider’s API key.',
     zh: '请填写该服务商的 API 密钥。',

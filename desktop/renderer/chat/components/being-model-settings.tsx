@@ -10,8 +10,10 @@ import { useModel } from '../../shared/hooks/use-model';
 import { NavigationControls } from '../../shared/components/navigation-controls';
 import { readLlmResponse } from '../../shared/services/being-model';
 import { useModelCatalog, type CatalogModel } from '../hooks/use-model-catalog';
+import { customModelId, customProtocols } from '../models/model-history';
 import { ModelResults, capabilities } from './model-results';
 
+const emptyCustom = { base_url: '', model: '', provider: 'openai' };
 const thinkingOptions = localized(() => [
   ['off', t('off')],
   ['low', t('low')],
@@ -53,12 +55,10 @@ export function BeingModelSettings({
   const [needsKey, setNeedsKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ConfigResult | null>(null);
-  const [custom, setCustom] = useState({
-    base_url: '',
-    model: '',
-    provider: 'openai',
-  });
+  const [custom, setCustom] = useState(emptyCustom);
+  const selectedCustom = customModelId(custom);
   const keyInput = useRef<HTMLInputElement>(null),
+    recentCustom = useRef<HTMLButtonElement>(null),
     customUrlInput = useRef<HTMLInputElement>(null),
     closeButton = useRef<HTMLButtonElement>(null),
     changeButton = useRef<HTMLButtonElement>(null);
@@ -78,6 +78,8 @@ export function BeingModelSettings({
     routeError,
     route,
     currentRoute,
+    currentCustom,
+    history,
     current,
     currentName,
     activeProvider,
@@ -100,13 +102,14 @@ export function BeingModelSettings({
   useEffect(() => {
     setPicker(false);
     setSelected(null);
+    setCustom(emptyCustom);
     setNeedsKey(false);
     setKey('');
     setFailure(null);
   }, [open, runtime]);
 
   useEffect(() => {
-    if (picker && routeId === 'custom') customUrlInput.current?.focus();
+    if (picker && routeId === 'custom') (recentCustom.current || customUrlInput.current)?.focus();
   }, [picker, routeId]);
   useEffect(() => {
     if (!picker && !disabled && !routeLoading && restoreFocus.current) {
@@ -128,9 +131,23 @@ export function BeingModelSettings({
     setFailure(null);
   }
   function showPicker() {
-    chooseRoute(currentRoute?.id || routes[0]?.id || 'custom');
+    setCustom(currentCustom || emptyCustom);
+    chooseRoute(currentCustom ? 'custom' : currentRoute?.id || routes[0]?.id || 'custom');
     setPicker(true);
     refreshRoutes();
+  }
+  function chooseCustom(entry: typeof emptyCustom) {
+    setCustom(entry);
+    setKey('');
+    setNeedsKey(false);
+    setFailure(null);
+    if (entry === emptyCustom) customUrlInput.current?.focus();
+  }
+  function refreshAfterSave(config: ConfigResult['config']) {
+    refreshRoutes();
+    // Some PATCH responses only echo the active model. GET owns the history.
+    if (config && config.history === undefined && (history.custom.size || routeId === 'custom'))
+      void runtime.loadLlmConfig();
   }
   function leavePicker() {
     restoreFocus.current = true;
@@ -176,7 +193,7 @@ export function BeingModelSettings({
     const patch =
       routeId === 'custom'
         ? {
-            ...custom,
+            provider: custom.provider,
             base_url: custom.base_url.trim(),
             model: (modelId ?? custom.model).trim(),
             ...(key.trim() ? { api_key: key.trim() } : {}),
@@ -207,7 +224,7 @@ export function BeingModelSettings({
       const result = await runtime.applyConfigChange(patch);
       if (!mounted.current) return;
       const confirmed = result && (result.ok || result.rolled_back) ? result.config : undefined;
-      if (confirmed) refreshRoutes();
+      if (confirmed) refreshAfterSave(confirmed);
       if (result?.ok && !result.rolled_back && confirmed) {
         leavePicker();
       } else {
@@ -231,7 +248,7 @@ export function BeingModelSettings({
     setBusy(true);
     try {
       const result = await runtime.applyConfigChange({ thinking });
-      if (result?.ok) refreshRoutes();
+      if (result?.ok) refreshAfterSave(result.config);
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -379,7 +396,9 @@ export function BeingModelSettings({
               </h3>
               {activeModel && (
                 <div className="model-detail" title={activeModel}>
-                  {currentRoute?.name || activeProvider || t('custom')} · {currentName}
+                  {currentCustom
+                    ? `${t('custom')} · ${currentCustom.base_url}`
+                    : `${currentRoute?.name || activeProvider || t('custom')} · ${currentName}`}
                 </div>
               )}
               {capabilities(current) && <p className="hint">{capabilities(current)}</p>}
@@ -495,6 +514,41 @@ export function BeingModelSettings({
             )}
             {routeId === 'custom' ? (
               <div className="llm-custom-form">
+                {history.custom.size > 0 && (
+                  <section className="settings-section" aria-label={t('recent')}>
+                    <div className="settings-section-heading">
+                      <h3>{t('recent')}</h3>
+                      <button
+                        type="button"
+                        className="llm-custom-link"
+                        disabled={disabled}
+                        onClick={() => chooseCustom(emptyCustom)}
+                      >
+                        {t('newCustomModel')}
+                      </button>
+                    </div>
+                    {[...history.custom].map(([id, entry], index) => {
+                      const active = id === selectedCustom;
+                      return (
+                        <button
+                          type="button"
+                          key={id}
+                          ref={index === 0 ? recentCustom : undefined}
+                          className={`llm-model-row${active ? ' selected' : ''}`}
+                          aria-pressed={active}
+                          disabled={disabled}
+                          onClick={() => chooseCustom(entry)}
+                        >
+                          <span className="model-option-name">{entry.model}</span>
+                          <span className="llm-model-meta">
+                            <span>{entry.base_url}</span>
+                            <span>{customProtocols().get(entry.provider)}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </section>
+                )}
                 {(
                   [
                     ['base_url', t('endpoint'), 'https://…/v1'],
@@ -541,12 +595,7 @@ export function BeingModelSettings({
                       }))
                     }
                   >
-                    {[
-                      ['openai', t('openaiCompatible')],
-                      ['anthropic', 'Anthropic'],
-                      ['google', 'Google'],
-                      ['openai-responses', 'OpenAI Responses'],
-                    ].map(([value, label]) => (
+                    {[...customProtocols()].map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>
@@ -581,7 +630,7 @@ export function BeingModelSettings({
             ) : (
               <ModelResults
                 catalog={catalog}
-                history={state.config.history}
+                history={history.catalog}
                 listId={id('llm-model-list')}
                 query={query}
                 setQuery={setQuery}

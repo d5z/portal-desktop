@@ -138,6 +138,7 @@ try {
   await step('model-catalog', process.execPath, ['tests/app/model-catalog-ui.mjs']);
   await step('subagent-models', process.execPath, ['tests/subagent/subagent-model-ui.mjs']);
   await step('being-model-network', process.execPath, ['tests/app/being-model-network-electron.mjs']);
+  await step('being-model-history', process.execPath, ['tests/app/being-model-history-electron.mjs']);
   await step('chat-react', process.execPath, ['tests/chat/chat-react.mjs']);
   await step('chat-layout', process.execPath, ['tests/chat/chat-layout.mjs']);
   await step('chat-message-flow', process.execPath, ['tests/chat/chat-message-flow.mjs']);

@@ -26,8 +26,13 @@ export interface Preset {
   provider: string;
   has_key?: boolean;
 }
+export interface LlmHistoryEntry {
+  provider: string;
+  model: string;
+  base_url?: string;
+}
 export interface LlmConfig {
-  history?: { provider: string; model: string }[];
+  history?: LlmHistoryEntry[];
   has_api_key?: boolean;
   oauth_connected?: boolean;
   enabled?: boolean;

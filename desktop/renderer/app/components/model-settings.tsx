@@ -3,13 +3,14 @@ import { t } from '../../locales/portal';
 import { t as appText } from '../../locales/app';
 import { BEING_PANEL_WIDTH } from './being-pager';
 import { t as commonText } from '../../shared/locales/common';
-import { llmPaths, type ConfigResult, type LlmConfig } from '../../../shared/llm';
+import { llmPaths, type LlmConfig } from '../../../shared/llm';
 import { SegmentedTabs } from '../../shared/components/segmented-tabs';
 import { WorkspaceDrawer } from '../../shared/components/workspace-drawer';
 import { SettingsItem, type SettingsDetail } from '../../shared/components/settings-surface';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import { ChatSettings } from '../../chat/components/settings';
+import { readModelUpdate } from '../../chat/models/being-model';
 import { ChatState, type ChatRuntime } from '../../chat/models/chat';
 
 import { errorText } from '../../shared/models/store';
@@ -90,7 +91,9 @@ export function SubagentModelSettings({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(patch),
           });
-          const data = await readLlmResponse<ConfigResult>(response);
+          const data = await readModelUpdate(response, patch, () =>
+            beingModelRequest(endpoint, llmPaths.config),
+          );
           const result = {
             ...data,
             ok: response.ok && data.ok && !data.needs_key,
