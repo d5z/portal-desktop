@@ -15,6 +15,7 @@ vi.mock('../../scripts/prepare-portal-runtime.mjs', () => ({
 }));
 
 const platform = process.platform;
+const arch = process.arch;
 const locked = Object.assign(new Error('bundle locked'), { code: 'EPERM' });
 beforeEach(() => {
   vi.useFakeTimers();
@@ -22,8 +23,43 @@ beforeEach(() => {
 });
 afterEach(() => {
   Object.defineProperty(process, 'platform', { value: platform });
+  Object.defineProperty(process, 'arch', { value: arch });
   vi.useRealTimers();
   vi.resetAllMocks();
+});
+
+it.each([
+  ['x64', undefined, false],
+  ['x64', false, false],
+  ['x64', true, true],
+  ['arm64', undefined, true],
+  ['arm64', true, false],
+] as const)('checks signed %s executable memory (%s) before running beingdive', async (target, memory, valid) => {
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  Object.defineProperty(process, 'arch', { value: target });
+  const plist = Buffer.from('signed entitlements');
+  vi.mocked(execFileSync).mockImplementation((file, args) => {
+    if (file === '/usr/bin/codesign' && args?.includes('--display')) return plist;
+    if (file === '/usr/bin/plutil') return JSON.stringify({
+      'com.apple.security.device.audio-input': true,
+      'com.apple.security.cs.allow-unsigned-executable-memory': memory,
+    });
+    return Buffer.alloc(0);
+  });
+  const build = prepareSkydive(false);
+  if (valid) await build;
+  else await expect(build).rejects.toThrow('beingdive.app entitlements');
+  const bundle = path.join('stage', 'dist', 'beingdive.app');
+  expect(execFileSync).toHaveBeenCalledWith('/usr/bin/codesign',
+    ['--display', '--entitlements', '-', '--xml', bundle]);
+  expect(execFileSync).toHaveBeenCalledWith('/usr/bin/plutil', expect.anything(), expect.objectContaining({ input: plist }));
+  if (valid) {
+    expect(execFileSync).toHaveBeenCalledWith(path.join(bundle, 'Contents/MacOS/beingdive'),
+      ['--smoke-test'], expect.objectContaining({ killSignal: 'SIGKILL' }));
+  } else {
+    expect(execFileSync).not.toHaveBeenCalledWith(expect.anything(), ['--smoke-test'], expect.anything());
+    expect(writeFile).not.toHaveBeenCalled();
+  }
 });
 
 it('moves the same verified Windows bundle when the lock clears, then stamps it', async () => {

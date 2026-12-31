@@ -85,6 +85,7 @@ def glyph(role, theme):
         "activity": (theme.accent, '<path d="M9 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3M8.5 14v5M5.5 19H11.5"/>'
                      '<path stroke-width="1.75" d="M10.6 8.4l10 3.9-4.4 1.7-1.7 4.5Z M16.2 14l4.3 4.3"/>'),
         "summary": (theme.done, '<circle cx="11" cy="11" r="8.5"/><path d="m7 11 3 3 5-6"/>'),
+        "human": (theme.accent, '<circle cx="11" cy="7" r="3.5"/><path d="M4 19v-1a7 5 0 0 1 14 0v1"/>'),
         "error": (theme.error, '<circle cx="11" cy="11" r="8.5"/><path d="M11 7v5m0 3v.1"/>'),
         "system": (theme.secondary, '<circle cx="11" cy="11" r="8.5"/><path d="M11 7v.1m0 3v5"/>'),
     }.get(role, (theme.secondary, '<path d="M3 19V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H8Z M7 8h8m-8 4h5"/>'))
@@ -182,7 +183,10 @@ class Reply(_Surface):
             return
         self.role = role
         self.symbol.setPixmap(glyph(role, self.parentWidget().theme))
-        self.body.setAccessibleName({"summary": "任务完成", "error": "错误", "system": "提示"}.get(role, "回复"))
+        label = {"summary": "任务完成", "human": "需要你处理", "error": "错误", "system": "提示"}.get(role, "回复")
+        self.body.setAccessibleName(label)
+        if role == "human":
+            text = f"{label}\n{text}"
         width = self.parentWidget().width()
         row = self.layout()
         space = width - row.contentsMargins().left() - row.contentsMargins().right()
@@ -412,10 +416,18 @@ class TownOverlay(Overlay):
             y += card.height()
 
     def avoid_pointer(self, x, y):
-        # Keep both halves of the details card together when avoiding a desktop click.
-        if self.notice.isVisible() and self.notice.frameGeometry().contains(x, y):
-            x, y = self.x(), self.y()
-        super().avoid_pointer(x, y)
+        # The input and reply move together. Recheck the original target after reflow.
+        def blocked():
+            return any(w.isVisible() and w.frameGeometry().contains(x, y) for w in (self, self.notice))
+
+        if self.is_editing() or self._drag is not None or not blocked():
+            return
+        area = self.screen().availableGeometry()
+        left = x > area.center().x()
+        self.move(area.left() + 12 if left else area.right() - self.width() - 11, self.y())
+        if blocked():
+            top = y > area.center().y()
+            self.move(self.x(), area.top() + 12 if top else area.bottom() - self.height() - 11)
 
     def moveEvent(self, event):
         self._place_cards()

@@ -236,6 +236,9 @@ def main():
     if not smoke and sys.argv[1:] != ["--town-session"]:
         return 2
     host = None
+    if smoke and sys.platform == "darwin":
+        from being_cu.__main__ import _macos_smoke_preflight
+        _macos_smoke_preflight()
     if not smoke and sys.platform == "darwin":
         import socket
         from mac_desktop import MacHost

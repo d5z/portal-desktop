@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -158,11 +159,11 @@ class NativeSession(unittest.TestCase):
 
     def test_terra_is_unavailable_and_only_affected_choices_fall_back(self):
         terra = "gpt-6.1-terra"
-        qwen, deepseek = "qwen4-35b-a3b", "deepseek-v4.1-flash"
+        grpo, qwen, deepseek = "qwen4-cua-grpo", "qwen4-35b-a3b", "deepseek-v4.1-flash"
         for model, plan, expected in (
-            (terra, terra, {"model": qwen, "plan_model": deepseek}),
-            (terra, qwen, {"model": qwen, "plan_model": qwen}),
-            (deepseek, terra, {"model": deepseek, "plan_model": deepseek}),
+            (terra, terra, {"model": grpo, "plan_model": qwen}),
+            (terra, deepseek, {"model": grpo, "plan_model": deepseek}),
+            (deepseek, terra, {"model": deepseek, "plan_model": qwen}),
         ):
             self.control.models.write_text(json.dumps({"model": model, "plan_model": plan}))
             with self.subTest(model=model, plan=plan), self.session(self.control) as bridge:
@@ -177,7 +178,9 @@ class NativeSession(unittest.TestCase):
                 bridge.panel.settings_window.reject()
 
     def test_model_choices_are_scoped_and_do_not_authorize_control(self):
-        changed = {"model": "qwen4-cua-grpo", "plan_model": "qwen4-35b-a3b"}
+        self.assertEqual((self.settings["model"], self.settings["plan_model"]), ("qwen4-cua-grpo", "qwen4-35b-a3b"))
+        # The previous defaults are still valid saved choices.
+        changed = {"model": "qwen4-35b-a3b", "plan_model": "deepseek-v4.1-flash"}
         with self.session(self.control) as bridge:
             panel = bridge.panel
             panel.gear.click()
@@ -527,6 +530,25 @@ class NativeSession(unittest.TestCase):
             panel.message("user", "查看日程")
             self.assertEqual(panel.size(), initial.size())
 
+    def test_avoiding_a_reply_keeps_the_bar_together_on_a_narrow_screen(self):
+        with self.session(self.control) as bridge:
+            panel = bridge.panel
+            area = panel.screen().availableGeometry()
+            panel.setFixedWidth(area.width() - 32)
+            panel.move(area.left() + 16, area.top() + 12)
+            panel.begin_takeover("检查报表")
+            panel.message("assistant", "正在检查")
+            self.app.processEvents()
+            panel.entry.clearFocus()
+            target = panel.notice.frameGeometry().center()
+            panel.avoid_pointer(target.x(), target.y())
+            for window in (panel, panel.takeover, panel.notice):
+                self.assertFalse(window.frameGeometry().contains(target))
+                self.assertTrue(area.contains(window.frameGeometry()))
+                self.assertEqual(window.x(), panel.x())
+            self.assertEqual(panel.takeover.y() + panel.takeover.height(), panel.notice.y())
+            self.assertEqual(panel.notice.y() + panel.notice.height(), panel.y())
+
     def test_only_goals_and_verified_replies_cross_the_pipe(self):
         with self.session(self.control) as bridge, tempfile.TemporaryFile() as output:
             channel = Channel(self.app, bridge, None, output.fileno())
@@ -534,7 +556,16 @@ class NativeSession(unittest.TestCase):
             emit("message", "assistant", "普通对话")
             emit("takeover", "检查报表。操作步骤：打开文件")
             emit("activity", "操作过程")
+            emit("message", "human", "请确认报表内容。")
             emit("takeover_end")
+            panel = bridge.panel
+            self.assertFalse(panel.takeover.running)
+            self.assertFalse(panel.intervention.isVisible())
+            self.assertTrue(panel.entry.isEnabled())
+            self.assertTrue(panel.notice.isVisible())
+            self.assertEqual(panel.notice.body.accessibleName(), "需要你处理")
+            self.assertEqual(panel.notice.body.toPlainText(), "需要你处理\n请确认报表内容。")
+            self.assertEqual(panel.notice.y(), panel.y() + panel.height())
             emit("takeover", "整理报表")
             emit("message", "summary", "已整理。\n屏幕证据")
             emit("takeover_end")
@@ -627,12 +658,14 @@ class EngineUpdates(unittest.IsolatedAsyncioTestCase):
                 ws = AsyncMock()
                 ws.send_bytes.side_effect = StopAsyncIteration
                 device = AsyncMock(return_value=(b"frame", 1440, 900))
-                run = Run(Mock(), device, Mock(), "按住 W", {})
+                wire = Mock(model="qwen4-cua-grpo", plan_model="qwen4-35b-a3b")
+                run = Run(wire, device, Mock(), "按住 W", {})
                 run.scene.mode = mode
                 with self.assertRaises(StopAsyncIteration):
                     await run._frames(ws)
                 start = ws.send_json.await_args.args[0]
                 self.assertEqual((start["type"], start["mode"], start["max_actions"]), ("start_task", mode, 1))
+                self.assertEqual((start["fast_model"], start["plan_model"]), (wire.model, wire.plan_model))
                 device.reset_mock()
                 device.return_value = {"ok": True}
                 event = dict(type="action", action=step, frame_seq=run.seq)
@@ -646,6 +679,22 @@ class EngineUpdates(unittest.IsolatedAsyncioTestCase):
                 await run._action(ws, event, [])
                 self.assertEqual(ws.send_json.await_args.args[0]["effect"], "stale_frame")
                 device.assert_awaited_once_with("execute", step)
+
+    async def test_continue_with_a_new_directive_rejects_the_previous_frame(self):
+        ws, device = AsyncMock(), AsyncMock()
+        run = Run(Mock(), device, Mock(), "检查报表", {})
+        run.directive = "打开报表"
+        run.seq = 1
+        run.samples[run.seq] = time.monotonic()
+        await run._guidance(ws, dict(decision="continue", directive=run.directive))
+        ws.send_json.assert_not_awaited()
+        await run._guidance(ws, dict(decision="continue", directive="核对金额"))
+        update = ws.send_json.await_args.args[0]
+        self.assertEqual(update["type"], "interrupt")
+        self.assertIn("核对金额", update["hint"])
+        await run._action(ws, dict(type="action", action=dict(action="click", x=50, y=50), frame_seq=1), [])
+        self.assertEqual(ws.send_json.await_args.args[0]["effect"], "stale_guidance")
+        device.assert_not_awaited()
 
     async def test_mic_fallback_and_speech_buffer_during_connect_retry(self):
         # Queue 14 s of synthetic speech while the ASR socket is connecting.
@@ -781,6 +830,8 @@ class MacDevices(unittest.TestCase):
         self.assertEqual(run(dict(action="click", x=500, y=500))["error"], "overlay_blocked")
         for shortcut in ("cmd+q", "cmd+delete", "cmd+backspace", "cmd+shift+backspace"):
             self.assertEqual(run(dict(action="hotkey", keys=shortcut))["error"], "protected_shortcut")
+        for shortcut in ("esc", "escape"):
+            self.assertEqual(run(dict(action="hotkey", keys=shortcut))["error"], "unsupported_key")
         self.assertEqual(self.requests[-1]["op"], "display")
         self.device.disarm()
         self.assertEqual(self.requests[-1]["op"], "disarm")

@@ -333,23 +333,27 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 [内置入口](../scripts/skydive/parent.py)在子进程内把当前 Being 的凭据和桌面控制设置传给上游 `Engine`，通过 `BarBridge` 连接[原生界面](../scripts/skydive/surface.py)。标准输入传递登录、聚焦与主题消息，标准输出传递启动阶段、`ready` 和任务摘要。macOS 另用文件描述符 3 传递桌面控制请求和响应。内置版本不启动上游的本地 WebSocket 服务。客户端切换主题时，主进程通过标准输入发送 `{theme}`。悬浮栏、权限页和状态提示根据 `theme` 中的 `preset`、`ink`、`surface` 和 `accent` 实时更新配色。
 
-发送登录信息后即释放设置事务队列，启动期间仍可退出登录或切换账号。子进程校验登录信息后，依次报告 `starting-qt`、`starting-engine`、`showing-window`。启动期间重复点击会等待同一个窗口就绪。主进程只在收到 `ready` 后隐藏对话窗口，此后再次点击才发送 `focus`。启动总时限为 60 秒，进度消息不延长时限。超时或连接失效时终止尚未就绪的子进程。启动失败时，`client-errors.log` 的 `beings:open-skydive` 条目记录失败类别、最后阶段、耗时和退出状态，不记录子进程原始输出或登录信息。
+发送登录信息后即释放设置事务队列，启动期间仍可退出登录或切换账号。子进程校验登录信息后，依次报告 `starting-qt`、`starting-engine`、`showing-window`。启动期间重复点击会等待同一个窗口就绪。主进程只在收到 `ready` 后隐藏对话窗口，此后再次点击才发送 `focus`。启动总时限为 60 秒，进度消息不延长时限。启动失败时，`client-errors.log` 的 `beings:open-skydive` 条目记录失败类别、最后阶段、耗时和退出状态，不记录子进程原始输出或登录信息。
+
+[进程管理](../desktop/main/app/skydive-process.ts)在启动超时、连接失效或客户端退出时关闭输入和桌面控制管道。尚未就绪的进程无法读取 EOF，立即发送 `SIGTERM`。已就绪的进程先通过 EOF 正常退出。两种情况下，2 秒后仍未退出就发送 `SIGKILL`。客户端退出和安装更新会等待回收完成。此时再次点击打开，启动器先等旧实例关闭，再进入设置事务队列核对当前连接。等待期间切换账号或退出会取消重试。
+
+macOS 为每次启动建立独立进程组。固定的启动脚本通过 `exec` 保留 beingdive 的 PID，组内的监护进程只等待独立管道（`fd 4`）关闭，不读取凭据和设备消息。主进程异常终止或 beingdive 退出时，监护进程清理该组剩余进程，即使 Python 卡在原生库加载阶段也能回收。Windows 直接启动并终止对应子进程。
 
 悬浮栏沿用客户端[悬浮输入框](../desktop/renderer/chat/styles/_floating-composer.scss)的尺寸、圆角和控件间距，在屏幕可用区域顶部居中打开，默认关闭麦克风。开启语音时，左侧设置齿轮隐藏，文字框仍可编辑。停止监听后齿轮恢复。语音识别完成时引擎直接提交指令，[构建适配](../scripts/skydive/build.py)将该条本地消息的角色标为 `transcript`。界面只在输入栏底部展示原文，不回填草稿、不重复提交，也不将转写事件发回客户端。回车和发送按钮共用文字提交路径。新指令沿用上游的中断行为。
 
-任务状态和回复组成与输入栏等宽的详情区，跟随悬浮栏移动，底部空间不足时移至上方。状态栏允许鼠标事件穿透，回复区独立接收滚动和点击。点击回复正文或旁边的「×」只收起回复。点击输入栏最右侧的「×」退出整个悬浮栏。
+任务状态和回复组成与输入栏等宽的详情区，跟随悬浮栏移动，底部空间不足时移至上方。状态栏允许鼠标事件穿透，回复区独立接收滚动和点击。输入栏或回复挡住操作目标时，整组窗口横向避让，仍有遮挡时再纵向移动。被拦截的动作不会自动重放。点击回复正文或旁边的「×」只收起回复。点击输入栏最右侧的「×」退出整个悬浮栏。
 
-执行模型默认使用 `qwen4-35b-a3b`，规划模型默认使用 `deepseek-v4.1-flash`，规划思考关闭。设置窗口和本地配置共用上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES`，两者均可选 `qwen4-cua-grpo`。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
+执行模型默认使用 `qwen4-cua-grpo`，规划模型默认使用 `qwen4-35b-a3b`，规划思考关闭。设置窗口和本地配置共用上游的 `MODEL_CHOICES` 和 `PLAN_MODEL_CHOICES`，两者均可选 `deepseek-v4.1-flash`。每个账号与 Being 的选择保存在 `models-<controlScope>.json`，加载时仅将不可用的选项恢复为对应的默认模型。更改模型不会触发桌面授权。
 
 用户打开麦克风后，悬浮栏优先用 16 kHz 单声道采音，设备不支持时按原生采样率采集并重采样。[打包配置](../scripts/skydive/beingdive.spec)随程序分发 Silero VAD 模型和 ONNX Runtime，在本地检测人声。若模型不可用，引擎会按音量检测。WSS 转写开启双遍识别和文本规范化，仅附带本次悬浮栏最近的对话文本，最多 8 条、每条 200 字、总计 800 字。建立连接或发送配置超时可重试一次，语音缓冲区最多容纳 80 个分包。主对话历史和输入框草稿不参与转写。用户主动停止进行中的任务时，引擎会在本次悬浮栏的历史中标记取消，提示规划模型将后续输入视为新目标，除非用户明确要求继续。取消标记不参与语音转写。
 
 画面默认使用高档，JPEG 质量为 85。办公模式全屏图宽度上限为 1280 像素，游戏模式执行图为 768 像素，意图识别、局部放大和最终验收图为 1440 像素。缩放不改变鼠标坐标系。
 
-执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions=1`。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。意图识别、任务启动、规划和验收请求会附带本地日期、时间和时区。规划请求还携带任务、加载和最近操作的实际耗时。引擎用 Pillow 比较画面和点击区域的变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
+执行端通过 `start_task` 声明 `fast_model`、`plan_model`、`extra_rules` 和 `max_actions=1`。规划端返回 `continue` 并更换指令时，引擎向执行端发送新指令，拒绝基于旧画面的动作。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。意图识别、任务启动、规划和验收请求会附带本地日期、时间和时区。规划请求还携带任务、加载和最近操作的实际耗时。引擎用 Pillow 比较画面和点击区域的变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
 
 收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。macOS 上，标准输入或桌面控制管道断开时，beingdive 在界面线程先隐藏权限对话框，再退出 Qt 事件循环。只有正常退出才会显示任务摘要确认框。
 
-内置入口订阅引擎事件。接管桌面时，将 `takeover` 转为管道消息 `{type: "task", goal}`。验收通过后，仅将角色为 `summary` 的 `message` 转为 `{type: "done", result}`。目标和结论各取首句，分别最多 160、240 个字符。空结论使用「任务已完成。」，不回传画面证据、操作记录、截图或普通聊天。主进程只在本次会话内存中汇总，未收到结论的任务标为「未确认完成」。
+内置入口订阅引擎事件。接管桌面时，将 `takeover` 转为管道消息 `{type: "task", goal}`。需要人工处理时，引擎结束接管，悬浮栏用 `human` 回复显示原因，不弹出模态框，也不回传完成事件。验收通过后，仅将角色为 `summary` 的 `message` 转为 `{type: "done", result}`。目标和结论各取首句，分别最多 160、240 个字符。空结论使用「任务已完成。」，不回传画面证据、操作记录、截图或普通聊天。主进程只在本次会话内存中汇总，未收到结论的任务标为「未确认完成」。
 
 单次发言、停止语音、任务结束或收起结果提示都不会唤回客户端或触发同步。退出整个悬浮栏后，主进程等待子进程关闭并读完标准输出，再恢复客户端。仅在正常退出且本次存在桌面任务时展示一次汇总预览。
 
@@ -369,11 +373,13 @@ macOS 上，子进程分开发送鼠标按下和松开请求。单击和右键�
 
 按下 Esc 时，主进程先结束当前轮次，释放按键和按住的鼠标按钮，清理临时剪贴板，再通过 `{escape: turn}` 通知子进程停止任务和语音监听。开关状态保持不变。轮次结束、切换 Being 或管道断开时也会清理输入状态。会话断开后，子进程终止待处理的设备请求并退出。
 
-[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/9e4e6f03bcd7371871c7c1f26d9a18f16140f79b)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
+[构建脚本](../scripts/prepare-skydive.mjs)核验[上游源码](https://github.com/wpyNJU/being-computer-use/tree/f37b8ad2f18cb4701b1306a9bf8204d920d48935)归档，将 Portal 锁定的 Python 单独解压到临时目录，避免构建缓存写入随包运行时。构建使用锁定的[依赖包](../scripts/skydive/requirements.txt)。首次构建需要访问 GitHub 和 PyPI。构建时先运行[原生离屏测试](../tests/app/skydive-native.py)，用模拟凭据、设备和网关验证登录隔离、授权保存与撤销、任务事件筛选和空结论处理，再按[客户端的 PyInstaller 配置](../scripts/skydive/beingdive.spec)打包。macOS 子应用独立签名，用户无需安装 Python。
 
 Windows 版在 `Channel.listen` 开始阻塞读取标准输入前加载 NumPy，避免首次语音检测加载 OpenBLAS 时与管道读取互相等待。麦克风和 Silero 模型仍按需启动。原生离屏测试用独立子进程保持登录管道打开，完成两张 JPEG 的比对和静音样本的 Silero 推理后再关闭管道，检查子进程能否正常退出。Windows 构建还会运行上游的阻塞管道回归测试。
 
-打包后使用 `node tests/updates/packaged-resources.mjs` 验证离屏启动和登录管道，使用 `node tests/chat/composer-commands.mjs` 核对按钮和草稿。macOS 可用 `node tests/app/skydive-electron.mjs` 验证真实窗口的隐藏和恢复、切换 Being 和退出。该测试注入模拟任务事件，通过本地服务核对取消、确认及消息正文。
+macOS 的[签名配置](../scripts/skydive/beingdive.spec)保留麦克风权限。仅 x86_64 版 `beingdive.app` 增加 `com.apple.security.cs.allow-unsigned-executable-memory`，供 PyObjC 经系统 libffi 创建原生回调。发行版继续启用 Hardened Runtime。构建脚本先核对成品签名中的权限，再通过 `--smoke-test` 调用上游的 `_macos_smoke_preflight`，实际执行 libffi 回调并加载 PyObjC、AppKit、Quartz 和 HIServices。离屏模式也能覆盖此路径。
+
+打包后使用 `node tests/updates/packaged-resources.mjs` 验证离屏启动和登录管道，使用 `node tests/chat/composer-commands.mjs` 核对按钮和草稿。macOS 可用 `node tests/app/skydive-electron.mjs` 验证真实窗口的隐藏和恢复、切换 Being、正常退出，以及冻结悬浮栏后强制结束客户端时的进程组回收。该测试注入模拟任务事件，通过本地服务核对取消、确认及消息正文。
 
 升级悬浮栏后，用独立测试配置核对开关。将悬浮栏分别移到屏幕顶部和底部，打开「连接与权限」，检查标题、说明和底部操作均完整可见。先开启后取消，重新打开设置应保持关闭。再开启并保存。macOS 缺少权限时，核对提示中的应用为 Being，补齐权限并重新打开客户端后再次保存。分别重开悬浮栏和重启客户端，确认开关保持开启，授权有效时无重复系统请求。切换到未授权的 Being 应保持关闭。切回原 Being，关闭开关并保存，重启后应保持关闭。此项检查无需发送任务。
 

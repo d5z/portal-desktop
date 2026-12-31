@@ -34,6 +34,7 @@ try {
     const executable = path.join(skydive, mac ? 'MacOS/beingdive' : 'beingdive.exe');
     const options = {
       timeout: 60000,
+      killSignal: 'SIGKILL',
       env: { ...process.env, HOME: profile, APPDATA: profile, LOCALAPPDATA: profile, QT_QPA_PLATFORM: 'offscreen' },
     };
     execFileSync(executable, ['--smoke-test'], options);

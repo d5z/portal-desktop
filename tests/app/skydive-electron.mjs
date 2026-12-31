@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
@@ -54,16 +55,12 @@ function waitForExit(pid) {
   });
 }
 
-try {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+async function startClient() {
   app = await launchDesktop({
     executablePath: await desktopExecutable(),
     env: { ...process.env, HOME: profile, PORTAL_DESKTOP_USER_DATA: profile, PORTAL_DESKTOP_TEST_MOCK_KEYCHAIN: '1' },
   });
   const page = await app.firstWindow();
-  const shell = await app.browserWindow(page);
-  const visibility = visible => until(visible ? 'shell restored' : 'shell hidden',
-    () => shell.evaluate((win, expected) => win.isVisible() === expected, visible));
   await page.locator('#options-trigger').waitFor();
   // Observe the real child and pipe activity without intercepting stdin or exposing credentials.
   await app.evaluate(({ app }) => {
@@ -79,26 +76,46 @@ try {
     globalThis.skydiveRuns = [];
     process.getBuiltinModule('node:diagnostics_channel').subscribe('child_process', ({ process: child }) => {
       child.once('spawn', () => {
-        if (child.spawnfile !== helper) return;
+        const args = child.spawnargs;
+        if (child.spawnfile !== '/bin/sh' || args.length !== 5 || args[1] !== '-c' ||
+            args[3] !== helper || args[4] !== '--town-session') return;
         const run = { child, output: '' };
         globalThis.skydiveRuns.push(run);
         child.stdout.on('data', chunk => { run.output += chunk; });
       });
     });
   });
+  return page;
+}
+
+const skydiveButton = page => page.locator('#chat-frame').getByRole('button', { name: '打开 beingdive', exact: true });
+function waitForHelper(index) {
+  return until('Qt ready', () => app.evaluate((_electron, index) => {
+    const run = globalThis.skydiveRuns[index];
+    if (!run?.output.includes('ready\n')) return;
+    return { pid: run.child.pid, bytes: run.child.stdin.bytesWritten };
+  }, index), 65_000);
+}
+
+try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const page = await startClient();
+  const shell = await app.browserWindow(page);
+  const visibility = visible => until(visible ? 'shell restored' : 'shell hidden',
+    () => shell.evaluate((win, expected) => win.isVisible() === expected, visible));
   const panel = page.locator('#chat-frame');
-  const button = panel.getByRole('button', { name: '打开 beingdive', exact: true });
+  const button = skydiveButton(page);
   const prompt = page.getByRole('dialog', { name: '同步到 Being？', exact: true });
   const preview = prompt.getByRole('region');
   const input = panel.locator('#input');
-  async function connect(being) {
-    const { settings, chatScene } = await page.evaluate(config => window.beings.save(config), {
+  async function connect(being, client = page) {
+    const { settings, chatScene } = await client.evaluate(config => window.beings.save(config), {
       connectionLink: `http://127.0.0.1:${server.address().port}/${being}/?token=${token(being)}`,
       portalName: 'skydive-test', workspace: profile, backgroundEnabled: false,
       autoStart: false, allowExec: false, kitsEnabled: false,
     });
     assert.equal(settings.being, being);
-    await waitForChatReady(page);
+    await waitForChatReady(client);
     return chatScene.scene_id;
   }
   let launches = 0;
@@ -109,11 +126,7 @@ try {
   async function launch(being) {
     const index = launches++;
     await button.click();
-    const run = await until('Qt ready', () => app.evaluate((_electron, index) => {
-      const run = globalThis.skydiveRuns[index];
-      if (!run?.output.includes('ready\n')) return;
-      return { pid: run.child.pid, bytes: run.child.stdin.bytesWritten };
-    }, index), 65_000);
+    const run = await waitForHelper(index);
     await visibility(false);
     // Qt validates the scope itself. Check the frame length without intercepting the pipe.
     const login = { being, token: token(being), heartEnv, controlScope: '0'.repeat(64), theme };
@@ -309,21 +322,54 @@ try {
   const shutdown = path.join(profile, 'skydive-shutdown.json');
   await app.evaluate(({ app }, file) => {
     const { child } = globalThis.skydiveRuns.at(-1);
+    const status = {};
     app.once('before-quit', () => {
-      process.getBuiltinModule('node:fs').writeFileSync(file, JSON.stringify({
-        desktopClosed: child.stdio[3].destroyed, inputEnded: child.stdin.writableEnded,
-      }));
+      status.desktopClosed = child.stdio[3].destroyed;
+      status.inputEnded = child.stdin.writableEnded;
+    });
+    app.once('will-quit', () => {
+      status.exited = child.exitCode !== null || child.signalCode !== null;
+      process.getBuiltinModule('node:fs').writeFileSync(file, JSON.stringify(status));
     });
   }, shutdown);
   await app.close();
   app = undefined;
-  assert.deepEqual(JSON.parse(await readFile(shutdown, 'utf8')), { desktopClosed: true, inputEnded: true });
+  assert.deepEqual(JSON.parse(await readFile(shutdown, 'utf8')), { desktopClosed: true, inputEnded: true, exited: true });
   await waitForExit(final.pid);
+
+  // A frozen helper cannot respond to EOF or SIGTERM. Kill only this fixture's Electron process.
+  const restarted = await startClient();
+  await connect('maple', restarted);
+  await skydiveButton(restarted).click();
+  const { pid } = await waitForHelper(0);
+  const owner = app.process();
+  const ids = execFileSync('/bin/ps', ['-p', String(pid), '-o', 'ppid=,pgid='], { encoding: 'utf8' });
+  assert.deepEqual(ids.trim().split(/\s+/).map(Number), [owner.pid, pid]);
+  process.kill(pid, 'SIGSTOP');
+  let stopped = true;
+  try {
+    await until('beingdive to stop', () =>
+      execFileSync('/bin/ps', ['-p', String(pid), '-o', 'state='], { encoding: 'utf8' }).trim().startsWith('T'));
+    const exited = once(owner, 'exit');
+    assert.ok(owner.kill('SIGKILL'));
+    const [, signal] = await exited;
+    app = undefined;
+    assert.equal(signal, 'SIGKILL');
+    await waitForExit(pid);
+    stopped = false;
+    await waitForExit(-pid);
+  } finally {
+    if (stopped) {
+      try { process.kill(pid, 'SIGKILL'); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+  }
   assert.equal(sends.length, 1);
-  console.log('PASS: packaged beingdive, shell visibility, Being isolation and one confirmed multi-task summary.');
 } finally {
   await app?.close();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
-  await rm(profile, { recursive: true, force: true });
+  // Portal can write its final connection status while the crashed client's profile is being removed.
+  await rm(profile, { recursive: true, force: true, maxRetries: 5 });
 }
+console.log('PASS: packaged beingdive, shell visibility, Being isolation, one confirmed summary and cleanup on quit and crash.');

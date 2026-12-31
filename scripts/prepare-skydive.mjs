@@ -9,8 +9,8 @@ import signing from '../desktop/macos-signing.json' with { type: 'json' };
 import { download, extractPortalPython, portalPython } from './prepare-portal-runtime.mjs';
 import { useLocalMacSigning } from './release-tag.mjs';
 
-const commit = '9e4e6f03bcd7371871c7c1f26d9a18f16140f79b';
-const checksum = '015dd1711fe3e6810a52747b01f9d70a89c76a897b86e2127884d45b3d577bdd';
+const commit = 'f37b8ad2f18cb4701b1306a9bf8204d920d48935';
+const checksum = '3f83e84e570ef50c411c02e439ca346e2e78e3d44d6679f7216310b1c3c57d03';
 
 export async function prepareSkydive(development) {
   const mac = process.platform === 'darwin';
@@ -55,9 +55,18 @@ export async function prepareSkydive(development) {
     execFileSync(interpreter, build, options);
     const bundle = path.join(stage, 'dist', name);
     if (!development) {
-      if (mac) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], options);
+      if (mac) {
+        execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], options);
+        // Check the signature before exercising libffi in the packaged smoke test.
+        const input = execFileSync('/usr/bin/codesign', ['--display', '--entitlements', '-', '--xml', bundle]);
+        const signed = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'],
+          { input, encoding: 'utf8' }));
+        if (signed['com.apple.security.device.audio-input'] !== true ||
+            signed['com.apple.security.cs.allow-unsigned-executable-memory'] !== (process.arch === 'x64' ? true : undefined))
+          throw new Error(`Unexpected beingdive.app entitlements for ${process.arch}.`);
+      }
       execFileSync(path.join(bundle, executable), ['--smoke-test'], {
-        ...options, timeout: 60000, env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
+        ...options, timeout: 60000, killSignal: 'SIGKILL', env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' },
       });
     }
     await rm(destination, { force: true, recursive: true });

@@ -32,11 +32,13 @@ beforeEach(async () => {
     'portal',
   );
   store.connection = link;
+  vi.spyOn(process, 'kill').mockReturnValue(true);
   vi.stubEnv('BEING_TOKEN', 'unrelated-token');
   vi.stubEnv('BEING_FAST_URL', 'wss://untrusted.test');
 });
 afterEach(async () => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(resources, { recursive: true, force: true });
 });
@@ -45,7 +47,7 @@ function helper() {
   return Object.assign(new ChildProcess(), {
     pid: 12345,
     kill: vi.fn(() => true),
-    stdio: [null, null, null, new PassThrough()],
+    stdio: [null, null, null, new PassThrough(), new PassThrough()],
     stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: null,
@@ -63,6 +65,7 @@ async function fixture(platform: 'darwin' | 'win32' = 'darwin', profile = direct
   await writeFile(program, 'test');
   const start = vi.fn((_file: string, _args: string[], _options: SpawnOptions) => {
     const child = helper();
+    child.stdin.once('finish', () => child.emit('close', 0));
     queueMicrotask(() => child.stdout.write('ready\n'));
     return child;
   });
@@ -103,11 +106,18 @@ it.each(['darwin', 'win32'] as const)(
     expect(refocus.signal).toBe(session.signal);
     expect(start).toHaveBeenCalledTimes(1);
     const [file, args, options] = start.mock.calls[0];
-    expect(file).toBe(program);
-    expect(args).toEqual(['--town-session']);
-    expect(options.stdio).toEqual(
-      platform === 'darwin' ? ['pipe', 'pipe', 'ignore', 'pipe'] : ['pipe', 'pipe', 'ignore'],
-    );
+    if (platform === 'darwin') {
+      expect(file).toBe('/bin/sh');
+      expect(args).toEqual(['-c', expect.any(String), program, '--town-session']);
+      expect(args[1]).not.toContain(program);
+      expect(options.detached).toBe(true);
+      expect(options.stdio).toEqual(['pipe', 'pipe', 'ignore', 'pipe', 'pipe']);
+    } else {
+      expect(file).toBe(program);
+      expect(args).toEqual(['--town-session']);
+      expect(options.stdio).toEqual(['pipe', 'pipe', 'ignore']);
+    }
+    expect(JSON.stringify(args)).not.toContain(token);
     expect(options.env).not.toHaveProperty('BEING_TOKEN');
     expect(options.env).not.toHaveProperty('BEING_FAST_URL');
     expect(JSON.stringify(options)).not.toContain(token);
@@ -301,7 +311,6 @@ it('follows the active Home binding, token rotation, account switches, logout an
     controlScope: login.controlScope,
     theme: lightTheme,
   });
-  first.emit('close', 0);
   expect(second.stdin.writableEnded).toBe(false);
   store.connection = { ...store.connection, homeAccountId: 'account-two' };
   expect(second.stdin.writableEnded).toBe(true);
@@ -361,7 +370,11 @@ it('waits through a cold start without treating progress as ready or launching t
   expect(child.stdin.writableEnded).toBe(false);
   close();
   expect(joined.signal.aborted).toBe(true);
-  expect(child.kill).not.toHaveBeenCalled();
+  expect(process.kill).not.toHaveBeenCalled();
+  child.emit('exit', 0);
+  child.emit('close', 0);
+  vi.advanceTimersByTime(2_000);
+  expect(process.kill).not.toHaveBeenCalled();
 });
 
 it('logs the last startup stage, terminates a stalled helper and isolates the retry', async () => {
@@ -384,12 +397,22 @@ it('logs the last startup stage, terminates a stalled helper and isolates the re
   expect(detail).toContain('"elapsedMs":60000');
   expect(detail).not.toContain(token);
   expect(child.stdin.writableEnded).toBe(true);
-  expect(child.kill).toHaveBeenCalledOnce();
-  const retry = await open();
+  expect(process.kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGTERM');
+  const retry = open();
+  const joined = open();
+  await queue.revision;
   child.stdout.write('ready\n');
-  child.emit('close', 0);
-  expect(retry.signal.aborted).toBe(false);
-  expect((await open()).finished).toBeNull();
+  expect(start).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(1_999);
+  expect(process.kill).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(1);
+  expect(process.kill).toHaveBeenNthCalledWith(2, -child.pid, 'SIGKILL');
+  expect(start).toHaveBeenCalledOnce();
+  child.emit('exit', null, 'SIGKILL');
+  expect(child.stdio[4]!.destroyed).toBe(true);
+  child.emit('close', null, 'SIGKILL');
+  expect((await retry).signal.aborted).toBe(false);
+  expect((await joined).finished).toBeNull();
   expect(start).toHaveBeenCalledTimes(2);
   close();
 });
@@ -401,9 +424,62 @@ it('allows logout to cancel an unready helper through the same settings queue', 
   const pending = expect(open()).rejects.toThrow(t('theConnectionChangedCheckAgain'));
   await queue.run(async () => { store.connection = null; });
   await pending;
-  expect(child.kill).toHaveBeenCalledOnce();
+  expect(process.kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGTERM');
   expect(child.stdin.writableEnded).toBe(true);
+  child.emit('close', null, 'SIGTERM');
 });
+
+it('stops escalating as soon as the process exits, before stdout finishes draining', async () => {
+  const { open, start, queue, close } = await fixture();
+  vi.useFakeTimers();
+  const child = helper();
+  start.mockReturnValueOnce(child);
+  const pending = expect(open()).rejects.toThrow(t('theConnectionChangedCheckAgain'));
+  await queue.revision;
+  const closed = close();
+  await pending;
+  child.emit('exit', null, 'SIGTERM');
+  vi.advanceTimersByTime(2_000);
+  expect(process.kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGTERM');
+  child.emit('close', null, 'SIGTERM');
+  await closed;
+});
+
+it.each(['darwin', 'win32'] as const)(
+  'waits for a ready but unresponsive %s helper on shutdown and cancels queued reopens',
+  async (platform) => {
+    const { open, start, queue, close, refreshTheme } = await fixture(platform);
+    vi.useFakeTimers();
+    const child = helper();
+    start.mockReturnValueOnce(child);
+    const opened = open();
+    await queue.revision;
+    child.stdout.write('ready\n');
+    const session = await opened;
+    child.stdin.read();
+    const stopped = vi.fn();
+    const closing = close()!.then(stopped);
+    expect(child.stdin.writableEnded).toBe(true);
+    const retry = expect(open()).rejects.toThrow(t('theConnectionChangedCheckAgain'));
+    await queue.revision;
+    refreshTheme();
+    expect(child.stdin.read()).toBeNull();
+    close();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(stopped).not.toHaveBeenCalled();
+    if (platform === 'darwin') {
+      expect(process.kill).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
+    } else {
+      expect(process.kill).not.toHaveBeenCalled();
+      expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+    }
+    child.emit('close', null, 'SIGKILL');
+    await closing;
+    await retry;
+    expect(start).toHaveBeenCalledOnce();
+    await expect(session.finished).resolves.toBeNull();
+  },
+);
 
 it('rejects startup errors and invalid acknowledgments without echoing secrets, and allows retry', async () => {
   const { open, start, close } = await fixture();
@@ -422,6 +498,7 @@ it('rejects startup errors and invalid acknowledgments without echoing secrets, 
       message: t('skydiveLaunchFailed'), cause: expect.not.stringContaining(token),
     });
     expect(child.stdin.writableEnded).toBe(true);
+    if (failure !== 'exit') child.emit('close', 1);
   }
   await open();
   close();

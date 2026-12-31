@@ -1,4 +1,5 @@
 # Adapted from being-computer-use/Being.spec for the Town-only launcher.
+import platform
 import plistlib
 import sys
 
@@ -12,9 +13,13 @@ name = "beingdive"
 icon = "docs/being.png"
 entitlements = None
 if mac:
-    entitlements = "audio-input.plist"
+    entitlements = "beingdive-entitlements.plist"
+    permissions = {"com.apple.security.device.audio-input": True}
+    # Native x86_64 builds use libffi executable closures for PyObjC's Cocoa focus callbacks.
+    if platform.machine() == "x86_64":
+        permissions["com.apple.security.cs.allow-unsigned-executable-memory"] = True
     with open(entitlements, "wb") as f:
-        plistlib.dump({"com.apple.security.device.audio-input": True}, f)
+        plistlib.dump(permissions, f)
 
 datas = [("notices", "notices"), ("docs/being.png", "docs"),
          ("being_cu/assets/silero_vad.onnx", "being_cu/assets")]

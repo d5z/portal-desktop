@@ -91,7 +91,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const connectorNetwork = new ConnectorNetwork(shellURL);
   let closePluginSessions = () => {};
   let closeComputerPreview = () => {};
-  let closeSkydive = () => {};
+  let closeSkydive: (() => Promise<void> | undefined) | undefined;
   let home: HomeService | undefined;
   let portal: PortalSupervisor;
   let proxy: ChatProxy;
@@ -123,7 +123,7 @@ export function createDesktopApplication(options: DesktopOptions) {
   const exclusive = mutations.run;
   const cleanupForQuit = async () => {
     // Installer shutdown can start cleanup before Electron emits before-quit.
-    closeSkydive();
+    await closeSkydive?.();
     await lifecycle.prepareWindowsForQuit();
     await discardPendingUpdate?.().catch((error) => errorLog.report('update-discard', error));
     await dshPlugins?.shutdown();
