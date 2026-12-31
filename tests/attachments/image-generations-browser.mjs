@@ -219,6 +219,9 @@ try{
     assert.equal(await old.locator('img').getAttribute('src'),legacyURL);
     if(mixed)await page.getByText('已生成 3 / 3 张',{exact:true}).waitFor();
     else {await page.waitForTimeout(1100);assert.equal(requests.length,beforeLegacy,'legacy image does not start task polling');assert.equal(await page.locator('.image-generation-card').count(),0);}
+    await old.locator('img').evaluate(img=>img.decode());
+    const size=await old.evaluate(button=>[button.offsetWidth,button.offsetHeight,getComputedStyle(button.querySelector('img')).objectFit]);
+    assert.deepEqual(size,mixed?[80,80,'cover']:[300,226,'contain'],'only a standalone Markdown photo expands');
     await old.click();await page.locator('dialog[open]').waitFor();
     assert.equal(await page.getByRole('group',{name:'同批图片'}).count(),0,'legacy images stay independent');
     const legacyDownload=page.waitForEvent('download');await page.getByRole('button',{name:'下载原图',exact:true}).click();
@@ -264,8 +267,12 @@ try{
     if(!pending) completed.add('1');
     const tile=page.locator(pending?'.image-generation-placeholder':'.image-generation-photo img');
     await tile.waitFor();
-    for(const width of [1100,375]){
+    for(const width of [1100,375,320]){
       await page.setViewportSize({width,height:800});
+      const box=await tile.boundingBox();
+      assert.ok(box.width>80 && box.width<=300);
+      assert.ok(Math.abs(box.height-box.width*(pending?3/4:9/16))<1);
+      assert.ok(await page.locator('#messages').evaluate(el=>el.scrollWidth<=el.clientWidth));
       await tile.hover();
       const gap=await tile.evaluate(node=>{
         const row=node.closest('.message-bubble-row');
@@ -275,6 +282,15 @@ try{
       });
       assert.ok(gap>=0 && gap<=12,'single image actions follow visible content: '+gap);
     }
+  }
+  await page.setViewportSize({width:1100,height:800});
+  for(const [index,width,height] of [[1,300,169],[2,180,320],[3,300,300]]){
+    history[0].content=JSON.stringify({...receipt,jobs:[{...receipt.jobs[index-1],index:1}]});
+    await page.reload();
+    const photo=page.locator('.image-generation-photo[data-loaded="true"] img');
+    await photo.waitFor();
+    assert.deepEqual(await photo.evaluate(img=>[img.offsetWidth,img.offsetHeight,getComputedStyle(img).objectFit]),[width,height,'contain']);
+    assert.equal(await photo.evaluate(img=>img.closest('.message-bubble-body').offsetWidth),width);
   }
   assert.deepEqual(errors,[]);
   console.log('PASS: original bubble retained, 3 jobs complete independently, image retry, batch keyboard navigation, live gallery updates, history recovery, GET only, narrow layout.');

@@ -152,6 +152,14 @@ dialog.web-file-dialog {
           margin: 0;
           align-self: flex-end;
         }
+
+        // Single generated photos also reserve a download button beside the menu.
+        &:has(.image-generation-message[data-count='1']:only-child):not(
+            :has(.generated-image-group, .photo-grid)
+          )
+          .message-action-space {
+          flex-basis: max-content;
+        }
         .message-hover-time {
           display: none;
         }
