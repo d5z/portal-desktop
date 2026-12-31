@@ -201,8 +201,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   background: var(--dialogue-card);
-  border: 1px solid var(--dialogue-divider);
   border-radius: 14px;
+
+  &:not(:empty) {
+    border: 1px solid var(--dialogue-divider);
+  }
 
   .tile + .tile {
     border-top: 1px solid var(--dialogue-divider);
