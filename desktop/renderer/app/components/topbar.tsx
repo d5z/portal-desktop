@@ -1,6 +1,5 @@
 import { legalDocuments } from '../../shared/components/legal-links';
 import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
-import { HOME_DEV } from '../../../shared/home/api';
 import { FeedbackForm } from '../../home/components/feedback-dialog';
 import { RailIcon } from '../../shared/icons/rail';
 import { t } from '../../locales/app';
@@ -310,20 +309,18 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
                             ›
                           </span>
                         </button>
-                        {HOME_DEV && (
-                          <button
-                            type="button"
-                            id="open-feedback"
-                            disabled={app.feedback?.kind === 'draft'}
-                            onClick={() => {
-                              toggle(false, true);
-                              app.openFeedback();
-                            }}
-                          >
-                            <OptionsIcon action="feedback" />
-                            <span>{commonText('feedback')}</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          id="open-feedback"
+                          disabled={app.feedback?.kind === 'draft'}
+                          onClick={() => {
+                            toggle(false, true);
+                            app.openFeedback();
+                          }}
+                        >
+                          <OptionsIcon action="feedback" />
+                          <span>{commonText('feedback')}</span>
+                        </button>
                         <UpdateMenu
                           state={app.updates.state}
                           checking={app.updates.checking}
@@ -448,8 +445,7 @@ function ReadyTopbar({ model: app, beingStatus }: TopbarProps) {
           </details>,
           document.body,
         )}
-        {HOME_DEV &&
-          app.feedback &&
+        {app.feedback &&
           app.feedback.kind !== 'draft' &&
           createPortal(
             <FeedbackForm

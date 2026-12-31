@@ -1,4 +1,3 @@
-import { HOME_DEV } from './api';
 import { feedbackMethod } from './feedback';
 
 export const initialLetterEnabled = false;
@@ -20,7 +19,7 @@ export const accountMethods: Record<string, string> = {
   '/v1/me/invitations/redeem': 'POST',
 };
 export function accountMethod(path: string) {
-  return accountMethods[path] ?? (HOME_DEV ? feedbackMethod(path) : undefined);
+  return accountMethods[path] ?? feedbackMethod(path);
 }
 export type Access =
   | { stage: 'restricted'; reason?: string; redeem: boolean; paused: boolean }

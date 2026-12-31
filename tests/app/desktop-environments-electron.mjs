@@ -184,6 +184,9 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
       console.error('Desktop startup failed', process.env.PORTAL_DESKTOP_RELEASE_TAG, { renderer, calls, errors });
       throw error;
     }
+    await page.locator('#options-trigger').click();
+    await page.locator('#open-feedback').waitFor();
+    await page.keyboard.press('Escape');
     const dive = page.locator('#chat-frame').getByRole('button', { name: '打开 beingdive', exact: true });
     assert.equal(await dive.count(), Number(town && ['darwin', 'win32'].includes(process.platform)));
     const catalog = await page.evaluate(() => window.beings.home.connectors.catalog());

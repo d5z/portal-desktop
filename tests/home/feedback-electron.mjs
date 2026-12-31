@@ -1,15 +1,31 @@
-// DEV wiring with an isolated account, Home and object store. No real tickets or client logs.
+// Isolated DEV, PRE or CN account, Home and object store. No real tickets or client logs.
 import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
+import pkg from '../../package.json' with { type: 'json' };
+import { desktopDefines } from '../../scripts/home-environment.mjs';
 import { build } from '../../scripts/renderer-build.mjs';
 import { browserAssets } from '../support/browser-assets.mjs';
 import { launchDesktop } from '../support/electron-lifecycle.mjs';
 
+const environment = process.argv.includes('--cn') ? 'cn' : process.argv.includes('--rc') ? 'pre' : 'dev';
+if (environment !== 'dev') {
+  delete process.env.CI_COMMIT_TAG;
+  delete process.env.PORTAL_DESKTOP_GITHUB_MIGRATION;
+  process.env.PORTAL_DESKTOP_RELEASE_TAG = environment === 'cn' ? 'cn-v' + pkg.version : 'v' + pkg.version + '-rc.1';
+}
+const homeBase = {
+  dev: 'https://dev.beings.town/being-home',
+  pre: 'https://home.beings.town',
+  cn: 'https://api.meetbeing.cn',
+}[environment];
+const define = {
+  ...(environment === 'dev' ? { PORTAL_DESKTOP_ENVIRONMENT: '"dev"' } : desktopDefines(false)),
+  'process.env.NODE_ENV': '"production"',
+};
 const dir = await mkdtemp(path.join(os.tmpdir(),'being-feedback-ui-'));
-const define = {PORTAL_DESKTOP_HOME_DEV:'true','process.env.NODE_ENV':'"production"'};
 const preload = path.join(dir,'preload.cjs'), main = path.join(dir,'main.cjs');
 let application;
 try {
@@ -91,6 +107,7 @@ try {
     import {app,BrowserWindow,protocol,ipcMain} from 'electron';
     import {registerLocalProtocol} from './desktop/main/app/protocol';
     import {registerDiagnosticsIpc} from './desktop/main/app/diagnostics';
+    import {homeSessionFile} from './desktop/main/app/profile';
     import {ClientErrorLog} from './desktop/main/app/error-log';
     import {unzipSync,strFromU8} from 'fflate';
     import {HomeService} from './desktop/main/home/service';
@@ -104,10 +121,10 @@ try {
       const win=new BrowserWindow({width:810,height:760,webPreferences:{preload:${JSON.stringify(preload)},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       const data=globalThis.testData={captures:0,lookups:0,receiptRequests:0,archives:[],tickets:[],puts:[],reservations:[],emailMode:'bound'};
       const saved={version:1,tokens:{access:'test-only',refresh:'fixture',subject:'test',scopes:['account:write','being:read'],expires:Date.now()+3600000}};
-      await writeFile(dir+'/home-session-dev.json',JSON.stringify({credential:Buffer.from(JSON.stringify(saved)).toString('base64')}));
+      await writeFile(dir+'/'+homeSessionFile,JSON.stringify({credential:Buffer.from(JSON.stringify(saved)).toString('base64')}));
       const client=new HomeClient(dir,{decryptString:b=>b.toString()},async()=>{},async(url,init)=>{
-        if(!url.href.startsWith('https://dev.beings.town/being-home/')||init.headers.Authorization!=='Bearer test-only')throw Error('Invalid Home request');
-        const route=url.pathname.slice('/being-home'.length);
+        if(!url.href.startsWith('${homeBase}/')||init.headers.Authorization!=='Bearer test-only')throw Error('Invalid Home request');
+        const route=url.href.slice('${homeBase}'.length);
         if(route==='/v1/me')return Response.json({user:{id:'test'},being:{being_id:'demo',id:'test'}});
         if(route==='/v1/me/eligibility')return Response.json({state:'active',can_redeem:false});
         if(route==='/v1/me/onboarding')return Response.json({status:'ready',being_id:'demo'});
@@ -704,7 +721,7 @@ try {
   console.log('PASS conflict preserves edits until a separate ticket is explicitly sent.');
   console.log('PASS inline /feed with real composer and simulated Being SSE, selection only, validated JSON on completion, no premature lookup or screenshot, invalid replies, edits, cancel, narrow window, manual submit, queue isolation, literal path and secondary scene exclusion.');
   console.log('PASS both entry points upload redacted Collect logs ZIPs, including runtime, errors, Portal, rotations and installer. Failed collection, cleanup, opt-in and retry verified.');
-  console.log('PASS DEV feedback dialog, five additional images, multi-select, overflow, replacement, native screenshot, retake, preview, removal, fallback, verified email, manual override, unbound, delayed and unavailable lookup, message action, validated retry, image, redacted log, success state and narrow window. Home, OSS and keychain simulated.');
+  console.log('PASS', environment.toUpperCase(), 'feedback dialog, five additional images, multi-select, overflow, replacement, native screenshot, retake, preview, removal, fallback, verified email, manual override, unbound, delayed and unavailable lookup, message action, validated retry, image, redacted log, success state and narrow window. Home, OSS and keychain simulated.');
 }finally{
   await application?.close();
   await rm(dir,{recursive:true,force:true});

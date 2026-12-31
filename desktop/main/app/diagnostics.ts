@@ -1,4 +1,3 @@
-import { HOME_DEV } from '../../shared/home/api';
 import { clientVersion } from './branding';
 import { t } from '../locales/app';
 import { app, dialog, net, shell, type BrowserWindow } from 'electron';
@@ -124,20 +123,18 @@ export function registerDiagnosticsIpc(options: {
     };
   };
   handle('beings:diagnostics', diagnose);
-  if (HOME_DEV) {
-    handle('beings:feedback-window', async () => {
-      const window = getWindow();
-      if (!window?.isVisible() || window.isMinimized()) return null;
-      const image = await window.webContents.capturePage();
-      if (image.isEmpty() || window !== getWindow()) return null;
-      return Uint8Array.from(image.toPNG()).buffer;
-    });
-    handle('beings:feedback-context', () => ({
-      version: clientVersion(),
-      arch: process.arch,
-      osVersion: process.getSystemVersion(),
-    }));
-  }
+  handle('beings:feedback-window', async () => {
+    const window = getWindow();
+    if (!window?.isVisible() || window.isMinimized()) return null;
+    const image = await window.webContents.capturePage();
+    if (image.isEmpty() || window !== getWindow()) return null;
+    return Uint8Array.from(image.toPNG()).buffer;
+  });
+  handle('beings:feedback-context', () => ({
+    version: clientVersion(),
+    arch: process.arch,
+    osVersion: process.getSystemVersion(),
+  }));
   const capturePortalLogs = async () => {
     if (!store.connectionAllowed) throw new Error(t('signInToTheHomeAccount'));
     const state = { ...portal.state, logs: [...portal.state.logs] };

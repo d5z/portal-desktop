@@ -1,5 +1,4 @@
 import { useMemo, type ReactNode } from 'react';
-import { HOME_DEV } from '../../../shared/home/api';
 import { FeedbackForm } from '../../home/components/feedback-dialog';
 import { ChatFeedback } from '../../shared/components/chat-host';
 import { useModel } from '../../shared/hooks/use-model';
@@ -14,7 +13,7 @@ export function FeedbackProvider({ app, children }: { app: AppModel; children: R
   return (
     <ChatFeedback.Provider
       value={
-        HOME_DEV && entry?.kind === 'draft'
+        entry?.kind === 'draft'
           ? {
               ...owner,
               replyId: entry.replyId,

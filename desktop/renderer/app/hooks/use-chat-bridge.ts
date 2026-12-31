@@ -16,8 +16,6 @@ import {
   enableChatConnectorBatch,
   runChatConnectorAction,
 } from '../../connectors/services/chat-connectors';
-
-import { HOME_DEV } from '../../../shared/home/api';
 import { ChatHost } from '../../shared/services/chat-host';
 
 export function createChatHost(app: AppModel, source: string) {
@@ -62,38 +60,32 @@ export function createChatHost(app: AppModel, source: string) {
       if (fromFloatingComposer && app.floatingComposerOpen)
         void app.run(async () => app.api.showFloatingComposerChat?.());
     },
-    feedback: HOME_DEV
-      ? (text) => {
-          if (app.chatSource === source) app.openFeedback({ kind: 'message', text });
-        }
-      : undefined,
-    requestFeedbackDraft: HOME_DEV
-      ? (fromFloatingComposer) => {
-          if (app.chatSource !== source) return;
-          if (!app.homeState?.authenticated) {
-            void app.homeAction('login');
-            return;
-          }
-          pendingFeedback = { id: crypto.randomUUID(), context: app.homeState.contextVersion };
-          if (fromFloatingComposer && app.floatingComposerOpen)
-            void app.run(async () => app.api.showFloatingComposerChat?.());
-          return pendingFeedback.id;
-        }
-      : undefined,
-    editFeedbackDraft: HOME_DEV
-      ? (replyId, text, category, requestId) => {
-          if (app.chatSource !== source || app.feedback) return;
-          if (
-            requestId &&
-            (pendingFeedback?.id !== requestId ||
-              !app.homeState?.authenticated ||
-              pendingFeedback.context !== app.homeState.contextVersion)
-          )
-            return;
-          pendingFeedback = undefined;
-          app.openFeedback({ kind: 'draft', text, category, replyId });
-        }
-      : undefined,
+    feedback(text) {
+      if (app.chatSource === source) app.openFeedback({ kind: 'message', text });
+    },
+    requestFeedbackDraft(fromFloatingComposer) {
+      if (app.chatSource !== source) return;
+      if (!app.homeState?.authenticated) {
+        void app.homeAction('login');
+        return;
+      }
+      pendingFeedback = { id: crypto.randomUUID(), context: app.homeState.contextVersion };
+      if (fromFloatingComposer && app.floatingComposerOpen)
+        void app.run(async () => app.api.showFloatingComposerChat?.());
+      return pendingFeedback.id;
+    },
+    editFeedbackDraft(replyId, text, category, requestId) {
+      if (app.chatSource !== source || app.feedback) return;
+      if (
+        requestId &&
+        (pendingFeedback?.id !== requestId ||
+          !app.homeState?.authenticated ||
+          pendingFeedback.context !== app.homeState.contextVersion)
+      )
+        return;
+      pendingFeedback = undefined;
+      app.openFeedback({ kind: 'draft', text, category, replyId });
+    },
     edit: app.api.editChat,
     copyText: app.api.copyText,
   });

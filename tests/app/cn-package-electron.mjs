@@ -32,6 +32,13 @@ try {
   await page.locator('.welcome-login-button').waitFor();
   assert.match(page.url(), /^beings:\/\/desktop\//);
 
+  await page.locator('#options-trigger').click();
+  await page.locator('#open-feedback').click();
+  const feedback = page.getByRole('dialog', { name: '问题反馈' });
+  await feedback.getByRole('button', { name: '登录 Home' }).waitFor();
+  await feedback.getByRole('button', { name: '取消' }).click();
+  await feedback.waitFor({ state: 'hidden' });
+
   const native = await application.evaluate(({ app, Menu, BrowserWindow }) => {
     const { webContents } = BrowserWindow.getAllWindows()[0];
     webContents.openDevTools({ mode: 'detach', activate: false });

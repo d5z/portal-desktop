@@ -4,6 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { HomeClient } from '../../desktop/main/home/client';
+import {
+  feedbackLogArchive,
+  feedbackTickets,
+  feedbackUploads,
+  recoveryEmail,
+} from '../../desktop/shared/home/feedback';
 import { version } from '../../package.json';
 import { desktopDefines } from '../../scripts/home-environment.mjs';
 
@@ -22,6 +28,36 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it.each([
+  ['-rc.1', 'https://home.beings.town'],
+  ['-beta.1', 'https://home.beings.town'],
+  ['', 'https://api.meetbeing.cn'],
+  ['dev', 'https://dev.beings.town/being-home'],
+  ['pre', 'https://home.beings.town'],
+  ['cn', 'https://api.meetbeing.cn'],
+])('routes desktop feedback through the selected Home for "%s"', async (target, home) => {
+  if (target === 'dev' || target === 'pre' || target === 'cn')
+    vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', target);
+  else build(target);
+  const { accountMethod } = await import('../../desktop/shared/home/onboarding');
+  const { HOME_DEV } = await import('../../desktop/shared/home/api');
+  const { homeURL } = await import('../../desktop/main/home/protocol');
+  expect(HOME_DEV).toBe(target === 'dev');
+  expect(accountMethod(feedbackTickets)).toBe('POST');
+  expect(accountMethod(feedbackUploads)).toBe('POST');
+  expect(accountMethod(recoveryEmail)).toBe('GET');
+  expect(accountMethod(feedbackLogArchive)).toBe('GET');
+  for (const route of [feedbackTickets, feedbackUploads, recoveryEmail])
+    expect(homeURL(route).href).toBe(home + route);
+});
+
+it.each(['dev', 'pre', 'cn'])('keeps feedback out of the Web account routes on %s', async (env) => {
+  vi.stubGlobal('PORTAL_WEB_ENVIRONMENT', env);
+  const { accountMethods } = await import('../../desktop/shared/home/onboarding');
+  for (const route of [feedbackTickets, feedbackUploads, recoveryEmail, feedbackLogArchive])
+    expect(accountMethods[route]).toBeUndefined();
 });
 
 it.each([

@@ -23,9 +23,6 @@ import {
 } from '../../desktop/renderer/shared/services/feedback-status';
 import { accountMethod } from '../../desktop/shared/home/onboarding';
 
-vi.hoisted(() => {
-  vi.stubGlobal('PORTAL_DESKTOP_HOME_DEV', true);
-});
 afterEach(() => vi.restoreAllMocks());
 
 const id = '33333333-3333-4333-8333-333333333333';
@@ -87,7 +84,7 @@ function fixture(
     );
   return { feedback, submit, send, put };
 }
-describe('DEV feedback', () => {
+describe('Desktop feedback', () => {
   it('keeps log collection local and accepts only the fixed authorized route', async () => {
     const request = vi.fn();
     const collect = vi.fn();
