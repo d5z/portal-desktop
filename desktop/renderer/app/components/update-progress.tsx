@@ -56,25 +56,32 @@ export function UpdateMenu({
   else label = t('checkChannelUpdates', { name: channel === 'beta' ? 'Beta' : 'RC' });
   const target = activity?.version ?? (available ? state.latestVersion : undefined);
   return (
-    <button
-      type="button"
-      id="check-updates"
-      data-update-channel={channel}
-      disabled={!state || !!pending || (!!activity && activity.phase !== 'ready')}
-      onClick={() => {
-        if (activity?.phase === 'ready') onInstall();
-        else if (available) onDownload();
-        else onCheck(channel);
-      }}
-    >
-      <Icon name="menu-update" className="options-icon" />
-      <span>{label}</span>
-      {target && (
-        <small>
-          <ClientVersion version={target} />
-        </small>
+    <>
+      {state?.lastAttempt && state.lastAttempt.stage !== 'running' && (
+        <div role="status" className={styles.failure}>
+          {state.lastAttempt.message}
+        </div>
       )}
-    </button>
+      <button
+        type="button"
+        id="check-updates"
+        data-update-channel={channel}
+        disabled={!state || !!pending || (!!activity && activity.phase !== 'ready')}
+        onClick={() => {
+          if (activity?.phase === 'ready') onInstall();
+          else if (available) onDownload();
+          else onCheck(channel);
+        }}
+      >
+        <Icon name="menu-update" className="options-icon" />
+        <span>{label}</span>
+        {target && (
+          <small>
+            <ClientVersion version={target} />
+          </small>
+        )}
+      </button>
+    </>
   );
 }
 
@@ -92,12 +99,12 @@ export function UpdateProgress({
   const activity = state?.activity;
   if (!activity && state?.phase !== 'available') return null;
   const downloading = Boolean(activity && !['ready', 'installing'].includes(activity.phase));
-  const ratio =
-    activity?.phase === 'downloading' && activity.total
-      ? Math.min(1, (activity.received || 0) / activity.total)
+  const percent =
+    activity?.phase === 'downloading' && activity.received && activity.total
+      ? Math.min(100, (activity.received * 100) / activity.total)
       : undefined;
   const label = activity
-    ? stages()[activity.phase]
+    ? stages()[activity.phase === 'downloading' && !activity.received ? 'metadata' : activity.phase]
     : t('updateAvailable', { latestVersion: state?.latestVersion });
   const action = activity?.phase === 'ready' ? onInstall : downloading ? onCancel : onDownload;
   return (
@@ -111,14 +118,14 @@ export function UpdateProgress({
       disabled={activity?.phase === 'installing'}
       onClick={action}
       style={
-        ratio === undefined
+        percent === undefined
           ? undefined
-          : ({ '--update-angle': `${ratio * 360}deg` } as CSSProperties)
+          : ({ '--update-angle': `${percent * 3.6}deg` } as CSSProperties)
       }
     >
       {downloading ? (
         <span className="client-update-progress" aria-hidden="true">
-          {ratio === undefined ? null : <span>{Math.floor(ratio * 100)}</span>}
+          {percent === undefined ? null : <span>{percent < 1 ? '<1' : Math.floor(percent)}</span>}
         </span>
       ) : activity?.phase === 'ready' ? (
         <span className="client-update-install" aria-hidden="true">

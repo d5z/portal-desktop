@@ -34,6 +34,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -505,6 +506,70 @@ it.each([
   expect(store.savedConnection).toBeNull();
   if (cleared) await expect(readFile(record, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   else expect(await readFile(record, 'utf8')).toBe(contents);
+});
+
+it.each([
+  ['signed-out', '1.0.0', '', '1.1.0', 'restart'],
+  ['signed-out', '1.1.0', '', '1.1.0', 'running'],
+  ['signed-out', '1.1.0', '-rc.1', '1.1.0-rc.2', 'restart'],
+  ['signed-out', '1.1.0', '-beta.2', '1.1.0-rc.2', 'restart'],
+  ['signed-out', '1.1.0', '-rc.2', '1.1.0', 'restart'],
+  ['home', '1.1.0', '-beta.2', '1.1.0-beta.2', 'running'],
+  ['rollback', '1.0.0', '', '1.1.0', 'restart'],
+  ['rollback', '1.1.0', '', '1.1.0', 'running'],
+] as const)('checks the running client during %s recovery (%s%s → %s)', async (mode, base, suffix, target, stage) => {
+  const { directory, store, controller, background, portal } = await createClient();
+  vi.spyOn(app, 'getVersion').mockReturnValue(base);
+  vi.stubEnv('PORTAL_DESKTOP_RELEASE_SUFFIX', suffix);
+  if (mode === 'signed-out') store.connection = null;
+  if (mode === 'home') store.connection = { ...store.connection!, homeAccountId: 'account' };
+  if (mode === 'rollback') {
+    vi.spyOn(runtime.RuntimeUpdater.prototype, 'recover').mockResolvedValue(true);
+    vi.spyOn(background, 'installedService', 'get').mockReturnValue({
+      label: background.label, root: directory, file: '', existing: false,
+    });
+    vi.spyOn(background, 'portalState').mockResolvedValue(portal.state);
+  }
+  const file = path.join(directory, 'client-install.json');
+  await writeFile(file, JSON.stringify({ schema: 1, from: '1.0.0', target, services: [], foreground: false }));
+  await controller.restoreStartup();
+  const result = controller.diagnostics();
+  expect(result.client).toMatchObject({ stage, currentVersion: base + suffix, targetVersion: target });
+  expect(result.client?.message).toContain(base + suffix);
+  expect(result.client?.message).toContain(target);
+  if (stage === 'restart') expect(result.client?.message).toContain('重试');
+  if (mode === 'rollback') {
+    expect(result.runtime.phase).toBe('error');
+    expect(result.runtime.message).toContain('已恢复');
+  } else {
+    expect(result.runtime).toEqual({ phase: stage === 'running' ? 'current' : 'error', message: result.client?.message });
+  }
+  expect(result.install).toBeNull();
+  await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('keeps a blocked rollback visible across background polls until recovery can retry', async () => {
+  const { directory, controller, background, portal } = await createClient();
+  const journal = path.join(directory, 'runtime-update.json');
+  await writeFile(journal, '{"schema":9}');
+  await controller.restoreStartup();
+  expect(controller.recoveryBlocked).toBe(true);
+  const observe = vi.spyOn(background, 'observe').mockResolvedValue({
+    portal: { phase: 'stopped', message: '', logs: [] }, background: background.state, stoppedSince: undefined,
+  });
+  vi.useFakeTimers();
+  const stop = controller.startPolling();
+  try {
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(portal.state.phase).toBe('error');
+    expect(observe).not.toHaveBeenCalled();
+    await rm(journal);
+    vi.spyOn(ready, 'verifyBeingConnection').mockRejectedValue(new Error('offline'));
+    await controller.restoreStartup('manual');
+    expect(controller.recoveryBlocked).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(observe).toHaveBeenCalledOnce();
+  } finally { stop(); }
 });
 
 it.each([false, true])('classifies the same bundle validation failure using the installation handoff (%s)', async handoff => {

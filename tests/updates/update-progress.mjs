@@ -43,8 +43,8 @@ const bundle = await build({ stdin: { contents: `
   app.plugins.start = app.workspace.start = app.town.start = () => () => {};
   app.initialize = async () => {};
   app.start();
-  window.updateActivity = activity => { app.updates.state = { ...app.updates.state, activity }; app.changed(); if (activity?.phase === 'ready') finishDownload?.(); };
-  window.failDownload = () => failDownload(new Error('下载失败，请重试'));
+  window.updateActivity = activity => { window.sendUpdate({ ...app.updates.state, activity }); if (activity?.phase === 'ready') finishDownload?.(); };
+  window.failDownload = (message = '下载失败，请重试') => failDownload(new Error(message));
   window.app = app;
   createRoot(document.getElementById('root')).render(<Topbar model={app} />);
 `, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, write: false, outfile: 'fixture.js', format: 'iife', jsx: 'automatic', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } });
@@ -103,6 +103,24 @@ try {
   assert.equal(await page.locator('#options-trigger').getAttribute('aria-expanded'), 'true');
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/update-menu-available.png' });
+  // An available release does not mean the previous installation succeeded.
+  const warning = page.locator('#options-home').getByRole('status');
+  const showFailure = async (stage, reason) => {
+    const message = `${reason}，当前运行 0.1.22，目标 0.2.0。请重试。`;
+    await page.evaluate(({ stage, message }) => {
+      const state = window.app.updates.state;
+      window.sendUpdate({
+        ...state,
+        activity: stage === 'handoff' ? { phase: 'ready', version: state.latestVersion } : undefined,
+        lastAttempt: { stage, currentVersion: state.currentVersion, targetVersion: state.latestVersion, message },
+      });
+    }, { stage, message });
+    if (stage !== 'restart') await page.locator('#options-trigger').click();
+    await warning.filter({ hasText: message }).waitFor();
+    assert.equal(await page.locator('#client-version').textContent(), 'v0.1.22');
+  };
+  await showFailure('restart', '重启后未更新');
+  assert.match(await page.evaluate(() => window.app.toastMessage), /重启后未更新.*0\.1\.22.*0\.2\.0/);
   await page.getByRole('button', { name: '下载更新 v0.2.0' }).click();
   assert.equal(await page.evaluate(() => window.downloads), 1);
   assert.equal(await page.locator('#options-trigger').getAttribute('aria-expanded'), 'false');
@@ -112,14 +130,27 @@ try {
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).waitFor();
   assert.match(await page.evaluate(() => window.app.toastMessage), /下载失败/);
   assert.equal(await page.locator('#options-trigger').getAttribute('aria-expanded'), 'false');
+  await showFailure('download', '下载失败');
+  assert(await page.getByRole('button', { name: '下载更新 v0.2.0' }).isEnabled());
+  await page.locator('#options-trigger').click();
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).click();
   assert.equal(await page.evaluate(() => window.downloads), 2);
   assert.equal(await page.locator('#options-trigger').getAttribute('aria-expanded'), 'false');
   const phase = (value, extra = {}) => page.evaluate(activity => window.updateActivity(activity), { phase: value, version: '0.2.0', ...extra });
+  const progress = async (received, text, degrees) => {
+    await phase('downloading', { received, total: 1000 });
+    const button = page.getByRole('button', { name: '正在下载更新…', exact: true });
+    await button.getByText(text, { exact: true }).waitFor();
+    const angle = await button.evaluate(el => getComputedStyle(el).getPropertyValue('--update-angle'));
+    assert.equal(angle, degrees + 'deg');
+    console.log(`PASS: ${received}/1000 bytes, text=${text}, angle=${angle}`);
+  };
   await phase('metadata');
   await page.getByRole('button', { name: '正在准备下载更新…' }).waitFor();
-  await phase('downloading', { received: 26_214_400, total: 104_857_600 });
-  await page.getByText('25', { exact: true }).waitFor();
+  await phase('downloading', { received: 0, total: 1000 });
+  await page.getByRole('button', { name: '正在准备下载更新…' }).locator('.client-update-progress:empty').waitFor();
+  await progress(300, '30', 108);
+  await progress(600, '60', 216);
   await mkdir('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/update-progress-light.png' });
   await phase('downloading', { received: 26_214_400 });
@@ -127,7 +158,15 @@ try {
   await page.locator('#client-update').click();
   await page.waitForFunction(() => window.cancellations === 1);
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).click();
+  await progress(5, '<1', 1.8);
+  await progress(290, '29', 104.4);
+  await progress(1000, '100', 360);
   await phase('verifying'); await page.getByRole('button', { name: '正在校验安装包…' }).waitFor();
+  await page.evaluate(() => window.failDownload('校验失败，请重试'));
+  await showFailure('verification', '校验失败');
+  await page.getByRole('button', { name: '下载更新 v0.2.0' }).click();
+  assert.equal(await page.evaluate(() => window.downloads), 4);
+  await phase('verifying');
   await phase('preparing'); await page.getByRole('button', { name: '正在准备安装文件…' }).waitFor();
   await phase('ready');
   await page.locator('#client-update').getByText('安装', { exact: true }).waitFor();
@@ -139,8 +178,20 @@ try {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await page.setViewportSize({ width: 380, height: 640 });
   await page.screenshot({ path: 'test-results/update-progress-dark.png' });
+  await showFailure('handoff', '安装交接失败');
+  await page.getByRole('button', { name: '安装更新 v0.2.0' }).click();
+  assert.equal(await page.evaluate(() => window.installations), 2);
   await page.evaluate(() => window.updateActivity(undefined));
   await page.getByRole('button', { name: '发现新版本 0.2.0，点击下载' }).waitFor();
+  await page.evaluate(() => window.sendUpdate({
+    phase: 'current', channel: 'stable', currentVersion: '0.2.0', releaseUrl: '', message: '',
+    lastAttempt: { stage: 'running', currentVersion: '0.2.0', targetVersion: '0.2.0', message: '当前运行 0.2.0。' },
+  }));
+  await page.locator('#options-trigger').click();
+  await page.locator('#client-version').filter({ hasText: 'v0.2.0' }).waitFor();
+  assert.equal(await warning.count(), 0);
+  assert.equal(await page.locator('#client-update').count(), 0);
+  await page.locator('#options-trigger').click();
   for (const channel of ['beta', 'rc']) {
     await page.evaluate(channel => { document.documentElement.dataset.theme = channel === 'beta' ? 'light' : 'dark'; }, channel);
     const label = channel === 'beta' ? 'Beta' : 'RC';

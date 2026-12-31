@@ -2,6 +2,7 @@ import { t } from '../locales/updates';
 import { sendDesktopEvent } from '../app/events';
 import { clientVersion } from '../app/branding';
 import { net, type BrowserWindow } from 'electron';
+import type { UpdateActivity } from '../../shared/host/system';
 import { type ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
 import type { Exclusive } from '../app/mutations';
@@ -35,7 +36,7 @@ export function registerDesktopUpdates(options: {
   let updateDownload: { controller: AbortController; pending: Promise<void> } | undefined;
   let updateHandoff: Awaited<ReturnType<typeof stageInstaller>> | undefined;
   const downloadUpdate = async (controller: AbortController, expectedVersion?: string) => {
-    let lastProgress = 0;
+    let progressTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const state = updates.state.phase === 'available' ? updates.state : await updates.check();
       controller.signal.throwIfAborted();
@@ -48,32 +49,45 @@ export function registerDesktopUpdates(options: {
         !source
       )
         throw new Error(t('nothingToDownload'));
-      updates.setActivity({ phase: 'metadata', version: state.latestVersion });
+      const version = state.latestVersion;
+      updates.setActivity({ phase: 'metadata', version });
       getWindow()?.setProgressBar(2);
+      let nextProgressAt = 0;
+      let latest: Omit<UpdateActivity, 'version'>;
+      const publishProgress = () => {
+        progressTimer = undefined;
+        if (controller.signal.aborted) return;
+        const { phase, received, total } = latest;
+        // Only received bytes start the throttle window, never metadata or zero.
+        if (phase === 'downloading' && received) nextProgressAt = performance.now() + 200;
+        updates.setActivity({ ...latest, version });
+        getWindow()?.setProgressBar(
+          phase === 'downloading' && total ? Math.min(1, (received || 0) / total) : 2,
+        );
+      };
       updateHandoff = await stageInstaller(
         directory,
-        state.latestVersion,
+        version,
         source,
         process.execPath,
         net.fetch.bind(net) as typeof fetch,
         {
           signal: controller.signal,
           onProgress: (progress) => {
-            const now = Date.now();
+            latest = progress;
+            const delay = nextProgressAt - performance.now();
             if (
               progress.phase === 'downloading' &&
               progress.received &&
               progress.received !== progress.total &&
-              now - lastProgress < 200
-            )
+              delay > 0
+            ) {
+              // Flush the latest count even if the stream stalls before another chunk.
+              progressTimer ??= setTimeout(publishProgress, delay);
               return;
-            lastProgress = now;
-            updates.setActivity({ ...progress, version: state.latestVersion! });
-            getWindow()?.setProgressBar(
-              progress.phase === 'downloading' && progress.total
-                ? Math.min(1, (progress.received || 0) / progress.total)
-                : 2,
-            );
+            }
+            clearTimeout(progressTimer);
+            publishProgress();
           },
         },
       );
@@ -83,15 +97,16 @@ export function registerDesktopUpdates(options: {
         updates.setActivity();
         return;
       }
-      updates.setActivity({ phase: 'ready', version: state.latestVersion });
+      updates.setActivity({ phase: 'ready', version });
     } catch (error) {
       if (controller.signal.aborted) {
         updates.setActivity();
         return;
       }
-      updates.setActivity();
+      updates.failActivity();
       throw error;
     } finally {
+      clearTimeout(progressTimer);
       getWindow()?.setProgressBar(-1);
     }
   };
@@ -107,7 +122,7 @@ export function registerDesktopUpdates(options: {
         updateHandoff = undefined;
       });
     } catch (error) {
-      updates.setActivity({ phase: 'ready', version: activity.version });
+      updates.failActivity();
       throw error;
     }
   };

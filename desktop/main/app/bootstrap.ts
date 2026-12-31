@@ -561,6 +561,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       workspaceChanged: workNetwork.onChanged,
       migrateWork,
       startupNotice,
+      onClientUpdate: (result) => updates.recordLaunch(result),
       window: () => lifecycle.window,
       isQuitting: () => lifecycle.quitting,
       reusePreviousConfig,
@@ -688,7 +689,7 @@ export function createDesktopApplication(options: DesktopOptions) {
       clientName: options.clientName,
       window: () => lifecycle.window,
       lifecycleError: () => lifecycle.error,
-      upgrade: portalController.diagnostics,
+      upgrade: () => ({ ...portalController.diagnostics(), client: updates.state.lastAttempt }),
     });
     const { updates, discardPending } = registerDesktopUpdates({
       handle,

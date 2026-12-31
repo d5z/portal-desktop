@@ -12,7 +12,9 @@ try {
     $_.ExecutablePath -in @($Executable, $legacy) -and $_.CommandLine -notmatch '--type='
   })
   if ($running.Count -gt 0) {
-    $null = Start-Process -FilePath $running[0].ExecutablePath -ArgumentList "--prepare-installer=$Version" -WindowStyle Hidden -PassThru
+    # Older clients only recognize a numeric --prepare-installer argument.
+    $base = $Version.Split('-')[0]
+    $null = Start-Process -FilePath $running[0].ExecutablePath -ArgumentList "--prepare-installer=$base", "--installer-release=$Version" -WindowStyle Hidden -PassThru
   }
   $deadline = (Get-Date).AddSeconds(120)
   do {

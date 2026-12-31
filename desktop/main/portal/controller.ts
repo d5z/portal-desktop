@@ -8,6 +8,7 @@ import { access, readFile, realpath } from 'node:fs/promises';
 import { removeFile as rm, writeFileAtomically } from '../platform/file-operations';
 import path from 'node:path';
 import type { SaveSettings } from '../../shared/types';
+import type { ClientUpdateResult } from '../../shared/host/system';
 import {
   clearWorkspaceChange,
   verifyWorkspaceTarget,
@@ -24,7 +25,7 @@ import { type SettingsStore } from '../app/settings';
 import { type ChatProxy } from '../chat/proxy';
 import { supportsHomePortal, type Connection } from '../chat/connection';
 import { verifyBeingConnection } from '../chat/ready';
-import { ClientInstall } from '../updates/client-install';
+import { ClientInstall, clientLaunchResult } from '../updates/client-install';
 import { loadRuntimeBundle, RuntimeUpdater, type RuntimeUpdateResult } from '../updates/runtime';
 import { PortalRuntimeError } from '../../shared/errors';
 import type { BackgroundPortal } from './background';
@@ -52,6 +53,7 @@ export async function createPortalController(options: {
   mutations: MutationQueue;
   proxy: ChatProxy;
   startupNotice?: string;
+  onClientUpdate?(result: ClientUpdateResult): void;
   pauseWork?(): Promise<() => void>;
   migrateWork?(endpoint: string, from: string, to: string): Promise<void>;
   workspaceChanged?(endpoint: string): void;
@@ -79,6 +81,8 @@ export async function createPortalController(options: {
   let recoveryBlocked = false;
   const clientInstall = new ClientInstall(directory, background);
   let installIntent = await clientInstall.read();
+  // Portal recovery may consume the record or fail independently of the client launch.
+  let clientUpdate: ClientUpdateResult | undefined;
   const finishClientInstall = async () => {
     await clientInstall.finish();
     installIntent = null;
@@ -89,7 +93,6 @@ export async function createPortalController(options: {
   // Only a failed runtime rollback blocks mutations. A pending client install
   // can be superseded safely even when Portal startup or Being is unavailable.
   const recoverRuntime = async () => {
-    installIntent = await clientInstall.read();
     try {
       const recovered = await new RuntimeUpdater(directory, background).recover(installIntent);
       recoveryBlocked = false;
@@ -783,18 +786,28 @@ export async function createPortalController(options: {
     let fromClientVersion = installIntent?.from;
     try {
       // Local rollback must not depend on network availability or takeover holds.
-      const recovered = await recoverRuntime();
+      installIntent = await clientInstall.read();
       fromClientVersion = installIntent?.from;
-      if (!store.connection) {
+      if (installIntent && intent === 'automatic') {
+        clientUpdate = clientLaunchResult(clientVersion(), installIntent.target);
+        options.onClientUpdate?.(clientUpdate);
+        errorLog.info('client-update', JSON.stringify(clientUpdate));
+      }
+      const recovered = await recoverRuntime();
+      if (!store.connection || store.connection.homeAccountId) {
+        // Home launches its foreground Portal separately after authentication.
         if (installIntent) {
           stage = t('clearHandoff');
           await finishClientInstall();
-          runtimeUpdate = { phase: 'current', message: t('clientInstalled') };
+          if (clientUpdate)
+            runtimeUpdate = {
+              phase: clientUpdate.stage === 'running' ? 'current' : 'error',
+              message: clientUpdate.message,
+            };
         }
         return;
       }
       const connection = store.connection;
-      if (connection.homeAccountId) return;
       const resumeInstalledRuntime = async () => {
         if (!installIntent) return;
         await clientInstall.resume(installIntent, async () => {
@@ -935,6 +948,7 @@ export async function createPortalController(options: {
         intent,
         clientVersion: clientVersion(),
         fromClientVersion,
+        targetClientVersion: clientUpdate?.targetVersion,
         targetPortalVersion,
         configuredBinary: store.settings.portalBinary,
         configuredWorkspace: store.settings.workspace,
@@ -958,6 +972,7 @@ export async function createPortalController(options: {
   }
   const shutdown = async (target: string, handoff?: () => Promise<void>) => {
     try {
+      installIntent = await clientInstall.read();
       await recoverRuntime();
       await clientInstall.shutdown(app.getVersion(), target, store.connection, portal.managing, {
         cleanup: options.cleanup,
@@ -982,6 +997,7 @@ export async function createPortalController(options: {
       revision: () => options.mutations.revision,
       allowed: () =>
         !isQuitting() &&
+        !recoveryBlocked &&
         !options.mutations.pending &&
         !portal.managing &&
         Boolean(store.connection),
@@ -1030,6 +1046,7 @@ export async function createPortalController(options: {
     },
     diagnostics: () => ({
       recoveryBlocked,
+      client: clientUpdate,
       runtime: runtimeUpdate,
       takeover: takeover.holdMessage,
       install: installIntent && {

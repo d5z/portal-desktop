@@ -40,6 +40,7 @@ export async function downloadUpdateFile(
   fetcher: typeof fetch,
   onProgress?: (received: number, total?: number) => void,
   signal?: AbortSignal,
+  onVerify?: () => void,
 ) {
   const timeout = AbortSignal.timeout(15 * 60_000);
   const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -75,7 +76,7 @@ export async function downloadUpdateFile(
       lifetime.throwIfAborted();
       if (next.done) break;
       size += next.value.byteLength;
-      if (size > expectedSize) throw new Error(t('verificationFailed'));
+      if (size > expectedSize) break;
       hash.update(next.value);
       await handle.writeFile(next.value);
       onProgress?.(size, expectedSize);
@@ -85,6 +86,7 @@ export async function downloadUpdateFile(
     await reader.cancel().catch(() => {});
     await handle.close();
   }
+  onVerify?.();
   if (size !== expectedSize) throw new Error(t('verificationFailed'));
   return hash.digest('hex');
 }
@@ -294,8 +296,8 @@ export async function stageInstaller(
       fetcher,
       (received, total) => options.onProgress?.({ phase: 'downloading', received, total }),
       options.signal,
+      () => options.onProgress?.({ phase: 'verifying' }),
     );
-    options.onProgress?.({ phase: 'verifying' });
     options.signal?.throwIfAborted();
     if (actual !== source.sha256) throw new Error(t('verificationFailed'));
     options.onProgress?.({ phase: 'preparing' });
@@ -308,7 +310,9 @@ export async function stageInstaller(
       const apps = (await readdir(stage)).filter((name) => name.endsWith('.app'));
       if (apps.length !== 1) throw new Error(t('invalidPackage'));
       const candidate = path.join(stage, apps[0]);
+      options.onProgress?.({ phase: 'verifying' });
       await validateMacApp(candidate, version);
+      options.onProgress?.({ phase: 'preparing' });
       script = macInstallerScript(
         process.pid,
         current!,

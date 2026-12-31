@@ -15,6 +15,7 @@ import { type ClientErrorLog } from './error-log';
 import type { RegisterHandler } from './ipc';
 import { createLogArchive } from './log-archive';
 import { type SettingsStore, type SecretStorage } from './settings';
+import type { ClientUpdateResult } from '../../shared/host/system';
 export function registerDiagnosticsIpc(options: {
   handle: RegisterHandler;
   directory: string;
@@ -30,7 +31,7 @@ export function registerDiagnosticsIpc(options: {
   clientName: string;
   window(): BrowserWindow | null;
   lifecycleError(): string;
-  upgrade(): unknown;
+  upgrade(): { client?: ClientUpdateResult };
 }) {
   const {
     handle,
@@ -53,6 +54,13 @@ export function registerDiagnosticsIpc(options: {
       status: 'ok',
       detail: t('mainProcess', { pid: process.pid }),
     });
+    const { client } = options.upgrade();
+    if (client)
+      checks.push({
+        name: t('clientUpdate'),
+        status: client.stage === 'running' ? 'ok' : 'warning',
+        detail: client.message,
+      });
     if (options.lifecycleError())
       checks.push({ name: t('lastExit'), status: 'error', detail: options.lifecycleError() });
     checks.push({

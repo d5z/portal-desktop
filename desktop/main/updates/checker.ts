@@ -4,7 +4,7 @@ import { gt, lt } from 'semver';
 import migration from '../../github-migration.json';
 import { updateChannel } from './version';
 import { assetName, type DesktopArtifact } from './manual-installer';
-import type { UpdateChannel, UpdateState } from '../../shared/host/system';
+import type { ClientUpdateResult, UpdateChannel, UpdateState } from '../../shared/host/system';
 const desktopApi = GATEWAY_ORIGIN + '/api/v1/desktop';
 
 class UpdateServiceError extends Error {
@@ -71,8 +71,35 @@ export class UpdateChecker {
     this.changed(this.state);
     return this.state;
   }
+  recordLaunch(result: ClientUpdateResult) {
+    this.publish({ lastAttempt: result });
+  }
   setActivity(activity?: UpdateState['activity']) {
-    this.publish({ activity });
+    this.publish({ activity, lastAttempt: undefined });
+  }
+  failActivity() {
+    const { activity, currentVersion } = this.state;
+    if (!activity) return;
+    const targetVersion = activity.version;
+    const [stage, key] = (
+      {
+        metadata: ['preparation', 'preparationIncomplete'],
+        downloading: ['download', 'downloadIncomplete'],
+        verifying: ['verification', 'verificationIncomplete'],
+        preparing: ['preparation', 'preparationIncomplete'],
+        ready: ['preparation', 'preparationIncomplete'],
+        installing: ['handoff', 'handoffIncomplete'],
+      } as const
+    )[activity.phase];
+    this.publish({
+      activity: stage === 'handoff' ? { phase: 'ready', version: targetVersion } : undefined,
+      lastAttempt: {
+        stage,
+        currentVersion,
+        targetVersion,
+        message: t(key, { current: currentVersion, target: targetVersion }),
+      },
+    });
   }
   private async metadata(query: URLSearchParams) {
     const response = await this.fetcher(`${desktopApi}/updates?${query}`, {

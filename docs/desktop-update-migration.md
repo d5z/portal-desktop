@@ -29,11 +29,23 @@
 
 ## 安装与恢复
 
+下载进度只表示已收到的字节数。下载、校验或准备安装失败后，从菜单重新下载。若安装助手在交接前失败，客户端恢复原服务，保留已校验的安装包，可再次点击“安装更新”。取消下载不计为失败。
+
+重启时，主进程从 `client-install.json` 读取目标版本，将它与当前 Electron 进程的 `app.getVersion()` 和构建时写入的 RC、Beta 后缀组成的完整版本逐字比较。记录里的 `from` 沿用数字格式，兼容旧版客户端。只有完整版本匹配才能确认已运行目标版。若版本不符，启动提示、更新菜单和诊断会显示实际版本与目标版本。此时可从菜单检查更新，按当前渠道重新下载并安装。安装助手的完成记录、安装包校验和 Portal 同步结果都不能单独证明已运行目标版本。
+
+客户端版本核对在联网前完成。Portal 回退、暂停或稍后恢复时，分别查看客户端更新和 Portal 的诊断。连接检查失败时保留待恢复的服务记录。没有待恢复的服务时，清除交接记录后仍可在本次运行的诊断中查看版本核对结果。
+
+Windows 手动安装保留旧客户端识别的数字参数 `--prepare-installer`，另用 `--installer-release` 传递安装包的完整目标版本。接收端校验发布渠道和基础版本。旧版交接记录只有数字目标时，不能据此确认已运行同一基础版本的预览版。
+
 macOS 的兼容 ZIP 由同一份 Being.app 单独签名，保留旧更新器检查的内部可执行文件名。普通 DMG 和 ZIP 使用 Being。旧客户端原位替换后，菜单与窗口立即显示 Being。下次安装新版时，默认的 Portal Desktop.app 才改为 Being.app。若已有同名应用或用户改过目录名，则仍原位更新。新应用启动失败时恢复原有路径。
 
 Windows 安装程序沿用原有 GUID。覆盖旧安装时，保留用户对快捷方式的取舍，将原来指向本次安装的登录启动项改为 `Being.exe`，并额外提供旧更新器调用的 `portal-desktop.exe` 入口。新装与后续更新只保留 `Being.exe`。两端沿用原有用户目录、凭据和签名身份。
 
 Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统主题变化时，客户端检查已固定的 Portal Desktop 和 Being 快捷方式。仅当应用标识和安装目录都匹配时，才将旧入口更新为同目录的 `Being.exe` 并同步图标。客户端不会新增固定项。验证时先固定旧版，再升级并从任务栏重新启动，检查浅色、深色主题下的图标和下次更新后的启动路径。
+
+## 下载进度验收
+
+运行 `pnpm test tests/updates` 和 `node tests/updates/update-progress.mjs`。首块到达前显示准备状态。若首块占 30%，应立即显示 30 和 108° 进度环。若已接收的数据不足 1%，应显示 `<1`。后续分块按 200 毫秒合并上报，传输暂停时仍应更新到最后收到的字节数。取消或失败后重试，进度从本次下载重新计算。收齐字节后进入校验和准备阶段，完成后才显示安装按钮。
 
 ## 本地数据验收
 
@@ -41,7 +53,7 @@ Windows 任务栏可能保留原快捷方式的副本。安装版启动和系统
 
 分别从这两个目录原地升级，检查已登录状态下的凭据、主对话 ID 和自建会话，再退出登录并重启，核对目录未变。还要验证升级前已经退出登录的情况。用同一账号重新登录后检查原会话和历史。若两个目录都已有数据，保留原件，手动恢复前分别备份并核对账号、Being、环境和历史版本。启动过程不自动合并两份数据。
 
-运行 `pnpm test tests/app/client-profile.test.ts tests/app/main-startup.test.ts tests/updates` 检查目录选择、存储身份和更新流程。用 `node tests/updates/update-recovery-electron.mjs --windowed-en` 检查旧版安装记录的恢复。
+运行 `pnpm test tests/app/client-profile.test.ts tests/app/main-startup.test.ts tests/portal/portal-startup-notice.test.ts tests/updates` 检查目录选择、存储身份和更新流程。运行 `pnpm run build:chat` 后，用 `node tests/updates/update-recovery-electron.mjs` 检查旧版恢复、下载中断、校验失败、交接与重试后的运行版本，加 `--windowed-en` 复测英文界面。脚本使用临时 Electron 应用和独立档案，模拟更新服务与安装器交接。用 `node tests/updates/update-progress.mjs` 检查菜单中的提示和重试操作。
 
 ## 重验历史包
 

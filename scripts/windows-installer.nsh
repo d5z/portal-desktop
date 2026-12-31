@@ -14,7 +14,7 @@
     ${EndIf}
     InitPluginsDir
     File /oname=$PLUGINSDIR\prepare-client.ps1 "${PROJECT_DIR}\scripts\windows-prepare-install.ps1"
-    nsExec::ExecToStack /TIMEOUT=150000 '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\prepare-client.ps1" -Executable "$INSTDIR\${APP_EXECUTABLE_FILENAME}" -Version "${VERSION}"'
+    nsExec::ExecToStack /TIMEOUT=150000 '"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\prepare-client.ps1" -Executable "$INSTDIR\${APP_EXECUTABLE_FILENAME}" -Version "${CLIENT_RELEASE_VERSION}"'
     Pop $0
     Pop $1
     ${If} $0 != 0

@@ -121,10 +121,6 @@ export const messages = {
     zh: '读取安装与升级恢复记录',
   },
   clearHandoff: { en: 'Clear the installation handoff record', zh: '清除安装交接记录' },
-  clientInstalled: {
-    en: 'Client installed. The client’s Portal will be used after connection setup.',
-    zh: '客户端已安装；连接配置完成后使用客户端 Portal。',
-  },
   restoreStartup: {
     en: 'Restore the previous service’s startup settings',
     zh: '恢复旧服务的启动方式',

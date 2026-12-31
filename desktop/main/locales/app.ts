@@ -87,6 +87,7 @@ export const messages = {
     zh: '已有 Portal 配置读取失败，请检查后重试。',
   },
   client: { en: 'Client', zh: '客户端' },
+  clientUpdate: { en: 'Client update', zh: '客户端更新' },
   mainProcess: {
     en: 'Main process {pid} · Closing the window keeps the app running. Quit to stop it.',
     zh: '主进程 {pid} · 关闭窗口保留运行，退出客户端结束进程',

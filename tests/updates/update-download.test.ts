@@ -80,8 +80,11 @@ it.skipIf(process.platform !== 'win32')('does not prepare an installer after a c
 });
 
 it.each([2, 4])('rejects a size mismatch even without Content-Length (expected %i)', async size => {
+  const phases: string[] = [];
   await expect(downloadUpdateFile('https://fixture/download', path.join(await temporary(), 'asset'), size,
-    async () => new Response('abc'))).rejects.toThrow('校验失败');
+    async () => new Response('abc'), () => phases.push('downloading'), undefined,
+    () => phases.push('verifying'))).rejects.toThrow('校验失败');
+  expect(phases.at(-1)).toBe('verifying');
 });
 
 it('follows a 302 without credentials and requests a fresh redirect on retry', async () => {

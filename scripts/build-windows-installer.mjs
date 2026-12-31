@@ -2,6 +2,7 @@ import { build, Platform, Arch } from 'electron-builder';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseReleaseTag } from './release-tag.mjs';
 
 const identity = JSON.parse(await readFile(new URL('../desktop/windows-installer.json', import.meta.url), 'utf8'));
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -9,9 +10,16 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
 // Forge compiles the Vite application; builder wraps that exact packaged app
 // with its standard one-click NSIS installer and a portable ZIP.
 export async function buildWindowsInstaller(prepackaged, output, version = pkg.version, zip = true) {
+  const bundle = JSON.parse(await readFile(path.join(prepackaged, 'resources/runtime-bundle.json'), 'utf8'));
+  const release = parseReleaseTag('v' + (bundle.releaseVersion ?? bundle.clientVersion), version);
   return build({
     targets: Platform.WINDOWS.createTarget(zip ? ['nsis', 'zip'] : ['nsis'], Arch.x64),
     prepackaged: path.resolve(prepackaged), publish: 'never',
+    // Keep the numeric Windows package version while passing the full target to the running client.
+    effectiveOptionComputed: async ([defines]) => {
+      defines.CLIENT_RELEASE_VERSION = release.version;
+      return false;
+    },
     config: {
       appId: identity.appId, productName: pkg.productName,
       electronVersion: pkg.devDependencies.electron,

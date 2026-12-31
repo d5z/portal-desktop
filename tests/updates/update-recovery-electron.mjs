@@ -1,5 +1,5 @@
-// Exercise the production main process/preload and mutation queue. Only network,
-// credentials, dialogs and the OS stop command are fixtures; native service
+// Exercise the production main process/preload and mutation queue. Network,
+// credentials, dialogs, staging and the OS stop command are fixtures; native service
 // replacement/rollback is covered by runtime-update-native.test.ts.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -63,13 +63,23 @@ try {
       PORTAL_DESKTOP_BUILD: '"recovery-test"',
       'process.defaultApp': 'globalThis.fixtureDefaultApp' },
     plugins: [{ name: 'installer-boundary-fixture', setup(build) {
-      // Replace only main's staging boundary. The production update checker,
-      // IPC handlers, cancellation and shutdown orchestration remain intact.
+      // Exercise the real downloader on failures. Successful staging and the
+      // external installer are simulated so no installed application is touched.
       build.onResolve({ filter: /^\.\/manual-installer$/ }, args => /updates[\\/]desktop\.ts$/.test(args.importer) ? { path: 'installer', namespace: 'fixture' } : undefined);
-      build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
-        export async function stageInstaller(directory, version, source) {
+      build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ resolveDir: process.cwd(), contents: `
+        import { stageInstaller as stage } from './desktop/main/updates/manual-installer';
+        export async function stageInstaller(directory, version, source, executable, fetcher, options) {
           globalThis.stagedTarget = { version, url: source.downloadUrl };
           globalThis.stagedInstallers = (globalThis.stagedInstallers || 0) + 1;
+          if (globalThis.failStage) {
+            const response = globalThis.failStage === 'download'
+              ? new Response(new ReadableStream({
+                  start(controller) { controller.enqueue(new Uint8Array(38)); },
+                  pull(controller) { controller.error(new Error('connection interrupted')); },
+                }))
+              : new Response(new Uint8Array(globalThis.failStage === 'short' ? 38 : source.size));
+            return stage(directory, version, source, executable, async () => response, options);
+          }
           return Object.assign(async () => {
             globalThis.handoffAttempts = (globalThis.handoffAttempts || 0) + 1;
             if (globalThis.failHandoff) throw new Error('fixture handoff failed');
@@ -82,17 +92,97 @@ try {
   // Run recovery with a saved English preference and the existing Chinese
   // takeover record. Window state transitions are covered by window-presentation.test.ts.
   const windowedEnglish = process.argv.includes('--windowed-en');
-  const scenarios = ['paused-install', 'offline-rollback', 'retry-rollback', 'download-race'];
+  const scenarios = ['paused-install', 'offline-rollback', 'retry-rollback', 'download-race', 'version-recovery'];
   const selected = process.argv.slice(2).filter(arg => arg !== '--windowed-en');
   assert(selected.every(scenario => scenarios.includes(scenario)), 'Unknown or unsupported recovery scenario');
+  // Electron reads the base from the temporary application on every launch.
+  // Only the release suffix stands in for the value inlined by Vite.
+  async function launch(profile, version, offline = true) {
+    const base = version.split('-')[0];
+    await writeFile(path.join(root, 'package.json'), JSON.stringify({ name: 'portal-desktop', version: base, main: 'main.cjs' }));
+    app = await launchDesktop({ executablePath: electron, args: [root],
+      env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile,
+        PORTAL_DESKTOP_RELEASE_SUFFIX: version.slice(base.length), RECOVERY_OFFLINE: offline ? '1' : '0' } });
+    const page = await app.firstWindow();
+    await page.waitForFunction(() => Boolean(window.beings));
+    // snapshot queues behind startup, so all startup decisions are complete.
+    const state = await page.evaluate(() => window.beings.snapshot());
+    if (windowedEnglish) assert.equal(await page.evaluate(() => window.beings.locale), 'en');
+    return { page, state };
+  }
+  async function assertVersion(page, current, target) {
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), current.split('-')[0]);
+    const update = await page.evaluate(() => window.beings.updateState());
+    const report = await page.evaluate(() => window.beings.diagnostics());
+    assert.equal(update.currentVersion, current);
+    assert.equal(report.version, current);
+    if (target) {
+      const check = report.checks.find(item => item.name === (windowedEnglish ? 'Client update' : '客户端更新'));
+      assert.equal(check?.status, current === target ? 'ok' : 'warning');
+      assert(check.detail.includes(current) && check.detail.includes(target), check.detail);
+    }
+    return update;
+  }
+  // Only enable the download gate after startup. No real application is replaced.
+  const enableDownloads = () => app.evaluate(({ app }, resources) => {
+    Object.defineProperty(process, 'resourcesPath', { value: resources });
+    Object.defineProperty(app, 'isPackaged', { value: true });
+    globalThis.fixtureDefaultApp = false;
+  }, path.resolve('resources'));
+  async function installAndQuit(page) {
+    const closed = app.waitForEvent('close', { timeout: 15000 });
+    const installing = page.evaluate(() => window.beings.installUpdate()).catch(error => {
+      if (!/closed|destroyed/i.test(String(error))) throw error;
+    });
+    await closed; await installing; app = undefined;
+  }
   for (const scenario of selected.length ? selected : scenarios) {
     const profile = path.join(root, scenario);
     await mkdir(profile);
     if (windowedEnglish) await writeFile(path.join(profile, 'language'), 'en');
+    const installFile = path.join(profile, 'client-install.json');
+    if (scenario === 'version-recovery') {
+      // No connection or runtime bundle. The helper handed off but the old RC
+      // opened again. Matching numeric bases alone cannot confirm the upgrade.
+      const previous = '99.0.0-rc.1', target = '99.0.0-rc.2';
+      await writeFile(installFile, JSON.stringify({ schema: 1, from: '99.0.0', target, foreground: false, services: [] }));
+      const { page } = await launch(profile, previous);
+      assert.equal((await assertVersion(page, previous, target)).lastAttempt.stage, 'restart');
+      await assert.rejects(readFile(installFile), { code: 'ENOENT' });
+      await enableDownloads();
+      await app.evaluate(() => { globalThis.offerPreview = true; });
+      const checking = page.evaluate(() => window.beings.checkUpdates());
+      await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
+      await app.evaluate(() => globalThis.releaseCheck());
+      const available = await checking;
+      assert.equal(available.latestVersion, target);
+      assert.equal(available.lastAttempt.stage, 'restart');
+      assert.equal(await app.evaluate(() => globalThis.updateQuery.current_version), previous);
+      for (const stage of ['download', 'short', 'verification']) {
+        await app.evaluate((_, value) => { globalThis.failStage = value; }, stage);
+        const error = stage === 'download' ? /download failed|下载失败/i : /verification failed|校验失败/i;
+        await assert.rejects(page.evaluate(version => window.beings.downloadUpdate(version), target), error);
+        const update = await assertVersion(page, previous, target);
+        assert.equal(update.lastAttempt.stage, stage === 'download' ? 'download' : 'verification');
+        assert.equal(update.phase, 'available');
+        assert.equal(update.activity, undefined);
+        await assert.rejects(readFile(installFile), { code: 'ENOENT' });
+      }
+      await app.evaluate(() => { globalThis.failStage = undefined; });
+      await page.evaluate(version => window.beings.downloadUpdate(version), target);
+      assert.equal((await assertVersion(page, previous)).activity.phase, 'ready');
+      await installAndQuit(page);
+      assert.equal((await json(installFile)).target, target);
+      const { page: upgraded } = await launch(profile, target);
+      assert.equal((await assertVersion(upgraded, target, target)).lastAttempt.stage, 'running');
+      await assert.rejects(readFile(installFile), { code: 'ENOENT' });
+      await app.close(); app = undefined;
+      console.log('PASS: old RC after handoff, download and verification failures, retry and confirmed target RC on relaunch');
+      continue;
+    }
     await writeFile(path.join(profile, 'connection.json'), JSON.stringify({ version: 1,
       settings: { workspace: root, portalName: 'fixture', autoStart: false, backgroundEnabled: false, allowExec: false, kitsEnabled: false },
       credential: Buffer.from(JSON.stringify({ link: 'https://fixture.invalid/fixture/?token=fixture' })).toString('base64') }));
-    const installFile = path.join(profile, 'client-install.json');
     await writeFile(installFile, JSON.stringify({ schema: 1, from: '0.1.10', target: '0.1.11', foreground: false, services: [] }));
     const hold = JSON.stringify({ schema: 1, identity: 'fixture.invalid/fixture', phase: 'blocked', replacing: false,
       message: 'subagent 安装或配置失败。请检查网络和模型配置；可取消勾选后先连接 Being。' });
@@ -102,14 +192,8 @@ try {
     const candidate = { ...previous, root: path.join(profile, 'portal-service/candidate'), existing: false };
     const journal = JSON.stringify({ schema: 1, previous, candidate, enabled: false });
     if (scenario === 'offline-rollback' || scenario === 'retry-rollback') await writeFile(journalFile, scenario === 'retry-rollback' ? '{"schema":9}' : journal);
-    app = await launchDesktop({ executablePath: electron, args: [path.join(root, 'main.cjs')],
-      env: { ...process.env, PORTAL_DESKTOP_USER_DATA: profile,
-        PORTAL_DESKTOP_RELEASE_SUFFIX: scenario === 'download-race' ? '-rc.1' : '', RECOVERY_OFFLINE: scenario === 'paused-install' ? '0' : '1' } });
-    const page = await app.firstWindow();
-    await page.waitForFunction(() => Boolean(window.beings));
-    // snapshot queues behind startup, so all startup decisions are complete.
-    const state = await page.evaluate(() => window.beings.snapshot());
-    if (windowedEnglish) assert.equal(await page.evaluate(() => window.beings.locale), 'en');
+    const current = scenario === 'download-race' ? '99.0.0-rc.1' : '0.1.10';
+    const { page, state } = await launch(profile, current, scenario !== 'paused-install');
     if (scenario === 'retry-rollback') {
       assert.equal(state.portal.phase, 'error');
       assert.deepEqual(await json(journalFile), { schema: 9 });
@@ -124,25 +208,18 @@ try {
     if (scenario === 'offline-rollback' || scenario === 'retry-rollback') {
       await assert.rejects(readFile(journalFile), { code: 'ENOENT' });
       assert.deepEqual(await app.evaluate(() => globalThis.stoppedCandidates), [candidate.root]);
+      await assertVersion(page, current, '0.1.11');
     }
     if (scenario === 'download-race') {
-      // Startup used development paths. Only enable the download gate after
-      // initialization; this never stages or replaces a real application.
-      await app.evaluate(({ app }, resources) => {
-        Object.defineProperty(process, 'resourcesPath', { value: resources });
-        Object.defineProperty(app, 'isPackaged', { value: true });
-        globalThis.fixtureDefaultApp = false;
-      }, path.resolve('resources'));
+      await enableDownloads();
       const cancelled = page.evaluate(() => Promise.all([window.beings.downloadUpdate(), window.beings.downloadUpdate()]));
       await page.waitForFunction(async () => (await window.beings.updateState()).phase === 'checking');
       await page.evaluate(() => window.beings.cancelUpdate());
       await app.evaluate(() => globalThis.releaseCheck());
       await cancelled;
       assert.equal(await app.evaluate(() => globalThis.stagedInstallers || 0), 0);
-      const preview = await page.evaluate(() => window.beings.updateState());
+      const preview = await assertVersion(page, current);
       assert.equal(preview.channel, 'rc');
-      assert.match(preview.currentVersion, /-rc\.1$/);
-      assert.equal((await page.evaluate(() => window.beings.diagnostics())).version, preview.currentVersion);
       if (process.platform === 'darwin') {
         const help = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items
           .find(item => ['Help', '帮助'].includes(item.label))?.submenu.items.map(item => !!item.submenu));
@@ -169,13 +246,11 @@ try {
       assert.equal((await page.evaluate(() => window.beings.updateState())).activity.phase, 'ready');
       await app.evaluate(() => { globalThis.failHandoff = true; });
       await assert.rejects(page.evaluate(() => window.beings.installUpdate()), /handoff failed/);
-      assert.equal((await page.evaluate(() => window.beings.updateState())).activity.phase, 'ready');
+      const failed = await assertVersion(page, current, '99.0.0-rc.2');
+      assert.equal(failed.activity.phase, 'ready');
+      assert.equal(failed.lastAttempt.stage, 'handoff');
       await app.evaluate(() => { globalThis.failHandoff = false; });
-      const closed = app.waitForEvent('close', { timeout: 15000 });
-      const installing = page.evaluate(() => window.beings.installUpdate()).catch(error => {
-        if (!/closed|destroyed/i.test(String(error))) throw error;
-      });
-      await closed; await installing; app = undefined;
+      await installAndQuit(page);
       assert.equal((await json(installFile)).target, '99.0.0-rc.2');
       console.log('PASS: concurrent downloads, cancellation during metadata, failed handoff and successful in-app retry');
       continue;
@@ -183,10 +258,12 @@ try {
     // The installer-control entry uses the same prepare/recovery/shutdown path
     // as the downloaded installer, without replacing any real application.
     const closed = app.waitForEvent('close', { timeout: 15000 });
-    await app.evaluate(({ app }) => app.emit('second-instance', {}, ['fixture', '--prepare-installer=0.1.12']));
+    const args = ['fixture', '--prepare-installer=0.1.12'];
+    if (scenario === 'retry-rollback') args.push('--installer-release=0.1.12-rc.3');
+    await app.evaluate(({ app }, argv) => app.emit('second-instance', {}, argv), args);
     await closed;
     app = undefined;
-    assert.equal((await json(installFile)).target, '0.1.12');
+    assert.equal((await json(installFile)).target, scenario === 'retry-rollback' ? '0.1.12-rc.3' : '0.1.12');
     assert.equal(await readFile(path.join(profile, 'portal-takeover.json'), 'utf8'), hold);
     console.log(`PASS: production main/preload ${scenario}, safe installer shutdown and retained takeover decision`);
   }

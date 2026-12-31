@@ -63,6 +63,9 @@ it.skipIf(process.env.PORTAL_DESKTOP_NATIVE_UPGRADE_TESTS !== '1' || process.pla
       cleanup: async () => {}, quit: () => {}, resumeAfterFailedShutdown: async () => {},
     });
     await controller.restoreStartup();
+    expect(controller.diagnostics().client).toMatchObject({
+      stage: 'running', currentVersion: '1.0.1', targetVersion: '1.0.1',
+    });
     expect(controller.diagnostics().runtime.phase).toBe(outcome === 'updated' ? 'updated' : 'error');
     expect(controller.diagnostics().install).toBeNull();
     expect(await background.refresh()).toMatchObject({ enabled: false, running: false });

@@ -1,3 +1,11 @@
+.failure {
+  padding: 8px 12px 0;
+  color: var(--secondary);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .version {
   display: inline-flex;
   align-items: center;

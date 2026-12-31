@@ -32,6 +32,30 @@ export const messages = {
     zh: '发现新版本。可手动下载并升级客户端、Portal 和守护程序。',
   },
   noUpdate: { en: 'No update is available.', zh: '当前没有可用更新。' },
+  targetRunning: {
+    en: 'The client is running the requested version {current}.',
+    zh: '客户端正在运行目标版本 {current}。',
+  },
+  restartMismatch: {
+    en: 'Running {current} after restart. Expected {target}. Check for updates in the menu to retry.',
+    zh: '重启后未运行目标版本 {target}，当前运行 {current}。请从菜单检查更新后重试。',
+  },
+  downloadIncomplete: {
+    en: 'Download of {target} failed. Still running {current}. Retry the download.',
+    zh: '下载 {target} 失败，仍在运行 {current}。请重新下载更新。',
+  },
+  verificationIncomplete: {
+    en: 'Verification of {target} failed. Still running {current}. Retry the download.',
+    zh: '校验 {target} 失败，仍在运行 {current}。请重新下载更新。',
+  },
+  preparationIncomplete: {
+    en: 'Could not prepare {target}. Still running {current}. Retry the download.',
+    zh: '准备安装 {target} 失败，仍在运行 {current}。请重新下载更新。',
+  },
+  handoffIncomplete: {
+    en: 'Installer handoff for {target} failed. Still running {current}. Select Install update to retry.',
+    zh: '安装 {target} 时交接失败，仍在运行 {current}。请再次点击“安装更新”。',
+  },
   invalidChannel: {
     en: 'This update channel is unavailable for the installed version.',
     zh: '当前安装的版本不支持此更新渠道。',

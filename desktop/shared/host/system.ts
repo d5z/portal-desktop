@@ -10,6 +10,13 @@ export interface UpdateActivity {
 
 export type UpdateChannel = 'stable' | 'beta' | 'rc';
 
+export interface ClientUpdateResult {
+  stage: 'download' | 'verification' | 'preparation' | 'handoff' | 'restart' | 'running';
+  currentVersion: string;
+  targetVersion: string;
+  message: string;
+}
+
 export interface UpdateState {
   phase: 'idle' | 'checking' | 'available' | 'current' | 'unavailable';
   currentVersion: string;
@@ -18,6 +25,7 @@ export interface UpdateState {
   message: string;
   releaseUrl: string;
   activity?: UpdateActivity;
+  lastAttempt?: ClientUpdateResult;
 }
 
 export interface NotificationPreferences {

@@ -6,6 +6,7 @@ import { readPortalJson } from '../portal/read-json';
 import type { BackgroundPortal } from '../portal/background';
 import type { Service } from '../portal/service-record';
 import type { Connection } from '../chat/connection';
+import type { ClientUpdateResult } from '../../shared/host/system';
 
 export interface InstallIntent {
   schema: 1;
@@ -14,6 +15,19 @@ export interface InstallIntent {
   foreground: boolean;
   services: { service: Service; enabled: boolean }[];
 }
+
+// The numeric "from" field is shared with older clients. Only the running
+// release, including its preview suffix, can confirm the requested target.
+export function clientLaunchResult(current: string, target: string): ClientUpdateResult {
+  const running = current === target;
+  return {
+    currentVersion: current,
+    targetVersion: target,
+    stage: running ? 'running' : 'restart',
+    message: running ? t('targetRunning', { current }) : t('restartMismatch', { current, target }),
+  };
+}
+
 // Written before the first stop. The next client either consumes these launch
 // records with its new runtime or resumes them after a cancelled/failed install.
 export class ClientInstall {

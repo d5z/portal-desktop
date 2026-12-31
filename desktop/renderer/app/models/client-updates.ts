@@ -18,18 +18,23 @@ export class ClientUpdates {
   start() {
     let active = true;
     const initialRevision = this.revision;
+    const receive = (state: UpdateState) => {
+      const previous = this.state?.lastAttempt;
+      this.state = state;
+      if (state.lastAttempt?.stage === 'restart' && previous?.stage !== 'restart')
+        this.toast(state.lastAttempt.message);
+      this.changed();
+    };
     const unsubscribe = this.api.onUpdate((state) => {
       if (!active) return;
       this.revision++;
-      this.state = state;
-      this.changed();
+      receive(state);
     });
     void this.api
       .updateState()
       .then((state) => {
         if (!active || this.revision !== initialRevision) return;
-        this.state = state;
-        this.changed();
+        receive(state);
       })
       .catch((error) => {
         if (active) this.toast(error);
