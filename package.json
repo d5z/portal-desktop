@@ -15,7 +15,7 @@
   },
   "main": ".vite/build/main.js",
   "scripts": {
-    "start": "node scripts/prepare-desktop.mjs --development && node scripts/start-desktop.mjs",
+    "start": "node scripts/start-desktop.mjs",
     "build:icons": "node scripts/build-brand-icons.mjs",
     "build:portal": "node scripts/build-portal.mjs",
     "build:chat": "node scripts/build-chat.mjs",
