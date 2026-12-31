@@ -98,9 +98,17 @@ export function WebSettings({
     appearance: t('appearance'),
     shortcuts: t('shortcutsShort'),
   };
-  const matches = tabs.filter((item) =>
-    item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  );
+  const term = query.trim().toLocaleLowerCase();
+  const matches = tabs.flatMap((item) => {
+    if (item.label.toLocaleLowerCase().includes(term)) return [item];
+    if (
+      item.id === 'appearance' &&
+      [t('showReasoning'), t('showReasoningAndToolCallsReturned')].some((text) =>
+        text.toLocaleLowerCase().includes(term),
+      )
+    ) return [{ ...item, label: t('showReasoning') }];
+    return [];
+  });
   const [searching, setSearching] = useState(false);
   const [direction, setDirection] = useState('');
   const choose = (id: string, side = '') => {
