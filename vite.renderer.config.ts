@@ -28,5 +28,7 @@ export default defineConfig(({ command }) => ({
   define: desktopDefines(command === 'serve'),
   plugins: [react(), dshClientSourceMaps(), viteLicenses('RENDERER-LICENSES.txt')],
   root: 'desktop/renderer', publicDir: '../generated', base: './',
+  // Preparing another launch recreates these embedded pages, not the shell entry.
+  server: { watch: { ignored: ['**/desktop/generated/**/*.html'] } },
   build: { outDir: path.resolve('.vite/renderer/main_window') },
 }));
