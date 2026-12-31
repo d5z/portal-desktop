@@ -424,6 +424,7 @@ export class HomeWebTools {
           : undefined;
     if (
       this.context?.connection.endpoint !== connection?.endpoint ||
+      this.context?.connection.being !== connection?.being ||
       this.context?.connection.token !== connection?.token ||
       this.context?.session !== session ||
       this.context?.mode !== mode

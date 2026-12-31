@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { ENVIRONMENT } from '../../shared/environment';
 import type { PersonalView } from '../../shared/home/feishu-cli';
 
 // Pin both the archive name and the digest from larksuite/cli's checksums.txt.
@@ -78,15 +79,27 @@ export async function installFeishuCli(directory: string, signal: AbortSignal, c
   const sha = checksums[target];
   if (!sha) throw new Error('Unsupported Feishu CLI platform');
   const name = 'lark-cli-' + version + '-' + target + (windows ? '.zip' : '.tar.gz');
-  const url = 'https://github.com/larksuite/cli/releases/download/v' + version + '/' + name;
+  const dev = ENVIRONMENT === 'dev';
+  const url = dev
+    ? `https://dev.beings.town/api/v1/desktop/releases/lark-cli-${version}/assets/${name}/download`
+    : `https://github.com/larksuite/cli/releases/download/v${version}/${name}`;
+  const allowMirror = (source: URL, hop: number) =>
+    hop === 0
+      ? source.href === url
+      : hop === 1 &&
+        source.hostname === 'd5-town-tokyo.oss-ap-northeast-1.aliyuncs.com' &&
+        source.pathname === `/dev/desktop/tools/lark-cli/${version}/${name}`;
   const { downloadBundle } = await import('../kits/install');
   const { downloadFetch } = await import('../kits/download-fetch');
   check();
-  const bytes = await downloadBundle(url, (input, options) =>
-    downloadFetch(input, {
-      ...options,
-      signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal,
-    }),
+  const bytes = await downloadBundle(
+    url,
+    (input, options) =>
+      downloadFetch(input, {
+        ...options,
+        signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal,
+      }),
+    dev ? allowMirror : undefined,
   );
   check();
   if (createHash('sha256').update(bytes).digest('hex') !== sha)

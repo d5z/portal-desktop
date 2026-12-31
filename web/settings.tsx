@@ -106,7 +106,8 @@ export function WebSettings({
       [t('showReasoning'), t('showReasoningAndToolCallsReturned')].some((text) =>
         text.toLocaleLowerCase().includes(term),
       )
-    ) return [{ ...item, label: t('showReasoning') }];
+    )
+      return [{ ...item, label: t('showReasoning') }];
     return [];
   });
   const [searching, setSearching] = useState(false);

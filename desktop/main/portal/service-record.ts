@@ -40,10 +40,11 @@ export function serviceLabel(directory: string) {
 // Bind a queued beingdive launch to its account even when two logins share an endpoint.
 export function deliveryScope(connection: Connection) {
   if (connection.homeAccountId)
-    return chatCacheScope(connection.endpoint, {
-      desktopAccess: 'linked',
-      accountId: connection.homeAccountId,
-    });
+    return chatCacheScope(
+      connection.endpoint,
+      { desktopAccess: 'linked', accountId: connection.homeAccountId },
+      connection.being,
+    );
   const subject = createHmac('sha256', connection.token)
     .update(JSON.stringify(['direct', connection.endpoint, connection.relaySecret]))
     .digest('hex');

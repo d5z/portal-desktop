@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync } from 'node:fs';
@@ -13,6 +13,14 @@ import { homeConnection, parseConnection } from '../../desktop/main/chat/connect
 import type { Settings } from '../../desktop/shared/types';
 
 const settings: Settings = { endpoint: '', being: '', hasToken: true, workspace: os.tmpdir(), portalBinary: process.execPath, portalName: 'test-portal', autoStart: false, allowExec: false, kitsEnabled: false };
+beforeAll(async () => {
+  // Each macOS profile stages a private executable. Spawn is mocked, so avoid copying Node every time.
+  if (process.platform !== 'darwin') return;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'portal-stub-'));
+  settings.portalBinary = path.join(dir, 'heart-portal');
+  await writeFile(settings.portalBinary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  return () => rm(dir, { recursive: true, force: true });
+});
 const connection = parseConnection('https://example.org/alice/?token=private-token');
 const relay = homeConnection({
   endpoint: 'https://echo.beings.town/A_b9', heart_being_id: 'A_b9',
@@ -20,7 +28,7 @@ const relay = homeConnection({
 }, 'owner')!;
 const directories: string[] = [];
 afterEach(async () => { vi.useRealTimers(); for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true }); });
-async function fixture() {
+async function fixture(Supervisor = PortalSupervisor) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'beings-portal-')); directories.push(dir);
   const children: any[] = [];
   const spawn = vi.fn(() => {
@@ -28,18 +36,46 @@ async function fixture() {
     child.kill.mockImplementation(() => { queueMicrotask(() => child.emit('exit', 0)); return true; });
     children.push(child); return child;
   });
-  const portal = new PortalSupervisor(dir, spawn as any);
+  const portal = new Supervisor(dir, spawn as any);
   return { dir, portal, spawn, children };
 }
 describe('Portal supervision', () => {
+  it('passes only the validated CN instance URL in the environment and the credential over stdin', async () => {
+    vi.resetModules();
+    vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'cn');
+    try {
+      const { homeConnection } = await import('../../desktop/main/chat/connection');
+      const { PortalSupervisor } = await import('../../desktop/main/portal/supervisor');
+      const f = await fixture(PortalSupervisor);
+      const endpoint = 'https://api.beings.global/ZoneA/Case%7eSensitive/';
+      const credential = 'fixture+/%&=secret';
+      const cn = homeConnection({ endpoint, heart_being_id: 'A_b9', auth_mode: 'relay_header', credential }, 'owner')!;
+      await f.portal.start(settings, cn, { HEART_PORTAL_RELAY_ENDPOINT: 'wss://example.org/_relay', HEART_PORTAL_HEART_ID: 'other' });
+      const call = f.spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
+      expect(call[2].env).toMatchObject({
+        PORTAL_CONNECT_LINK: endpoint, HEART_PORTAL_RELAY_STDIN: '1',
+        HEART_PORTAL_HEART_ID: 'A_b9',
+        HEART_PORTAL_RELAY_ENDPOINT: 'wss://api.beings.global/A_b9/_relay',
+      });
+      expect(JSON.stringify(call)).not.toContain(credential);
+      expect(f.children[0].stdin.read().toString()).toBe(credential + '\n');
+      await f.portal.stop();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
   it('sends the Home relay credential only on each new child’s private stdin', async () => {
     const f = await fixture();
-    await f.portal.start(settings, relay, { PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_RELAY_STDIN: '0' });
+    await f.portal.start(settings, relay, { PORTAL_CONNECT_LINK: connection.link, HEART_PORTAL_RELAY_STDIN: '0',
+      HEART_PORTAL_RELAY_ENDPOINT: 'wss://api.beings.global/A_b9/_relay', HEART_PORTAL_HEART_ID: 'other' });
     const checkLaunch = (index: number) => {
       const call = f.spawn.mock.calls[index] as unknown as [string, string[], { env: NodeJS.ProcessEnv; stdio: string[] }];
       expect(call[2].stdio).toEqual(['pipe', 'pipe', 'pipe']);
       expect(call[2].env.PORTAL_CONNECT_LINK).toBe(relay.endpoint);
       expect(call[2].env.HEART_PORTAL_RELAY_STDIN).toBe('1');
+      expect(call[2].env.HEART_PORTAL_RELAY_ENDPOINT).toBeUndefined();
+      expect(call[2].env.HEART_PORTAL_HEART_ID).toBeUndefined();
       expect(JSON.stringify(call).includes(relay.relaySecret)).toBe(false);
       const child = f.children[index];
       expect(child.stdin.writableEnded).toBe(true);

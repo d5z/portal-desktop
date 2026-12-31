@@ -56,7 +56,7 @@ export async function localPersonal(
   change: PersonalChange | undefined,
   signal: AbortSignal,
   current: () => void,
-  verify: () => Promise<void>,
+  verify: (saving?: boolean) => Promise<void>,
   turnClaimed = false,
 ): Promise<Response> {
   const error = (code: string, status = 409) => Response.json({ error: code }, { status });
@@ -165,8 +165,10 @@ export async function localPersonal(
             action.run.arguments,
             action.run.operation_id,
             signal,
-            async () => {
-              await verify();
+            async (saving = false) => {
+              await verify(saving);
+              const active = await readGrant(path, owner);
+              if (!active || active.id !== g?.id || active.expires <= now()) throw new Error();
               check();
             },
             turnClaimed,

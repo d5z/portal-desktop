@@ -15,7 +15,7 @@ import { Store } from './desktop/renderer/shared/models/store';
 let config = {provider:'router',model:'vendor/original',thinking:'medium',history:[{provider:'router',model:'vendor/original'}]};
 const routes = [{id:'router',name:'聚合线路',base_url:'https://router.invalid/v1',has_key:true},{id:'direct',name:'官方线路',base_url:'https://direct.invalid/api',has_key:false},{id:'slow',name:'慢线路',base_url:'https://slow.invalid/v1',has_key:true}];
 window.patches=[];window.keySaves=[];window.catalogCalls=[];
-const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',hasToken:true,snapshot:{settings:{hasToken:true}},
+const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',hasToken:true,snapshot:{settings:{hasToken:true,being:'one',endpoint:'https://being.test/one'}},
  api:{
   beingModelConfig:async patch=>{
    if(!patch)return config;
@@ -42,6 +42,7 @@ const app = Object.assign(new Store(), {modelSettingsTarget:'Heart',hasToken:tru
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (target, init = {}) => {
  const url = new URL(String(target), location.href);
+ if (url.href === 'beings://desktop/llm/one/v1/models') return Response.json({object:'list',data:[{id:'other-model'},{id:'local-model'}]});
  if (url.protocol !== 'beings:' || url.hostname !== 'chat') return originalFetch(target, init);
  const kind = url.pathname.split('/').pop();
  if (kind === 'config') {
@@ -220,6 +221,7 @@ else {
     await page.getByRole("tab", { name: "subagent", exact: true }).click();
     await page.getByRole("region", { name: "当前 subagent 模型" }).getByRole("button", { name: "更换" }).click();
     const defaultModel = page.getByRole("combobox", { name: "默认模型", exact: true });
+    await defaultModel.getByRole("option", { name: "local-model", exact: true }).waitFor({ state: "attached" });
     assert.equal(await defaultModel.locator("option:checked").textContent(), "local-model");
     await page.getByRole("tab", { name: "Being 模型", exact: true }).click();
     assert.equal(

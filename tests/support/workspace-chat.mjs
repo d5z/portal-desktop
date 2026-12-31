@@ -172,9 +172,12 @@ export async function runWorkspaceChat(app, page, output, url) {
     BrowserWindow.getAllWindows()[0].setContentSize(760, 700),
   );
   await page.locator('#rail-work-trigger').click();
+  await page.locator('#place-panel:not([data-animating]) [data-things-surface]').waitFor();
   await messages.evaluate((el) => {
     el.scrollTop -= 280;
   });
+  // Only measure after the chat has left bottom-follow in the stacked layout.
+  await chat.locator('#chat-jump-latest').waitFor();
   const latest = await latestReply.elementHandle();
   const readingTop = (await latest.boundingBox()).y;
   await page.locator('#toggle-split-chat').click();

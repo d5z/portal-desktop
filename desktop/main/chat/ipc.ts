@@ -36,7 +36,8 @@ export function registerChatIpc(options: {
     publishPluginEvent,
   } = options;
   const taskSnapshot = async () => {
-    const endpoint = store.connection?.endpoint || '';
+    const connection = store.connection;
+    const endpoint = connection?.endpoint || '';
     const settings = store.settings,
       phase = portal.state.phase,
       pid = portal.state.pid;
@@ -44,11 +45,11 @@ export function registerChatIpc(options: {
       portal.state.runtimePath || directory,
       pid,
       settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
-      endpoint,
+      connection,
     );
     const tasks = await sceneTasks.configure(subagent?.state_dir);
     const current =
-      endpoint === store.connection?.endpoint &&
+      connection === store.connection &&
       settings.portalConfigPath === store.settings.portalConfigPath &&
       phase === portal.state.phase &&
       pid === portal.state.pid;
@@ -111,8 +112,10 @@ export function registerChatIpc(options: {
   });
   handle('beings:scene-tasks', taskSnapshot);
   const taskDetails = async (endpoint: string, taskIds: string[]) => {
+    const connection = store.connection;
     if (
-      endpoint !== store.connection?.endpoint ||
+      !connection ||
+      endpoint !== connection.endpoint ||
       !Array.isArray(taskIds) ||
       taskIds.length > 200 ||
       !taskIds.every((id) => typeof id === 'string' && /^sub_[a-zA-Z0-9_-]{1,100}$/.test(id))
@@ -123,23 +126,19 @@ export function registerChatIpc(options: {
       portal.state.runtimePath || directory,
       pid,
       store.settings.portalConfigPath || path.join(directory, 'desktop-portal.toml'),
-      endpoint,
+      connection,
     );
-    if (!engine) return [];
+    if (!engine || connection !== store.connection || pid !== portal.state.pid) return [];
     const available = await sceneTasks.configure(engine.state_dir);
     const allowed = new Set(available.map((task) => task.id));
-    const connection = store.connection;
     const details = await Promise.all(
       taskIds
         .filter((id) => allowed.has(id))
         .map((id) =>
-          readSubagentActivity(engine.state_dir, id, [
-            connection?.token || '',
-            connection?.relaySecret || '',
-          ]),
+          readSubagentActivity(engine.state_dir, id, [connection.token, connection.relaySecret]),
         ),
     );
-    return endpoint === store.connection?.endpoint && pid === portal.state.pid ? details : [];
+    return connection === store.connection && pid === portal.state.pid ? details : [];
   };
   handle('beings:subagent-task-details', taskDetails);
   const recentHistory = new RecentChatHistory(proxy, () => store.connection);

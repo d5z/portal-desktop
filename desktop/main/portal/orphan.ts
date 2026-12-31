@@ -1,8 +1,8 @@
 import { t } from '../locales/portal';
 import path from 'node:path';
-import { HEART_RELAY_ENABLED } from '../../shared/environment';
 import { command, windowsPowerShellScript, type Command } from './command';
-import { homeRelayEndpoint, parseConnection, type Connection } from '../chat/connection';
+import { ENVIRONMENT, HEART_ORIGIN } from '../../shared/environment';
+import { cnHeartDirectory, parseConnection, type Connection } from '../chat/connection';
 import { portalIdentity, type PortalConflict } from './external';
 import macLaunch from './mac-launch.py?raw';
 import windowsOrphan from './windows-orphan.ps1?raw';
@@ -92,13 +92,15 @@ export class OrphanPortalRecovery {
         );
         const link = launch.environment.PORTAL_CONNECT_LINK;
         if (launch.environment.HEART_PORTAL_RELAY_STDIN === '1') {
-          // An orphan can outlive a change of credentials or authentication mode.
-          if (
-            !HEART_RELAY_ENABLED ||
-            link !== homeRelayEndpoint(connection.being) ||
-            new URL(link).origin !== new URL(connection.endpoint).origin
-          )
-            continue;
+          // Match the lock held by Portal even after Home changes the HTTP directory.
+          if (new URL(connection.endpoint).origin !== HEART_ORIGIN) continue;
+          if (ENVIRONMENT === 'cn') {
+            if (
+              !cnHeartDirectory(link) ||
+              launch.environment.HEART_PORTAL_HEART_ID !== connection.being
+            )
+              continue;
+          } else if (link !== connection.endpoint) continue;
         } else if (portalIdentity(parseConnection(link)) !== portalIdentity(connection)) continue;
         if (!/^[a-f0-9]{64}$/.test(launch.proof)) continue;
       } catch {

@@ -192,6 +192,9 @@ export class PortalSupervisor extends EventEmitter {
       {
         PORTAL_CONNECT_LINK: relayHeader ? connection.endpoint : connection.link,
         HEART_PORTAL_RELAY_STDIN: relayHeader ? '1' : undefined,
+        HEART_PORTAL_HEART_ID:
+          relayHeader && connection.relayEndpoint ? connection.being : undefined,
+        HEART_PORTAL_RELAY_ENDPOINT: relayHeader ? connection.relayEndpoint : undefined,
       },
     ];
     const env =

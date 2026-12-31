@@ -85,7 +85,8 @@ export function useChatBridge(
         reasoning: (show) => {
           setShowReasoning(show);
           try {
-            if (!state.host && !mobileWeb) localStorage.setItem('beings:show-reasoning', String(show));
+            if (!state.host && !mobileWeb)
+              localStorage.setItem('beings:show-reasoning', String(show));
           } catch {
             /* In-memory preference remains usable. */
           }

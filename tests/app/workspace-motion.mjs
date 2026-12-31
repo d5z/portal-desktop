@@ -110,6 +110,14 @@ try {
   await page.screenshot({path:'output/playwright/motion-together-popup.png',animations:'disabled'});
   await page.getByRole('button',{name:'收起话题',exact:true}).click();
   await page.locator('#companion-panel').waitFor({state:'hidden'});
+  // Pause on the frame that observes motion. A Playwright round trip can outlast the slide.
+  const pauseDrawers = (selector, group = selector) => page.waitForFunction(({selector, group}) => {
+    if (!document.querySelector(selector)?.getAnimations().length) return false;
+    for (const node of document.querySelectorAll(group)) {
+      for (const animation of node.getAnimations()) animation.pause();
+    }
+    return true;
+  }, {selector, group});
   for (const [kind, selector] of [['browser','#browser-panel'], ['model','#subagent-model-panel'], ['plugin','.dsh-rightbar']]) {
     const change = open => page.evaluate(({kind,open}) => {
       const app=window.fixtureApp;
@@ -119,10 +127,10 @@ try {
     }, {kind,open});
     for (const open of [true,false]) {
       await change(open);
-      await page.waitForFunction(selector => document.querySelector(selector)?.getAnimations().length,selector);
+      await pauseDrawers(selector);
       const motion=await page.locator(selector).evaluate(node => {
         const animations=node.getAnimations();
-        const animation=animations[0]; animation.pause(); animation.currentTime=85;
+        const animation=animations[0]; animation.currentTime=85;
         const frames=animation.effect.getKeyframes();
         const result={count:animations.length,shared:node.hasAttribute('data-workspace-drawer'),width:parseFloat(getComputedStyle(node).getPropertyValue('--drawer-size')),surfaceWidth:node.getBoundingClientRect().width,from:parseFloat(frames[0]['--drawer-size']),to:parseFloat(frames[1]['--drawer-size'])};
         animation.finish(); return result;
@@ -139,11 +147,10 @@ try {
   await page.evaluate(()=>{const app=window.fixtureApp;app.subagentSettingsOpen=true;app.changed();});
   await page.waitForFunction(()=>!document.querySelector('#subagent-model-panel')?.dataset.animating);
   await page.evaluate(()=>{const app=window.fixtureApp;app.subagentSettingsOpen=false;app.changed();});
-  await page.waitForFunction(()=>document.querySelector('#subagent-model-panel')?.getAnimations().length);
-  await page.locator('#subagent-model-panel').evaluate(node=>{const animation=node.getAnimations()[0];animation.pause();animation.currentTime=85;});
+  await pauseDrawers('#subagent-model-panel');
+  await page.locator('#subagent-model-panel').evaluate(node=>{node.getAnimations()[0].currentTime=85;});
   await page.evaluate(()=>window.fixtureBrowserState({open:true,address:'',tabs:[]}));
-  await page.waitForFunction(()=>document.querySelector('#browser-panel').getAnimations().length);
-  await page.evaluate(()=>{for(const node of document.querySelectorAll('[data-workspace-drawer]'))for(const animation of node.getAnimations())animation.pause();});
+  await pauseDrawers('#browser-panel', '[data-workspace-drawer]');
   await page.waitForTimeout(420);
   assert.equal(await page.locator('#subagent-model-panel').count(),1,'Exit contents remain mounted until their actual animation finishes');
   await page.evaluate(()=>{for(const node of document.querySelectorAll('[data-workspace-drawer]'))for(const animation of node.getAnimations())animation.finish();});
@@ -153,12 +160,12 @@ try {
   // Feed pages keep their complete layout and slide from the right edge.
   for (const view of ['bonfire','mail','firesides']) {
     await page.evaluate(view=>window.fixtureApp.navigate(view),view);
-    await page.waitForFunction(()=>document.querySelector('#place-panel')?.getAnimations().length);
+    await pauseDrawers('#place-panel', '[data-workspace-drawer]');
     const samples=await page.evaluate(()=>{
       const animations=[...document.querySelectorAll('[data-workspace-drawer]')].flatMap(node=>node.getAnimations());
       const chat=document.querySelector('#chat-view'),place=document.querySelector('#place-panel');
       const samples=[0,85,170,300].map(time=>{
-        for(const animation of animations) { animation.pause(); animation.currentTime=time; }
+        for(const animation of animations) animation.currentTime=time;
         const rect=place.getBoundingClientRect(),content=place.querySelector('.plugin-place-layout').getBoundingClientRect();
         return {left:rect.left,width:rect.width,contentWidth:content.width,chat:chat.getBoundingClientRect().width,gap:parseFloat(getComputedStyle(place).marginLeft),total:chat.parentElement.clientWidth,right:chat.parentElement.getBoundingClientRect().right};
       });
@@ -208,15 +215,26 @@ try {
       height: edge.getBoundingClientRect().height,
       filter: getComputedStyle(edge.firstElementChild).backdropFilter,
     }));
+  // Chrome inherits Reduce Transparency from macOS independently of reduced motion.
+  const media = await context.newCDPSession(page);
+  const transparency = value => media.send('Emulation.setEmulatedMedia', {features: [
+    {name:'prefers-reduced-transparency',value},
+    {name:'prefers-contrast',value:'no-preference'},
+    {name:'forced-colors',value:'none'},
+  ]});
+  await transparency('reduce');
+  assert.deepEqual(await page.locator('#chat-frame .chat-edge-blur').evaluateAll(edges =>
+    edges.map(edge => getComputedStyle(edge).display)), ['none', 'none']);
+  await transparency('no-preference');
   const closedBlur = await topBlur();
   const firstMessageInset = await page.locator('#chat-frame #messages')
     .evaluate(node => parseFloat(getComputedStyle(node).paddingTop));
   assert.equal(closedBlur.height, firstMessageInset, 'Top blur stops before the first message at rest');
   await toggle.click();
-  await page.waitForFunction(()=>document.querySelector('#being-info').getAnimations().length);
+  await pauseDrawers('#being-info');
   const stableLeft=await page.evaluate(()=>{
     const panel=document.querySelector('#being-info');
-    for(const animation of panel.getAnimations()) { animation.pause(); animation.currentTime=85; }
+    for(const animation of panel.getAnimations()) animation.currentTime=85;
     const chat=document.querySelector('#chat-view'),frame=document.querySelector('#chat-frame');
     const result={offset:frame.getBoundingClientRect().left-chat.getBoundingClientRect().left,width:frame.getBoundingClientRect().width-chat.getBoundingClientRect().width,transform:getComputedStyle(chat).transform,opacity:getComputedStyle(chat).opacity};
     const [top, bottom] = Array.from(frame.querySelectorAll('.chat-edge-blur > :first-child'), layer => getComputedStyle(layer));
@@ -236,6 +254,7 @@ try {
   await page.getByRole('button',{name:'关闭 Being 信息',exact:true}).click();
   await panel.waitFor({state:'hidden'});
   assert.deepEqual(await topBlur(), closedBlur, 'Closing Being Home keeps the top blur stable');
+  await media.detach();
   // Responsive panes keep the same layout axis when chat is collapsed or restored.
   await page.evaluate(()=>window.fixtureApp.navigate('firesides'));
   await page.waitForFunction(()=>!document.querySelector('#place-panel').dataset.animating);
@@ -244,10 +263,10 @@ try {
   for(const open of [false,true]) {
     const before=await page.locator('#place-panel').evaluate(node=>node.getBoundingClientRect().height);
     await page.evaluate(()=>window.fixtureApp.toggleChatSplit());
-    await page.waitForFunction(()=>document.querySelector('#place-panel').getAnimations().length);
+    await pauseDrawers('#place-panel', '#place-panel, #chat-view');
     const geometry=await page.evaluate(()=>{
       const panel=document.querySelector('#place-panel'),chat=document.querySelector('#chat-view');
-      for(const node of [panel,chat]) for(const animation of node.getAnimations()) {animation.pause();animation.currentTime=0;}
+      for(const node of [panel,chat]) for(const animation of node.getAnimations()) animation.currentTime=0;
       const result={axis:panel.dataset.drawerMotion,start:parseFloat(getComputedStyle(panel).getPropertyValue('--drawer-size')),chatStart:parseFloat(getComputedStyle(chat).getPropertyValue('--drawer-size'))};
       for(const node of [panel,chat]) for(const animation of node.getAnimations()) animation.finish();
       return result;

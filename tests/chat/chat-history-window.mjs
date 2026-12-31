@@ -179,9 +179,15 @@ try {
     return getComputedStyle(node).opacity === '1' &&
       badge.top >= viewport.top && badge.bottom <= viewport.bottom;
   }), 'Older history loading status must appear at the top boundary when reached');
+  // The first message loses its time divider when the preceding page arrives.
+  const boundary = frame.locator('.message[data-history-seq="101"]');
+  const boundaryTop = (await boundary.boundingBox()).y;
   olderPage.resolve();
   // A second prefetch can start between separate badge and aria-busy reads.
   await frame.locator('#messages[aria-busy="false"]:not(:has(.history-page-loading))').waitFor();
+  await frame.locator('.message[data-history-seq="100"]').waitFor();
+  assert.ok(Math.abs((await boundary.boundingBox()).y - boundaryTop) < 3,
+    'Prepending messages from the same time group must keep the first message in place');
   // Only wheel input. Cross the initial page and the cold-cache boundary.
   const seen=new Set();
   let peak=0;

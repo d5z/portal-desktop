@@ -30,24 +30,35 @@ it.skipIf(process.platform !== 'darwin' || process.env.PORTAL_DESKTOP_NATIVE_PER
       relay.send(JSON.stringify({jsonrpc:'2.0',id:requestId,method:'tools/call',params:{name,arguments:args}}));
     });
   }
+  async function checkOfflinePolicy(startup:string){
+    const {result}=await call('portal_status',{});
+    const status=JSON.parse(result.content.find((item:any)=>item.type==='text').text);
+    // Startup follows the saved mode. Each offline call still requires supervision.
+    expect(status.authorization).toMatchObject({custom_mcp_startup:startup,permission_mode:'Supervised'});
+  }
   const background=new BackgroundPortal(path.join(root,'profile'),undefined,'darwin',root);
   const settings:any={endpoint:'',being:'',hasToken:true,workspace,portalName:'permission-review',portalBinary:path.resolve('resources/heart-portal'),autoStart:false,backgroundEnabled:true,allowExec:true,kitsEnabled:false,permissionMode:'full-access'};
   const connection=parseConnection(`http://127.0.0.1:${server.address().port}/native-permission-review/?token=local-fixture`);
   try{
     await background.enable(settings,connection);
     await vi.waitFor(()=>expect(generation).toBe(1),{timeout:20000});
-    expect((await call('portal_file_write',{path:'initial.txt',content:'full'})).result?.isError).not.toBe(true);
-    expect(await readFile(path.join(workspace,'initial.txt'),'utf8')).toBe('full');
+    await checkOfflinePolicy('automatic');
     const oldRoot=background.installedService!.root;
+    expect(await readFile(path.join(oldRoot,'run.sh'),'utf8')).toContain("'--permission-mode' 'full-access'");
+    // No desktop approval channel is present, even before the launch mode changes.
+    const initial=await call('portal_file_write',{path:'initial.txt',content:'full'});
+    expect(initial.result).toMatchObject({isError:true,error:{error:'approval_unavailable'}});
+    await expect(readFile(path.join(workspace,'initial.txt'))).rejects.toMatchObject({code:'ENOENT'});
     await background.disable();
     await background.enable({...settings,permissionMode:'supervised'},connection);
     await vi.waitFor(()=>expect(generation).toBe(2),{timeout:20000});
+    await checkOfflinePolicy('explicit-tools-reload-approval-required');
     const runner=await readFile(path.join(background.installedService!.root,'run.sh'),'utf8');
     const result=await call('portal_file_write',{path:'after-downgrade.txt',content:'still writable'});
     expect(background.installedService!.root).not.toBe(oldRoot);
     expect(runner).toContain("'--permission-mode' 'supervised'");
     await expect(readFile(path.join(workspace,'after-downgrade.txt'))).rejects.toMatchObject({code:'ENOENT'});
-    expect(result.result?.isError).toBe(true);
+    expect(result.result).toMatchObject({isError:true,error:{error:'approval_unavailable'}});
   }finally{
     await background.disable();
     if(background.installedService)await rm(background.installedService.file,{force:true});

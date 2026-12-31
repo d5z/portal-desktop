@@ -106,10 +106,6 @@ export const messages = {
   starting: { en: 'Starting…', zh: '正在启动…' },
   useBundledPortal: { en: 'Use bundled Portal', zh: '使用客户端 Portal' },
   startPortal: { en: 'Start Portal', zh: '启动 Portal' },
-  relayUnavailable: {
-    en: 'Device Relay is not available in this environment yet. You can still chat with your Being.',
-    zh: '当前环境暂未开放设备 Relay，仍可与 Being 对话。',
-  },
   retryPortal: { en: 'Retry Portal startup', zh: '重试启动 Portal' },
   stopping: { en: 'Stopping…', zh: '正在停止…' },
   stop: { en: 'Stop', zh: '停止' },

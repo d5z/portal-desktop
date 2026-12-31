@@ -31,7 +31,9 @@ export function useFeishuCatalog(
   selected?: HomeConnectorCatalogItem,
 ) {
   const [personalConnected, setPersonalConnected] = useState(false);
-  const [botState, setBotState] = useState<FeishuBot['state'] | 'restricted'>();
+  const [bot, setBot] = useState<Pick<FeishuBot, 'state' | 'publication_status'> | 'restricted'>();
+  const botState = bot === 'restricted' ? bot : bot?.state;
+  const publication = bot === 'restricted' ? undefined : bot?.publication_status;
   useEffect(() => {
     if (!resources || selected) return;
     const controller = new AbortController();
@@ -60,16 +62,19 @@ export function useFeishuCatalog(
           undefined,
           signal,
         );
-        if (!signal.aborted) setBotState(bot.state);
+        if (!signal.aborted)
+          setBot({ state: bot.state, publication_status: bot.publication_status });
       })
       .catch((error) => {
-        if (!signal.aborted) setBotState(botAccessDenied(error) ? 'restricted' : undefined);
+        if (!signal.aborted) setBot(botAccessDenied(error) ? 'restricted' : undefined);
       });
     return () => controller.abort();
   }, [resources, selected]);
 
   const botLabel =
-    botState === 'restricted' ? t('fsAccessRestricted') : botState && feishuStatus(botState);
+    botState === 'restricted'
+      ? t('fsAccessRestricted')
+      : botState && feishuStatus(botState, publication);
   const botEntry = feishuEntry(
     catalog,
     t('feishuName'),

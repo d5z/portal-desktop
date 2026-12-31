@@ -6,12 +6,14 @@ import { GuideDelivery, fitsInlineGuide, withConnectorGuidance } from '../../sha
 import { portalGuide } from '../../shared/chat/portal-context';
 import { computerUseGuide, delegatedComputerUseGuide } from '../../shared/chat/computer-use';
 import type { Connection } from './connection';
+import { beingStorageKey } from '../../shared/environment';
 
 export function sceneKey(
-  connection: Pick<Connection, 'endpoint' | 'homeAccountId'>,
+  connection: Pick<Connection, 'endpoint' | 'being' | 'homeAccountId'>,
   sceneId: string,
 ) {
-  return JSON.stringify([connection.endpoint, connection.homeAccountId, sceneId]);
+  const key = beingStorageKey(connection.endpoint, connection.being);
+  return JSON.stringify([key, connection.homeAccountId, sceneId]);
 }
 
 /** Heart retains one guide per room. Publish a replacement only on successful admission. */

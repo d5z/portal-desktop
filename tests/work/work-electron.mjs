@@ -373,7 +373,7 @@ workTest: try {
         state.results.push(result);
         applyWorkOutcome(state,result,item);
       });
-      if (${workInputReview}) globalThis.inputReviewVersion = ({sourceId, targetId, version}) => network.state.items.update(workEndpoint, state => {
+      const inputReviewVersion = ({sourceId, targetId, version}) => network.state.items.update(workEndpoint, state => {
         const addDelivery = (id, n, summary) => {
           const item = state.items.find(row => row.id === id);
           const taskId = 'sub_input_' + id + '_' + n;
@@ -547,7 +547,10 @@ workTest: try {
                   {id:'assistant-2',type:'agentMessage',phase:'commentary',text:'同一轮追加后的回复\\nWORK_PROGRESS'},
                   {id:'tool-after-reply',type:'commandExecution',command:'printf done',status:status==='done'?'completed':'inProgress',aggregatedOutput:'done'}]:[])],
             }));
-            return codexDetail({id:nativeId,name:null,preview:'',cwd:${JSON.stringify(root)},projectId:null,createdAt:1795392000,updatedAt:1795392000,status:{type:status==='running'?'active':status==='unknown'?'notLoaded':'idle'},turns});
+            const detail=codexDetail({id:nativeId,name:null,preview:'',cwd:${JSON.stringify(root)},projectId:null,createdAt:1795392000,updatedAt:1795392000,status:{type:status==='running'?'active':status==='unknown'?'notLoaded':'idle'},turns});
+            // The composer also covers executor states outside this interrupted/completed Codex fixture.
+            if (['queued','failed','cancelled','budget_exhausted','timeout'].includes(status)) detail.turns.at(-1).task.status=status;
+            return detail;
           }
           return {taskId:'agent_'+id+'_'+nativeId,steps:[],turns:[]};
         },
@@ -749,6 +752,18 @@ workTest: try {
         handle('beings:plugins-context',()=>{});
       }
       registerLocalProtocol(${JSON.stringify(assets)}, proxy, { plugins, localFiles: files, work: network, town });
+      if (${workInputReview}) globalThis.prepareInputReview = async ids => {
+        await inputReviewVersion({...ids,version:2});
+        // Advance the input after the renderer submits v2, before the real acceptance transaction.
+        const handle=network.handle.bind(network);
+        network.handle=async (request,source)=>{
+          if (request.method==='POST' && new URL(request.url).pathname==='/api/work/items/'+ids.targetId+'/acceptance') {
+            network.handle=handle;
+            await inputReviewVersion({...ids,version:3});
+          }
+          return handle(request,source);
+        };
+      };
       if (${attentionDelivery}) {
         const handle=network.handle.bind(network);
         network.handle=request=>{
@@ -838,7 +853,13 @@ workTest: try {
   const network=[];const cdp=await page.context().newCDPSession(page);await cdp.send('Network.enable');
   cdp.on('Network.responseReceived',({response})=>{if(response.url.includes('/api/subagent/')||response.url.includes('/api/work/')||response.url.endsWith('/api/contacts')||response.url.startsWith('beings://codex/')||response.url.startsWith('beings://deepseek/'))network.push({url:response.url,status:response.status,mimeType:response.mimeType});});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.reload();
+  // The shell can render before the lazy Work page configures its endpoint and loads the first snapshot.
+  const waitForWork = target => target.waitForFunction(() => !!window.workApp?.work.snapshot);
+  const reloadWork = async () => {
+    await page.reload();
+    await waitForWork(page);
+  };
+  await reloadWork();
   if (deliveryDeclarations) {
     const { runDeliveryDeclarations } = await import('../support/work-delivery-declarations.mjs');
     await runDeliveryDeclarations({ page, root, projectDirectory, tasks, details });
@@ -1029,7 +1050,7 @@ workTest: try {
     await page.waitForFunction(id=>window.workApp.work.snapshot.items.find(row=>row.id===id)?.role==='文案编辑',copy.id);
     assert.equal(await page.evaluate(id=>window.workApp.work.snapshot.items.find(row=>row.id===id).role,design.id),design.role);
 
-    await page.reload();
+    await reloadWork();
     await page.evaluate(async id=>{const work=window.workApp.work;await work.refresh({changed:true});work.openTask(id)},design.id);
     await page.getByRole('region',{name:'任务详情',exact:true}).waitFor();
     await button(page,'任务编排').click();
@@ -1159,7 +1180,7 @@ workTest: try {
     await node('交叉核对').click();
     await page.screenshot({path:path.join(output,'plan-task.png')});
     await commit();
-    await page.reload();
+    await reloadWork();
     await openTaskPlan();
     const rows=await page.evaluate(()=>window.workApp.work.snapshot.items);
     const saved=title=>rows.find(row=>row.title===title);
@@ -1236,8 +1257,7 @@ workTest: try {
     const create = title => confirmedWork('create', { title, executor: 'internal' });
     const sourceId = (await create('核实座位数')).id;
     const targetId = (await create('会场排布')).id;
-    const revise = version => app.evaluate((_, args) => globalThis.inputReviewVersion(args), { sourceId, targetId, version });
-    await revise(2);
+    await app.evaluate((_, ids) => globalThis.prepareInputReview(ids), {sourceId,targetId});
     await page.evaluate(async id => {
       const app = window.workApp;
       app.openWork(id);
@@ -1253,12 +1273,12 @@ workTest: try {
     assert.equal(await accept.isDisabled(), true);
     await consent.check();
     assert.equal(await accept.isEnabled(), true);
-    // Change the input without refreshing the renderer. The earlier decision must fail at commit.
-    await revise(3);
     const submit = async () => {
-      const response = page.waitForResponse(r => r.url().includes('/items/' + targetId + '/acceptance') && r.request().method() === 'POST');
-      await accept.click();
-      return (await response).status();
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().includes('/items/' + targetId + '/acceptance') && r.request().method() === 'POST'),
+        accept.click(),
+      ]);
+      return response.status();
     };
     assert.equal(await submit(), 409);
     await page.getByRole('button', { name: /当前已验收 v3/ }).waitFor();
@@ -2171,7 +2191,7 @@ workTest: try {
     await app.close();
     app = await launchDesktop(launchOptions);
     const reopened = await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async id => {
       await window.workApp.work.refresh();
       window.workApp.work.openGoals(id);
@@ -2387,7 +2407,7 @@ workTest: try {
     await app.close();
     app = await launchDesktop(launchOptions);
     const reopened = await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async id => {
       const work = window.workApp.work;
       await work.refresh();
@@ -2411,7 +2431,7 @@ workTest: try {
   if (workProjectRename) {
     await page.setViewportSize({width:1440,height:900});
     const showProjectNavigation=async target=>{
-      await target.waitForFunction(()=>!!window.workApp);
+      await waitForWork(target);
       await target.evaluate(()=>{
         const app=window.workApp;
         app.chatSplitOpen=false;
@@ -2625,7 +2645,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const reopened=await app.firstWindow();
-    await reopened.waitForFunction(() => !!window.workApp);
+    await waitForWork(reopened);
     await reopened.evaluate(async () => {
       const work = window.workApp.work;
       await work.refresh();
@@ -2745,7 +2765,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const reopened=await app.firstWindow();
-    await reopened.getByRole('button',{name:'事项',exact:true}).waitFor();
+    await waitForWork(reopened);
     const readback=await reopened.evaluate(async id=>{
       const work=window.workApp.work;await work.refresh();
       return {task:work.snapshot.tasks.find(task=>task.id===id),projects:work.projects};
@@ -3054,7 +3074,7 @@ workTest: try {
     await app.close();
     app=await launchDesktop(launchOptions);
     const restored=await app.firstWindow();
-    await restored.getByRole('button',{name:'事项',exact:true}).waitFor();
+    await waitForWork(restored);
     const owners=await restored.evaluate(async ids=>{
       const work=window.workApp.work;
       await work.refresh();
@@ -3550,7 +3570,7 @@ workTest: try {
   await restartEditor.waitFor({state:'hidden'});
   await newItem();
   assert.equal(await restartEditor.getByLabel('标题',{exact:true}).inputValue(),'重启后的手动任务草稿');
-  await page.reload();
+  await reloadWork();
   await openAllTasks();
   await newItem();
   assert.equal(await restartEditor.getByLabel('标题',{exact:true}).inputValue(),'重启后的手动任务草稿');
@@ -3756,7 +3776,7 @@ workTest: try {
   await createFolderProject(newSidebarProject);
   await page.getByRole('navigation',{name:'项目列表',exact:true}).getByRole('button',{name:'Design-System',exact:true}).waitFor();
   assert.equal(await page.getByLabel('工作对话',{exact:true}).getByRole('button',{name:/整理本周用户反馈/}).count(),0);
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4141,8 +4161,13 @@ workTest: try {
   const codexDraft=page.getByLabel('继续与子智能体对话',{exact:true});
   await codexDraft.fill('续聊验收草稿');
   const refreshSession=page.getByRole('button',{name:'刷新会话状态',exact:true});
+  // Reopening restores the reader's position. Bring turn 65's lazy images into view
+  // before comparing their nodes across refreshes, even when turn 66 has the same upload.
+  const previousTurn=page.getByRole('article',{name:'对话轮次',exact:true}).filter({hasText:'第 65 轮请求'});
+  await previousTurn.scrollIntoViewIfNeeded();
+  const olderUpload=previousTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   const existingImage=await linkedImage.elementHandle();
-  const existingUpload=await importedImage.first().locator('img').elementHandle();
+  const existingUpload=await olderUpload.elementHandle();
   const freshSnapshot=page.waitForResponse(r=>r.url()==='beings://desktop/api/subagent/tasks' && r.request().headers()['cache-control']==='no-cache');
   const freshHistory=page.waitForResponse('beings://desktop/api/subagent/tasks/agent_codex_history');
   await refreshSession.click();
@@ -4163,8 +4188,6 @@ workTest: try {
     ['第 66 轮请求','第 66 轮回复：保留完整历史。','done','同一轮追加的用户消息','同一轮追加后的回复','done']);
   await page.locator('button[aria-label="刷新会话状态"][aria-busy="false"]').waitFor();
   assert.equal(await linkedImage.evaluate((image,previous)=>image===previous,existingImage),true);
-  const previousTurn=page.getByRole('article',{name:'对话轮次',exact:true}).filter({hasText:'第 65 轮请求'});
-  const olderUpload=previousTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   assert.equal(await olderUpload.evaluate((image,previous)=>image===previous,existingUpload),true);
   const unchangedRefresh=page.waitForResponse('beings://desktop/api/subagent/tasks/agent_codex_history');
   await refreshSession.click();
@@ -4245,7 +4268,7 @@ workTest: try {
   assert.deepEqual(sentInHarness.request().postDataJSON().payload.args.request.content,[{type:'file',receiptId:'file-receipt'},{type:'file',receiptId:'image-receipt'}]);
   await pendingFiles.waitFor({state:'hidden'});
   await openWork();
-  await page.reload();
+  await reloadWork();
   await openSessions();
   await sessionList.getByRole('button',{name:/长会话性能检查/}).waitFor();
   assert.equal(await sessionList.getByRole('button',{name:/准备下次发布/}).count(),0);
@@ -4463,7 +4486,7 @@ workTest: try {
   const moved=await moveResponse;
   assert.equal(moved.status(),200);
   assert.deepEqual(moved.request().postDataJSON(),{ids:[createdItem.id],stage:'blocked'});
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4817,7 +4840,7 @@ workTest: try {
   await manager.getByRole('button',{name:'让 Being 查看进度',exact:true}).waitFor();
   assert.equal(network.some(r=>r.url.endsWith('/dispatch')),false);
   assert.equal(received.filter(r=>r.path==='/api/subagent/tasks').length,startedRuns);
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -4856,7 +4879,7 @@ workTest: try {
   assert.deepEqual(await deleted.json(),{id:createdItem.id});
   await projectTask.waitFor({state:'detached'});
   await progress.locator('[data-work-item]').filter({hasText:/待办验收/}).waitFor({state:'detached'});
-  await page.reload();
+  await reloadWork();
   await page.locator('#toggle-split-chat').click();
   await page.locator('[data-compact="false"] > #work-session-navigation').waitFor();
   await openAllTasks();
@@ -5267,8 +5290,12 @@ workTest: try {
   await sessionList.getByRole('button',{name:/长会话性能检查/}).waitFor();
   const recordedSession=sessionList.getByRole('button',{name:/长会话性能检查/});
   await recordedSession.getByText('已完成',{exact:true}).waitFor();
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','unknown'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  const setHistoryStatus=async status=>{
+    await app.evaluate((_,value)=>globalThis.setWorkTestStatus('agent_codex_history',value),status);
+    // A poll started before this write can still hold the previous task status.
+    await page.evaluate(()=>window.workApp.work.refresh({changed:true}));
+  };
+  await setHistoryStatus('unknown');
   await recordedSession.getByText('同步中',{exact:true}).waitFor();
   await recordedSession.click();
   await header.getByRole('heading',{name:'长会话性能检查',exact:true}).waitFor();
@@ -5278,28 +5305,26 @@ workTest: try {
   assert.equal(await activeTurn.locator('[aria-label="Subagent 的消息"], .run-activity').last().getAttribute('data-status'),'waiting');
   const activeUpload=activeTurn.getByRole('img',{name:'Codex 截图.png',exact:true});
   const attachmentBeforeToolResult=await activeUpload.elementHandle();
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','running'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('running');
   await activeTurn.locator('.run-activity[data-status="working"]').getByText('正在执行 printf done',{exact:true}).waitFor();
   assert.equal(await activeTurn.locator('[aria-label="Subagent 的消息"], .run-activity').last().getAttribute('data-status'),'working');
   assert.equal(await activeTurn.locator('.run-activity.running').count(),1);
   assert.equal(await activeUpload.evaluate((image,previous)=>image===previous,attachmentBeforeToolResult),true,'a tool result above the message preserves its attachment');
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','done'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('done');
   await activeTurn.locator('.run-activity.running').waitFor({state:'detached'});
   const replyBox=page.getByRole('textbox',{name:'继续与子智能体对话',exact:true});
   await replyBox.fill('保留草稿直至运行状态明确');
   const runForm=replyBox.locator('xpath=ancestor::form');
-  for (const [status,label] of Object.entries({queued:'排队中',running:'执行中',unknown:'同步中',done:'已完成',
+  for (const [status,label] of Object.entries({queued:'排队中',running:'执行中',unknown:'状态待核对',done:'已完成',
     failed:'执行失败',cancelled:'已取消',interrupted:'已中断',budget_exhausted:'已达限额',timeout:'已超时'})) {
-    await app.evaluate((_electron,status)=>globalThis.setWorkTestStatus('agent_codex_history',status),status);
-    await page.evaluate(()=>window.workApp.work.refresh());
+    await setHistoryStatus(status);
     const frame=runForm.locator('..');
     await frame.getByRole('status',{name:'运行状态'}).filter({hasText:label}).waitFor();
     const active=['queued','running'].includes(status);
     assert.equal(await runForm.getByRole('button',{name:/^(停止本轮运行|撤回排队的运行)$/}).count(),Number(active),label);
     assert.equal(await runForm.getByRole('button',{name:'重试这次运行',exact:true}).count(),Number(!active && !['done','unknown'].includes(status)),label);
     if(status==='unknown') {
+      assert.equal(await page.getByRole('group',{name:'会话操作'}).getByRole('button',{name:'重新核对',exact:true}).isEnabled(),true);
       assert.equal(await runForm.getByRole('button',{name:'发送',exact:true}).isEnabled(),false);
       await replyBox.press('Enter');
       assert.equal(await replyBox.innerText(),'保留草稿直至运行状态明确');
@@ -5307,8 +5332,7 @@ workTest: try {
     assert.equal(await frame.getByRole('status',{name:'运行状态'}).innerText(),label);
     await frame.screenshot({path:path.join(output,'session-'+status+'.png'),animations:'disabled'});
   }
-  await app.evaluate(()=>globalThis.setWorkTestStatus('agent_codex_history','done'));
-  await page.evaluate(()=>window.workApp.work.refresh());
+  await setHistoryStatus('done');
   await sidebar.getByRole('button',{name:'Town-Client',exact:true}).click();
   const child = await page.evaluate(async () => {
     const work=window.workApp.work;
@@ -5405,6 +5429,8 @@ workTest: try {
   await workerChecks.getByRole('button', {name:'起草返工意见（1 项）'}).click();
   assert.equal(await page.evaluate(()=>window.workApp.work.selected.id),'sub_checkpoint_worker');
   assert.match(await page.getByRole('textbox',{name:'继续与子智能体对话'}).innerText(),/缺少可打开的交付页面/);
+  // The draft appears while the selected worker's last turn is still being verified.
+  await runForm.locator('..').getByRole('status',{name:'运行状态'}).filter({hasText:'已完成'}).waitFor();
   assert(await sendRevision.isEnabled());
   await backToTask();
   if (await checksToggle.getAttribute('aria-expanded') === 'false') await checksToggle.click();
@@ -5460,9 +5486,10 @@ workTest: try {
   const cases=await command('create',{...websiteFields,title:'整理案例展示',parentId:home.id,quote:'首页、案例、下载'});
   const [invalidQuote]=await Promise.all([
     page.waitForResponse(res=>res.url()==='beings://desktop/api/work/items' && res.request().method()==='POST'),
-    page.evaluate(fields=>window.workApp.work.workRequest('items','POST',fields,'work','scene-main').catch(()=>{}),
+    page.evaluate(fields=>window.workApp.work.workRequest('items','POST',fields,'work',{sceneId:'scene-main'}).catch(()=>{}),
       {...websiteFields,title:'摘录校验',quote:'没有出现在方案中的要求'}),
   ]);
+  assert.equal(invalidQuote.request().headers()['x-work-scene'],'scene-main');
   assert.equal(invalidQuote.status(),400);
   assert.match(invalidQuote.headers()['content-type'],/application\/json/);
   assert.match((await invalidQuote.json()).error,/逐字引用/);
@@ -5707,6 +5734,12 @@ workTest: try {
     return Math.abs(bounds.top + bounds.height / 2 - name.top - name.height / 2) < 1;
   }), 'project progress stays next to its name');
   await page.screenshot({path:path.join(output,'website-goal-narrow.png')});
+  await page.getByRole('button',{name:'目标操作',exact:true}).click();
+  const goalActions=page.getByRole('menu',{name:'目标操作',exact:true});
+  await goalActions.waitFor();
+  await goalView.evaluate(el=>{el.scrollTop+=24;});
+  await goalActions.waitFor({state:'hidden'});
+  // The click scrolls the button back into view. Its queued scroll event must not dismiss the menu.
   await selectMenuAction('目标操作','编辑目标');
   const editGoal=page.getByRole('dialog',{name:'编辑目标'});
   const longOutcome=homeSpec.repeat(2);
@@ -5939,6 +5972,7 @@ workTest: try {
   app=await launchDesktop(launchOptions);
   const reopened=await app.firstWindow();
   reopened.on('pageerror',error=>errors.push(error.message));
+  await waitForWork(reopened);
   const restoredNav=reopened.getByRole('navigation',{name:'事项视图',exact:true});
   const newReopenedItem=async()=>{
     if(!await restoredNav.isVisible()) await reopened.getByRole('button',{name:'展开事项侧栏',exact:true}).click();

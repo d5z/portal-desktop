@@ -31,10 +31,12 @@ export interface HomeHeart {
   configured: boolean;
   conflicted?: boolean;
   origin?: string;
+  endpoint?: string;
   heart_being_id?: string;
+  relay_endpoint?: string;
 }
 export function matchesHomeHeart(
-  connection: { endpoint: string; being: string } | null,
+  connection: { endpoint: string; being: string; relayEndpoint?: string } | null,
   heart?: HomeHeart,
 ) {
   return (
@@ -42,6 +44,9 @@ export function matchesHomeHeart(
     !!heart?.configured &&
     !heart.conflicted &&
     heart.heart_being_id === connection.being &&
+    (!connection.relayEndpoint ||
+      ((heart.endpoint == null || heart.endpoint === connection.endpoint) &&
+        (heart.relay_endpoint == null || heart.relay_endpoint === connection.relayEndpoint))) &&
     heart.origin === new URL(connection.endpoint).origin
   );
 }

@@ -42,7 +42,11 @@ export async function verifyBeingConnection(
     statusCode = response.status;
     stage = 'http';
     if (!response.ok) {
-      failure = chatHttpFailure(response.status);
+      // CN Heart rejects an invalid Being token with 403 on the status probe.
+      failure =
+        ENVIRONMENT === 'cn' && connection.authMode === 'relay_header' && response.status === 403
+          ? 'credentials'
+          : chatHttpFailure(response.status);
       if (failure === 'credentials') throw new BeingStatusError(t('invalidCredentials'));
       if (failure === 'forbidden') throw new BeingStatusError(t('beingForbidden'));
       if (failure === 'timeout') throw new BeingStatusError(t('beingTimeout'));

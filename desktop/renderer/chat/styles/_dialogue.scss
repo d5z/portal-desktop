@@ -22,6 +22,7 @@
       .content :is(table, pre, ul, ol, blockquote, br, [data-slot='file-card']),
       .content > p + p,
       .content[data-inline-delivery],
+      .intelligent-ui,
       .message-push-label
     ) {
       width: 100%;

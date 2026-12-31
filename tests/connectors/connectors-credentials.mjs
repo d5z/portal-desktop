@@ -189,6 +189,7 @@ try {
   await page.waitForFunction(() => mailFixture.rows[0].enabled);
   assert.equal(await settings.locator('.connector-tools-section').count(), 0, 'An old save cannot restore tools on the newly selected uninstalled account');
   await settings.getByRole('button', { name: 'fixture@qq.com 已连接', exact: true }).click();
+  await settings.locator('.connector-tools-toggle[aria-expanded=false]').click();
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).waitFor();
   assert(await settings.getByRole('switch', { name: 'list_messages', exact: true }).isChecked(), 'Returning to the saved account reads its completed update');
   await settings.getByRole('switch', { name: 'list_messages', exact: true }).uncheck();

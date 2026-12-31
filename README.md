@@ -8,10 +8,10 @@ Connect an existing Being to discuss goals, run tasks on your computer and revie
 
 1. Install the release for your platform and processor. On macOS, move the app to Applications before opening it.
 2. Stable builds connect to CN. Sign in to use the Being linked to your account. Switching from a preview build requires a new sign-in and leaves the preview profile intact. If you connect manually, keep your Loom link private because it contains credentials.
-3. If your connection supports local Portal, review its name, workspace and tool permissions before saving.
+3. On CN, signing in through Home connects local Portal to your Being via device Relay. Check the Portal name and workspace in **Settings → Portal** and review tool permissions before use. Relay-only connections cannot run the built-in Pi executor.
 4. RC and Beta builds use PRE. Pair your account in Town to access Bonfire, Firesides and direct messages. Stable builds omit Town.
 
-Reopen a closed window from the tray or Dock. Quitting stops the temporary Portal started with the client. A separately enabled background Portal can continue running. Client login startup and the background service have separate settings.
+Reopen a closed window from the tray or Dock. Portal for a Home-linked Being stops when you quit the client. With a manual connection, a separately enabled background Portal can continue running. Client login startup and the background service have separate settings.
 
 ## From conversation to acceptance
 
@@ -68,11 +68,13 @@ With control enabled, even a question may send a screenshot of your primary disp
 
 “Personal account connected” only confirms tool access. If direct messages go unanswered, check that the bot is online and Direct messages is on. If the bot is disconnected, choose Connect existing app under Bot and reconnect the Feishu app used by the original chat.
 
+A bot awaiting its first approval is not yet online. Keep the binding in place. The page refreshes automatically after publication. An existing bot remains available while an update is under review. You can close the verification dialog after copying the command. Send it to the bot before it expires and return to the Bot tab to check the result.
+
 Under Apps → Feishu bot and account, connect the bot for messages, a personal account for user tools, or both. Where available, Feishu Public OAuth has a separate entry. For a personal connection, create an app in Feishu or enter the App ID and App Secret of an existing self-built app. You can resume the same creation request after closing the window. Begin personal authorization within an hour of creating the app. Cloud connections can also reuse the linked bot app. Unlinking that bot invalidates the associated personal connection. All methods request the same 200 user scopes. Review the scope list in Feishu, including sending as you, deleting data and exporting documents. Choose Feishu permissions to open the connected app in the Feishu console.
 
 - Cloud keeps an encrypted grant on the server. You can use it on the web with your computer offline.
 - On this computer uses an existing [lark-cli](https://github.com/larksuite/cli) when available. Otherwise, starting a connection downloads and verifies the official CLI and installs it in Being’s user data directory. Set `FEISHU_CLI_BIN` to an absolute executable path to override detection. Credentials use secure OS storage and refresh on this device. Sign in to Home and keep the client online. Disconnect here before switching devices.
-- You can ask Being to read a wiki page, create a task or delete a single event. Once authorized, supported personal CLI commands run without an extra confirmation in Being. Feishu permissions still apply. Uploads require you to choose a file (up to 384 KiB). Save downloads and exports (up to 4 MiB) from the client.
+- You can ask Being to read a wiki page, create a task or delete a single event. Once authorized, supported personal CLI commands run without an extra confirmation in Being. Feishu permissions still apply. Uploads require you to choose a file (up to 384 KiB). Downloads and exports default to 32 MiB. Each runtime can set FEISHU_CLI_MAX_DOWNLOAD_MIB (1–128). Text excerpts may reach the model before you save the file. Binary analysis returns metadata only.
 - Home prefers the personal CLI and defaults to the cloud when both modes are available. Ask explicitly to run locally or as the bot. Only when no CLI is connected does Home use an already authorized Public OAuth connection. If neither is connected, Being prompts you to connect the CLI. Permission errors, failures and unknown outcomes do not trigger a switch.
 - People who can message the bot privately can use your linked personal account. Allowing other group members to mention the bot also lets them act as you through the CLI or Public OAuth. Results can be visible to the entire group.
 

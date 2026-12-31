@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { feishuChatUrl } from '../../../shared/home/feishu';
 import { t } from '../../locales/home';
 import { t as common } from '../../shared/locales/common';
@@ -25,23 +25,49 @@ export function FeishuVerification({
   appId?: string;
   verified: boolean;
   disabled: boolean;
-  refresh: () => void;
+  refresh: (background?: boolean) => void;
 }) {
   const clipboard = useContext(CodeClipboard);
   const active = useRef<AbortController | null>(null);
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState<Attempt>();
+  const [watchUntil, setWatchUntil] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
   const [copyState, setCopyState] = useState('');
   useEffect(() => () => active.current?.abort(), []);
-  const close = () => {
+  const close = useCallback(() => {
     active.current?.abort();
     setOpen(false);
     setAttempt(undefined);
+    refresh(true);
+  }, [refresh]);
+  const dismiss = () => {
+    // The user may paste the command in Feishu after closing the dialog.
+    if (attempt && !verified) setWatchUntil(attempt.expires);
+    close();
   };
+  useEffect(() => {
+    if (!watchUntil || verified) return;
+    const controller = new AbortController();
+    const sync = () => {
+      if (Date.now() >= watchUntil) {
+        setWatchUntil(0);
+        return;
+      }
+      if (!document.hidden) refresh(true);
+    };
+    const timer = window.setInterval(sync, 6000);
+    window.addEventListener('focus', sync, { signal: controller.signal });
+    document.addEventListener('visibilitychange', sync, { signal: controller.signal });
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [watchUntil, verified, refresh]);
   const start = async () => {
     active.current?.abort();
+    setWatchUntil(0);
     const controller = new AbortController();
     active.current = controller;
     setOpen(true);
@@ -80,13 +106,11 @@ export function FeishuVerification({
         // A previously verified account does not prove this challenge was completed.
         if (settings?.owner_verified && settings.pairing_receipt === attempt.receipt) {
           close();
-          refresh();
         }
       } catch (e) {
         if (signal.aborted) return;
         if (e && typeof e === 'object' && 'code' in e && e.code === 'feishu_bot_changed') {
           close();
-          refresh();
         } else setError(t('fsChecking'));
       } finally {
         checking = false;
@@ -106,7 +130,7 @@ export function FeishuVerification({
       clearInterval(timer);
       window.removeEventListener('focus', check);
     };
-  }, [attempt, request, refresh]);
+  }, [attempt, request, close]);
 
   const copy = async (launch: boolean) => {
     if (!attempt || Date.now() >= attempt.expires) return;
@@ -131,7 +155,7 @@ export function FeishuVerification({
         {verified ? t('fsAgain') : t('fsVerify')}
       </button>
       {open && (
-        <Dialog open onClose={close} aria-label={t('fsVerify')} className={styles.dialog}>
+        <Dialog open onClose={dismiss} aria-label={t('fsVerify')} className={styles.dialog}>
           <h2>{t('fsVerify')}</h2>
           {attempt && seconds > 0 ? (
             <>
@@ -152,7 +176,7 @@ export function FeishuVerification({
             </p>
           )}
           <footer className={styles.actions}>
-            <button type="button" className={styles.secondary} onClick={close}>
+            <button type="button" className={styles.secondary} onClick={dismiss}>
               {common('close')}
             </button>
             {attempt && seconds > 0 ? (

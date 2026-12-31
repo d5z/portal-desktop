@@ -54,9 +54,13 @@ CN 首版与 RC 共用基础版本 `0.1.22`。GitLab 从 GitHub 读取 `cn-v0.1.
 
 - [服务能力](../desktop/shared/environment.ts)决定是否组装小镇、注册协议和展示入口。CN 不加载小镇凭据、不启动长连接，也不允许插件、旧链接或通知打开小镇。Home 应用目录、连接器和本地 Kit 仍可使用。渠道附件和媒体任务关闭，聊天文件沿用内联发送路径。
 - CN 正式包在创建主窗口、插件窗口、悬浮输入框、内置浏览器、云电脑视图和后台聊天窗口时禁用 Electron DevTools。应用菜单和快捷键列表不提供入口，F12 不打开开发者工具。RC、Beta 和开发模式保留调试功能。
-- CN 的 Home 自动连接保留 `https://api.beings.global/<heart_id>/` 的大小写和末尾斜杠。主进程核对实例 ID，仅对该实例发送认证头。登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。当前 CN 连接不开放 Heart 模型设置和设备 Relay。
-- DEV 和 PRE 的 Home 连接核验账号绑定及 Heart 状态后，按 `auth_mode` 启动本机 Portal。旧绑定沿用 `loom_token`。自动开通的 `relay_header` 只允许连接当前环境的 `echo.beings.town`。主进程通过子进程标准输入传递凭据，Portal 在 `/_relay` 的 WebSocket 握手首帧填入 `loom_token`，收到 `ok: true` 后才报告已连接。Heart HTTP 请求和回调使用 `X-Relay-Secret`。Relay 凭据不进入链接、启动参数或模型配置，当前进程停用 Pi 并保留原有模型配置。
-- 上海 CN 的本机档案和登录会话按 API 主机名隔离，默认使用 `portal-desktop-api.meetbeing.cn` 档案和 `~/portal-desktop-api.meetbeing.cn Workspace`。首次切换需登录，原有档案和工作目录保留。PRE 继续使用已有档案。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
+- CN 登录和刷新从 `POST /native/oauth/token` 的 `being_connection` 获取实例目录 `endpoint` 和独立的 `heart_being_id`。开通结果的 `heart.endpoint` 是不透明的 HTTPS 目录。客户端校验 `api.beings.global` 来源与路径安全，保留每一段路径、大小写、转义和末尾斜杠。在该目录下访问 `api/status`、`api/history`、`api/stream/active`、`api/chat/stream` 和 `api/stop`。Portal 也用原目录向桌面端标识连接并提交 `api/callback`。CN 状态核验将 HTTP 403 视为凭据错误，PRE 保留原有权限提示。
+- CN 的登录、开通、首次来信和绑定核验仍走 Home。聊天与历史只走已核验的 Heart 直连，主进程对 `/v1/me/heart/chat/api/*` 的预检和实际请求均返回 404。直连不可用时保留账号会话，界面提供重新检查连接的入口。CN 仍不开放 Heart 模型设置。
+- Home 连接核验账号绑定及 Heart 状态后，按 `auth_mode` 在前台启动本机 Portal。CN 使用 `relay_header`，设备 Relay 地址为 `wss://api.beings.global/<heart_id>/_relay`。Home 返回的 `relay_endpoint` 必须与该实例的地址完全一致，省略时使用独立的 `heart_being_id` 构造。握手和本机进程隔离也使用该 ID，不从 HTTP 路径提取。DEV 和 PRE 的 `relay_header` 仍使用 `wss://echo.beings.town/_relay`，旧绑定沿用 `loom_token`。
+- 对于 `relay_header`，主进程通过子进程标准输入传递凭据。Portal 将凭据写入 WebSocket 首个 JSON 消息的 `loom_token` 字段，收到 `ok: true` 后才报告已连接。Heart HTTP 请求和回调使用 `X-Relay-Secret`。Relay 凭据不进入链接、启动参数或模型配置。当前进程停用 Pi 并保留原有模型配置。
+- Relay 返回 `rejected` 时，Portal 停止重连，保留进程以便手动停止或重启。`being_not_running`、`being_frozen` 和 `relay_slots_exhausted` 会触发带随机抖动的指数退避重试。
+- CN 的工作目录配置、聊天缓存和命名会话沿用旧版的本地存储键，按独立的 Heart ID 区分。Home 更换 HTTP 路径不会改变它们的归属。进程恢复也按主机和 Heart ID 匹配。
+- 上海 CN 的本机档案和登录会话按 API 主机名隔离，使用 `portal-desktop-api.meetbeing.cn` 档案。首次切换需登录，PRE 继续使用已有档案。仅在没有已保存工作目录时使用默认值。CN 为 `~/Being Workspace`，PRE（含 RC 和 Beta）为 `~/PRE Being Workspace`，DEV 为 `~/DEV Being Workspace`。已有目录包括旧版默认目录均保持不变。运行 `pnpm run build:chat` 后执行 `node tests/app/desktop-environments-electron.mjs`，用临时档案和模拟服务验证两个渠道。
 
 ### 模块和依赖方向
 
@@ -317,6 +321,8 @@ Heart 通过 MCP 使用 `portal_client`。传 `{}` 查询当前客户端的能�
 
 客户端随包分发 macOS 的 `beingdive.app` 和 Windows 的 `beingdive.exe`。改名后沿用原有的 macOS 签名标识和 `being-skydive` 配置目录，保留已有的桌面控制开关、模型选择和任务日志。上游服务路径和客户端内部 IPC 名称保持不变。
 
+[构建脚本](../scripts/prepare-skydive.mjs)在临时目录中打包并验证 beingdive。Windows 移动成品目录时如遇 `EPERM` 或 `EBUSY`，每隔 500 毫秒重试一次，最多重试 20 次。移动成功后才写入构建缓存标记，持续失败时保留系统错误。
+
 macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/composer-dock.tsx)仅在主进程快照中的 `skydiveAvailable` 为真时显示 beingdive 按钮。生成快照和实际启动时共用同一套登录校验。CN 自动绑定仅提供中继凭据，保留对话的 `deliveryScope`，隐藏此入口。[显示器与鼠标指针图标](../desktop/renderer/shared/icons/being-glyphs.tsx)尺寸为 22 × 22 像素，线条颜色与加号一致，按钮大小和间距沿用输入框的设置。点击后由当前对话的宿主调用启动器，保留草稿和附件，不经过聊天发送队列。Web 不提供此入口。
 
 [启动器](../desktop/main/app/skydive.ts)通过具名 IPC 接收原对话的 `delivery_scope`，在设置事务队列中核对当前连接归属，再从 `store.connection` 读取登录信息。切换账号或 Being 后，旧请求无法启动或聚焦新账号的悬浮栏。支持普通 Being 链接和 Home 的 `loom_token`。Being ID 需为 1 至 128 位，Token 需为 16 至 2048 位且符合上游字符限制。仅有 `relay_header` 的连接、已登出和无效凭据均在启动前拒绝。主进程只启动资源目录里的固定程序，通过标准输入首行发送 `{being, token, heartEnv, controlScope, theme}`。旧版消息省略 `heartEnv` 时按 `pre` 处理。更换账号、Being 或令牌以及撤销访问时关闭管道，悬浮栏收到 EOF 后取消任务并退出。
@@ -337,7 +343,7 @@ macOS 和 Windows 的[桌面输入框](../desktop/renderer/chat/components/compo
 
 执行端通过 `start_task` 声明 `fast_model`、`extra_rules` 和 `max_actions=1`。两种模式都只接受单步动作，多步请求整批拒绝。办公模式的画面时限为 15 秒，游戏模式为 1.5 秒。意图识别、任务启动、规划和验收请求会附带本地日期、时间和时区。规划请求还携带任务、加载和最近操作的实际耗时。引擎用 Pillow 比较画面和点击区域的变化，最终验收返回 `replan` 并提供补做指令或依据时会继续执行。本地诊断保留事件与数值，不写入规划指令、回复或提示原文。
 
-收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。
+收到 `ready` 后，[桌面壳](../desktop/main/app/shell-ipc.ts)收起悬浮输入并隐藏主窗口，随即释放设置事务队列。首次调用等待子进程退出，后续聚焦请求不重复订阅。子进程退出后唤回主窗口。客户端开始退出或安装更新时立即关闭桌面控制管道，取消待确认的同步。macOS 上，标准输入或桌面控制管道断开时，beingdive 在界面线程先隐藏权限对话框，再退出 Qt 事件循环。只有正常退出才会显示任务摘要确认框。
 
 内置入口订阅引擎事件。接管桌面时，将 `takeover` 转为管道消息 `{type: "task", goal}`。验收通过后，仅将角色为 `summary` 的 `message` 转为 `{type: "done", result}`。目标和结论各取首句，分别最多 160、240 个字符。空结论使用「任务已完成。」，不回传画面证据、操作记录、截图或普通聊天。主进程只在本次会话内存中汇总，未收到结论的任务标为「未确认完成」。
 
@@ -552,7 +558,17 @@ GitLab reads the GitHub source tag `cn-vX.Y.Z` for CN releases. The installed ve
 
 The [desktop build](../scripts/home-environment.mjs) selects [service origins and capabilities](../desktop/shared/environment.ts) from the resolved release channel for main, preload and the renderer. Stable builds use CN, with Home, Being Service and updates on `api.meetbeing.cn` and the account page on `account.meetbeing.cn`. They keep a separate profile and workspace, omit Town and use inline chat attachments. CN uses Home for account access, onboarding, the first letter and binding checks. Chat and history require a verified direct Heart connection. If it is unavailable, the user can retry while staying signed in. Stable windows and embedded views disable Electron DevTools. RC and Beta builds retain PRE, including Town and DevTools. Local development and standalone Web keep their existing Home options.
 
-After verifying the Home binding and Heart status, DEV and PRE start Portal according to the returned `auth_mode`. Existing `loom_token` bindings keep their Loom link. For `relay_header`, Desktop passes the credential to the managed process over stdin only for `echo.beings.town`. Portal sends it in the `loom_token` field of the first WebSocket frame on `/_relay` and reports a connection only after receiving `ok: true`. Heart HTTP requests and callbacks use `X-Relay-Secret`. The credential stays out of links, launch arguments and model configuration. Pi stays off for this process and saved model settings remain intact. CN supports Heart HTTP access but has no device Relay endpoint enabled.
+New workspaces default to `~/Being Workspace` on CN, `~/PRE Being Workspace` on PRE (including RC and Beta) and `~/DEV Being Workspace` on DEV. Saved paths, including previous defaults, survive upgrades and sign-in.
+
+CN workspace settings, chat caches and named conversations use the Heart ID to retain their original local storage keys across HTTP directory changes. Process recovery matches the host and Heart ID.
+
+On CN, `POST /native/oauth/token` returns an opaque HTTPS directory and a separate `heart_being_id` in `being_connection`. Desktop validates the origin and path safety, then preserves the entire directory, including case, escapes and the trailing slash. Heart HTTP requests and `api/callback` resolve relative to it. Desktop commands carry this same directory. HTTP 403 on the CN status probe signals a credential error. PRE keeps its existing permission message.
+
+After verifying the Home binding and Heart status, Desktop starts Portal in the foreground according to `auth_mode`. CN uses `relay_header` at `wss://api.beings.global/<heart_id>/_relay`. A `relay_endpoint` supplied by Home must match this instance URL exactly. If omitted, Desktop uses the explicit `heart_being_id` to form the Relay URL. The handshake and local process identity use that same ID independently of the HTTP path. DEV and PRE retain `wss://echo.beings.town/_relay` for `relay_header` and keep existing `loom_token` bindings.
+
+For `relay_header`, Desktop passes the credential to the managed process over stdin. Portal sends it in the `loom_token` field of the first JSON message over WebSocket and reports a connection only after receiving `ok: true`. Heart HTTP requests and callbacks use `X-Relay-Secret`. The credential stays out of links, launch arguments and model configuration. Pi stays off for this process and saved model settings remain intact.
+
+On `rejected`, Portal stops dialing and remains available for a manual stop or restart. For `being_not_running`, `being_frozen` and `relay_slots_exhausted`, it retries with exponential backoff and jitter.
 
 The desktop shell and Web client share browser-safe Chat, Town and UI code. The arrows above represent source dependencies. Desktop pages access native capabilities through preload and trusted protocol requests. The main process owns authorization, credentials and writes. Web browser modules stay independent of the Node server and proxy.
 

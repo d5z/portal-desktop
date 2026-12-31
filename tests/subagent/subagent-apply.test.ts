@@ -331,6 +331,7 @@ it('keeps the generated Home profile when adding a model after automatic binding
 
 async function homeFixture() {
   const client = await fixture();
+  vi.spyOn(os, 'homedir').mockReturnValue(path.dirname(client.file));
   const { controller, store } = client;
   const home = { ...store.connection!, homeAccountId: 'home-account', authMode: 'loom_token' as const };
   const bind = async (connection = home) => {
@@ -554,7 +555,7 @@ it('resets a new Home binding and restores the first account on return', async (
   const privateFolder = path.join(path.dirname(file), 'account one');
   await controller.save({ ...store.settings, workspace: privateFolder });
   await bind({ ...home, homeAccountId: 'different-account' });
-  expect(store.settings.workspace).toBe(path.join(os.homedir(), 'portal-desktop Workspace'));
+  expect(store.settings.workspace).toBe(path.join(os.homedir(), 'PRE Being Workspace'));
   expect(parse(await readFile(store.settings.portalConfigPath!, 'utf8')).workspace).toBe(store.settings.workspace);
   await bind();
   expect(store.settings.workspace).toBe(privateFolder);
