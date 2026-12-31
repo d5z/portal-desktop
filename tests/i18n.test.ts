@@ -2,6 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { expect, test } from 'vitest';
+import { t as chatText } from '../desktop/renderer/locales/chat';
+import { t as workText } from '../desktop/renderer/locales/work';
+import { beingNameForCopy } from '../desktop/renderer/shared/lib/being-name';
 import { t as appText } from '../desktop/renderer/locales/app';
 import { isLocaleId, shippedLanguages, type Language } from '../desktop/shared/i18n/languages';
 import { common as dshCommon, settingsLocale } from '../desktop/renderer/plugins/dsh/dictionaries';
@@ -26,6 +29,32 @@ import {
   translator,
   type Messages,
 } from '../desktop/shared/i18n';
+
+test('personalized prompts use the current display name or Being in both languages', () => {
+  const previous = locale;
+  try {
+    for (const language of ['zh', 'en'] as const) {
+      initializeLocale(language);
+      for (const label of ['  Willow ', 'My Being', '  ', 'internal-id', undefined]) {
+        const name = beingNameForCopy(label, 'internal-id');
+        const expected = label === '  Willow ' ? 'Willow' : 'Being';
+        expect(chatText('nextStepQueue', { name })).toBe(
+          language === 'zh' ? `${expected} 稍后查看` : `${expected} will read this later`,
+        );
+        for (const prompt of [
+          chatText('firstMessageHint', { name }),
+          appText('selectContentToReadWithBeing', { name }),
+          appText('allowBeingToThinkAndAct', { name }),
+          workText('goalsIntro', { name }),
+        ]) {
+          expect(prompt).toContain(expected);
+        }
+      }
+    }
+  } finally {
+    initializeLocale(previous);
+  }
+});
 
 test('explicit selections win, otherwise use the first supported language and fall back to English', () => {
   expect(resolveLocale('en', ['zh-CN'])).toBe('en');

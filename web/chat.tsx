@@ -16,6 +16,7 @@ import { browserGenerationQuery } from './generation';
 import { t } from './locales';
 import { createRoot } from 'react-dom/client';
 import { IntelligentUIExamples } from '../desktop/renderer/chat/components/intelligent-ui-examples';
+import { ChatIdentity } from '../desktop/renderer/shared/components/chat-host';
 import { ChatApp } from '../desktop/renderer/chat/page';
 import { enablePortalMode } from './connection';
 import '../desktop/renderer/chat/document.scss';
@@ -132,7 +133,9 @@ function WebChat() {
         <ConnectorCardRenderer.Provider value={connectorRenderer}>
           <GenerationQueryContext.Provider value={browserGenerationQuery(connection)}>
             <WebFilePreviews connection={connection}>
-              <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
+              <ChatIdentity.Provider value={{ id: connection.beingId ?? connection.name }}>
+                <ChatApp inlineExamples={IntelligentUIExamples} connection={connection} mobileWeb />
+              </ChatIdentity.Provider>
             </WebFilePreviews>
           </GenerationQueryContext.Provider>
         </ConnectorCardRenderer.Provider>

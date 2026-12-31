@@ -3,7 +3,7 @@ import { personalReceipt } from '../models/tool-activity';
 import { inCurrentScene } from '../models/scenes';
 import { LetterArchive } from './letter-card';
 import { withLetterHistory, letterRowId } from '../models/letter-history';
-import { ChatApprovalSlot } from '../../shared/components/chat-host';
+import { ChatApprovalSlot, useChatNameForCopy } from '../../shared/components/chat-host';
 import { useContext, useLayoutEffect, useMemo, useRef, type ComponentProps } from 'react';
 import { t } from '../../locales/chat';
 import GradualBlur from '../../shared/components/react-bits/GradualBlur';
@@ -97,6 +97,7 @@ export function ChatFlow({
   ...rows
 }: ChatFlowProps) {
   const { state, runtime } = rows.view;
+  const name = useChatNameForCopy(state.displayName);
   const approvalSlot = useContext(ChatApprovalSlot);
   const PersonalCard = useContext(FeishuPersonalSlot);
   // Only accept the current scene's most recent, user-initiated tool receipt.
@@ -279,7 +280,7 @@ export function ChatFlow({
           !visibleItems.some((item) => item.kind === 'message' || item.id === letterRowId) &&
           !state.thinking && (
             <div className="chat-scope-empty" role="status">
-              {homeChat ? t('firstMessageHint') : t('noChatHistoryYet')}
+              {homeChat ? t('firstMessageHint', { name }) : t('noChatHistoryYet')}
               {!state.mainSceneId && state.historyScope === 'current' && (
                 <button type="button" onClick={showAllScenes}>
                   {t('viewMessagesInAllConversations')}

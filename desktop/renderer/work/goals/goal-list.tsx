@@ -48,11 +48,13 @@ export function GoalStatusPicker({
 }
 
 export function WorkGoalList({
+  beingName,
   work,
   host,
   menu,
   planWithBeing,
 }: {
+  beingName: string;
   planWithBeing: () => void;
   work: WorkModel;
   host?: HTMLDivElement | null;
@@ -246,7 +248,7 @@ export function WorkGoalList({
           <EmptyResults
             icon={<WorkIcon name="goal" />}
             title={t('noGoalsYet')}
-            description={t('goalsIntro')}
+            description={t('goalsIntro', { name: beingName })}
             action={{ label: t('planAGoalWithBeing'), onClick: planWithBeing }}
           />
         )

@@ -102,16 +102,16 @@ export const messages = {
   },
   askBeingToOutlineTheTask: { en: 'Ask Being to outline the task', zh: '让 Being 梳理任务' },
   outlineTaskDraft: {
-    en: 'Help me define the scope of {task} and how we’ll know it’s complete.',
+    en: 'Help me figure out what {task} involves and what “done” looks like.',
     zh: '帮我理一理 {task} 要做什么，做到什么样就算好。',
   },
   askBeingToStart: { en: 'Ask Being to start', zh: '让 Being 安排执行' },
-  startTaskDraft: { en: 'Start work on {task}.', zh: '开始做 {task} 吧。' },
+  startTaskDraft: { en: 'Let’s get started on {task}.', zh: '开始做 {task} 吧。' },
   askBeingToCheckProgress: { en: 'Ask Being to check progress', zh: '让 Being 查看进度' },
   checkProgressDraft: { en: 'How far along is {task}?', zh: '帮我看看 {task} 现在做到哪了。' },
   askBeingToReviewTheResult: { en: 'Ask Being to review the result', zh: '让 Being 评估结果' },
   reviewResultDraft: {
-    en: 'Does the result of {task} meet the agreed requirements?',
+    en: 'Does the result of {task} match what we agreed on?',
     zh: '帮我看看 {task} 做好的结果，符合之前说的要求吗？',
   },
   askBeingToInvestigate: { en: 'Ask Being to investigate', zh: '让 Being 排查阻塞' },
@@ -124,15 +124,15 @@ export const messages = {
     zh: '让 Being 总结交付',
   },
   summarizeDeliveryDraft: {
-    en: 'What did {task} deliver?',
-    zh: '帮我看看 {task} 最后做成了什么。',
+    en: 'Summarize the final outcome of {task} for me.',
+    zh: '帮我总结一下 {task} 的最终结果。',
   },
   askBeingToReviewTheCancellation: {
     en: 'Ask Being to review the cancellation',
     zh: '让 Being 回顾取消',
   },
   reviewCancellationDraft: {
-    en: 'What work was done on {task} before it was cancelled?',
+    en: 'What got done on {task} before it was canceled?',
     zh: '说说 {task} 取消前做了哪些事。',
   },
   running: { en: 'Running', zh: '执行中' },

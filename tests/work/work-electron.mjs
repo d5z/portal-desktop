@@ -4787,7 +4787,7 @@ workTest: try {
   const stageActions=[
     ['in_progress','让 Being 查看进度','帮我看看 {task} 现在做到哪了。'],
     ['review','让 Being 评估结果','帮我看看 {task} 做好的结果，符合之前说的要求吗？'],
-    ['done','让 Being 总结交付','帮我看看 {task} 最后做成了什么。'],
+    ['done','让 Being 总结交付','帮我总结一下 {task} 的最终结果。'],
     ['blocked','让 Being 排查阻塞','帮我看看 {task} 卡在哪儿了，接下来怎么办？'],
     ['cancelled','让 Being 回顾取消','说说 {task} 取消前做了哪些事。'],
     ['backlog','让 Being 梳理任务','帮我理一理 {task} 要做什么，做到什么样就算好。'],

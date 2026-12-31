@@ -167,7 +167,7 @@ export function GeneralSettings({
                 app.beingConnected && !app.hasToken
                   ? t('chatIsAvailableAutonomousWakeSettings')
                   : app.sbsKnown
-                    ? t('allowBeingToThinkAndAct')
+                    ? t('allowBeingToThinkAndAct', { name: app.beingNameForCopy })
                     : t('connectBeingToSyncThisSetting')
               }
             >

@@ -354,6 +354,7 @@ export function Work({ app }: { app: AppModel }) {
               </div>
             ) : (
               <WorkGoalList
+                beingName={app.beingNameForCopy}
                 key={endpoint}
                 work={work}
                 planWithBeing={planNewGoal}

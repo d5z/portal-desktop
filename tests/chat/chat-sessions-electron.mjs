@@ -413,7 +413,7 @@ review: try {
       await call('run', { item_id: other.id }, 'feishu-shared');
     }, { scene, directory });
     const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
-    const toggle = dock.getByRole('button', { name: '任务进度，1 项需要你' });
+    const toggle = dock.getByRole('button', { name: '任务进度，1 项等你处理' });
     const detail = dock.getByRole('dialog', { name: '任务进度详情' });
     await toggle.waitFor();
     assert.deepEqual(await viewport(), beforeDock);
@@ -494,7 +494,7 @@ review: try {
     const restarted = await application.firstWindow();
     await restarted.emulateMedia({ reducedMotion: 'reduce' });
     await waitForChatReady(restarted);
-    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项需要你' });
+    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项等你处理' });
     const restored = await restoredToggle.boundingBox();
     assert(Math.abs(restored.x - bottom.x) < 1 && Math.abs(restored.y - bottom.y) < 1, 'The lower-left position survives a restart into a wider pane');
     await restoredToggle.click();
@@ -908,7 +908,7 @@ review: try {
     const {work,splitTask}=globalThis.fixture;
     await work.context('update '+JSON.stringify({...splitTask,item_id:splitTask.id,stage:'blocked'}),undefined,scene);
   },original);
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).click();
   await dock.getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await dock.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
   const ids=await application.evaluate(()=>({split:globalThis.fixture.splitTask.id,home:globalThis.fixture.homeTask.id}));
@@ -962,7 +962,7 @@ review: try {
     return JSON.parse(await work.context('ask '+JSON.stringify({item_id:homeTask.id,
       prompt:'首页先展示哪个案例？',options:['滨江剧院','山谷图书馆']}),undefined,scene));
   },original);
-  const questionToggle = dock.getByRole('button',{name:'任务进度，2 项需要你'});
+  const questionToggle = dock.getByRole('button',{name:'任务进度，2 项等你处理'});
   await questionToggle.click();
   await detail.getByText(question.prompt,{exact:true}).waitFor();
   await detail.getByRole('button',{name:'答复问题'}).click();
@@ -1091,7 +1091,7 @@ review: try {
     return response.json();
   },checkId);
   assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).click();
   await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
@@ -1159,7 +1159,7 @@ review: try {
   await application.evaluate(async (_,item)=>{
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'blocked'}));
   },extraTask);
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).waitFor();
   await detail.getByRole('region',{name:'需要你处理'}).getByRole('button',{name:'在事项中打开「补写交付说明」'}).waitFor();
   await assert.rejects(application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;

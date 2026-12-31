@@ -1,7 +1,7 @@
 import { HEART_MODELS_ENABLED, TOWN_ENABLED } from '../../../shared/environment';
 import { canOpenView } from '../../shared/lib/navigation';
 import { defaultPermissionMode, type PermissionMode } from '../../../shared/security';
-import { resolveBeingDisplayName } from '../../shared/lib/being-name';
+import { beingNameForCopy, resolveBeingDisplayName } from '../../shared/lib/being-name';
 import { systemSettings } from './system-settings';
 import { ConnectionDraft } from './connection-draft';
 import { PortalActions } from './portal-actions';
@@ -283,10 +283,16 @@ export class AppModel extends Store {
     };
     return labels[this.connection] || t('checkingConnection');
   }
+  private get currentBeingId() {
+    return this.homeOnly ? this.homeState?.chatBeingId : this.snapshot?.settings.being;
+  }
+  get beingNameForCopy() {
+    return beingNameForCopy(this.beingDisplayName, this.currentBeingId);
+  }
   get beingDisplayName() {
     return resolveBeingDisplayName({
       homeOnly: this.homeOnly,
-      id: this.homeOnly ? this.homeState?.chatBeingId : this.snapshot?.settings.being,
+      id: this.currentBeingId,
       chatName: this.homeOnly ? this.homeHeartName : this.chatBeingName,
       townName: this.town?.displayName,
       profileName: this.homeState?.beingName,

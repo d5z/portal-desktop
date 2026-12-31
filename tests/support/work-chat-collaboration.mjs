@@ -74,8 +74,8 @@ export async function runWorkProgressDock({ page }) {
   await ordinary.getByText(dependent.waitingFor, { exact: true }).waitFor();
 
   await publish([done, todo, question, review, blocked, failed, cancelled, running], [session, linked]);
-  await summary('4 项需要你');
-  await attention.getByRole('heading', { name: '需要你 · 4' }).waitFor();
+  await summary('4 项等你处理');
+  await attention.getByRole('heading', { name: '等你处理 · 4' }).waitFor();
   assert.deepEqual(await ids(attention), [question, review, blocked, failed].map(item => item.id));
   assert.deepEqual(await ids(ordinary), [running, todo, done, cancelled].map(item => item.id));
   for (const label of ['待答复', '待验收', '已阻塞', '执行失败', question.questions[0].prompt, blocked.decision, failed.result.summary])
@@ -165,7 +165,7 @@ export async function runWorkProgressDock({ page }) {
 
   const round = { id: 'progress-dock-round', at, title: '本轮验收', body: '', targets: [review] };
   await publish([review], [], [round]);
-  await summary('1 项需要你');
+  await summary('1 项等你处理');
   await toggle.click();
   await panel.getByRole('button', { name: '审核交付', exact: true }).waitFor();
   await publish([{ ...review, stage: 'done' }], [], [round]);
