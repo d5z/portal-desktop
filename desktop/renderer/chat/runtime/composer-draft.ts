@@ -1,5 +1,6 @@
 import { createSendRecovery } from './send-recovery';
-import { usesAttachmentGateway } from '../../shared/services/attachment-transport';
+import type { ComposerDraftStore } from './draft-store';
+import { attachmentFetch, usesAttachmentGateway } from '../../shared/services/attachment-transport';
 import { chatImageMime, inlineBytes, MAX_CHAT_REQUEST_BYTES } from '../../../shared/chat/content';
 import { fitsInlineGuide } from '../../../shared/chat/guide';
 import { composerGuide, feedbackGuide } from '../services/composer-command-context';
@@ -13,7 +14,7 @@ import type {
   Message,
   ChatState,
 } from '../models/chat';
-import { pendingFolders, registerAttachmentSource } from '../attachments/services/source';
+import { registerAttachmentSource, updateAttachmentSources } from '../attachments/services/source';
 import { imagesFirst } from '../attachments/services/image-previews';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -21,6 +22,36 @@ import {
 } from '../../../shared/files/attachments';
 
 type SendSnapshot = { draft: string; files: Attachment[] };
+
+function attachmentInputError(file: File, others: Attachment[], gateway: boolean) {
+  if (!file.size) return t('emptyFile', { name: file.name });
+  const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
+  if (file.size > maxBytes)
+    return t('attachmentLimit', { value: maxBytes / 1024 / 1024, name: file.name });
+  if (inlineBytes([...others, file], gateway) > MAX_CHAT_REQUEST_BYTES)
+    return t('attachmentEncodingLimit', {
+      name: file.name,
+      value: MAX_CHAT_REQUEST_BYTES / 1024 / 1024,
+    });
+}
+
+export async function queuedReplacement(file: File, others: Attachment[], host: boolean) {
+  const error = attachmentInputError(file, others, true);
+  if (error) return error;
+  const { name, type, size } = file;
+  const replacement: Attachment = { name, type, size, base64: '', blob: file };
+  try {
+    if (chatImageMime.test(type)) replacement.blob = new Blob([await file.arrayBuffer()], { type });
+    else replacement.sourceToken = (await registerAttachmentSource(file, host)) ?? undefined;
+    return replacement;
+  } catch {
+    return t('attachmentReadError', { name });
+  }
+}
+
+export function attachmentSummary(files: Attachment[]) {
+  return t('attachmentNames', { length: files.length, value: files.map((f) => f.name).join(', ') });
+}
 
 export function computerUseError(text: string, state: ChatState) {
   const { commands, rest } = parseComposerCommands(text);
@@ -36,39 +67,135 @@ export function createComposerDraft(
   nextId: () => number,
   updateSendButton: () => void,
   addMessage: (role: 'system', message: string) => void,
+  drafts?: ComposerDraftStore,
 ) {
   const pendingFiles: PendingAttachment[] = [];
   const pendingFileReads = new Set<Promise<void>>();
+  const failedReads = new WeakSet<Attachment>();
   const gateway = usesAttachmentGateway(state.desktop, state.params);
+  const scene = state.currentScene.sceneId;
+  const composer = state.composer;
+  const recovery = createSendRecovery(state);
+  let textEdited = false;
+  let restoring: Promise<void> | undefined;
+
+  function saveFailed() {
+    if (lifetime.aborted || composer.draftError === 'save') return;
+    composer.draftError = 'save';
+    state.changed();
+  }
+
+  let staged: (() => void) | undefined;
+  function save(change: Parameters<ComposerDraftStore['write']>[1]) {
+    if (!drafts || lifetime.aborted) return;
+    // A new edit replaces the whole previous draft, including any attachments
+    // that are still waiting for the outbox to take ownership.
+    if (staged) change = { text: '', files: [], ...change };
+    staged = undefined;
+    void drafts.write(scene, change).catch(saveFailed);
+  }
+
+  if (drafts) {
+    composer.saveDraft = (text) => {
+      textEdited = true;
+      save({ text });
+    };
+    const read = drafts
+      .read(scene, gateway)
+      .then((saved) => {
+        if (lifetime.aborted) return;
+        if (!textEdited && (saved.text || saved.files.length)) {
+          // A newer unsent draft takes precedence over an earlier Web POST checkpoint.
+          composer.saveRecovery = undefined;
+          composer.text = saved.text;
+        }
+        for (const file of saved.files) {
+          const previewUrl =
+            file.blob && chatImageMime.test(file.type) ? URL.createObjectURL(file.blob) : undefined;
+          pendingFiles.push({ ...file, draftId: nextId(), previewUrl });
+        }
+        if (saved.invalid) composer.draftError = 'restore';
+        if (saved.text || saved.files.length || saved.invalid) renderPendingFiles();
+      })
+      .catch(() => {
+        if (lifetime.aborted) return;
+        composer.draftError = 'restore';
+        state.changed();
+      })
+      .finally(() => {
+        pendingFileReads.delete(read);
+        restoring = undefined;
+      });
+    restoring = read;
+    pendingFileReads.add(read);
+  }
+
+  function saveFiles() {
+    if (!drafts || lifetime.aborted) return;
+    const files = pendingFiles
+      .filter((file) => !file.loading)
+      .map(({ name, type, size, blob, base64, sourceToken }) => {
+        if (!gateway) return { name, type, size, base64 };
+        // The database stores binary content without a renderer URL or a source path.
+        const bytes = blob instanceof File ? new Blob([blob], { type }) : blob;
+        return { name, type, size, base64, blob: bytes, sourceToken };
+      });
+    save({ files });
+  }
+
+  function draftSources(action: 'draft-sources' | 'discard-draft-sources', tokens: string[]) {
+    const endpoint = state.params.get('history_scope') || '';
+    return updateAttachmentSources(
+      (path, init) => attachmentFetch(endpoint, path, { ...init, signal: lifetime }),
+      action,
+      tokens,
+    ).catch(saveFailed);
+  }
+
+  function finishRead(reading: Promise<void>) {
+    pendingFileReads.delete(reading);
+    // One attachment snapshot per selection, even for multi-file drops.
+    if (!pendingFileReads.size) saveFiles();
+  }
 
   function releasePreviews() {
     for (const file of pendingFiles) if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
   }
-  lifetime.addEventListener('abort', releasePreviews, { once: true });
+  lifetime.addEventListener(
+    'abort',
+    () => {
+      composer.saveDraft = undefined;
+      releasePreviews();
+    },
+    { once: true },
+  );
+
+  function rejectFile(pending: PendingAttachment, reason: string) {
+    const index = pendingFiles.indexOf(pending);
+    if (lifetime.aborted || index < 0) return;
+    failedReads.add(pending);
+    removePending(index);
+    addMessage('system', reason);
+  }
 
   function handleFiles(fileList: Iterable<File>) {
+    if (restoring) {
+      // The picker may reset its live FileList as soon as this handler returns.
+      const selected = [...fileList];
+      void restoring.then(() => {
+        if (!lifetime.aborted) handleFiles(selected);
+      });
+      return;
+    }
+    const previousCount = pendingFiles.length;
     for (const file of fileList) {
       if (pendingFiles.length >= 100) {
         addMessage('system', t('upTo100AttachmentsPerMessage'));
         break;
       }
-      if (!file.size) {
-        addMessage('system', t('emptyFile', { name: file.name }));
-        continue;
-      }
-      const maxBytes = gateway ? MAX_ATTACHMENT_BYTES : LEGACY_WEB_ATTACHMENT_BYTES;
-      if (file.size > maxBytes) {
-        addMessage(
-          'system',
-          t('attachmentLimit', { value: maxBytes / 1024 / 1024, name: file.name }),
-        );
-        continue;
-      }
-      if (inlineBytes([...pendingFiles, file], gateway) > MAX_CHAT_REQUEST_BYTES) {
-        addMessage(
-          'system',
-          t('chatRequestTooLarge', { value: MAX_CHAT_REQUEST_BYTES / 1024 / 1024 }),
-        );
+      const error = attachmentInputError(file, pendingFiles, gateway);
+      if (error) {
+        addMessage('system', error);
         continue;
       }
       if (gateway && !chatImageMime.test(file.type)) {
@@ -81,22 +208,16 @@ export function createComposerDraft(
           blob: file,
         };
         if (state.desktop) {
-          const folder = state.host && window.beings.attachmentFolderName?.(file);
-          if (folder) pendingFolders.set(file, folder);
-          const reading = (
-            state.host
-              ? (window.beings.registerAttachmentSource?.(file) ?? Promise.resolve(undefined))
-              : registerAttachmentSource(file)
-          )
-            .then((token) => {
+          const reading = registerAttachmentSource(file, !!state.host)
+            .then(async (token) => {
+              if (lifetime.aborted || !pendingFiles.includes(pending)) return;
               pending.sourceToken = token ?? undefined;
-              if (!state.host && !lifetime.aborted && pendingFiles.includes(pending)) {
-                renderPendingFiles();
-              }
+              if (!state.host) renderPendingFiles();
+              if (token && drafts) await draftSources('draft-sources', [token]);
             })
-            .catch(() => {});
+            .catch(() => rejectFile(pending, t('attachmentSourceError', { name: file.name })));
           pendingFileReads.add(reading);
-          void reading.finally(() => pendingFileReads.delete(reading));
+          void reading.finally(() => finishRead(reading));
         }
         pendingFiles.push(pending);
         renderPendingFiles();
@@ -131,6 +252,8 @@ export function createComposerDraft(
               pending.previewUrl = URL.createObjectURL(pending.blob);
             } else if (reader.result) {
               pending.base64 = reader.result.split(',')[1] || reader.result;
+              // A browser File can still depend on the picker path after a successful read.
+              if (chatImageMime.test(file.type)) delete pending.blob;
             }
             pending.loading = false;
             renderPendingFiles();
@@ -138,23 +261,18 @@ export function createComposerDraft(
           finish();
         };
         fail = () => {
-          if (!lifetime.aborted) {
-            const index = pendingFiles.indexOf(pending);
-            if (index >= 0) pendingFiles.splice(index, 1);
-            renderPendingFiles();
-            addMessage('system', t('attachmentReadError', { name: file.name }));
-          }
+          rejectFile(pending, t('attachmentReadError', { name: file.name }));
           finish();
         };
         reader.onerror = fail;
-        reader.onabort = finish;
+        reader.onabort = fail;
       });
       pendingFileReads.add(reading);
       const abort = () => reader.abort();
       lifetime.addEventListener('abort', abort, { once: true });
       void reading.finally(() => {
         lifetime.removeEventListener('abort', abort);
-        pendingFileReads.delete(reading);
+        finishRead(reading);
       });
       try {
         if (gateway) reader.readAsArrayBuffer(file);
@@ -163,12 +281,15 @@ export function createComposerDraft(
         fail();
       }
     }
+    if (!pendingFileReads.size && pendingFiles.length !== previousCount) saveFiles();
   }
   async function prepareSend(filesOverride?: Attachment[] | null, snapshot?: SendSnapshot | null) {
     if (Array.isArray(filesOverride)) return true;
     const draftBeforeRead = snapshot?.draft ?? state.draft;
     const filesBeforeRead = snapshot?.files ?? [...pendingFiles];
     while (pendingFileReads.size) await Promise.allSettled([...pendingFileReads]);
+    // Keep the file-specific error visible when Send was pressed during a read.
+    if (filesBeforeRead.some((file) => failedReads.has(file))) return false;
     if (
       state.draft !== draftBeforeRead ||
       pendingFiles.length !== filesBeforeRead.length ||
@@ -186,15 +307,31 @@ export function createComposerDraft(
   function removePending(idx: number) {
     const [removed] = pendingFiles.splice(idx, 1);
     if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+    if (state.desktop && removed?.sourceToken && drafts)
+      void draftSources('discard-draft-sources', [removed.sourceToken]);
     renderPendingFiles();
+    saveFiles();
   }
 
-  function clearComposer() {
-    state.draft = '';
-    state.composer.intelligentUI = false;
+  function clearComposer(queued = false) {
+    composer.intelligentUI = false;
+    composer.draftError = undefined;
     releasePreviews();
     pendingFiles.length = 0;
+    state.updateComposerText('');
     renderPendingFiles();
+    if (!drafts) return;
+    if (!queued) {
+      save({ text: '', files: [] });
+      return;
+    }
+    // Keep the durable copy until queue creation succeeds. A delayed receipt
+    // must never erase the next draft, even if it has the same text.
+    const discard = () => {
+      if (staged === discard) save({ text: '', files: [] });
+    };
+    staged = discard;
+    return discard;
   }
 
   function stageQueuedSend(
@@ -215,12 +352,7 @@ export function createComposerDraft(
       turnId: `turn-${nextId()}`,
       role: 'user',
       attachmentOnly: !msg,
-      text:
-        msg ||
-        t('attachmentNames', {
-          length: files.length,
-          value: files.map((f) => f.name).join(', '),
-        }),
+      text: msg || attachmentSummary(files),
       streaming: false,
       timestamp: formatTime(),
       createdAt: Date.now(),
@@ -249,8 +381,9 @@ export function createComposerDraft(
           (filesOverride ? undefined : state.composer.themeDraftPrompt),
       },
     };
-    if (!Array.isArray(filesOverride) && !sendOptions.preserveComposer) clearComposer();
-    return entry;
+    const onQueued =
+      !filesOverride && !sendOptions.preserveComposer ? clearComposer(true) : undefined;
+    return { ...entry, onQueued };
   }
   function requestGuide(
     text: string,
@@ -291,7 +424,7 @@ export function createComposerDraft(
   }
 
   return {
-    recovery: createSendRecovery(state),
+    recovery,
     stageQueuedSend,
     requestGuide,
     handleFiles,

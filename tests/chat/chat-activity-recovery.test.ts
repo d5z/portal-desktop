@@ -60,6 +60,123 @@ async function fixture(apiPrefix = "", options: any = {}) {
 }
 
 const inventory = '再核对一遍库存';
+it.each([429, 503, 'network'] as const)('clears only the matching direct send and its error after a late receipt (%s)', async failure => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&history_scope=fixture'));
+  const f = await fixture();
+  try {
+    f.setPost(() => {
+      if (failure === 'network') throw new TypeError('Lost response');
+      return new Response('private upstream response', {status:failure});
+    });
+    await f.runtime.send(inventory);
+    await vi.advanceTimersByTimeAsync(20);
+    const user = f.state.items.find(item => item.kind === 'message' && item.role === 'user');
+    if (user?.kind !== 'message') throw Error('Missing original text');
+    const check = failure === 429 ? user.retry : user.reviewQueued;
+    expect(check).toBeTypeOf('function');
+    expect(user.queueNotice).not.toContain('private');
+    expect(f.state.sendWillQueue).toBe(false);
+    const { client_ref } = f.posts[0].scene_meta;
+    const row = { role:'user', scene_id:'room', content:inventory };
+    f.history.push({...row, seq:1, scene_meta:{client_ref:'send_' + crypto.randomUUID()}});
+    await f.runtime.refreshHistory();
+    expect(user.historySeq).toBeUndefined();
+    expect(f.state.items.some(item => item.kind === 'run' && item.outcome === 'error')).toBe(true);
+    f.history.push({...row, seq:2, scene_meta:{client_ref}});
+    await Promise.all([check!(), check!()]);
+    await vi.advanceTimersByTimeAsync(30);
+    await check!();
+    expect(f.posts).toHaveLength(1);
+    expect(f.state.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.historySeq] : [])).toEqual([1, 2]);
+    expect(f.state.items.some(item => item.kind === 'run' && item.outcome === 'error')).toBe(false);
+    expect(user.retry || user.reviewQueued || user.resendUnconfirmed).toBeUndefined();
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps the original across failed checks and another rejection without replaying an old action', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&history_scope=fixture'));
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response(null, {status:429}));
+    await f.runtime.send(inventory);
+    await vi.advanceTimersByTimeAsync(20);
+    const user = f.state.items.find(item => item.kind === 'message' && item.role === 'user');
+    if (user?.kind !== 'message' || !user.retry) throw Error('Missing retry');
+    const retry = user.retry;
+    const respond = f.fetcher.getMockImplementation()!;
+    f.fetcher.mockImplementation(async (input, init) =>
+      new URL(input).pathname === '/api/history' ? new Response(null, {status:503}) : respond(input, init));
+    await retry();
+    expect(user.queueNotice).toContain('未能读取历史');
+    expect(user.deliveryFailure).toContain('429');
+    expect(user.text).toBe(inventory);
+    expect(f.posts).toHaveLength(1);
+    f.fetcher.mockImplementation(respond);
+    f.state.draft = 'next';
+    await Promise.all([retry(), retry()]);
+    await vi.advanceTimersByTimeAsync(20);
+    await retry();
+    expect(user.retry).not.toBe(retry);
+    expect(f.posts.map(post => post.message)).toEqual([inventory, inventory]);
+    expect(user.queueNotice).toContain('429');
+    f.setPost(() => new Response(null, {status:202}));
+    await user.retry!();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(new Set(f.posts.map(post => post.scene_meta.client_ref)).size).toBe(3);
+    expect(f.posts).toHaveLength(3);
+    expect(f.state.items.filter(item => item.kind === 'message' && item.role === 'user')).toEqual([user]);
+    expect(user.retry || user.reviewQueued).toBeUndefined();
+    expect(user.deliveryFailure).toBeUndefined();
+    expect(f.state.draft).toBe('next');
+  } finally { f.runtime.dispose(); }
+});
+
+it('does not post if the selected room changes while committing a direct retry', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&history_scope=fixture'));
+  const f = await fixture();
+  try {
+    f.setPost(() => new Response(null, {status:429}));
+    await f.runtime.send(inventory);
+    await vi.advanceTimersByTimeAsync(20);
+    const user = f.state.items.find(item => item.kind === 'message' && item.role === 'user');
+    if (user?.kind !== 'message' || !user.retry) throw Error('Missing retry');
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const write = vi.spyOn(SceneQueueStore.prototype, 'write').mockImplementationOnce(() => gate);
+    const retry = user.retry();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(write).toHaveBeenCalledTimes(1);
+    await f.runtime.selectScene({sceneId:'other',strict:true});
+    release();
+    await retry;
+    expect(f.posts).toHaveLength(1);
+    expect(user.queueNotice).toContain('切换回');
+    expect(user.retry).toBeTypeOf('function');
+  } finally { f.runtime.dispose(); }
+});
+
+it('keeps unconfirmed Home 204 text actionable without blocking new sends or reposting on check', async () => {
+  vi.stubGlobal('location', new URL('beings://chat/?home_session=1&history_scope=home-north'));
+  const f = await fixture(HOME_CHAT_PATH);
+  try {
+    f.setPost(() => new Response(null, {status:204}));
+    await f.runtime.send(inventory);
+    await vi.advanceTimersByTimeAsync(20);
+    const user = f.state.items.find(item => item.kind === 'message' && item.role === 'user');
+    if (user?.kind !== 'message' || !user.reviewQueued) throw Error('Missing receipt check');
+    expect(f.state.sendWillQueue).toBe(false);
+    await user.reviewQueued();
+    expect(f.posts).toHaveLength(1);
+    expect(user.text).toBe(inventory);
+    expect(user.resendUnconfirmed).toBeTypeOf('function');
+    f.setPost(() => new Response(null, {status:202}));
+    await user.resendUnconfirmed!();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(f.posts.map(post => post.message)).toEqual([inventory, inventory]);
+    expect(user.reviewQueued).toBeUndefined();
+  } finally { f.runtime.dispose(); }
+});
+
 it('checks the trusted Home profile and the exact queued reference after response loss', async () => {
   vi.stubGlobal('location', new URL('beings://chat/?home_session=1&history_scope=home-north'));
   const disk = new Map<string, SavedSceneSend>();

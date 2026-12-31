@@ -24,3 +24,10 @@
     outline-offset: 2px;
   }
 }
+
+.draftError {
+  padding: var(--space-sm);
+  color: var(--chat-error-icon, var(--text));
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}

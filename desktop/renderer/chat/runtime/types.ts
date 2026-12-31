@@ -18,6 +18,7 @@ export interface StreamContext {
 }
 
 export interface StreamOptions extends RuntimeOptions, HistoryOptions {
+  drafts?: import('./draft-store').ComposerDraftStore;
   resolveDefaultScene(scene: MessageScene): void;
   prepareMessage(text: string): string;
   transitionNotice(scene: MessageScene, options?: { queuedMessage?: Message }): string;

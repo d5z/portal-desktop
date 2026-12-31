@@ -1,6 +1,6 @@
 // Built Web documents, isolated storage and local responses only.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { preview } from 'vite';
 import { chromium } from 'playwright';
 import { checkChatTooltip } from './support/chat-tooltip.mjs';
@@ -23,7 +23,11 @@ try {
     { seq: 4, role: 'user', content: '后续问题', scene_id: 'web-pending' },
     { seq: 5, role: 'being', from: 'partial', content: '部分回复', scene_id: 'web-pending' },
     { seq: 6, role: 'being', from: 'final', proactive: true, content: '主动推送', scene_id: 'web-pending' },
-    ...Array.from({length:99}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
+    ...Array.from({length:98}, (_, index) => ({ seq: index + 7, role: 'user', content: '另一条对话', scene_id: 'other' })),
+    { seq: 105, role: 'user', scene_id: 'web-main', content: [
+      { type: 'text', text: '旧版网页图片' },
+      { type: 'image', media_type: 'image/png', data: await readFile('web/public/icons/app-256.png', 'base64') },
+    ] },
     { seq: 106, role: 'being', scene_id: 'web-main', content: '```intelligent-ui\n' + JSON.stringify({
       version: 1, title: '食谱', state: {}, body: [
         { id: 'intro', type: 'hero', label: '今天的减脂食谱' },
@@ -83,6 +87,21 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--workspace-rail-width')), '',
     'Web does not load the desktop workspace stylesheet');
   const frame = page.frameLocator('iframe');
+  async function checkHistoryImage() {
+    const thumbnail = frame.locator('.message.user').filter({ hasText: '旧版网页图片' }).locator('[data-slot=image-thumbnail] img');
+    const decode = async img => {
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    };
+    assert.deepEqual(await thumbnail.evaluate(decode), [256, 256]);
+    await thumbnail.click();
+    const enlarged = frame.locator('dialog[open] [data-ready] img');
+    assert.deepEqual(await enlarged.evaluate(decode), [256, 256]);
+    assert((await enlarged.boundingBox()).width > (await thumbnail.boundingBox()).width);
+    if (historyOffline) await page.screenshot({ path: 'test-results/web-home-history-image.png' });
+    await page.keyboard.press('Escape');
+    await enlarged.waitFor({ state: 'hidden' });
+  }
   const [backfill] = await Promise.all([
     backfillResponse,
     frame.getByRole('textbox', { name: '消息输入框' }).waitFor({ timeout: 15000 }),
@@ -115,6 +134,7 @@ try {
   await homePanel.getByRole('button', {name:'关闭 Being Home'}).click();
   assert.equal(await home.getAttribute('aria-label'), '打开右侧栏');
   assert.equal(await home.locator('svg').getAttribute('viewBox'), '0 0 18 18');
+  await checkHistoryImage();
   const draft = frame.getByRole('textbox', { name: '消息输入框' });
   await draft.fill('/ui');
   await frame.getByRole('option', { name: '查看交互示例', exact: true }).click();
@@ -311,6 +331,7 @@ try {
   await page.reload();
   await frame.locator('html[data-dialogue-theme="gold"] [data-chat-layout="bubble"] #messages').waitFor();
   await frame.getByText('网页样式检查',{exact:true}).waitFor();
+  await checkHistoryImage();
   await picker.click();
   await scene('web-stopped').getByText('已停止', { exact: true }).waitFor({state:'attached'});
   assert.equal(await scene('web-old').textContent(),'web-old');

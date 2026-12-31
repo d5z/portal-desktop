@@ -60,7 +60,11 @@ type StreamSendOptions = ChatSendOptions & {
   attachmentContext?: AttachmentContext;
   queuedMessage?: Message;
   queuedRef?: string;
-  queuedDelivery?: (status: 'accepted' | 'rejected') => void;
+  queuedDelivery?: (
+    ...result:
+      | [status: 'accepted', previews?: Promise<boolean>]
+      | [status: 'rejected' | 'unknown', reason: string]
+  ) => void;
   isManualRetry?: boolean;
   attachmentDelivery?(
     status: 'sending' | 'accepted' | 'failed' | 'unknown',
@@ -127,16 +131,41 @@ export function createMessageSender(
   let preparingSend = false;
   let submission = 0;
   let admitted = 0;
-  function recordDelivery(response: Response, sendOptions: StreamSendOptions) {
+  function recordDelivery(
+    response: Response,
+    sendOptions: StreamSendOptions,
+    saveWebImages?: () => Promise<boolean>,
+  ) {
     const failure = transport.responseFailure(response);
+    // Only trusted proxy failures before a connection was established are safe
+    // to retry. A reset, a timeout or an upstream 502 may follow acceptance.
     const rejected =
-      response.status >= 400 &&
-      response.status < 500 &&
-      failure !== 'timeout' &&
-      failure !== 'cancelled';
-    // The POST belongs to this queue entry even if a newer interrupt owns the reader.
-    if (response.ok || rejected)
-      sendOptions.queuedDelivery?.(response.ok ? 'accepted' : 'rejected');
+      (response.status >= 400 &&
+        response.status < 500 &&
+        failure !== 'timeout' &&
+        failure !== 'cancelled') ||
+      failure === 'client' ||
+      (failure === 'network' &&
+        [
+          'ERR_NAME_NOT_RESOLVED',
+          'ERR_CONNECTION_REFUSED',
+          'ERR_PROXY_CONNECTION_FAILED',
+          'ERR_TUNNEL_CONNECTION_FAILED',
+          'ERR_INTERNET_DISCONNECTED',
+        ].includes(response.headers.get(chatNetworkCodeHeader) ?? ''));
+    // The POST belongs to this entry even if a newer interrupt owns the reader.
+    // Keep raw response bodies out of the durable outbox.
+    if (homeChat && response.status === 204 && sendOptions.queuedRef)
+      sendOptions.queuedDelivery?.('unknown', t('deliveryUnconfirmed'));
+    else if (response.ok) {
+      const previews = saveWebImages?.();
+      sendOptions.queuedDelivery?.('accepted', previews);
+    } else
+      sendOptions.queuedDelivery?.(
+        rejected ? 'rejected' : 'unknown',
+        sendFailureHint(failure, response) ||
+          (rejected ? t('sendRejected', { status: response.status }) : t('deliveryUnconfirmed')),
+      );
     return { failure, rejected } as const;
   }
 
@@ -245,19 +274,17 @@ export function createMessageSender(
       size: blob.size,
     }));
     const cache = (options.historyOwner() ?? history).historySearchCache();
-    return () => {
-      void cache
-        .savePreviews(message.sceneId ?? '', ref, { images })
-        .catch(() => false)
-        .then((stored) => {
-          if (lifetime.aborted) return;
-          if (stored) {
-            for (const upload of message.attachmentUploads ?? []) delete upload.blob;
-          } else {
-            message.queueNotice = t('unableToCacheImages');
-            changed();
-          }
-        });
+    const scene = message.sceneId ?? '';
+    return async () => {
+      message.imageDelivered = true;
+      const stored = await cache.savePreviews(scene, ref, { images }).catch(() => false);
+      if (!lifetime.aborted && message.attachmentRef === ref) {
+        if (stored) {
+          for (const upload of message.attachmentUploads ?? []) delete upload.blob;
+        } else message.queueNotice = t('deliveredImageNotSaved');
+        changed();
+      }
+      return stored;
     };
   }
 
@@ -310,7 +337,10 @@ export function createMessageSender(
     const saveWebImages = attachWebImages(localMessage, files, spliceMsg, webImageRef);
     noteLocalEcho('user', spliceMsg, state.currentScene, localMessage);
     const checkpoint =
-      !sendOptions.uiAction && !sendOptions.preserveComposer && !files.length
+      !sendOptions.queuedRef &&
+      !sendOptions.uiAction &&
+      !sendOptions.preserveComposer &&
+      !files.length
         ? recovery.begin(originalText, history.historyCursor(), localMessage)
         : undefined;
     if (!sendOptions.uiAction && !sendOptions.queuedMessage && !sendOptions.preserveComposer)
@@ -337,8 +367,10 @@ export function createMessageSender(
     }
     const controller = new AbortController();
     let res;
+    let submitted = false;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
+      submitted = true;
       res = await sendRequest({
         method: 'POST',
         signal: controller.signal,
@@ -346,8 +378,13 @@ export function createMessageSender(
         body,
       });
     } catch (e) {
+      if (!submitted) throw e;
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('unknown');
       markInlineFiles(localMessage, false);
+      sendOptions.queuedDelivery?.(
+        'unknown',
+        t(e instanceof Error && e.name === 'TimeoutError' ? 'sendTimeout' : 'sendNetworkError'),
+      );
       if (!sendOptions.attachmentDelivery && !sendOptions.queuedDelivery && !lifetime.aborted) {
         const timedOut = e instanceof Error && e.name === 'TimeoutError';
         if (request >= admitted) recovery.restore(checkpoint);
@@ -361,14 +398,13 @@ export function createMessageSender(
       if ((res?.status !== 202 || turn.stopped || lifetime.aborted) && turn.splices.delete(request))
         changed();
     }
-    const { failure, rejected } = recordDelivery(res, sendOptions);
+    const { failure, rejected } = recordDelivery(res, sendOptions, saveWebImages);
     // Only a definite rejection lets the preceding writer reclaim its tail.
     if (splice && !lifetime.aborted && !turn.stopped && rejected) {
       if (request >= admitted) transcript.closePrecedingText(splice, true);
       if (splice.continued) transcript.rejectContinuation(splice.requestMessageId);
     }
     if (res.ok && res.status !== 204 && !lifetime.aborted) recovery.confirm(checkpoint);
-    if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
@@ -571,6 +607,7 @@ export function createMessageSender(
     setStreamScene(state.currentScene);
 
     const track =
+      !sendOptions.queuedRef &&
       !isManualRetry &&
       !sendOptions.preserveComposer &&
       !sendOptions.uiAction &&
@@ -657,8 +694,10 @@ export function createMessageSender(
         );
       releasePost();
     };
+    let submitted = false;
     try {
       if (sendOptions.attachmentDelivery) await sendOptions.attachmentDelivery('sending');
+      submitted = true;
       res = await sendRequest({
         method: 'POST',
         headers: {
@@ -672,9 +711,18 @@ export function createMessageSender(
       });
     } catch (e) {
       markInlineFiles(localMessage, false);
+      sendOptions.queuedDelivery?.(
+        'unknown',
+        t(e instanceof Error && e.name === 'TimeoutError' ? 'sendTimeout' : 'sendNetworkError'),
+      );
       // An interrupt may have replaced this POST before it received headers.
       if (turn.reader !== sendController) return;
       if (sendOptions.attachmentDelivery) {
+        if (!submitted) {
+          turn.pendingReply = null;
+          releasePost();
+          throw e;
+        }
         await sendOptions.attachmentDelivery('unknown');
         if (turn.reader !== sendController) return;
       }
@@ -694,7 +742,12 @@ export function createMessageSender(
         e.name === 'TimeoutError'
       )
         return reconcileTimeout();
-      if (homeChat && !(e instanceof Error && e.name === 'AbortError') && !lifetime.aborted) {
+      if (
+        homeChat &&
+        !sendOptions.queuedRef &&
+        !(e instanceof Error && e.name === 'AbortError') &&
+        !lifetime.aborted
+      ) {
         if (turn.pendingReply) turn.pendingReply.phase = 'reply';
         releasePost();
         startCatchUpWatcher();
@@ -723,12 +776,11 @@ export function createMessageSender(
       }
     }
 
-    const { failure, rejected } = recordDelivery(res, sendOptions);
+    const { failure, rejected } = recordDelivery(res, sendOptions, saveWebImages);
     if (turn.reader !== sendController) {
       res.body?.cancel().catch(() => {});
       return;
     }
-    if (res.ok) saveWebImages?.();
     sendOptions.onAdmission?.(res.ok);
     markInlineFiles(localMessage, res.ok);
     if (sendOptions.attachmentDelivery)
@@ -786,8 +838,13 @@ export function createMessageSender(
       res.body?.cancel().catch(() => {});
       return reconcileTimeout(res.status === 507 ? t('sendStorageFull') : t('sendUnavailable'));
     }
+    if (homeChat && res.status === 204 && sendOptions.queuedRef)
+      return reconcileTimeout(t('deliveryUnconfirmed'));
     if (res.ok && res.status !== 204) recovery.confirm(checkpoint);
-    if (res.status === 202 || (homeChat && (res.status === 204 || res.status >= 500))) {
+    if (
+      res.status === 202 ||
+      (homeChat && (res.status === 204 || (!sendOptions.queuedRef && res.status >= 500)))
+    ) {
       // Accepted is not completed: release the POST reader, retain this scene's run.
       res.body?.cancel().catch(() => {});
       turn.pendingReply = {
@@ -817,7 +874,8 @@ export function createMessageSender(
             : addMessageNotice('⚠ ' + reason, localMessage);
         if (notice && limit) notice.modelLimit = limit.title;
       }
-      setStatus({ error: reason });
+      // The attachment outbox owns its notice, including clearing it on a late receipt.
+      if (!sendOptions.attachmentDelivery) setStatus({ error: reason });
       return releasePost();
     }
 

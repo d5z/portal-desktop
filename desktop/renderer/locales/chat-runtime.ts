@@ -165,8 +165,8 @@ export const messages = {
   standaloneRun: { en: 'Standalone run', zh: '独立执行会话' },
   openRun: { en: 'Open run', zh: '打开执行会话' },
   upTo100AttachmentsPerMessage: {
-    en: 'Up to 100 attachments per message.',
-    zh: '每条消息最多添加 100 个附件',
+    en: 'This message already has 100 attachments. The remaining files were not added.',
+    zh: '每条消息最多添加 100 个附件，剩余文件未添加。',
   },
   chatRequestTooLarge: {
     en: 'The encoded message exceeds {value} MiB. Send fewer files or shorten the text.',
@@ -177,12 +177,24 @@ export const messages = {
     zh: '消息编码失败，请检查附件后重试。',
   },
   attachmentLimit: {
-    en: 'Each attachment must be {value} MiB or smaller. {name}',
-    zh: '每个附件最大 {value} MiB：{name}',
+    en: 'Could not add “{name}”. Each attachment must be {value} MiB or smaller.',
+    zh: '未添加“{name}”。单个附件不能超过 {value} MiB。',
+  },
+  attachmentEncodingLimit: {
+    en: 'Could not add “{name}”. The encoded attachments would exceed {value} MiB.',
+    zh: '未添加“{name}”。添加后，附件编码总大小会超过 {value} MiB。',
   },
   draftChanged: {
     en: 'Draft or attachments changed. Review and resend.',
     zh: '草稿或附件已变更，请确认后重新发送。',
+  },
+  draftSaveFailed: {
+    en: 'Could not save this draft on this device. Copy the text and keep the original files before leaving.',
+    zh: '草稿未能保存在本机。离开前请复制文字并保留原文件。',
+  },
+  draftRestoreFailed: {
+    en: 'Could not restore the entire draft. Check the text and reselect any missing files.',
+    zh: '草稿未能完整恢复，请检查文字并重新选择缺失的附件。',
   },
   unableToLoadModelSettingsCheck: {
     en: 'Unable to load model settings. Check the Being connection.',
@@ -205,6 +217,18 @@ export const messages = {
   checkHistoryBeforeRemoval: {
     en: 'Delivery unconfirmed. Check history before removing the local entry. Checking never resends the message.',
     zh: '请核对历史后再移除本地待发记录。重新核对不会重发消息。',
+  },
+  receiptNotFound: {
+    en: 'No receipt found. Nothing was resent. Check again later or confirm with the recipient before resending.',
+    zh: '暂未查到回执，消息没有重发。请稍后重新核对，或向对方确认未送达后再重发。',
+  },
+  sendHistoryChanged: {
+    en: 'The conversation history has changed. Check with the recipient before copying the original to a new message.',
+    zh: '对话历史已变更。请先向对方确认未送达，再复制原文到新消息中发送。',
+  },
+  retryWhenIdle: {
+    en: 'Wait for the current conversation and queued messages to finish, then retry.',
+    zh: '请等当前对话和排队消息处理完毕后再重试。',
   },
   queueCheckFailed: {
     en: 'Could not check history. The message was not resent.',
@@ -229,15 +253,36 @@ export const messages = {
     zh: '发送状态尚未同步，请核对历史',
   },
   attachmentDeclined: {
-    en: 'The chat request was rejected (HTTP {status}).',
-    zh: '对话请求被拒绝（HTTP {status}）。',
+    en: 'Message delivery failed (HTTP {status}).',
+    zh: '消息未送达，对话请求被拒绝（HTTP {status}）。',
   },
   deliveryUnconfirmed: {
-    en: 'Delivery unconfirmed. Check history. This message won’t be resent automatically.',
-    zh: '发送结果待确认，请核对历史；不会自动重发',
+    en: 'Message delivery is unconfirmed. Checking history will not resend it.',
+    zh: '消息送达未确认，核对不会重发。',
   },
+  attachmentWaiting: {
+    en: 'Waiting for a connection. The message is still queued.',
+    zh: '等待连接恢复，消息尚未发送',
+  },
+  uploadInterrupted: {
+    en: 'Attachment transfer interrupted. The message will resume when connected.',
+    zh: '附件传输中断，消息尚未发送。连接恢复后继续。',
+  },
+  retryMessageDelivery: { en: 'Retry message delivery', zh: '重试发送消息' },
   attachmentProcessingFailed: { en: 'Attachment processing failed.', zh: '附件处理失败' },
   retryAttachmentProcessing: { en: 'Retry attachment processing', zh: '重试附件处理' },
+  queuedFileUnreadable: {
+    en: 'Cannot read “{name}”. Put it back and retry, or choose another file.',
+    zh: '无法读取“{name}”。请将原文件放回原处后重试，或重新选择文件。',
+  },
+  queuedFileReselect: {
+    en: 'Cannot read “{name}”. Choose the file again to retry.',
+    zh: '无法读取“{name}”。请重新选择文件后重试。',
+  },
+  queuedFileReplaced: {
+    en: 'File replaced. Retry to send this message.',
+    zh: '附件已替换，点击“重试”发送。',
+  },
   waitingForConnectionOrLocalStorage: {
     en: 'Waiting for connection or local storage',
     zh: '等待连接或本地存储恢复',
@@ -519,7 +564,11 @@ export const messages = {
   },
   rejectedWithCode: { en: 'Submission rejected: {code}', zh: '提交未受理：{code}' },
   submissionRejected: { en: 'Submission rejected', zh: '提交未受理' },
-  emptyFile: { en: 'Cannot add empty file “{name}”.', zh: '不能添加空文件：{name}' },
+  emptyFile: { en: 'Cannot add empty file “{name}”.', zh: '不能添加空文件“{name}”。' },
+  attachmentSourceError: {
+    en: '⚠ Could not register the local original “{name}”. Check file access and select it again.',
+    zh: '⚠ 无法登记本机原件“{name}”。请检查读取权限后重新选择。',
+  },
   unableToCacheAttachments: {
     en: 'Attachment previews could not be saved on this device.',
     zh: '未能在本机保存附件预览。',
@@ -528,9 +577,13 @@ export const messages = {
     en: 'Image previews could not be saved on this device.',
     zh: '未能在本机保存图片预览。',
   },
+  deliveredImageNotSaved: {
+    en: 'Image delivered. This browser could not save the preview. Keep the original image.',
+    zh: '图片已送达。浏览器未能保存预览，请保留原图。',
+  },
   attachmentReadError: {
-    en: '⚠ Unable to read attachment “{name}”.',
-    zh: '⚠ 无法读取附件：{name}',
+    en: '⚠ Unable to read attachment “{name}”. Check file access and try again.',
+    zh: '⚠ 无法读取附件“{name}”。请检查文件是否可读后重试。',
   },
 } as const;
 

@@ -3,7 +3,11 @@ import { t as attachmentText } from '../../shared/locales/attachments';
 import { hasBrowserAttachments } from '../../shared/services/attachment-transport';
 import { chatImageMime, imageMessageId } from '../../../shared/chat/content';
 import { localAttachmentMessageId } from '../../../shared/chat/guide';
-import type { AttachmentPreviews, HistoryCache } from '../history/history-cache';
+import {
+  historyImageReference,
+  type AttachmentPreviews,
+  type HistoryCache,
+} from '../history/history-cache';
 import { ChatOverlayRoot } from '../../shared/components/chat-host';
 import { RemoteImageGalleryPreview } from '../../shared/components/remote-image';
 import { ImageViewer } from '../../shared/components/image-viewer';
@@ -37,6 +41,7 @@ import { AttachmentImageGallery } from '../attachments/components/image';
 import { useNearViewport } from '../../shared/hooks/use-near-viewport';
 import { CommandMessageText } from './command-message';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
+import { Icon } from '../../shared/icons/icon';
 import { FileName } from '../../shared/components/file-name';
 import { deliveryGlyph } from '../../shared/lib/delivery-glyph';
 import { MessageCaptionAnchor } from '../../shared/components/message-action-slot';
@@ -162,50 +167,61 @@ export function originalMessageText(message: Message) {
   );
 }
 function useLocalPreviews(message: Message, imageCache?: HistoryCache) {
-  const { attachmentRef, sceneId, attachmentUploads, localDocumentNames } = message;
+  const { sceneId, attachmentUploads, localDocumentNames, historySeq } = message;
+  const attachmentRef =
+    message.attachmentRef ??
+    (message.missingImage && historySeq ? historyImageReference(historySeq) : undefined);
   const scopeKey = `${sceneId ?? ''}\0${attachmentRef ?? ''}`;
-  const cached = useMemo(() => {
-    const live = attachmentUploads?.flatMap((file) =>
+  const live = useMemo<AttachmentPreviews | undefined>(() => {
+    const images = attachmentUploads?.flatMap((file) =>
       file.direct && file.blob ? [{ name: file.name, blob: file.blob }] : [],
     );
-    if (live?.length) return { images: live, localNames: localDocumentNames };
-    return attachmentRef && imageCache
-      ? imageCache.peekPreviews(sceneId ?? '', attachmentRef)
-      : { images: [] };
-  }, [attachmentUploads, attachmentRef, imageCache, sceneId, localDocumentNames]);
-  const [fetched, setFetched] = useState<{ key: string; previews: AttachmentPreviews }>();
-  const previews = cached ?? (fetched?.key === scopeKey ? fetched.previews : undefined);
+    if (images?.length) return { images, localNames: localDocumentNames };
+  }, [attachmentUploads, localDocumentNames]);
+  const [fetched, setFetched] = useState<{
+    cache: HistoryCache;
+    key: string;
+    previews: AttachmentPreviews;
+  }>();
+  const previews =
+    live ??
+    (fetched?.key === scopeKey && fetched.cache === imageCache
+      ? fetched.previews
+      : attachmentRef && imageCache
+        ? imageCache.peekPreviews(sceneId ?? '', attachmentRef)
+        : { images: [] });
   useEffect(() => {
-    if (cached !== undefined || !attachmentRef || !imageCache) return;
-    let active = true;
-    void imageCache.readPreviews(sceneId ?? '', attachmentRef).then(
-      (loaded) => {
-        if (active) setFetched({ key: scopeKey, previews: loaded });
-      },
-      () => {
-        if (active) setFetched({ key: scopeKey, previews: { images: [] } });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [attachmentRef, sceneId, imageCache, cached, scopeKey]);
+    if (live || !attachmentRef || !imageCache) return;
+    return imageCache.watchPreviews(sceneId ?? '', attachmentRef, historySeq, (previews) => {
+      setFetched({ cache: imageCache, key: scopeKey, previews });
+    });
+  }, [attachmentRef, sceneId, historySeq, imageCache, live, scopeKey]);
   return {
     scopeKey,
     cached: previews,
-    images: previews?.images,
     localNames: localDocumentNames ?? previews?.localNames,
   };
 }
 
-function LocalPhotos({
-  attachmentRef,
-  files,
-}: {
-  attachmentRef?: string;
-  files?: AttachmentPreviews['images'];
-}) {
-  const [images, setImages] = useState<{ name: string; blob: Blob; src: string }[]>();
+function unavailablePhoto(message: Message, reason?: AttachmentPreviews['unavailable'] | 'decode') {
+  let detail = commonText('unableToLoadImage');
+  if (message.historySeq || message.imageDelivered) {
+    if (reason === 'read') detail = t('imageStorageUnavailable');
+    else if (reason === 'size') detail = t('historyImageTooLarge');
+    else if (reason === 'decode') detail = t('deliveredImageUnreadable');
+    else detail = t('deliveredImageMissing');
+  }
+  return (
+    <small role="status">
+      <Icon name="chat-image" width="14" height="14" /> {detail}
+    </small>
+  );
+}
+
+function LocalPhotos({ message, previews }: { message: Message; previews?: AttachmentPreviews }) {
+  const files = previews?.images;
+  const [images, setImages] =
+    useState<{ name: string; blob: Blob; src: string; failed?: boolean }[]>();
   const [selected, select] = useState<string>();
   useLayoutEffect(() => {
     if (!files?.length) {
@@ -219,9 +235,9 @@ function LocalPhotos({
     };
   }, [files]);
   if (!files?.length) {
-    if (!imageMessageId.test(attachmentRef ?? '')) return null;
+    if (!message.missingImage && !imageMessageId.test(message.attachmentRef ?? '')) return null;
     return files ? (
-      <small>{commonText('unableToLoadImage')}</small>
+      unavailablePhoto(message, previews?.unavailable)
     ) : (
       <AttachmentImageUpload src="" name={t('attachmentMessage')} />
     );
@@ -232,24 +248,34 @@ function LocalPhotos({
     images.every((item, i) => item.blob === files[i].blob)
       ? images
       : undefined;
-  const photos = files.map((file, index) => {
-    const src = resolved?.[index]?.src ?? '';
-    return (
-      <AttachmentImageUpload
-        key={index}
-        name={file.name}
-        blob={file.blob}
-        src={src}
-        open={files.length > 1 && src ? () => select(src) : undefined}
-      />
-    );
-  });
+  const available = resolved?.filter((image) => !image.failed);
+  const photos = files
+    .map((file, index) => {
+      if (resolved?.[index].failed) return null;
+      const src = resolved?.[index]?.src ?? '';
+      return (
+        <AttachmentImageUpload
+          key={index}
+          name={file.name}
+          blob={file.blob}
+          src={src}
+          onError={() =>
+            setImages((current) =>
+              current?.map((item) => (item.src === src ? { ...item, failed: true } : item)),
+            )
+          }
+          open={files.length > 1 && src ? () => select(src) : undefined}
+        />
+      );
+    })
+    .filter(Boolean);
   return (
     <>
       {photos.length > 1 ? <PhotoGrid photos={photos} /> : photos}
-      {selected && resolved && (
+      {photos.length < files.length && unavailablePhoto(message, 'decode')}
+      {selected && available && (
         <RemoteImageGalleryPreview
-          items={resolved}
+          items={available}
           initialSrc={selected}
           onClose={() => select(undefined)}
         />
@@ -273,23 +299,16 @@ export function AttachmentMessageContent({
   const { ref, ready } = useNearViewport<HTMLDivElement>(
     !!message.attachmentUploads?.length || !!message.attachmentViews?.length || cached,
   );
-  const previews = useLocalPreviews(
-    message,
-    ready && !message.missingImage ? imageCache : undefined,
-  );
+  const previews = useLocalPreviews(message, ready ? imageCache : undefined);
   const photos = (
-    <LocalPhotos
-      key={previews.scopeKey}
-      attachmentRef={message.attachmentRef}
-      files={previews.images}
-    />
+    <LocalPhotos key={previews.scopeKey} message={message} previews={previews.cached} />
   );
   return (
     <div ref={ref} className="attachment-message-host">
       {ready && direct ? (
         <div className="content attachment-message">
           <div>
-            {message.missingImage ? <small>{commonText('unableToLoadImage')}</small> : photos}
+            {photos}
             {!!previews.localNames?.length && (
               <DocumentRecovery
                 key={previews.scopeKey}
@@ -302,16 +321,18 @@ export function AttachmentMessageContent({
                 sync={previews.cached?.documentSync ?? message.documentSync}
               />
             )}
-            {!message.attachmentOnly && message.text && (
-              <div className="attachment-caption">
-                <div className="attachment-message-copy">
-                  <p className="attachment-original-text">
-                    <CommandMessageText text={message.text} />
-                  </p>
+            {!message.attachmentOnly &&
+              !previews.cached?.documentSync?.summaryOnly &&
+              message.text && (
+                <div className="attachment-caption">
+                  <div className="attachment-message-copy">
+                    <p className="attachment-original-text">
+                      <CommandMessageText text={message.text} />
+                    </p>
+                  </div>
+                  <MessageCaptionAnchor />
                 </div>
-                <MessageCaptionAnchor />
-              </div>
-            )}
+              )}
           </div>
         </div>
       ) : ready ? (

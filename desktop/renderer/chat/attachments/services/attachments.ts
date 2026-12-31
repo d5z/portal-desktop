@@ -19,6 +19,7 @@ export interface AttachmentTransfer {
   localRef?: string;
   rejectionStatus?: number;
   submittedText?: string;
+  unsentAfterDisconnect?: boolean;
   delivery?: 'pending' | 'sending' | 'accepted' | 'unknown' | 'failed' | 'cancelled';
 }
 export async function readParsed(
@@ -96,6 +97,7 @@ export async function prepareAttachments(input: {
   files: Attachment[];
   imageCount?: number;
   localFallback?: boolean;
+  checkConnection?: () => Promise<void>;
   sceneId: string;
   sceneLabel?: string;
   transfer: AttachmentTransfer;
@@ -154,13 +156,18 @@ export async function prepareAttachments(input: {
           file.uploadProgress = value;
           input.progress?.(file, value);
         },
-      ).catch(gatewayFailure);
+      ).catch(async (error) => {
+        gatewayFailure(error);
+        // Keep the queued bytes and reservation key while Heart is also offline.
+        await input.checkConnection?.();
+        return undefined;
+      });
       if (attachment) file.attachmentId = attachment.attachment_id;
       else file.recoveryHash = await documentHash(bytes).catch(() => undefined);
       signal.throwIfAborted();
       file.uploadProgress = attachment
         ? { phase: 'complete', loaded: file.size, total: file.size }
-        : { phase: 'local', loaded: 0, total: file.size };
+        : { phase: 'local', uploadStage: file.uploadProgress?.phase, loaded: 0, total: file.size };
       input.progress?.(file, file.uploadProgress);
       file.base64 = '';
       delete file.blob;
@@ -205,12 +212,19 @@ export async function prepareAttachments(input: {
         ).catch(gatewayFailure);
       });
   if (!view) {
+    if (uploaded.length) await input.checkConnection?.();
     transfer.localRef = 'doc_' + input.key;
     await save();
     return originals(transfer.localRef);
   }
   transfer.messageId = view.message_id;
-  transfer.delivery = view.delivery_status as AttachmentTransfer['delivery'];
+  if (transfer.unsentAfterDisconnect && view.delivery_status === 'sending')
+    view = { ...view, delivery_status: 'pending' };
+  // An existing gateway record can prevent replay but cannot acknowledge a Heart POST.
+  transfer.delivery =
+    view.delivery_status === 'accepted'
+      ? 'unknown'
+      : (view.delivery_status as AttachmentTransfer['delivery']);
   await save();
   show(view);
   if (['accepted', 'sending', 'unknown', 'cancelled'].includes(view.delivery_status))
@@ -248,6 +262,10 @@ export async function prepareAttachments(input: {
     if (!registered) return originals(view.message_id);
     view = registered;
     show(view);
+    if (view.delivery_status === 'accepted') {
+      transfer.delivery = 'unknown';
+      throw new Error(t('duplicateSend'));
+    }
   }
 
   // Wait for all jobs and keep their original file order.

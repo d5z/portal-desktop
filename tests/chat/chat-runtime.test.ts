@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatState } from "../../desktop/renderer/chat/models/chat";
+import { ChatHost } from "../../desktop/renderer/shared/services/chat-host";
 import { createChatRuntime } from "../support/scene-runtime";
 import { ChatProxy } from "../../desktop/main/chat/proxy";
 import { parseConnection } from "../../desktop/main/chat/connection";
@@ -193,6 +194,86 @@ describe("React chat runtime lifecycle", () => {
       expect(fetcher).not.toHaveBeenCalled();
       expect(state.draft).toBe(change === 'edit' ? '修改后的草稿' : '原始草稿');
       expect(state.files).toHaveLength(change === 'edit' ? 1 : 0);
+      if (change === 'read-error') {
+        expect(state.items).toMatchObject([
+          { role: 'system', text: expect.stringMatching(/无法读取附件.*image\.png/) },
+        ]);
+      }
+    } finally { runtime.dispose(); }
+  });
+  it('stops an in-progress send when local registration fails and allows reselecting just that file', async () => {
+    const register = vi.fn()
+      .mockResolvedValueOnce('token-a')
+      .mockRejectedValueOnce(new Error('EACCES: /private/original/b.txt'))
+      .mockResolvedValueOnce('token-b');
+    Object.assign(window, { beings: { registerAttachmentSource: register } });
+    const host = new ChatHost('beings://chat/?scene_id=room', {
+      ready: vi.fn(), openExamples: vi.fn(), edit: vi.fn(), copyText: vi.fn(),
+    });
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const state = new ChatState(undefined, host), runtime = createChatRuntime(state);
+    const a = new File(['first'], 'a.txt'), b = new File(['second'], 'b.txt');
+    try {
+      state.draft = '请核对附件';
+      runtime.handleFiles([a, b]);
+      await runtime.send(state.draft);
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(state.draft).toBe('请核对附件');
+      expect(state.files).toMatchObject([{ blob: a, sourceToken: 'token-a' }]);
+      expect(state.items).toMatchObject([
+        { role: 'system', text: expect.stringMatching(/无法登记本机原件.*b\.txt.*重新选择/) },
+      ]);
+      expect(JSON.stringify(state.items)).not.toContain('/private/');
+      runtime.handleFiles([b]);
+      await flush();
+      expect(state.files).toMatchObject([
+        { blob: a, sourceToken: 'token-a' }, { blob: b, sourceToken: 'token-b' },
+      ]);
+    } finally { runtime.dispose(); }
+  });
+  it.each(['failed', 'timeout', 'memory'])('handles embedded attachment registration during send (%s)', async outcome => {
+    vi.stubGlobal('location', new URL('beings://chat/?scene_id=room&revision=fixture'));
+    const parent = { postMessage: vi.fn() };
+    Object.assign(window, { parent });
+    const fetcher = vi.fn(), onAdmission = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const state = new ChatState(), runtime = createChatRuntime(state);
+    const file = new File(['abc'], 'notes.txt', { type: 'text/plain' });
+    try {
+      state.draft = '请核对附件';
+      runtime.handleFiles([file]);
+      const request = parent.postMessage.mock.calls.map(([data]) => data)
+        .find(data => data.type === 'beings:attachment-source');
+      expect(request).toMatchObject({ file, revision: 'fixture' });
+      const sending = runtime.send(state.draft, null, { onAdmission });
+      if (outcome === 'timeout') {
+        await vi.advanceTimersByTimeAsync(14999);
+        expect(onAdmission).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+      } else {
+        window.dispatchEvent(Object.assign(new Event('message'), {
+          source: parent, origin: 'beings://desktop',
+          data: {
+            type: 'beings:attachment-source-result', id: request.id, revision: request.revision,
+            token: null, ...(outcome === 'failed' && { failed: true }),
+          },
+        }));
+      }
+      await sending;
+      expect(onAdmission).toHaveBeenCalledExactlyOnceWith(outcome === 'memory');
+      if (outcome === 'memory') {
+        expect(state.items).toMatchObject([
+          { role: 'user', text: '请核对附件', queued: true, attachmentUploads: [{ name: file.name, blob: file }] },
+        ]);
+      } else {
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(state.draft).toBe('请核对附件');
+        expect(state.files).toHaveLength(0);
+        expect(state.items).toMatchObject([
+          { role: 'system', text: expect.stringMatching(/无法登记本机原件.*notes\.txt.*重新选择/) },
+        ]);
+      }
     } finally { runtime.dispose(); }
   });
   it("binds diagnostic sends to their original Being even if the proxy connection changes", async () => {

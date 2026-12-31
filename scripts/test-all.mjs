@@ -100,6 +100,7 @@ try {
   await step('sbs-refresh', process.execPath, ['tests/chat/sbs-refresh.mjs']);
   await step('recent-history', process.execPath, ['tests/chat/recent-chat-history-ui.mjs']);
   await step('history-cache', process.execPath, ['tests/chat/history-cache.mjs']);
+  await step('web-image-persistence', process.execPath, ['tests/attachments/web-image-persistence.mjs']);
   await step('chat-history-recovery', process.execPath, ['tests/chat/chat-history-recovery.mjs']);
   await step('chat-history-empty', process.execPath, ['tests/chat/chat-history-empty.mjs']);
   await step('chat-history-window', process.execPath, ['tests/chat/chat-history-window.mjs']);
@@ -146,6 +147,9 @@ try {
   await step('town-restore', process.execPath, ['tests/town/town-restore-electron.mjs']);
   await step('town-feed-layout', process.execPath, ['tests/town/town-feed-layout.mjs']);
   await step('attachments-ui', process.execPath, ['tests/attachments/attachments-electron.mjs']);
+  await step('attachment-input', process.execPath, ['tests/attachments/attachment-input-electron.mjs']);
+  await step('chat-attachment-handoff', process.execPath, ['tests/chat/attachment-handoff-electron.mjs']);
+  await step('attachment-recovery', process.execPath, ['tests/attachments/attachment-recovery-electron.mjs']);
   await step('attachment-fallback', process.execPath, ['tests/attachments/attachment-fallback-electron.mjs']);
   await step('chat-scroll', process.execPath, ['tests/chat/chat-scroll.mjs']);
   await step('chat-preview-scroll', process.execPath, ['tests/chat/chat-preview-scroll.mjs']);
@@ -158,12 +162,16 @@ try {
   await step('chat-queue-recovery', process.execPath, ['tests/chat/chat-queue-recovery.mjs']);
   await step('chat-post', process.execPath, ['tests/chat/chat-post-electron.mjs']);
   await step('history-stop', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-stop']);
+  await step('composer-drafts', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--composer-drafts']);
+  await step('web-drafts', process.execPath, ['tests/web-drafts.mjs']);
+  await step('send-retry', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--send-retry']);
   await step('send-errors', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--send-errors']);
   await step('history-refresh', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--history-refresh']);
   await step('delivery-versions', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--delivery-versions']);
   await step('home-history-cold', process.execPath, ['tests/chat/home-history-cold.mjs']);
   await step('web-chat-recovery', process.execPath, ['tests/web-chat-recovery.mjs']);
   await step('chat-sessions', process.execPath, ['tests/chat/chat-sessions-electron.mjs']);
+  await step('desktop-image-previews', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--image-previews']);
   await step('work-session-visibility', process.execPath, ['tests/chat/chat-sessions-electron.mjs', '--work-session-visibility']);
   await step('client-context', process.execPath, ['tests/chat/client-context-electron.mjs']);
   await step('portal-reliability-ui', process.execPath, ['tests/portal/portal-reliability-ui.mjs']);

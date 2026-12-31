@@ -194,6 +194,81 @@ try {
   assert.deepEqual(contents, ['报告 #%.bin', '报告 #%.bin']);
   assert.equal(lists, before);
   console.log('PASS PB-131 retry original path, no directory reload');
+
+  // Keep receipts separate from POST attempts. A lost response can still
+  // represent an accepted message whose history row is not yet visible.
+  const attempts = [];
+  const received = [];
+  let failure;
+  await page.route(origin + '/v1/me/heart/chat/api/chat/stream', async (route) => {
+    const { message, scene_id, scene_meta } = route.request().postDataJSON();
+    const row = { role: 'user', scene_id, content: message, scene_meta };
+    attempts.push(row);
+    if (failure === 'reset') {
+      received.push(row);
+      return route.abort('connectionreset');
+    }
+    if (failure === 204) return route.fulfill({ status: 204 });
+    if (failure) return route.fulfill({ status: failure, json: { error: 'fixture' } });
+    received.push(row);
+    rows.push({ ...row, seq: rows.length + 1 });
+    const delta = JSON.stringify({ scene_id, delta: { text: '收到 ' + message } });
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: content_block_delta\ndata: ${delta}\n\nevent: message_stop\ndata: ${JSON.stringify({ scene_id })}\n\n`,
+    });
+  });
+  await page.goto(origin);
+  for (const mode of [429, 'reset', 502, 503, 204]) {
+    failure = mode;
+    const text = '请确认明天的安排 ' + mode;
+    const start = attempts.length;
+    const posts = () => attempts.slice(start);
+    const bubble = frame.locator('.message.user').filter({ hasText: text });
+    const action = bubble.getByRole('button', {
+      name: mode === 429 ? '重试' : '重新核对',
+      exact: true,
+    });
+    await input.fill(text);
+    await frame.locator('#send-btn').click();
+    await action.waitFor();
+    assert.equal(posts().length, 1);
+    assert.equal(posts()[0].scene_id, scene);
+    assert.match(posts()[0].scene_meta.client_ref, /^send_/);
+    await page.reload();
+    await action.waitFor();
+    assert.equal(posts().length, 1);
+    assert.equal(await input.evaluate((el) => el.editor.getMarkdown()), '');
+    await input.fill('下一条草稿');
+    failure = undefined;
+    await action.click();
+    if (mode !== 429) {
+      const resend = bubble.getByRole('button', { name: '重发原文', exact: true });
+      await resend.waitFor();
+      assert.equal(posts().length, 1);
+      if (mode === 'reset') {
+        rows.push({ ...received.at(-1), seq: rows.length + 1 });
+        await action.click();
+      } else {
+        await resend.click();
+        const dialog = frame.getByRole('dialog', { name: '重发原文' });
+        await dialog.getByText(text, { exact: true }).waitFor();
+        await dialog.getByRole('button', { name: '已确认未送达，重发' }).click();
+      }
+    }
+    await action.waitFor({ state: 'detached' });
+    if (mode !== 'reset') await frame.getByText('收到 ' + text, { exact: true }).waitFor();
+    assert.equal(await input.evaluate((el) => el.editor.getMarkdown()), '下一条草稿');
+    await page.reload();
+    await bubble.waitFor();
+    assert.equal(await bubble.count(), 1);
+    assert.equal(await action.count(), 0);
+    const count = mode === 'reset' ? 1 : 2;
+    assert.deepEqual(posts().map((row) => row.content), Array(count).fill(text));
+    assert.equal(new Set(posts().map((row) => row.scene_meta.client_ref)).size, count);
+    assert.equal(received.filter((row) => row.content === text).length, 1);
+    console.log('PASS PB-61 Web', mode, { posts: posts().length, received: 1 });
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

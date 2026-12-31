@@ -218,7 +218,8 @@ try {
         await composer.press('ControlOrMeta+Enter');
         await page.locator('.composer-queue-item').waitFor();
         const [first, second] = await application.evaluate(() => globalThis.fixture.finish());
-        assert.equal(first.client_ref, undefined);
+        assert.match(first.client_ref, /^send_[a-f0-9-]{36}$/);
+        assert.notEqual(first.client_ref, second.client_ref);
         assert.equal(second.scene_id, 'being-home-profile:' + item.being);
         assert.equal(second.message, rows[0].content);
         assert.match(second.client_ref, /^send_[a-f0-9-]{36}$/);

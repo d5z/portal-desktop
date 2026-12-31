@@ -27,6 +27,8 @@ import { Icon } from '../../shared/icons/icon';
 import { attachmentContentURL } from '../attachments/services/view';
 import type { ChatItem, Message } from '../models/chat';
 import { ComposerQueueContent } from './composer-queue-content';
+import { DocumentRecovery } from './document-recovery';
+import type { HistoryCache } from '../history/history-cache';
 import { hasAttachmentMessage, isPreviewImage, originalMessageText } from './message-content';
 
 type Editor = RefObject<ComposerHandle | null>;
@@ -127,6 +129,7 @@ export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
 export function ComposerQueue({
   hint,
   items,
+  cache,
   showFileCards,
   saving,
   allowInterrupt,
@@ -134,6 +137,7 @@ export function ComposerQueue({
 }: {
   hint: string;
   items: Message[];
+  cache?: HistoryCache;
   showFileCards: boolean;
   saving?: boolean;
   allowInterrupt: boolean;
@@ -181,6 +185,7 @@ export function ComposerQueue({
                   hint={hint}
                   key={item.id}
                   item={item}
+                  cache={cache}
                   showFileCards={showFileCards}
                   index={index}
                   reorderable={ids.includes(item.id)}
@@ -249,6 +254,7 @@ function canEditQueuedMessage(item: Message) {
 function QueueRow({
   hint,
   item,
+  cache,
   showFileCards,
   index,
   reorderable,
@@ -257,6 +263,7 @@ function QueueRow({
 }: {
   hint: string;
   item: Message;
+  cache?: HistoryCache;
   showFileCards: boolean;
   index: number;
   reorderable: boolean;
@@ -273,6 +280,7 @@ function QueueRow({
     isDragging,
   } = useSortable({ id: item.id, disabled: { draggable: !reorderable, droppable: !reorderable } });
   const paused = item.queuedDraft !== undefined;
+  const recovery = item.queuedFileRecovery;
   const status = item.reorderFailed
     ? t('reorderError')
     : item.queueNotice ||
@@ -289,6 +297,8 @@ function QueueRow({
     item.queuePhase === 'failed' ||
     !!item.retry;
   const unconfirmed = item.queuePhase === 'sending' && !!item.queueNotice;
+  const localNames =
+    (unconfirmed || failed) && item.documentSync ? item.localDocumentNames : undefined;
   const working =
     !failed && !unconfirmed && (item.queuePhase === 'preparing' || item.queuePhase === 'sending');
   const parts =
@@ -374,16 +384,21 @@ function QueueRow({
         text={text}
         summary={label}
         names={fileNames}
-        documents={showFileCards ? files.filter((file) => !isPreviewImage(file.mime)) : []}
+        documents={
+          showFileCards
+            ? files.filter((file) => !isPreviewImage(file.mime)).filter((_, i) => !localNames?.[i])
+            : []
+        }
         position={index + 1}
         dragging={isDragging}
         progress={desktop && !failed && !unconfirmed ? undefined : attachmentProgress}
         status={
+          !recovery &&
           status &&
           (failed ? (
             <ErrorIndicator description={status} />
           ) : (
-            (unconfirmed || paused || item.resumeQueued) && (
+            ((unconfirmed && !desktop) || paused || item.resumeQueued) && (
               <span
                 className="composer-queue-status"
                 role="status"
@@ -419,7 +434,38 @@ function QueueRow({
         </span>
       )}
       <div className="composer-queue-row-actions">
-        {desktop && !unconfirmed && !paused && !item.resumeQueued && (
+        {recovery && (
+          <span
+            className={recovery.replace ? 'composer-queue-notice' : 'queue-delivery'}
+            role={recovery.replace ? 'alert' : 'status'}
+          >
+            {status}
+          </span>
+        )}
+        {recovery?.replace && (
+          <button
+            type="button"
+            className="composer-queue-steer"
+            disabled={item.queueBusy}
+            onClick={() => {
+              const picker = document.createElement('input');
+              picker.type = 'file';
+              picker.onchange = () => {
+                const file = picker.files?.[0];
+                if (file) void recovery.replace?.(file);
+              };
+              picker.click();
+            }}
+          >
+            {t('chooseQueuedFile')}
+          </button>
+        )}
+        {desktop && unconfirmed && (
+          <small className="queue-delivery" role="status" title={status}>
+            {item.attachmentUploads?.length ? status : t('deliveryUnconfirmed')}
+          </small>
+        )}
+        {desktop && !recovery && !unconfirmed && !paused && !item.resumeQueued && (
           <small className="queue-delivery" role="status">
             <Icon
               name={failed ? 'chat-error' : working ? 'chat-busy' : 'chat-clock'}
@@ -458,7 +504,7 @@ function QueueRow({
             onClick={() => void item.retry?.()}
           >
             <Icon name="chat-retry" width="14" height="14" />
-            {commonText('retry')}
+            {item.queueHttpStatus ? item.retryLabel : commonText('retry')}
           </button>
         ) : (
           allowInterrupt &&
@@ -517,6 +563,19 @@ function QueueRow({
           </button>
         )}
       </div>
+      {localNames && item.attachmentRef && (
+        <div className="composer-queue-recovery">
+          <DocumentRecovery
+            names={localNames}
+            sync={item.documentSync}
+            delivery={unconfirmed ? 'unknown' : 'failed'}
+            scene={item.sceneId ?? ''}
+            reference={item.attachmentRef}
+            endpoint={item.attachmentEndpoint ?? ''}
+            cache={cache}
+          />
+        </div>
+      )}
     </div>
   );
 }

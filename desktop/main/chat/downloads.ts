@@ -11,6 +11,7 @@ interface SavedFile {
   source?: boolean;
   sourceToken?: string;
   sourceScene?: string;
+  draft?: true;
 }
 interface DownloadSettings {
   directory?: string;
@@ -65,6 +66,7 @@ export class AttachmentDownloads {
         settings.files[JSON.stringify([endpoint, id, null])] = {
           ...file,
           sourceScene: scene,
+          draft: undefined,
         };
       });
       this.sources.delete(token);
@@ -176,7 +178,13 @@ export class AttachmentDownloads {
       endpoint = url.searchParams.get('endpoint'),
       id = url.searchParams.get('id'),
       artifact = url.searchParams.get('artifact');
-    if (request.method === 'POST' && url.searchParams.get('action') === 'queue-sources') {
+    const action = url.searchParams.get('action');
+    if (
+      request.method === 'POST' &&
+      (action === 'queue-sources' ||
+        action === 'draft-sources' ||
+        action === 'discard-draft-sources')
+    ) {
       const tokens: unknown = await request.json().catch(() => null);
       if (
         !Array.isArray(tokens) ||
@@ -184,13 +192,27 @@ export class AttachmentDownloads {
         tokens.some((t) => typeof t !== 'string')
       )
         return new Response(null, { status: 400 });
-      // A queued send may outlive the app. Only commit previously selected
-      // sources, using the identity captured by the shell at selection.
-      const files = tokens.flatMap((token) => {
-        const file = this.sources.get(token);
-        return file?.sourceScene ? [file] : [];
+      // Only picker-issued tokens carry a trusted scene. Removing a draft
+      // cannot release originals already handed to the outbox or gateway.
+      await this.persist((settings) => {
+        if (action !== 'draft-sources') {
+          for (const [key, file] of Object.entries(settings.files)) {
+            if (!file.draft || !tokens.includes(file.sourceToken)) continue;
+            if (action === 'discard-draft-sources') delete settings.files[key];
+            else settings.files[key] = { ...file, draft: undefined };
+          }
+        }
+        if (action === 'discard-draft-sources') return;
+        for (const token of tokens) {
+          const file = this.sources.get(token);
+          if (file?.sourceScene)
+            settings.files[JSON.stringify([file.sourceScene, token])] = {
+              ...file,
+              draft: action === 'draft-sources' ? true : undefined,
+            };
+        }
       });
-      if (files.length) await this.saveSources(files);
+      for (const token of tokens) this.sources.delete(token);
       return new Response(null, { status: 204 });
     }
     if (
@@ -215,7 +237,6 @@ export class AttachmentDownloads {
         directory: this.settings.directory || '',
       });
     if (request.method !== 'POST') return new Response(null, { status: 405 });
-    const action = url.searchParams.get('action');
     if (action === 'directory') {
       const directory = await this.directory(true);
       return Response.json({

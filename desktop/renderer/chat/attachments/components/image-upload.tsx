@@ -8,6 +8,7 @@ export function AttachmentImageUpload({
   status,
   percent,
   open,
+  onError,
 }: {
   src: string;
   name: string;
@@ -15,6 +16,7 @@ export function AttachmentImageUpload({
   status?: string;
   percent?: number;
   open?: () => void;
+  onError?: () => void;
 }) {
   return (
     <section className="attachment-image-card attachment-image-upload" aria-label={name}>
@@ -26,10 +28,10 @@ export function AttachmentImageUpload({
             aria-label={t('previewName', { name })}
             onClick={open}
           >
-            <img src={src} alt={name} />
+            <img src={src} alt={name} onError={onError} />
           </button>
         ) : (
-          <RemoteImage src={src} name={name} blob={blob} />
+          <RemoteImage src={src} name={name} blob={blob} onError={onError} />
         )
       ) : (
         <div

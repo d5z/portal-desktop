@@ -829,6 +829,10 @@ export function createHistoryReconciler(
       .filter(
         ({ echo }) =>
           !echo.message.queued &&
+          // Failed direct messages remain visible, but their delivery is
+          // reconciled by reference. A peer can send exactly the same text.
+          !echo.message.retry &&
+          !echo.message.reviewQueued &&
           !echo.message.historySeq &&
           state.items.includes(echo.message) &&
           echo.role === role &&

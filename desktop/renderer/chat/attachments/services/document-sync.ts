@@ -12,15 +12,33 @@ export async function documentHash(bytes: Blob | Uint8Array<ArrayBuffer>) {
 export interface DocumentSync {
   key: string;
   text: string;
+  summaryOnly?: boolean;
   files: {
     name: string;
     size: number;
     type: string;
     uploadKey: string;
     recoveryHash?: string;
+    uploadStage?: string;
     attachmentId?: string;
+    // A separate upload must never join the original message's ordered batch.
+    uploadedId?: string;
     syncedId?: string;
   }[];
+}
+
+function matchesBinding(view: AttachmentMessage, scene: string, ids: string[], text: string) {
+  const parts = view.parts.filter((part) => part.type === 'attachment');
+  return (
+    view.channel === 'portal' &&
+    view.scene_id === scene &&
+    view.parts
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join('') === text &&
+    parts.length === ids.length &&
+    parts.every((part, i) => part.attachment_id === ids[i])
+  );
 }
 
 export async function findBinding(
@@ -29,22 +47,12 @@ export async function findBinding(
   ids: string[],
   text: string,
 ) {
-  const matches = (await views.list()).filter((view) => {
-    const parts = view.parts.filter((part) => part.type === 'attachment');
-    return (
-      view.channel === 'portal' &&
-      view.scene_id === scene &&
-      view.parts
-        .filter((part) => part.type === 'text')
-        .map((part) => part.text)
-        .join('') === text &&
-      parts.length === ids.length &&
-      parts.every((part, i) => part.attachment_id === ids[i])
-    );
-  });
+  const matches = (await views.list()).filter((view) => matchesBinding(view, scene, ids, text));
   if (matches.length > 1) throw new Error('Ambiguous attachment binding');
   return matches[0];
 }
+
+export type DocumentSyncStage = 'original' | 'read' | 'upload' | 'verify' | 'create';
 
 // Never invoke the chat runtime here. Replay the original reservation key or
 // create a separate file-only record for a file excluded from the first batch.
@@ -54,21 +62,32 @@ export async function syncDocument(
   sync: DocumentSync,
   index: number,
   original?: File,
+  checkpoint?: (next: DocumentSync) => Promise<void>,
+  onStage?: (stage: DocumentSyncStage) => void,
 ) {
   const file = sync.files[index];
   const views = new AttachmentMessages(request);
-  const batch = file.attachmentId ? sync.files.filter((f) => f.attachmentId) : [file];
   const text = file.attachmentId ? sync.text : '';
-  let ids = batch.map((f) => f.attachmentId!);
-  if (!file.attachmentId) {
+  let ids: string[];
+  if (file.attachmentId) {
+    ids = sync.files.flatMap((f) => f.attachmentId ?? []);
+  } else if (file.uploadedId) {
+    ids = [file.uploadedId];
+  } else {
+    onStage?.('original');
     if (
       !original ||
       original.name !== file.name ||
       original.size !== file.size ||
-      !file.recoveryHash ||
-      (await documentHash(original)) !== file.recoveryHash
+      !file.recoveryHash
     )
       throw new Error('Select the original file');
+    onStage?.('read');
+    if ((await documentHash(original)) !== file.recoveryHash) {
+      onStage?.('original');
+      throw new Error('Select the original file');
+    }
+    onStage?.('upload');
     const uploaded = await uploadAttachment(
       request,
       '/api/attachments?filename=' + encodeURIComponent(file.name),
@@ -82,26 +101,28 @@ export async function syncDocument(
       },
       () => {},
     );
-    ids = [uploaded.attachment_id];
+    const uploadedId = uploaded.attachment_id;
+    ids = [uploadedId];
+    sync = { ...sync, files: sync.files.map((f, i) => (i === index ? { ...f, uploadedId } : f)) };
+    await checkpoint?.(sync);
   }
-  const view: AttachmentMessage =
-    (await findBinding(views, scene, ids, text)) ??
-    (await views.create(file.attachmentId ? sync.key : file.uploadKey, {
+  onStage?.('verify');
+  let view = await findBinding(views, scene, ids, text);
+  if (!view) {
+    onStage?.('create');
+    view = await views.create(file.attachmentId ? sync.key : file.uploadKey, {
       scene_id: scene,
       text,
       attachment_ids: ids,
-    }));
-  const parts = view.parts.filter((p) => p.type === 'attachment');
-  if (
-    view.scene_id !== scene ||
-    view.channel !== 'portal' ||
-    parts.length !== ids.length ||
-    parts.some((p, i) => p.attachment_id !== ids[i]) ||
-    view.delivery_status === 'cancelled'
-  )
-    throw new Error('Attachment binding mismatch');
+    });
+    if (!matchesBinding(view, scene, ids, text)) throw new Error('Attachment binding mismatch');
+  }
+  if (view.delivery_status === 'cancelled') throw new Error('Attachment binding cancelled');
   return {
     ...sync,
-    files: sync.files.map((f) => (batch.includes(f) ? { ...f, syncedId: view.message_id } : f)),
+    files: sync.files.map((f, i) => {
+      const included = file.attachmentId ? !!f.attachmentId : i === index;
+      return included ? { ...f, syncedId: view.message_id } : f;
+    }),
   };
 }

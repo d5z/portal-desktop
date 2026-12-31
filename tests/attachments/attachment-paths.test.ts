@@ -479,3 +479,32 @@ it('budgets the Portal preamble together with inline paths and parser text', asy
   const id = /"id":"([^"]+)"/.exec(meta.guide)![1];
   expect(JSON.parse(proxy.sceneContext(connection.endpoint, scene.scene_id, id)).text).toBe(text);
 });
+
+it('releases removed draft originals but keeps queued sources across restarts', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'town-draft-sources-'));
+  const downloads = () => new AttachmentDownloads(root, async () => undefined, async () => '');
+  const scope = sceneKey(connection, scene.scene_id);
+  const proxy = new ChatProxy(() => connection, vi.fn());
+  const manager = downloads();
+  const change = async (action: string, tokens: string[]) => {
+    const request = new Request('beings://chat/api/local-downloads?action=' + action, {
+      method: 'POST', body: JSON.stringify(tokens),
+    });
+    expect((await manager.handle(request, proxy)).status).toBe(204);
+  };
+  try {
+    const file = path.join(root, 'draft.txt');
+    await writeFile(file, 'original');
+    const removed = (await manager.registerSource(file, scope))!;
+    const queued = (await manager.registerSource(file, scope))!;
+    const paths = () => downloads().sourcePaths(connection.endpoint, scope,
+      [removed, queued].map(token => ({ token, localOnly: true })), new AbortController().signal);
+    await change('draft-sources', [removed, queued]);
+    expect(await paths()).toEqual({ 1: file, 2: file });
+    await change('queue-sources', [queued]);
+    await change('discard-draft-sources', [removed, queued]);
+    expect(await paths()).toEqual({ 1: null, 2: file });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

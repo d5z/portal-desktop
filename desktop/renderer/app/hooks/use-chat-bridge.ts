@@ -631,6 +631,7 @@ export function useChatBridge(
               type: 'beings:attachment-source-result',
               id: message.id,
               token: null,
+              failed: true,
               revision: message.revision,
             }),
           );

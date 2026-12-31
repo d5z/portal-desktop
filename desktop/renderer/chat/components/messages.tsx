@@ -70,6 +70,7 @@ import { CopyMessage } from '../../shared/components/copy-message';
 
 import { ChatActivity, HistoricalSubagentActivity } from '../../shared/components/chat-activity';
 import { ChatStatusRow } from '../../shared/components/chat-status-row';
+import { useConfirmation } from '../../shared/components/confirmation-dialog';
 
 import { composerWorkReferences } from '../services/composer-command-context';
 import type { ChatBridge } from '../services/bridge';
@@ -108,6 +109,43 @@ export function TemperatureGlow({ items }: { items: ChatItem[] }) {
         background: `radial-gradient(ellipse at 50% 100%, ${colors[mood]} 0%, transparent 70%)`,
       }}
     />
+  );
+}
+
+function TextDeliveryStatus({ message }: { message: Message }) {
+  const { confirm, dialog } = useConfirmation();
+  const { retry, reviewQueued, resendUnconfirmed, queueBusy, queueNotice } = message;
+  const check = reviewQueued ?? retry;
+  return (
+    <>
+      <ChatStatusRow
+        title={queueBusy ? t('checkingSubmission') : queueNotice || t('messageNeedsAttention')}
+        detail={message.deliveryFailure}
+        tone="error"
+      >
+        <button type="button" disabled={queueBusy} onClick={() => void check?.()}>
+          {reviewQueued ? t('checkAgain') : message.retryLabel || commonText('retry')}
+        </button>
+        {resendUnconfirmed && (
+          <button
+            type="button"
+            disabled={queueBusy}
+            onClick={async () => {
+              const confirmed = await confirm({
+                title: t('resendOriginal'),
+                message: t('confirmNotReceived'),
+                detail: message.text,
+                buttons: [commonText('cancel'), t('confirmedResend')],
+              });
+              if (confirmed) await resendUnconfirmed();
+            }}
+          >
+            {t('resendOriginal')}
+          </button>
+        )}
+      </ChatStatusRow>
+      {dialog}
+    </>
   );
 }
 
@@ -683,17 +721,7 @@ export function ChatMessages({
                     {attachment ? (
                       <AttachmentMessageStatus message={item} processing={processing} />
                     ) : (
-                      item.retry && (
-                        <ChatStatusRow
-                          title={item.queueNotice || t('messageNeedsAttention')}
-                          tone="error"
-                          inActions
-                          retry={{
-                            label: item.retryLabel || commonText('retry'),
-                            run: () => void item.retry?.(),
-                          }}
-                        />
-                      )
+                      (item.retry || item.reviewQueued) && <TextDeliveryStatus message={item} />
                     )}
                   </div>
                 }

@@ -15,6 +15,7 @@ import {
 } from '../attachments/services/messages';
 import { createTranscriptMemory } from '../history/transcript-memory';
 import { createSceneOutbox } from './outbox';
+import { ComposerDraftStore } from './draft-store';
 import type { SceneSession } from './types';
 import {
   inCurrentScene,
@@ -96,6 +97,13 @@ export function createSceneRuntime(
   const params = state.params ?? new URLSearchParams(pageLocation.search);
   const attachmentEndpoint = params.get('history_scope') || pageLocation.origin;
   const cacheScope = params.get('chat_cache_scope') || attachmentEndpoint;
+  // The Web shell verifies history_scope against the signed-in account. Only
+  // the desktop host supplies a separate account-bound cache scope.
+  const draftScope = state.desktop
+    ? params.get('chat_cache_scope') || params.get('history_scope')
+    : params.get('history_scope');
+  const drafts =
+    draftScope && 'indexedDB' in globalThis ? new ComposerDraftStore(draftScope) : undefined;
   const attachmentLifetime = new AbortController();
   const gatewayAttachments = usesAttachmentGateway(state.desktop, params);
   let attachmentPoll: ReturnType<typeof setTimeout> | undefined;
@@ -185,10 +193,14 @@ export function createSceneRuntime(
     clearTimeout(attachmentPoll);
     attachmentSyncing = true;
     try {
-      const pending =
+      const discovered =
         discover && Date.now() - attachmentDiscoveryAt > 60000
           ? await messageViews.list().catch(() => [])
           : [];
+      const repaired = discovered.length
+        ? await owner.runtime.historySearchCache().repairedDocuments(discovered)
+        : undefined;
+      const pending = discovered.filter((view) => !repaired?.has(view.message_id));
       if (discover) attachmentDiscoveryAt = Date.now();
       const refreshIds = new Set(externallyActive().map((view) => view.message_id));
       if (disposed) return;
@@ -273,7 +285,8 @@ export function createSceneRuntime(
               );
               messageViews.remember(views[index]);
             } catch {
-              /* History is retained even if the status update is unavailable. */
+              // A stale gateway status must not override the Heart receipt.
+              views[index] = { ...view, delivery_status: 'accepted' };
             }
           }
         if (disposed) return;
@@ -471,6 +484,7 @@ export function createSceneRuntime(
     const runtime = createRuntime(proxy, {
       onUserTextChanged,
       ...options,
+      drafts,
       onQueueReceipts: outbox.observeReceipts,
       nextId: () => ++counter,
       resolveDefaultScene(scene) {
@@ -682,6 +696,7 @@ export function createSceneRuntime(
       outbox.dispose();
       if (lastActivity) options.onSceneActivity?.({});
       for (const session of sessions.values()) session.runtime.dispose();
+      drafts?.close();
     },
     async refreshHistory({ refreshName = false } = {}) {
       if (refreshName) void owner.runtime.refreshBeingStatus();

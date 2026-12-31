@@ -74,6 +74,7 @@ export interface Message extends MessageScene {
   documentSync?: import('../attachments/services/document-sync').DocumentSync;
   imageSource?: 'caption' | 'client_ref';
   missingImage?: boolean;
+  imageDelivered?: boolean;
   attachmentViews?: import('../attachments/services/messages').AttachmentMessage[];
   attachmentEndpoint?: string;
   attachmentUploads?: {
@@ -98,8 +99,11 @@ export interface Message extends MessageScene {
   reorderFailed?: boolean;
   queueNoticeTone?: 'neutral' | 'error';
   queueNotice?: string;
+  deliveryFailure?: string;
   queueHttpStatus?: number;
+  queuedFileRecovery?: { replace?: (file: File) => Promise<void> };
   reviewQueued?: () => Promise<void>;
+  resendUnconfirmed?: () => Promise<void>;
   cancelQueued?: () => void;
   canInterruptQueued?: boolean;
   resumeQueued?: () => Promise<void>;
@@ -219,6 +223,8 @@ export class ChatState extends ChatEnvironment {
     text: string;
     intelligentUI: boolean;
     themeDraftPrompt?: string;
+    saveDraft?: (text: string) => void;
+    draftError?: 'save' | 'restore';
     saveRecovery?: (text: string) => void;
   } = {
     text: '',
@@ -228,6 +234,11 @@ export class ChatState extends ChatEnvironment {
     return this.composer.text;
   }
   set draft(value: string) {
+    this.updateComposerText(value);
+    this.composer.saveDraft?.(value);
+  }
+  // Submission resets the live editor before the outbox has committed the handoff.
+  updateComposerText(value: string) {
     this.composer.text = value;
     this.composer.saveRecovery?.(value);
     if (!value) this.composer.saveRecovery = undefined;

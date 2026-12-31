@@ -269,7 +269,7 @@ export function createHistorySync(
   }
 
   function networkRows(data: { messages?: unknown; history_epoch?: unknown }, response: Response) {
-    const rows = normalizeHistoryRows(data.messages);
+    const rows = historyCache.networkRows(data.messages);
     // A page without the selected epoch cannot acknowledge an attempt in it.
     if ((data.history_epoch ?? null) === historyEpoch && !lifetime.aborted) {
       const scene = state.desktop && homeChat && response.headers.get(HOME_CHAT_SCENE_HEADER);
@@ -584,7 +584,7 @@ export function createHistorySync(
             (data.history_epoch && data.history_epoch !== historyEpoch)
           )
             return null;
-          const rows = normalizeHistoryRows(data.messages);
+          const rows = historyCache.networkRows(data.messages);
           // Some Hearts apply limit to the newest rows after the cursor. A full
           // page ending at the live edge cannot prove its leading gap is empty.
           const tail =
@@ -702,7 +702,7 @@ export function createHistorySync(
         const data = await response.json();
         if ((data.history_epoch && data.history_epoch !== historyEpoch) || cache !== historyCache)
           return false;
-        const merged = await cache.merge(normalizeHistoryRows(data.messages));
+        const merged = await cache.merge(cache.networkRows(data.messages));
         const rows = merged
           .filter((row) =>
             refresh ? row.seq === seq : messageScene(row).sceneId === sceneId && row.seq >= seq,

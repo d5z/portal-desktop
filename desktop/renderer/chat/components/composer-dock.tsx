@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../locales/chat';
+import { t as runtimeText } from '../../locales/chat-runtime';
 import { t as feedbackText } from '../../locales/feedback';
 import { t as commonText } from '../../shared/locales/common';
 import {
@@ -226,6 +227,7 @@ export function ComposerDock({
       <ComposerQueue
         hint={t('nextStepQueue', { name })}
         items={queue.items}
+        cache={runtime.historySearchCache()}
         showFileCards={!!queueSlot}
         saving={editingQueued?.saving}
         allowInterrupt={canSteer && !state.stopping}
@@ -300,6 +302,13 @@ export function ComposerDock({
                 >
                   <Icon name="chat-close" width="14" height="14" />
                 </button>
+              </div>
+            )}
+            {!editingQueued && state.composer.draftError && (
+              <div className={styles.draftError} role="alert">
+                {state.composer.draftError === 'save'
+                  ? runtimeText('draftSaveFailed')
+                  : runtimeText('draftRestoreFailed')}
               </div>
             )}
             <PendingAttachments

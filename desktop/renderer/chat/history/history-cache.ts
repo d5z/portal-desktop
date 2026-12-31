@@ -1,6 +1,15 @@
 import { ImagePreviewCache } from '../attachments/services/image-preview-cache';
+import type { AttachmentMessage } from '../attachments/services/messages';
+import { imageBlob } from '../attachments/services/image-previews';
+import { remoteImageName } from '../../../shared/files/images';
 import { ActivityDetails } from './activity-details';
-import { imageMessageId, queuedMessageRef, userHistoryContent } from '../../../shared/chat/content';
+import {
+  imageMessageId,
+  queuedMessageRef,
+  userHistoryContent,
+  MAX_CHAT_REQUEST_BYTES,
+  type ImagePart,
+} from '../../../shared/chat/content';
 import {
   attachmentMessageId,
   localAttachmentMessageId,
@@ -115,6 +124,7 @@ function clearDisplacedImage(row: HistoryMessage, receipts: HistoryMessage[]) {
 export function normalizeHistoryRows(
   messages: unknown,
   includeLocalRecords = false,
+  onImages?: (row: HistoryMessage, images: ImagePart[]) => void,
 ): HistoryMessage[] {
   const rows = new Map<number, HistoryMessage>();
   if (!Array.isArray(messages)) return [];
@@ -157,6 +167,10 @@ export function normalizeHistoryRows(
         !attachmentRef &&
         (Array.isArray(message.content) || (includeLocalRecords && message.missingImage === true)),
     });
+    // userHistoryContent validated every block. Keep image data out of message
+    // rows, search results and cursor bookkeeping.
+    if (onImages && user && Array.isArray(message.content))
+      onImages(row, message.content.slice(message.content[0].type === 'text' ? 1 : 0));
     if (
       role === 'user' &&
       typeof ref === 'string' &&
@@ -233,8 +247,15 @@ export function openHistoryDatabase(name: string) {
 
 export interface AttachmentPreviews {
   images: { name: string; blob: Blob }[];
+  unavailable?: 'read' | 'size';
   localNames?: string[];
   documentSync?: import('../attachments/services/document-sync').DocumentSync;
+}
+
+// Older structured history has a sequence but no client_ref. This local key
+// must never participate in receipt matching or be sent to Heart.
+export function historyImageReference(seq: number) {
+  return 'history:' + seq;
 }
 
 export class HistoryCache {
@@ -302,10 +323,53 @@ export class HistoryCache {
     return this.stored.has(seq);
   }
   private previews = new ImagePreviewCache<AttachmentPreviews>(48);
-  private rememberPreviews(scene: string, ref: string, previews: AttachmentPreviews) {
+  private previewListeners = new Set<(key: string, value: AttachmentPreviews) => void>();
+  watchPreviews(
+    scene: string,
+    ref: string,
+    seq: number | undefined,
+    display: (value: AttachmentPreviews) => void,
+  ) {
+    // A later page can supply client_ref for an older, sequence-only photo.
+    const fallback = seq && imageMessageId.test(ref) ? historyImageReference(seq) : undefined;
+    const load = async () => {
+      const local = await this.readPreviews(scene, ref);
+      if (
+        !fallback ||
+        (local.images.length && local.images.every(({ blob }) => !(blob instanceof File)))
+      )
+        return local;
+      const older = await this.readPreviews(scene, fallback);
+      return older.images.length || older.unavailable ? older : local;
+    };
+    let pending = true;
+    const listener = (key: string, value: AttachmentPreviews) => {
+      if (key !== `${scene}\0${ref}` && (!fallback || key !== `${scene}\0${fallback}`)) return;
+      pending = false;
+      display(value);
+    };
+    this.previewListeners.add(listener);
+    void load()
+      .catch(() => ({ images: [], unavailable: 'read' as const }))
+      .then((value) => {
+        if (pending) display(value);
+      });
+    return () => {
+      pending = false;
+      this.previewListeners.delete(listener);
+    };
+  }
+  private rememberPreviews(
+    scene: string,
+    ref: string,
+    previews: AttachmentPreviews,
+    notify = true,
+  ) {
     if (this.closed) return;
+    const key = `${scene}\0${ref}`;
     const bytes = previews.images.reduce((sum, image) => sum + image.blob.size, 0);
-    this.previews.set(`${scene}\0${ref}`, previews, bytes);
+    this.previews.set(key, previews, bytes);
+    if (notify) for (const listener of this.previewListeners) listener(key, previews);
   }
   peekPreviews(scene: string, ref: string) {
     return this.previews.get(`${scene}\0${ref}`);
@@ -316,17 +380,75 @@ export class HistoryCache {
     const db = await this.open();
     if (!db || this.closed) return false;
     const tx = db.transaction('meta', 'readwrite');
-    tx.objectStore('meta').put({ key: ['images', scene, ref], ...previews });
+    const meta = tx.objectStore('meta');
+    const key = ['images', scene, ref];
+    const sync = previews.documentSync;
+    if (!sync) meta.put({ key, ...previews });
+    else {
+      // The outbox and a manual repair can finish in either order. Merge their
+      // checkpoints in the same transaction so a later receipt cannot undo a repair.
+      const read = meta.get(key);
+      read.onsuccess = () => {
+        const previous: AttachmentPreviews | undefined = read.result;
+        if (previous?.documentSync?.key === sync.key) {
+          const files = sync.files.map((file, index) => {
+            const saved = previous.documentSync!.files[index];
+            if (saved?.uploadKey !== file.uploadKey) return file;
+            return {
+              ...file,
+              uploadedId: file.uploadedId ?? saved.uploadedId,
+              syncedId: file.syncedId ?? saved.syncedId,
+            };
+          });
+          previews = {
+            ...previews,
+            images: previews.images.length ? previews.images : previous.images,
+            documentSync: { ...sync, files },
+          };
+        }
+        meta.put({ key, ...previews });
+        // Reserve the binding before creation. Discovery can see a committed
+        // record even when the response with its message ID never arrived.
+        for (const file of sync.files)
+          if (file.uploadedId)
+            meta.put({ key: ['document-sync', scene, [file.uploadedId]], text: '' });
+        const batch = sync.files.flatMap((file) => file.attachmentId ?? []);
+        if (batch.length) meta.put({ key: ['document-sync', scene, batch], text: sync.text });
+      };
+    }
     await transactionDone(tx);
     this.rememberPreviews(scene, ref, previews);
     return true;
+  }
+
+  // File-only repairs appear in gateway discovery, but belong to an existing
+  // message. Check their keys without loading images or scanning history.
+  async repairedDocuments(records: AttachmentMessage[]) {
+    const ids = new Set<string>();
+    if (!records.length) return ids;
+    const db = await this.open();
+    if (!db || this.closed) return ids;
+    const tx = db.transaction('meta', 'readonly');
+    const meta = tx.objectStore('meta');
+    for (const { channel, scene_id, message_id, parts } of records) {
+      if (channel !== 'portal') continue;
+      const batch = parts.flatMap((part) => (part.type === 'attachment' ? part.attachment_id : []));
+      const read = meta.get(['document-sync', scene_id, batch]);
+      read.onsuccess = () => {
+        if (!read.result) return;
+        const text = parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
+        if (read.result.text === text) ids.add(message_id);
+      };
+    }
+    await transactionDone(tx);
+    return ids;
   }
 
   async readPreviews(scene: string, ref: string): Promise<AttachmentPreviews> {
     const cached = this.peekPreviews(scene, ref);
     if (cached) return cached;
     const db = await this.open();
-    if (!db || this.closed) return { images: [] };
+    if (!db || this.closed) return { images: [], unavailable: 'read' };
     const tx = db.transaction('meta', 'readonly');
     const result = tx.objectStore('meta').get(['images', scene, ref]);
     await transactionDone(tx);
@@ -335,8 +457,35 @@ export class HistoryCache {
       localNames: result.result?.localNames,
       documentSync: result.result?.documentSync,
     };
-    this.rememberPreviews(scene, ref, found);
+    this.rememberPreviews(scene, ref, found, false);
     return found;
+  }
+
+  networkRows(messages: unknown) {
+    return normalizeHistoryRows(messages, false, (row, parts) => {
+      const scene = row.scene_id ?? '';
+      const ref = row.attachmentRef ?? historyImageReference(row.seq);
+      if (row.attachmentRef && !imageMessageId.test(row.attachmentRef)) return;
+      void this.restoreImages(scene, ref, parts);
+    });
+  }
+
+  private async restoreImages(scene: string, ref: string, parts: ImagePart[]) {
+    const saved = await this.readPreviews(scene, ref).catch(() => undefined);
+    if (this.closed) return;
+    // Old Web clients could persist a File whose original path is no longer readable.
+    if (saved?.images.length && saved.images.every(({ blob }) => !(blob instanceof File))) return;
+    if (parts.reduce((sum, part) => sum + part.data.length, 0) > MAX_CHAT_REQUEST_BYTES) {
+      this.rememberPreviews(scene, ref, { images: [], unavailable: 'size' });
+      return;
+    }
+    const images = parts.map(({ media_type, data }, index) => ({
+      name: saved?.images[index]?.name ?? remoteImageName('image-' + (index + 1), media_type),
+      blob: imageBlob(media_type, data),
+    }));
+    // The history itself is durable. It remains viewable when browser storage is blocked.
+    if (!(await this.savePreviews(scene, ref, { images }).catch(() => false)))
+      this.rememberPreviews(scene, ref, { images });
   }
 
   async readMessages(seqs: number[]) {
@@ -853,6 +1002,7 @@ export class HistoryCache {
     this.skipped.clear();
     this.remoteNext.clear();
     this.previews.clear();
+    this.previewListeners.clear();
     this.database?.close();
     this.database = null;
   }

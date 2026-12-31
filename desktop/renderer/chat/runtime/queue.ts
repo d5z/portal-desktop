@@ -12,10 +12,14 @@ export interface SavedSceneSend {
   /** Before v2, /computer selected the cloud even when the task began with "use". */
   commandVersion?: 2;
   files: Attachment[];
+  /** Slots awaiting a readable source. An empty list holds replacements for explicit retry. */
+  unreadableFiles?: number[];
   createdAt: number;
   /** Stable ordering within the local outbox. Older rows fall back to createdAt. */
   order?: number;
   phase: 'queued' | 'preparing' | 'sending' | 'failed';
+  /** Direct sends keep their bubble and don't hold up the pending FIFO. */
+  direct?: boolean;
   /** Written with sending, never inferred for old attempts or reused by a retry. */
   queuedRef?: string;
   /** A matching receipt must also be newer than this transcript position. */
@@ -169,7 +173,12 @@ export class SceneQueueStore {
           store.put({
             ...row,
             revision,
-            files: row.files.map(({ previewUrl: _preview, ...file }) => file),
+            files: row.files.map(({ previewUrl: _preview, ...file }, index) => {
+              // Re-serializing a moved File aborts the entire transaction. Keep the
+              // last committed bytes while the live queue can retry the original.
+              if (row.unreadableFiles?.includes(index)) file.blob = current?.files[index].blob;
+              return file;
+            }),
           });
       };
       transaction.oncomplete = () => {

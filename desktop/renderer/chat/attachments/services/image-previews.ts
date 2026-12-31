@@ -10,13 +10,17 @@ export function imagesFirst(a: Attachment, b: Attachment) {
   return Number(directImage(b)) - Number(directImage(a));
 }
 
+export function imageBlob(type: string, base64: string) {
+  const data = atob(base64);
+  const bytes = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
 export function imagePreviews(files: Attachment[]) {
-  return files.filter(directImage).map(({ name, blob, type, base64 }) => {
-    if (blob) return { name, blob };
-    // The Web composer and its durable queue carry Base64 instead of a Blob.
-    const data = atob(base64);
-    const bytes = new Uint8Array(data.length);
-    for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
-    return { name, blob: new Blob([bytes], { type }) };
-  });
+  // Older Web queues can hold both the sent bytes and a path-backed File.
+  return files.filter(directImage).map(({ name, blob, type, base64 }) => ({
+    name,
+    blob: base64 || !blob ? imageBlob(type, base64) : blob,
+  }));
 }

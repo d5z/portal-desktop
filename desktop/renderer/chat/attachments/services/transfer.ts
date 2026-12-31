@@ -3,6 +3,7 @@ import { attachmentId, attachmentRecord, attachmentJSON, type AttachmentRequest 
 import { attachmentError } from '../../../../shared/files/attachments';
 export interface UploadProgress {
   phase: string;
+  uploadStage?: string;
   loaded: number;
   total: number;
   error?: string;

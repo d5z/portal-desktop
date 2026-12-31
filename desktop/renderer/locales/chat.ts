@@ -1,14 +1,69 @@
 import { translator } from '../../shared/i18n';
 
 export const messages = {
-  documentChecking: { en: 'Checking sync…', zh: '正在核实同步状态…' },
+  documentChecking: { en: 'Restoring attachment…', zh: '正在恢复附件…' },
   documentStored: { en: 'Remote attachment confirmed', zh: '已确认远端附件记录' },
-  documentRetryFailed: {
-    en: 'Sync unconfirmed. Check the original and retry.',
-    zh: '同步待确认，请核对原件后重试',
+  documentStoredTextUnknown: {
+    en: 'Remote attachment confirmed. Text delivery is unconfirmed.',
+    zh: '已确认远端附件记录，正文送达未确认。',
+  },
+  documentStoredTextFailed: {
+    en: 'Remote attachment confirmed. The text was not delivered.',
+    zh: '已确认远端附件记录，正文未送达。',
+  },
+  documentStoredMessageUnknown: {
+    en: 'Remote attachment confirmed. Message delivery is unconfirmed.',
+    zh: '已确认远端附件记录，消息送达未确认。',
+  },
+  documentStoredMessageFailed: {
+    en: 'Remote attachment confirmed. The message was not delivered.',
+    zh: '已确认远端附件记录，消息未送达。',
+  },
+  documentMismatch: {
+    en: 'The file does not match the original. Select the original file.',
+    zh: '文件与原件不匹配，请重新选择。',
+  },
+  documentReadFailed: {
+    en: 'Could not read the original file. Check file access and try again.',
+    zh: '无法读取原件，请检查文件权限后重试。',
+  },
+  documentUploadFailed: {
+    en: 'Attachment upload failed. Check your connection and try again.',
+    zh: '附件补传失败，请检查网络后重试。',
+  },
+  documentVerifyFailed: {
+    en: 'Could not verify the attachment record. Try again later.',
+    zh: '附件记录核对失败，请稍后重试。',
+  },
+  documentCreateFailed: {
+    en: 'Could not confirm creation of the attachment record. Verify again.',
+    zh: '附件记录创建未确认，请重新核实。',
+  },
+  documentSaveFailed: {
+    en: 'Could not save attachment progress on this device. Try again.',
+    zh: '本机保存补传进度失败，请重试。',
+  },
+  documentRecordUnconfirmed: {
+    en: 'Creation of the attachment record is unconfirmed.',
+    zh: '附件记录创建未确认。',
+  },
+  documentPrepareFailed: {
+    en: 'Could not get an upload URL. Only available on this device.',
+    zh: '申请上传地址失败，仅本机可用。',
+  },
+  documentTransferFailed: {
+    en: 'Upload to object storage failed. Only available on this device.',
+    zh: '上传至对象存储失败，仅本机可用。',
+  },
+  documentConfirmFailed: {
+    en: 'Upload unconfirmed. Only available on this device.',
+    zh: '上传结果未确认，仅本机可用。',
   },
   documentUnconfirmed: { en: 'Sync unconfirmed', zh: '同步待确认' },
-  documentLocal: { en: 'Only available on this device', zh: '仅本机可用' },
+  documentLocal: {
+    en: 'Attachment upload failed. Only available on this device.',
+    zh: '附件上传失败，仅本机可用。',
+  },
   documentVerify: { en: 'Verify and restore', zh: '核实并恢复' },
   documentUpload: { en: 'Select original to upload separately', zh: '选择原件单独补传' },
   openSkydive: { en: 'Open beingdive', zh: '打开 beingdive' },
@@ -163,6 +218,22 @@ export const messages = {
     zh: '预览第 {position} 条待发消息：{value}',
   },
   imageAttachment: { en: 'Image attachment', zh: '图片附件' },
+  deliveredImageMissing: {
+    en: 'Image delivered. Preview unavailable. No local copy was found and history did not return the image. Check the sending browser or device, or ask the recipient for the original.',
+    zh: '图片已送达。本机未找到副本，聊天记录未返回原图，无法预览。请到发送时的浏览器或设备查看，或向接收方取回原图。',
+  },
+  imageStorageUnavailable: {
+    en: 'Image delivered. Preview unavailable because local storage could not be read. Check storage permissions and reopen the conversation.',
+    zh: '图片已送达。无法读取本机存储，暂时无法预览。请检查存储权限后重新打开对话。',
+  },
+  historyImageTooLarge: {
+    en: 'Image delivered. Preview unavailable because the images in this message exceed the size limit. Check the originals on the sending device.',
+    zh: '图片已送达。历史消息中的图片总量超出限制，无法预览。请到发送设备查看原图。',
+  },
+  deliveredImageUnreadable: {
+    en: 'Image delivered. Preview unavailable because the image could not be read or decoded. Check the original on the sending device or ask the recipient for a copy.',
+    zh: '图片已送达。图片数据无法读取或解码，无法预览。请到发送设备查看原图，或向接收方取回原图。',
+  },
   queuedMessagePreview: { en: 'Queued message preview', zh: '待发消息预览' },
   queuedAttachments: { en: 'Queued attachments', zh: '待发附件' },
   processingAttachments: { en: 'Processing attachments', zh: '正在处理附件' },
@@ -181,6 +252,7 @@ export const messages = {
   editMessageLabel: { en: 'Edit message: {label}', zh: '编辑消息：{label}' },
   removeQueuedEntry: { en: 'Remove queued entry', zh: '移除待发记录' },
   cancelQueuedMessage: { en: 'Cancel queued message', zh: '取消排队' },
+  chooseQueuedFile: { en: 'Choose another file', zh: '重新选择文件' },
   sendOptions: { en: 'Send options', zh: '发送选项' },
   workTask: { en: 'Work task', zh: '事项任务' },
   slashCommands: { en: 'Slash commands', zh: '斜杠功能' },
@@ -632,6 +704,12 @@ export const messages = {
   closeFloatingWindow: { en: 'Close floating window', zh: '关闭浮窗' },
   showingLastConfirmedProgress: { en: 'Showing last confirmed progress', zh: '显示上次确认的进度' },
   checkAgain: { en: 'Check again', zh: '重新核对' },
+  resendOriginal: { en: 'Resend original message', zh: '重发原文' },
+  confirmNotReceived: {
+    en: 'A missing receipt can mean a delay. Only resend if you have confirmed the recipient did not get this message. Otherwise they may receive it twice.',
+    zh: '回执可能延迟。请先确认对方没有收到这条消息，否则重发可能导致重复收件。',
+  },
+  confirmedResend: { en: 'Confirmed not received, resend', zh: '已确认未送达，重发' },
   needsYourAttention: { en: 'Needs your attention', zh: '需要你处理' },
   yourTurn: { en: 'Waiting on you ·', zh: '等你处理 ·' },
   openInWork: { en: 'Open in Work', zh: '在事项中打开' },

@@ -175,11 +175,15 @@ describe('desktop attachment queue and echo',()=>{
     vi.stubGlobal('location',new URL('https://fixture.test/?scene_id=room'));
     const key=crypto.randomUUID(), ref='img_'+key;
     rows.set(key,{id:key,endpoint:location.origin,scene:{sceneId:'room'},text:'',createdAt:Date.now(),phase:'sending',
-      files:[{...file(),name:'photo.png',type:'image/png'}]});
+      // A legacy Web queue could also retain a picker File that no longer matches the POST.
+      files:[{...file(),name:'photo.png',type:'image/png',blob:new File(['old'],'photo.png')}]});
     history=[{seq:1,role:'user',content:'',scene_meta:{client_ref:ref},scene_id:'room'}];
     const {state,runtime}=await start();
     try {
       expect(store).toHaveBeenCalledWith('room',ref,{images:[{name:'photo.png',blob:expect.any(Blob)}]});
+      const {blob} = store.mock.calls[0][2].images[0];
+      expect(blob.type).toBe('image/png');
+      expect(await blob.text()).toBe('abc');
       expect(rows.size).toBe(0);
       expect(state.sendWillQueue).toBe(false);
       expect(posts).toHaveLength(0);
@@ -390,12 +394,54 @@ describe('desktop attachment queue and echo',()=>{
     } finally { runtime.dispose(); }
   });
 
+  it('only replaces the missing slot after saving and ignores an obsolete file picker', async () => {
+    const { state, runtime } = await start();
+    const missing = (name: string) => {
+      const blob = new File(['abc'], name, { type: 'text/plain' });
+      vi.spyOn(blob, 'slice').mockImplementation(() => { throw new DOMException('Moved', 'NotFoundError'); });
+      return { ...file(), name, blob, base64: '', sourceToken: 'old', uploadKey: 'old-key' };
+    };
+    try {
+      await runtime.send('', [file(), missing('brief.txt'), missing('notes-2.txt')]);
+      await vi.advanceTimersByTimeAsync(0);
+      const message = state.items.find(item => item.kind === 'message' && item.queued);
+      if (message?.kind !== 'message') throw new Error('Missing queue item');
+      const replace = message.queuedFileRecovery!.replace!;
+      const [before] = rows.values();
+      expect(before).toMatchObject({ phase: 'failed', unreadableFiles: [1, 2] });
+      expect(message.queueNotice).toContain('brief.txt');
+      const changed = new File(['updated'], 'new.txt', { type: 'text/plain' });
+      await replace(new File([], 'empty.txt'));
+      expect(message.queueNotice).toContain('empty.txt');
+      vi.mocked(SceneQueueStore.prototype.write).mockRejectedValueOnce(new Error('storage full'));
+      await replace(changed);
+      expect(rows.get(before.id)).toBe(before);
+      expect(message.attachmentUploads?.[1].name).toBe('brief.txt');
+      await replace(changed);
+      expect(message.queueNotice).toContain('notes-2.txt');
+      expect(message.text).toContain('notes.txt, new.txt, notes-2.txt');
+      await replace(new File(['stale'], 'stale.txt'));
+      const saved = rows.get(before.id)!;
+      expect(saved).toMatchObject({
+        order: before.order, text: '', scene: before.scene, phase: 'failed', unreadableFiles: [2],
+        files: [{name:'notes.txt'}, {name:'new.txt',size:7}, {name:'notes-2.txt'}],
+      });
+      expect(saved.files[1].sourceToken).toBeUndefined();
+      expect(saved.files[1].uploadKey).toBeUndefined();
+      expect(requests).not.toContain('/api/attachments');
+      expect(posts).toHaveLength(0);
+      await message.cancelQueued!();
+      expect(rows.size).toBe(0);
+    } finally { runtime.dispose(); }
+  });
+
   it('lets ordinary messages pass a rejected attachment while keeping it retryable',async()=>{
     sendStatus=400;
     const {state,runtime}=await start();try {
       await runtime.send('bad attachment',[file()]);await vi.advanceTimersByTimeAsync(4000);
       const failed=state.items.find((m:any)=>m.retry) as any;
       expect(failed).toBeDefined();expect(state.attachmentPending).toBe(false);
+      expect(failed.queuedFileRecovery).toBeUndefined();
       sendStatus=202;
       await runtime.send('continue without attachment',[]);await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(2);expect(posts[1].message).toContain('continue without attachment');
@@ -826,11 +872,6 @@ describe('desktop attachment queue and echo',()=>{
       expect(count()).toBe(initial);
     }finally{runtime.dispose();}
   });
-  it('treats proxy 502 as unknown and never automatically retries',async()=>{
-    sendStatus=502;const {runtime}=await start();try {await runtime.send('原始问题',[file()]);await vi.advanceTimersByTimeAsync(5000);
-      expect(posts).toHaveLength(1);expect(delivery).toBe('unknown');
-    }finally{runtime.dispose();}
-  });
   it('lets a user retry a definitive rejected send using the same files and parse jobs',async()=>{
     sendStatus=400;const {state,runtime}=await start();try {await runtime.send('原始问题',[{...file(),sourceToken:'local-ref'}]);await vi.advanceTimersByTimeAsync(0);
       expect(posts).toHaveLength(1);expect(delivery).toBe('failed');
@@ -943,6 +984,263 @@ describe('desktop attachment queue and echo',()=>{
   });
   it('does not display 100% success while results are assembling',()=>{
     expect(attachmentProgress({...view().parts[1],type:'attachment',progress:{stage:'assembling',completed:2,total:2},parse_status:'parsing'} as any)).toBe('正在整理完整结果');
+  });
+});
+
+describe('PB-68 attachment and message delivery', () => {
+  function queuedMessage(state: ChatState) {
+    const item = state.items.find(item => item.kind === 'message' && item.queued);
+    if (item?.kind !== 'message') throw new Error('Missing queued message');
+    return item;
+  }
+
+  it.each([502, 408, 'disconnect'] as const)(
+    'keeps the message available for review until Heart confirms delivery after %s',
+    async failure => {
+      if (failure === 'disconnect') failSend = true;
+      else sendStatus = failure;
+      const {state, runtime} = await start();
+      try {
+        await runtime.send('原始问题', [file()]);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(posts).toHaveLength(1);
+        expect(delivery).toBe('unknown');
+        expect([...rows.values()]).toMatchObject([{
+          phase: 'sending', text: '原始问题', attachment: {messageId: id, delivery: 'unknown'},
+          files: [{name: 'notes.txt', attachmentId: 'att_one'}],
+        }]);
+        const item = queuedMessage(state);
+        expect(item.queueNotice).toContain('送达未确认');
+        expect(item.retry).toBeUndefined();
+        const receipt = {role: 'user', scene_id: 'room', content: posts[0].message, scene_meta: posts[0].scene_meta};
+        history = [
+          {...receipt, seq: 1, scene_id: 'other'},
+          {...receipt, seq: 2, scene_meta: {client_ref: 'msg_' + 'b'.repeat(64)}},
+        ];
+        await item.reviewQueued!();
+        expect(rows.size).toBe(1);
+        expect(item.queueNotice).toContain('送达未确认');
+        history.push({...receipt, seq: 3});
+        await item.reviewQueued!();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(rows.size).toBe(0);
+        expect(state.queued).toBe(0);
+        const confirmed = state.items.find(item => item.kind === 'message' && item.historySeq === 3);
+        expect(confirmed).toMatchObject({
+          attachmentRef: id, text: '原始问题', attachmentViews: [{delivery_status: 'accepted'}],
+        });
+        expect(confirmed?.kind === 'message' && confirmed.queueNotice).toBeUndefined();
+        expect(posts).toHaveLength(1);
+        expect(requests.filter(path => path === '/api/attachments')).toHaveLength(1);
+      } finally { runtime.dispose(); }
+    },
+  );
+
+  it('does not accept a caption-only image echo or a different image reference', async () => {
+    failSend = true;
+    const {state, runtime} = await start();
+    try {
+      await runtime.send('图片说明', [{...file(), name: 'sample.png', type: 'image/png'}]);
+      await vi.advanceTimersByTimeAsync(100);
+      const item = queuedMessage(state);
+      const caption = {role: 'user', scene_id: 'room', content: '图片说明', at: new Date().toISOString()};
+      history = [
+        {...caption, seq: 1},
+        {...caption, seq: 2, scene_meta: {client_ref: 'img_' + crypto.randomUUID()}},
+      ];
+      await item.reviewQueued!();
+      expect(rows.size).toBe(1);
+      expect(item.queueNotice).toContain('送达未确认');
+      history.push({...caption, seq: 3, scene_meta: posts[0].scene_meta});
+      await runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(0);
+      expect(state.queued).toBe(0);
+      expect(posts).toHaveLength(1);
+    } finally { runtime.dispose(); }
+  });
+
+  it('checks for a late receipt before retrying a rejected message', async () => {
+    sendStatus = 422;
+    const {state, runtime} = await start();
+    try {
+      await runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(100);
+      const item = queuedMessage(state);
+      expect(item.queueHttpStatus).toBe(422);
+      expect(item.queueNotice).toContain('消息未送达');
+      history = [{seq: 1, role: 'user', scene_id: 'room', content: posts[0].message, scene_meta: posts[0].scene_meta}];
+      sendStatus = 202;
+      await item.retry!();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(1);
+      expect(rows.size).toBe(0);
+      expect(state.queued).toBe(0);
+      expect(state.items.filter(item => item.kind === 'message' && item.role === 'user'))
+        .toMatchObject([{historySeq: 1, text: '原始问题', attachmentViews: [{delivery_status: 'accepted'}]}]);
+    } finally { runtime.dispose(); }
+  });
+
+  it.each(['before upload', 'during upload'] as const)(
+    'waits for connectivity when the active stream check throws %s, then sends once',
+    async stage => {
+      const {state, runtime} = await start();
+      const original = globalThis.fetch;
+      let offline = stage === 'before upload';
+      const keys: (string | null)[] = [];
+      vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+        const path = new URL(input).pathname;
+        if (path === '/api/attachments') {
+          keys.push(new Headers(init.headers).get('Idempotency-Key'));
+          if (stage === 'during upload' && keys.length === 1) {
+            offline = true;
+            throw new TypeError('Upload interrupted');
+          }
+        }
+        if (offline && path === '/api/stream/active') throw new TypeError('Offline');
+        return original(input, init);
+      });
+      try {
+        await runtime.send('原始问题', [file()]);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(queuedMessage(state).queueNotice).toContain('消息尚未发送');
+        expect([...rows.values()]).toMatchObject([{
+          phase: 'queued', text: '原始问题', files: [file()],
+        }]);
+        expect(posts).toHaveLength(0);
+        expect(keys).toHaveLength(stage === 'before upload' ? 0 : 1);
+        offline = false;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(keys).toHaveLength(stage === 'before upload' ? 1 : 2);
+        expect(keys[0]).toBeTruthy();
+        expect(new Set(keys).size).toBe(1);
+        expect(posts).toMatchObject([{message: '原始问题', scene_meta: {client_ref: id}}]);
+        expect(rows.size).toBe(0);
+        expect(delivery).toBe('accepted');
+      } finally { runtime.dispose(); }
+    },
+  );
+
+  it('resumes a lost gateway sending update only when Heart has not been called', async () => {
+    const original = globalThis.fetch;
+    let cut = true;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const response = await original(input, init);
+      if (cut && delivery === 'sending') {
+        cut = false;
+        vi.stubGlobal('navigator', {onLine: false});
+        throw new TypeError('Lost gateway update response');
+      }
+      return response;
+    });
+    let current = await start();
+    try {
+      await current.runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toHaveLength(0);
+      expect(delivery).toBe('sending');
+      expect(queuedMessage(current.state).queueNotice).toContain('消息尚未发送');
+      current.runtime.dispose();
+      current = await start();
+      expect(posts).toHaveLength(0);
+      vi.stubGlobal('navigator', {onLine: true});
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(posts).toMatchObject([{message: '原始问题', scene_meta: {client_ref: id}}]);
+      expect(requests.filter(path => path === '/api/attachments')).toHaveLength(1);
+      expect(rows.size).toBe(0);
+    } finally { current.runtime.dispose(); }
+  });
+
+  it.each(['new', 'legacy', 'jobs', 'sending'] as const)('never treats gateway acceptance as a Heart receipt (%s)', async kind => {
+    if (kind === 'new' || kind === 'legacy') delivery = 'accepted';
+    else {
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+        const response = await original(input, init);
+        if (new URL(input).pathname.endsWith('/' + id) && init.method === 'POST') {
+          const body = JSON.parse(init.body as string);
+          if (kind === 'jobs' ? body.jobs : body.delivery_status === 'sending') {
+            delivery = 'accepted';
+            return Response.json(view());
+          }
+        }
+        return response;
+      });
+    }
+    if (kind === 'legacy') {
+      const key = crypto.randomUUID();
+      rows.set(key, {id: key, endpoint, scene: {sceneId: 'room'}, createdAt: Date.now(),
+        text: '原始问题', phase: 'failed', attachment: {messageId: id, delivery: 'accepted'},
+        files: [{...file(), attachmentId: 'att_one'}]});
+    }
+    const {state, runtime} = await start();
+    try {
+      if (kind !== 'legacy') await runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(5000);
+      const item = queuedMessage(state);
+      expect(item.queueNotice).toContain('送达未确认');
+      expect(item.retry).toBeUndefined();
+      expect(rows.size).toBe(1);
+      history = [{role: 'user', seq: 1, content: '原始问题', scene_id: 'room', scene_meta: {client_ref: id}}];
+      await item.reviewQueued!();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(0);
+    } finally { runtime.dispose(); }
+  });
+
+  it('retains a confirmed receipt when the original POST later times out', async () => {
+    const original = globalThis.fetch;
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const response = await original(input, init);
+      if (new URL(input).pathname === '/api/chat/stream') await pending;
+      return response;
+    });
+    sendStatus = 502;
+    const {state, runtime} = await start();
+    try {
+      await runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(100);
+      history = [{role: 'user', seq: 1, content: posts[0].message, scene_id: 'room', scene_meta: posts[0].scene_meta}];
+      await runtime.refreshHistory();
+      await vi.advanceTimersByTimeAsync(100);
+      finish();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows.size).toBe(0);
+      expect(posts).toHaveLength(1);
+      expect(delivery).toBe('accepted');
+      expect(state.items.filter(item => item.kind === 'message' && item.role === 'user'))
+        .toMatchObject([{historySeq: 1, attachmentViews: [{delivery_status: 'accepted'}]}]);
+    } finally { finish(); runtime.dispose(); }
+  });
+
+  it('allows retry if the sending checkpoint fails before the chat POST', async () => {
+    const {state, runtime} = await start();
+    const write = vi.mocked(SceneQueueStore.prototype.write);
+    const persist = write.getMockImplementation()!;
+    let failCheckpoint = true;
+    write.mockImplementation(async row => {
+      if (failCheckpoint && typeof row !== 'string' && row.phase === 'sending') {
+        failCheckpoint = false;
+        throw new Error('Storage unavailable');
+      }
+      await persist(row);
+    });
+    try {
+      await runtime.send('原始问题', [file()]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveLength(0);
+      const item = queuedMessage(state);
+      expect(item.queuePhase).toBe('failed');
+      expect(item.queueNotice).toContain('无法保存发送状态');
+      await item.retry!();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(posts).toMatchObject([{message: '原始问题', scene_meta: {client_ref: id}}]);
+      expect(requests.filter(path => path === '/api/attachments')).toHaveLength(1);
+      expect(rows.size).toBe(0);
+    } finally { runtime.dispose(); }
   });
 });
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { standaloneChat } from '../support/standalone-chat.mjs';
 
 const assets = await standaloneChat(undefined, { inspectSession: true });
 const posts = [];
+const uploads = [];
 const errors = [];
 const reply =
   'event: content_block_delta\ndata: {"delta":{"text":"ok"}}\n\nevent: message_stop\ndata: {}\n\n';
@@ -27,6 +28,14 @@ const server = createServer(async (req, res) => {
   }
   if (pathname === '/health') return res.end('OK');
   if (pathname === '/api/stream/active') return res.writeHead(204).end();
+  if (pathname === '/api/attachments' && req.method === 'POST') {
+    let bytes = '';
+    for await (const chunk of req) bytes += chunk;
+    const name = new URL(req.url, 'http://localhost').searchParams.get('filename');
+    uploads.push([req.headers['x-portal-scene-id'], name, bytes]);
+    // A gateway rejection still uses the desktop original; it is not a missing file.
+    return res.writeHead(415).end();
+  }
   if (pathname === '/api/chat/stream') {
     let body = '';
     for await (const chunk of req) body += chunk;
@@ -75,6 +84,7 @@ async function open(context, desktop = false) {
   page.on('pageerror', (error) => errors.push(error.message));
   if (desktop)
     await page.addInitScript(() => {
+      window.beings = { registerAttachmentSource: async () => crypto.randomUUID() };
       const request = window.fetch;
       window.fetch = (url, init) => request(String(url).replace('beings://chat/', '/'), init);
     });
@@ -141,6 +151,85 @@ async function confirm(page, key = 'Enter') {
   ]);
 }
 const drained = (page) => page.locator('.composer-queue-item').waitFor({ state: 'detached' });
+
+async function queuedDocument(context, scenario) {
+  posts.length = uploads.length = 0;
+  const source = join(directory, 'brief.txt');
+  const moved = join(directory, 'moved.txt');
+  const original = 'QA / NORTH\nA 37\nFINAL CODE A-37';
+  const caption = '留存制版清单';
+  await writeFile(source, original);
+  const page = await open(context, true);
+  const input = page.locator('#input');
+  const row = page.locator('.composer-queue-item');
+  await input.fill('first');
+  await input.press('Enter');
+  await page.getByRole('button', { name: '停止处理', exact: true }).waitFor();
+  await page.locator('#file-input').setInputFiles(source);
+  await input.fill(caption);
+  await input.press('ControlOrMeta+Enter');
+  const cancel = row.getByRole('button', { name: '取消排队：' + caption });
+  await cancel.and(page.locator(':enabled')).waitFor();
+  const id = await row.getAttribute('data-queue-id');
+  if (scenario !== 'intact') await rename(source, moved);
+  await select(page, 'b');
+  await row.waitFor({ state: 'detached' });
+  await select(page, 'a');
+  await input.fill('unrelated draft');
+  first.end(reply);
+  if (scenario !== 'intact') {
+    const retry = row.getByRole('button', { name: '重试附件处理' });
+    const notice = row.getByRole('alert').filter({ hasText: /无法读取.*brief\.txt/ });
+    await notice.waitFor();
+    await retry.click();
+    await retry.and(page.locator(':enabled')).waitFor();
+    await notice.waitFor();
+    assert.equal(await row.getAttribute('data-queue-id'), id);
+    assert.deepEqual(uploads, []);
+    expectPosts();
+    if (scenario === 'cancel') {
+      await cancel.click();
+      await drained(page);
+      await page.reload();
+      await select(page, 'a');
+      await drained(page);
+      expectPosts();
+      assert.deepEqual(uploads, []);
+      return page.close();
+    }
+    if (scenario === 'restore') await rename(moved, source);
+    else {
+      await page.reload();
+      await select(page, 'a');
+      await notice.waitFor();
+      assert.equal(await retry.count(), 0, 'a cached copy does not prove the source is back');
+      await input.fill('unrelated draft');
+      const restoredId = await row.getAttribute('data-queue-id');
+      const choose = row.getByRole('button', { name: '重新选择文件' });
+      for (const selection of [[], moved]) {
+        const picker = page.waitForEvent('filechooser');
+        await choose.click();
+        await (await picker).setFiles(selection);
+        if (!selection.length) await notice.waitFor();
+      }
+      await row.getByText(/附件已替换/).waitFor();
+      assert.equal(await row.getAttribute('data-queue-id'), restoredId);
+      assert.equal(await input.evaluate((el) => el.editor.getMarkdown()), 'unrelated draft');
+      await page.reload();
+      await select(page, 'a');
+      await row.getByText(/附件已替换/).waitFor();
+      expectPosts();
+      assert.deepEqual(uploads, []);
+    }
+    await retry.click();
+  }
+  await drained(page);
+  await page.waitForFunction(() => !window.session.state.streaming);
+  expectPosts(caption);
+  assert.deepEqual(uploads, [['a', scenario === 'reselect' ? 'moved.txt' : 'brief.txt', original]]);
+  await page.close();
+}
+
 const browser = await chromium.launch(options);
 const directory = await mkdtemp(join(tmpdir(), 'being-queue-'));
 let persistent;
@@ -178,6 +267,11 @@ try {
   await confirm(reopened);
   await drained(reopened);
   expectPosts('new');
+  await reopened.close();
+  // A persistent profile exercises Chromium's actual IndexedDB blob writes.
+  for (const scenario of ['intact', 'restore', 'reselect', 'cancel'])
+    await queuedDocument(persistent, scenario);
+  console.log('PASS: queued documents survive source restoration, reselection and cancellation');
   await persistent.close();
   persistent = undefined;
 

@@ -8,7 +8,9 @@ import { _electron as electron } from 'playwright';
 import { waitForChatReady } from '../support/desktop.mjs';
 
 const budgetReview = process.argv.includes('--budget-review');
+const composerDrafts = process.argv.includes('--composer-drafts');
 const deliveryVersions = process.argv.includes('--delivery-versions');
+const imagePreviews = process.argv.includes('--image-previews');
 const dockSpacing = process.argv.includes('--work-dock-spacing');
 const sessionVisibility = process.argv.includes('--work-session-visibility');
 const historyRefresh = process.argv.includes('--history-refresh');
@@ -53,7 +55,10 @@ review: try {
         app.post({type:'beings:scene-tasks',
           endpoint:app.snapshot.settings.endpoint,subagentReady:true,tasks:next});
       }
-      useEffect(() => { window.beings.snapshot().then(value => app.applySnapshot(value)); }, []);
+      useEffect(() => { window.beings.snapshot().then(async value => {
+        if (${composerDrafts}) app.homeState = await window.beings.home.state();
+        app.applySnapshot(value);
+      }); }, []);
       const stage = <div id="client-main" className="workspace-stage" style={{height:'100vh',width:'100%'}}>{!${historyRefresh} && <header className="topbar">
         <div className={topbarStyles.sceneName}><ChatHistoryPicker sessions={app.snapshot?.chatSessions || []}
           current={app.snapshot?.chatScene?.scene_id || ''} activity={app.chatSceneStatuses.current}
@@ -83,8 +88,12 @@ review: try {
     createRoot(document.getElementById('root')).render(<Shell />);
   ` }, bundle: true, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' }, outfile: path.join(directory, 'shell.js') });
   await build({ stdin: { loader: 'ts', resolveDir: process.cwd(), contents: `
-    const {contextBridge, ipcRenderer} = require('electron');
+    const {contextBridge, ipcRenderer, webUtils} = require('electron');
     contextBridge.exposeInMainWorld('beings', {
+      ...(${composerDrafts} && {
+        home: {state: () => ipcRenderer.invoke('fixture-account'), subscribe: () => () => {}},
+        registerAttachmentSource: file => ipcRenderer.invoke('beings:attachment-source', webUtils.getPathForFile(file)),
+      }),
       ...(${deliveryVersions} && {home:{
         state:async()=>({authenticated:true, username:'fixture', binding:'matched'}),
         subscribe:()=>()=>{}, files:{preview:path=>ipcRenderer.invoke('fixture-preview',path)}
@@ -101,6 +110,8 @@ review: try {
     import {app, protocol, BrowserWindow, ipcMain} from 'electron';
     import {loadDesktopScene} from './desktop/main/chat/scene';
     import {createDesktopChat} from './desktop/main/chat/desktop';
+    import {AttachmentDownloads} from './desktop/main/chat/downloads';
+    import {sceneKey} from './desktop/main/chat/scene-guide';
     import {MutationQueue} from './desktop/main/app/mutations';
     import {ChatProxy} from './desktop/main/chat/proxy';
     import {HomeFiles} from './desktop/main/home/files';
@@ -130,6 +141,12 @@ review: try {
         {seq:5,role:'user',scene_id:'feishu-shared',content:'升级前另一条请求'},
         {seq:6,role:'system',type:'marker',scene_id:'feishu-shared',content:'[breath interrupted]'},
       ]; globalThis.fixture = {requests, history, streams: new Map()};
+      if (${imagePreviews}) {
+        const receipts = require('node:path').join(__dirname, 'image-receipts.json');
+        history.length = 0;
+        if (require('node:fs').existsSync(receipts))
+          history.push(...JSON.parse(await require('node:fs/promises').readFile(receipts, 'utf8')));
+      }
       // Observe the shell IPC without creating an OS notification service.
       ipcMain.handle('beings:scene-notification', (_, endpoint, activity, sends) => {
         globalThis.fixture.lastActivity = {endpoint, activity, sends};
@@ -151,6 +168,7 @@ review: try {
       }
       const proxy = new ChatProxy(() => connection, async (url, init) => {
         const route = new URL(url).pathname;
+        if (${composerDrafts} && route === '/api/attachment-messages') return Response.json({messages:[]});
         if (route.endsWith('/api/stop') && globalThis.fixture.onStop)
           return globalThis.fixture.onStop(init);
         if (route.endsWith('/api/history')) {
@@ -164,7 +182,7 @@ review: try {
           ? Response.json(globalThis.fixture.activeStream) : new Response(null,{status:204});
         if (route.endsWith('/api/chat/stream')) {
           const body = JSON.parse(init.body); requests.push(body);
-          const content = body.message;
+          const content = ${imagePreviews} ? body.content[0].text : body.message;
           if (globalThis.fixture.nextPost) {
             const respond = globalThis.fixture.nextPost;
             delete globalThis.fixture.nextPost;
@@ -185,6 +203,7 @@ review: try {
           }
           if (content.startsWith('排队')) return Response.json({queued:true},{status:202});
           const row = {seq:history.length+1,role:'user',content,scene_id:body.scene_id,at:new Date().toISOString()}; history.push(row);
+          if (${imagePreviews}) row.scene_meta = { client_ref: body.scene_meta.client_ref };
           if (content === '空回复回归') {
             const events = [['meta',{stream_id:'no-reply'}],['reasoning',{text:'检查中'}],['message_stop',{}]];
             globalThis.fixture.activeStream = {stream_id:'no-reply',finished:true,scene_id:body.scene_id,origin:'human'};
@@ -270,7 +289,20 @@ review: try {
       work.readTasks = async () => ({endpoint:connection.endpoint,tasks:runningTasks,subagentReady:true});
       globalThis.fixture.proxy = proxy;
       proxy.onWorkSplit=(endpoint,scene,split)=>work.saveSplit(endpoint,scene,split);
-      registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work });
+      let downloads;
+      if (${composerDrafts}) {
+        history.length = 0;
+        connection.homeAccountId = process.env.FIXTURE_ACCOUNT;
+        ipcMain.handle('fixture-account', () => ({authenticated:true, desktopAccess:'linked', accountId:connection.homeAccountId}));
+        downloads = new AttachmentDownloads(__dirname, async () => undefined, async () => '');
+        const scope = () => sceneKey(connection, sessions.current(connection.endpoint).scene_id);
+        ipcMain.handle('beings:attachment-source', (event, file) => {
+          if (event.senderFrame === event.sender.mainFrame) return downloads.registerSource(file, scope());
+        });
+        globalThis.fixture.source = async token => (await downloads.sourcePaths(
+          connection.endpoint, scope(), [{localOnly:true, token}], new AbortController().signal))[1];
+      }
+      registerLocalProtocol(${JSON.stringify(directory)}, proxy, { work, downloads });
       configureLocalSession();
       desktopChat.registerSessions((channel,handler)=>ipcMain.handle(channel,(_, ...args)=>handler(...args)),
         new MutationQueue().run,()=>undefined,()=>{});
@@ -306,9 +338,19 @@ review: try {
       await window.loadURL('beings://desktop/');
     });
   ` }, bundle: true, platform: 'node', external: ['electron'], outfile: path.join(directory, 'main.cjs') });
+  if (composerDrafts) {
+    const { testComposerDrafts } = await import('./composer-drafts.mjs');
+    await testComposerDrafts(directory);
+    break review;
+  }
   if (deliveryVersions) {
     const { testDeliveryVersions } = await import('./delivery-versions.mjs');
     await testDeliveryVersions(directory);
+    break review;
+  }
+  if (imagePreviews) {
+    const { testImagePreviews } = await import('./image-previews.mjs');
+    await testImagePreviews(directory);
     break review;
   }
   application = await electron.launch({ args: [path.join(directory,'main.cjs')], env: {...process.env} });
@@ -344,6 +386,18 @@ review: try {
   if (historyRefresh) {
     const { checkHistoryRefresh } = await import('./history-refresh.mjs');
     await checkHistoryRefresh(application, page);
+    assert.deepEqual(errors, []);
+    break review;
+  }
+  if (process.argv.includes('--send-retry')) {
+    await checkSendRetry(page, async () => {
+      await application.close();
+      application = await electron.launch({ args: [path.join(directory,'main.cjs')] });
+      const next = await application.firstWindow();
+      next.on('pageerror', error => errors.push(error.message));
+      await waitForChatReady(next);
+      return next;
+    });
     assert.deepEqual(errors, []);
     break review;
   }
@@ -1437,3 +1491,168 @@ review: try {
   console.log('PASS: cancel and confirm legacy import, isolate messages and search on account switch, and restore the owner without a second import.');
   console.log('PASS: chat history and scene statuses across restart, website plan choices, live Work activity, review results, task preview, follow-up on the original task and Work navigation');
 } finally { await application?.close(); await rm(directory,{recursive:true,force:true}); }
+
+async function checkSendRetry(page, restart) {
+  for (const [mode, hint, status, outcome] of [
+    ['restart', '429', 429, 'retry'],
+    ['reject', '429', 429, 'retry'],
+    ['refused', '连接被拒绝', 502, 'retry'],
+    ['reset', '连接被重置', 502, 'delayed'],
+    ['server', 'HTTP 503', 503, 'delayed'],
+    ['unreceived', 'HTTP 503', 503, 'manual'],
+    ['timeout', '发送请求超时', 504, 'delayed'],
+    ['normal', '', 200, 'normal'],
+  ]) {
+    const retry = outcome === 'retry';
+    const delayed = outcome === 'delayed';
+    const text = '请确认明天的安排 ' + mode;
+    const bubble = () => page.locator('#messages .message.user').filter({hasText:text});
+    const action = () => bubble().getByRole('button', {name:retry ? '重试' : '重新核对', exact:true});
+    const counts = () => application.evaluate((_, text) => {
+      const {requests, history, delayed} = globalThis.fixture;
+      return [
+        requests.filter(r => r.message === text).length,
+        history.filter(r => r.role === 'user' && r.content === text).length + Number(delayed?.content === text),
+      ];
+    }, text);
+    const inspectFailure = async () => {
+      await action().waitFor();
+      assert.equal(await bubble().count(), 1);
+      assert.equal(await action().isEnabled(), true);
+      const status = bubble().locator('.chat-status-copy');
+      await status.waitFor();
+      const detail = await status.innerText();
+      assert.ok(detail.includes(hint), detail);
+      assert.equal(await bubble().locator('.chat-error-indicator [role="alert"]').innerText(), detail);
+    };
+    // A 503 can occur either side of admission. Delay publishing the receipt
+    // independently of the response, counting accepted requests immediately.
+    if (mode !== 'normal') await application.evaluate((_, { mode, delayed, status }) => {
+      const f = globalThis.fixture;
+      f.nextPost = () => {
+        if (delayed) {
+          const {scene_id, scene_meta, message} = f.requests.at(-1);
+          f.delayed = {role:'user', scene_id, content:message, scene_meta:{client_ref:scene_meta.client_ref}};
+        }
+        if (mode === 'refused') throw new Error('net::ERR_CONNECTION_REFUSED');
+        if (mode === 'reset') throw new Error('net::ERR_CONNECTION_RESET');
+        if (mode === 'timeout') throw new DOMException('expired', 'TimeoutError');
+        return new Response(null, {status});
+      };
+    }, { mode, delayed, status });
+    const sent = page.waitForResponse(r => r.url().endsWith('/api/chat/stream'));
+    await page.locator('#input').fill(text);
+    await page.locator('#send-btn').click();
+    assert.equal((await sent).status(), status);
+    if (mode !== 'normal') {
+      await inspectFailure();
+      assert.deepEqual(await counts(), [1, Number(delayed)]);
+      const ref = await application.evaluate(() => globalThis.fixture.requests.at(-1).scene_meta.client_ref);
+      assert.match(ref, /^send_/);
+      if (mode === 'restart') {
+        page = await restart();
+        page.setDefaultTimeout(15000);
+        await inspectFailure();
+        // A fresh fixture has no server-side requests from the previous process.
+        assert.deepEqual(await counts(), [0, 0]);
+      } else if (!retry) {
+        await page.reload();
+        await waitForChatReady(page);
+        if (mode === 'unreceived') await page.locator('#chat-frame').evaluate(frame => { frame.style.width = '320px'; });
+        await inspectFailure();
+        assert.equal(await bubble().getByRole('button', {name:'重试', exact:true}).count(), 0);
+      }
+      await page.locator('#input').fill('保留下一条草稿');
+      if (mode === 'restart' || mode === 'reset') {
+        await page.locator('#file-input').setInputFiles('resources/branding/notification-black@2x.png');
+        await page.locator('#pending-files .pending-file-preview').waitFor();
+      }
+      // Stall the history read so the pending state is observable before release.
+      await application.evaluate(() => {
+        const gate = Promise.withResolvers();
+        globalThis.fixture.hold = () => gate.promise;
+        globalThis.fixture.release = gate.resolve;
+      });
+      const checked = page.waitForResponse(r => r.url().includes('/api/history?'));
+      await action().dblclick();
+      await bubble().locator('.chat-status-copy').filter({hasText:'正在核对提交结果'}).waitFor();
+      assert.equal(await action().isDisabled(), true);
+      await application.evaluate(() => {
+        delete globalThis.fixture.hold;
+        globalThis.fixture.release();
+      });
+      await checked;
+      if (!retry) {
+        const resend = bubble().getByRole('button', {name:'重发原文', exact:true});
+        await resend.waitFor();
+        if (mode === 'unreceived') {
+          const frame = page.locator('#chat-frame');
+          await frame.screenshot({path:path.join(process.env.RETRY_EVIDENCE || 'test-results/chat', 'send-retry-narrow.png'), animations:'disabled'});
+          const bounds = await frame.boundingBox();
+          for (const control of [action(), resend]) {
+            const rect = await control.boundingBox();
+            assert(rect.x >= bounds.x && rect.x + rect.width <= bounds.x + bounds.width);
+          }
+        }
+        assert.deepEqual(await counts(), [1, Number(delayed)]);
+        const revealReceipt = () => application.evaluate(() => {
+          const f = globalThis.fixture;
+          f.history.push({...f.delayed, seq:f.history.length + 1, at:new Date().toISOString()});
+          delete f.delayed;
+        });
+        if (status === 503) {
+          // Even explicit confirmation must yield to a newly visible receipt.
+          await resend.click();
+          const dialog = page.getByRole('dialog', {name:'重发原文'});
+          await dialog.getByText(text, {exact:true}).waitFor();
+          await page.screenshot({path:path.join(process.env.RETRY_EVIDENCE || 'test-results/chat', 'send-retry-dialog.png'), animations:'disabled'});
+          if (delayed) await revealReceipt();
+          else {
+            const cancel = dialog.getByRole('button', {name:'取消', exact:true});
+            assert.equal(await cancel.evaluate(node => node === document.activeElement), true);
+            await page.keyboard.press('Enter');
+            await dialog.waitFor({state:'hidden'});
+            assert.deepEqual(await counts(), [1, 0]);
+            await resend.click();
+          }
+          await dialog.getByRole('button', {name:'已确认未送达，重发', exact:true}).click();
+        } else {
+          await revealReceipt();
+          await action().click();
+        }
+        await resend.waitFor({state:'detached'});
+        if (delayed) await bubble().and(page.locator('[data-history-seq]')).waitFor();
+      }
+    }
+    if (!delayed)
+      await page.getByText('回复：'+text, {exact:true}).waitFor();
+    if (mode !== 'normal') assert.equal(await page.locator('#input').innerText(), '保留下一条草稿');
+    assert.equal(await bubble().count(), 1);
+    await page.reload();
+    await waitForChatReady(page);
+    await bubble().waitFor();
+    assert.equal(await bubble().locator('.chat-error-indicator').count(), 0);
+    assert.equal(await bubble().count(), 1);
+    assert.equal(await page.locator('.composer-queue-item').count(), 0);
+    if (mode === 'restart' || mode === 'reset') {
+      // Neither retrying the old text nor accepting its delayed receipt owns the new draft.
+      const preview = page.locator('#pending-files .pending-file-preview');
+      const bytes = await preview.evaluate(async img => {
+        await img.decode();
+        return new Uint8Array(await (await fetch(img.currentSrc)).arrayBuffer()).toBase64();
+      });
+      assert.equal(bytes, await readFile('resources/branding/notification-black@2x.png', 'base64'));
+      assert.equal(await page.locator('#input').innerText(), '保留下一条草稿');
+      assert.equal(await application.evaluate(() =>
+        globalThis.fixture.requests.some(post => post.content || post.attachments)), false);
+      await preview.hover();
+      await page.getByRole('button', { name: '移除 notification-black@2x.png', exact: true }).click();
+      await preview.waitFor({ state: 'detached' });
+      console.log('PASS', mode, 'new draft text and image retained after reload, no image POST');
+    }
+    const [posts, received] = await counts();
+    const total = mode === 'restart' ? posts + 1 : posts;
+    assert.deepEqual([total, received], [retry || outcome === 'manual' ? 2 : 1, 1]);
+    console.log('PASS', mode, {posts:total, received});
+  }
+}

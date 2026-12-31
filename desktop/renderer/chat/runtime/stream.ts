@@ -119,6 +119,7 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     options.nextId,
     publishStreamState,
     addMessage,
+    options.drafts,
   );
   const { prepareSend, handleFiles, removePending } = composer;
   // Connection problems take precedence over the reply indicator.
@@ -1027,6 +1028,17 @@ export function createStreamRuntime(state: ChatState, options: StreamOptions) {
     captureActivity,
     reconcileActivity,
     discoverActiveStream,
+    clearSendError(messageId: string) {
+      // Delivery was resolved, but the receipt makes no claim about a reply.
+      state.items = state.items.filter(
+        (item) =>
+          item.kind !== 'run' || item.outcome !== 'error' || item.progressMessageId !== messageId,
+      );
+      if (turn.run?.outcome === 'error' && turn.run.progressMessageId === messageId) {
+        turn.run = null;
+        setStatus('connected');
+      }
+    },
     stageQueuedSend: composer.stageQueuedSend,
     noteLocalEcho,
     acceptHistoryEpoch: history.acceptHistoryEpoch,

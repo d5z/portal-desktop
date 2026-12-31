@@ -78,6 +78,17 @@
   .composer-queue-copy {
     flex-basis: 6em;
   }
+  .composer-queue-recovery {
+    grid-column: 1 / -1;
+    justify-self: end;
+    max-inline-size: 100%;
+    min-width: 0;
+
+    button:not(.composer-queue-preview-trigger) {
+      width: auto;
+      height: auto;
+    }
+  }
 
   .composer-queue-row-actions {
     max-inline-size: 100%;
