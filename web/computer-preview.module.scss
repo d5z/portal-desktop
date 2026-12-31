@@ -122,19 +122,40 @@ section.preview[data-readonly-preview] {
     cursor: zoom-in;
     padding: 10px;
     border-radius: inherit;
-    color: white;
+    .expandHint {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      color: var(--text);
+      box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+      font-size: var(--font-xs);
+      line-height: 16px;
+      white-space: nowrap;
 
-    svg {
-      box-sizing: border-box;
-      width: 36px;
-      height: 36px;
-      padding: 9px;
-      border-radius: 50%;
-      background: rgb(0 0 0 / 65%);
+      svg {
+        width: 16px;
+        height: 16px;
+        color: inherit;
+        stroke: currentcolor;
+        stroke-linecap: round;
+      }
+
+      > span {
+        display: none;
+      }
     }
-    &:hover svg,
-    &:focus-visible svg {
-      background: rgb(0 0 0 / 85%);
+
+    &:is(:hover, :focus-visible) .expandHint > span {
+      display: inline;
+    }
+
+    &:focus-visible .expandHint {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
   }
   @media (max-width: 1023px) {
