@@ -42,6 +42,12 @@ export function deliveryLinkKey(reference: string) {
   return (file.startsWith('/') ? '/' : '') + parts.join('/');
 }
 
+// Compare equivalent spellings without resolving '..' across a possible symlink.
+function fileCardKey(path: string) {
+  const file = /^[a-z]:[\\/]/i.test(path) ? path.replaceAll('\\', '/') : path;
+  return file.replace(/\/\.(?=\/)/g, '');
+}
+
 export const WorkResultFiles = createContext<
   | {
       fileForLink: (path: string) => WorkFileReference | undefined;
@@ -56,17 +62,21 @@ function MarkdownFileLink({
 }: {
   path: string;
   children: ReactNode;
-  card?: boolean;
+  card?: boolean | 'inferred';
   inlineCode?: boolean;
 }) {
   const files = useContext(WorkResultFiles);
   const directory = useContext(LocalFileDirectory);
   if (files) {
     const file = files.fileForLink(deliveryLinkKey(resolveLocalFilePath(path, directory)));
-    if (file) return <LocalFileLink {...workFileTarget(file)} {...props} />;
+    if (file) return <LocalFileLink {...workFileTarget(file)} {...props} card={!!props.card} />;
   }
-  // Extensionless checksums only become links when the delivery names them.
-  if (isChecksumManifest(path)) return props.children;
+  // Only a delivery can identify a checksum manifest or an unfamiliar extensionless name.
+  if (
+    isChecksumManifest(path) ||
+    (props.card === 'inferred' && !looksLikeLocalFile(path.split(/[\\/]/).at(-1)!))
+  )
+    return props.children;
   return <LocalFileLink path={path} snapshotForSource={files?.snapshotForSource} {...props} />;
 }
 
@@ -240,7 +250,8 @@ export function createMarkdownLinks(
         }
         if (showCards) {
           const path = previewFileReference(unescapeText(href), true);
-          if (path && !firstFileLinks.has(path)) firstFileLinks.set(path, token);
+          const key = path && fileCardKey(path);
+          if (key && !firstFileLinks.has(key)) firstFileLinks.set(key, token);
         }
       }
       if (token.type === 'table') {
@@ -360,6 +371,33 @@ export function createMarkdownLinks(
     );
   }
 
+  function fileBlock(block: Tokens.Code, source: ReactNode, streaming: boolean) {
+    if (block.codeBlockStyle === 'indented' || !/^(?:text|txt|plaintext)?$/i.test(block.lang ?? ''))
+      return;
+    const text = block.text.trim();
+    if (!/^(?:~?\/(?!\/)|[a-z]:[\\/]|file:\/\/(?:localhost)?\/)/i.test(text)) return;
+    // An incomplete path or fence can already contain a full Work ID.
+    if (streaming) return source;
+    if (text.includes('\n')) return;
+    const path = previewFileReference(block.text);
+    if (
+      !showCards ||
+      !path ||
+      /(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$/.test(text) ||
+      !/\n {0,3}(?:`{3,}|~{3,})\s*$/.test(block.raw)
+    )
+      return source;
+    const key = fileCardKey(path);
+    if (firstFileLinks.has(key)) return source;
+    firstFileLinks.set(key, block);
+    // Spaces are legal in both filenames and commands. Let the host confirm the file.
+    return (
+      <MarkdownFileLink path={path} card="inferred">
+        {source}
+      </MarkdownFileLink>
+    );
+  }
+
   function link(link: Tokens.Link, render: (tokens: Token[], decorate: boolean) => ReactNode) {
     const destination = unescapeText(link.href);
     const directory = localDirectoryReference(destination, true);
@@ -410,7 +448,7 @@ export function createMarkdownLinks(
     ) : homeFile ? (
       <HomeFileLink path={homeFile.path}>{render(link.tokens, false)}</HomeFileLink>
     ) : local ? (
-      <MarkdownFileLink path={local} card={firstFileLinks.get(local) === link}>
+      <MarkdownFileLink path={local} card={firstFileLinks.get(fileCardKey(local)) === link}>
         {render(link.tokens, false)}
       </MarkdownFileLink>
     ) : (
@@ -445,5 +483,5 @@ export function createMarkdownLinks(
       </a>
     );
   }
-  return { linked, words, code, link };
+  return { linked, words, code, fileBlock, link };
 }

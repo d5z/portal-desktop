@@ -247,6 +247,8 @@ HTTP 200 的流结束后仍未收到最终回复时，先查 `/api/stream/active
 
 聊天 Markdown 中以路径分隔符结尾的本地目录引用通过独立的目录操作打开。主进程解析真实路径并确认是目录后才调用系统打开操作。快照和无宿主能力的视图仅展示位置。
 
+CN 和 PRE 的桌面对话共用文件预览规则。回复结束后，若整个围栏代码块只有一条带文件名的本地绝对路径或主目录路径，且未标语言或标为 `text`、`txt`、`plaintext`，客户端会在本机检查通过或匹配到事项交付文件后显示预览卡片。路径中的事项 ID 不生成会话按钮。无法确认文件时保留可复制的代码块。显式文件链接优先，同一路径只展示一张卡片。
+
 桌面端的 Markdown 文件链接和工具产物由 [LocalFileLink](../desktop/renderer/shared/components/local-file-link.tsx) 在首次渲染和滚回时直接显示完整卡片。检查结果返回前禁用预览，确认文件可用后才启用本地文件菜单。桌面对话的「复制完整路径」与定位操作共用主进程的原件检查，点击时解析绝对路径，独立于预览格式和大小限制。缺失时提示恢复或重新下载，不复制快照或云端地址。文件缺失或恢复时保留卡片尺寸，避免推移同一条回复的后续段落。运行 `node tests/chat/chat-history-window.mjs` 验证主动推送中多张卡片的检查前后位置，运行 `node tests/preview/local-file-preview-electron.mjs` 验证删除和恢复。
 
 桌面端在正文缓存窗口内预取附件清单，后台最多同时预取 3 条，窗口变化时移除尚未开始的旧请求。气泡挂载时复用已有请求，文件正文仍在打开时读取。文件卡片占位和实际卡片共用高度。若屏幕顶部只显示部分加载占位，[阅读位置控制](../desktop/renderer/chat/hooks/use-message-scroll.ts)以其后可见的消息为锚点，避免替换占位时丢失阅读位置。参考 [DeepSeek Harness 的翻页定位](https://github.com/deepseek-ai/deepseek-harness/blob/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159/packages/client/ui-chat/src/client/chat/use-chat-navigation.ts)。运行 `node tests/chat/chat-payload-memory.mjs` 验证延迟返回的多文件清单和来回滚动。

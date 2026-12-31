@@ -69,7 +69,7 @@ export function renderMarkdown(
     blockCache: WeakMap<Block, CachedBlock>;
   },
 ) {
-  const { linked, words, code, link } = createMarkdownLinks(tokens, {
+  const { linked, words, code, fileBlock, link } = createMarkdownLinks(tokens, {
     onPlace,
     renderText,
     previewLocalFile,
@@ -261,6 +261,11 @@ export function renderMarkdown(
                 </pre>
               </div>
             );
+          const file = chat && richCode && previewMarkdownCode && fileBlock(block, node, streaming);
+          if (file) {
+            node = file;
+            break;
+          }
           const taskIds = onPlace
             ? [...new Set(workTaskReferences(block.text).map((reference) => reference.id))]
             : [];

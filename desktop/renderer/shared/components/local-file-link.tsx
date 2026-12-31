@@ -32,7 +32,7 @@ export function LocalFileLink({
   snapshotUrl?: string;
   snapshotForSource?: SnapshotForSource;
   children?: ReactNode;
-  card?: boolean;
+  card?: boolean | 'inferred';
   listCard?: {
     name: string;
     title?: string;
@@ -168,6 +168,8 @@ export function LocalFileLink({
       </>
     );
   const ready = availability.path === path && availability.ready === true;
+  // Keep ambiguous source text until the host or a Work delivery confirms the file.
+  if (card === 'inferred' && !ready) return children;
   const canCopy =
     availability.path === path &&
     (ready ||

@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../../desktop/shared/files/local';
 import { localPreviewReference } from '../../desktop/renderer/shared/services/file-preview-bridge';
 import { LocalFileAction } from '../../desktop/renderer/shared/components/local-file-context';
-import { Markdown } from '../../desktop/renderer/shared/components/markdown';
+import { Markdown, WorkResultFiles } from '../../desktop/renderer/shared/components/markdown';
 
 const snapshot = 'beings://desktop/api/work/results/report/files/1';
 
@@ -22,7 +22,102 @@ function markdown(content: string, fileLinks?: Map<string, string>) {
   );
 }
 
+function deliveryMarkdown(props: ComponentProps<typeof Markdown>) {
+  // A matching delivery lets the server renderer show a card without a live host.
+  const fileForLink = vi.fn((source: string) => ({
+    source,
+    path: '/archive' + source,
+    name: source.split('/').at(-1)!,
+  }));
+  const html = renderToStaticMarkup(
+    createElement(
+      WorkResultFiles.Provider,
+      { value: { fileForLink, snapshotForSource: vi.fn() } },
+      createElement(
+        LocalFileAction.Provider,
+        { value: vi.fn() },
+        createElement(Markdown, { chat: true, onPlace: vi.fn(), ...props }),
+      ),
+    ),
+  );
+  return { html, fileForLink };
+}
+
 describe('local text preview references', () => {
+  it('checks a single fenced file path without linking its Work directory as a task', () => {
+    const work = 'work_123e4567-e89b-42d3-a456-426614174000';
+    const cn = `/Users/test/portal-desktop-api.meetbeing.cn Workspace/Work/${work}/报告 100%25.txt`;
+    const pre = `/Users/test/PRE Being Workspace/Work/${work}/report.md`;
+    const windows = String.raw`C:\Users\test\Being Workspace\报告.txt`;
+    const checksum = `/archive/${work}/SHA256SUMS`;
+    const content = [
+      `~~~text\n${cn}\n~~~`,
+      `~~~\n${pre}\n~~~`,
+      `~~~plaintext\n${windows}\n~~~`,
+      `~~~txt\n${checksum}\n~~~`,
+      `~~~text\n${cn}\n~~~`,
+    ].join('\n\n');
+    const { html, fileForLink } = deliveryMarkdown({ content });
+    expect(fileForLink.mock.calls).toEqual([
+      [cn],
+      [pre],
+      [windows.replaceAll('\\', '/')],
+      [checksum],
+    ]);
+    expect(html).not.toContain('data-work-task');
+    expect(html.match(/chat-local-file-card/g)).toHaveLength(4);
+    expect(html.match(/rich-code-block/g)).toHaveLength(1);
+    expect(markdown(`~~~txt\n${checksum}\n~~~`)).not.toMatch(/data-work-task|chat-local-file/);
+  });
+
+  it('does not flash a task action while a path or its closing fence is arriving', () => {
+    const work = 'work_123e4567-e89b-42d3-a456-426614174000';
+    for (const tail of ['', '/', '/note.txt\n~~', '/note.txt\n~~~']) {
+      const content = `~~~text\n/tmp/${work}${tail}`;
+      const { html, fileForLink } = deliveryMarkdown({ content, streaming: true });
+      expect(html).toContain('rich-code-block');
+      expect(html).not.toContain('data-work-task');
+      expect(fileForLink).not.toHaveBeenCalled();
+    }
+    expect(markdown(`~~~text\n${work}\n~~~`)).toContain(`data-work-task="${work}"`);
+  });
+
+  it('prefers explicit links to the same file without resolving parent directories', () => {
+    const content = [
+      '~~~text\nC:\\out\\report.md\n~~~',
+      '[Windows](C:/out/report.md)',
+      '~~~text\n/tmp/./note.txt\n~~~',
+      '[Note](/tmp/note.txt)',
+      '~~~text\n/tmp/link/../note.txt\n~~~',
+    ].join('\n\n');
+    const { html } = deliveryMarkdown({ content });
+    expect(html.match(/chat-local-file-card/g)).toHaveLength(3);
+    expect(html.match(/rich-code-block/g)).toHaveLength(2);
+  });
+
+  it('keeps ordinary code and restricted views out of live file lookup', () => {
+    const path = '/tmp/report.txt';
+    const fence = `~~~text\n${path}\n~~~`;
+    for (const props of [
+      { content: `~~~bash\n${path}\n~~~` },
+      { content: `~~~text\ncat ${path}\n~~~` },
+      { content: `~~~text\n${path}:42:5\n~~~` },
+      { content: `~~~text\n${path}#L42\n~~~` },
+      { content: `~~~\n${path}\n/tmp/other.txt\n~~~` },
+      { content: `~~~text\n${path}` },
+      { content: '~~~text\nhttps://example.org/report.txt\n~~~' },
+      { content: '~~~text\nreport.txt\n~~~' },
+      { content: fence, streaming: true },
+      { content: fence, fileLinks: new Map() },
+      { content: fence, inlineFileLinks: true },
+      { content: fence, previewMarkdownCode: false },
+    ]) {
+      const { html, fileForLink } = deliveryMarkdown(props);
+      expect(html).toContain('rich-code-block');
+      expect(fileForLink).not.toHaveBeenCalled();
+    }
+  });
+
   it('keeps Town navigation separate from extensionless file links', () => {
     const html = markdown(
       '[卷轴](/api/scrolls/note) [公告](/api/announcements/news) [种子](/seeds/abc) [说明](./README)',
