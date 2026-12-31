@@ -1,3 +1,4 @@
+import type { ChatScene } from '../chat/scenes';
 import { t } from '../locales/town';
 
 // SDK 284bef4: the connected Being obtains a code through its own Town identity.
@@ -10,12 +11,13 @@ class PairingError extends Error {}
 // so a six-character prefix split across SSE chunks cannot be confirmed.
 export async function requestTownPairCode(
   connection: { endpoint: string; token: string },
-  requestId: string,
+  scene: ChatScene | undefined,
   signal: AbortSignal,
   fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
-  client = 'portal-desktop',
   prompt = townPairPrompt(),
 ): Promise<string> {
+  if (!scene) throw new PairingError(t('pairSceneUnavailable'));
+  const { client, scene_label } = scene.scene_meta;
   const url = new URL(connection.endpoint + '/api/chat/stream');
   if (connection.token) url.searchParams.set('token', connection.token);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -31,11 +33,8 @@ export async function requestTownPairCode(
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: prompt,
-        // Match the first Portal chat turn: send a scene without inventing a resume session.
-        ...(connection.token && { session_id: 'town-pair-' + requestId }),
-        scene_id: 'town-pair-' + requestId,
-        // i18n-ignore: stable scene label in the Heart pairing request.
-        scene_meta: { client, scene_label: 'Town 配对' },
+        scene_id: scene.scene_id,
+        scene_meta: { client, scene_label },
       }),
     });
     if (

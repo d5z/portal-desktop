@@ -5,6 +5,8 @@ const { execFileSync } = require('node:child_process');
 const { parse } = require('parse5');
 const { cssResourceUrls } = require('./css-resource-urls.cjs');
 const [resources, renderer, ...external] = process.argv.slice(2);
+const keyring = path.resolve(resources, 'town-keyring', 'keyring.node');
+if (typeof require(keyring).AsyncEntry !== 'function') throw new Error('Missing Town keyring binding');
 const archive = path.join(resources, 'app.asar');
 const { main } = JSON.parse(fs.readFileSync(path.join(archive, 'package.json'), 'utf8'));
 const mainCode = fs.readFileSync(path.join(archive, main), 'utf8');
@@ -42,7 +44,7 @@ for (const [target, source] of expected) {
   if (packaged.equals(original)) continue;
   // osx-sign re-signs bundled interpreters and native modules after copying.
   // Their signature bytes change; scripts/data must still match exactly.
-  if (process.platform === 'darwin' && (target === path.join(resources, 'macos-window.node') ||
+  if (process.platform === 'darwin' && (target === path.join(resources, 'macos-window.node') || target === keyring ||
       target.startsWith(path.join(resources, 'portal-runtime') + path.sep)) &&
       ['feedface','cefaedfe','feedfacf','cffaedfe','cafebabe','bebafeca','cafebabf','bfbafeca'].includes(original.subarray(0,4).toString('hex'))) {
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', target], {stdio:'pipe'});

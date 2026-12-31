@@ -153,6 +153,10 @@ export const messages = {
     en: 'Could not request a pairing code from Being (HTTP {status}).',
     zh: '向 Being 请求配对码失败（HTTP {status}）。',
   },
+  pairSceneUnavailable: {
+    en: 'The current chat is unavailable. Open a chat or pair manually.',
+    zh: '当前对话不可用，请打开对话后重试或手动配对。',
+  },
   pairCodeUnavailable: {
     en: 'Being did not return a chat stream. Pair manually.',
     zh: 'Being 未返回对话流，请使用手动配对。',
@@ -184,6 +188,10 @@ export const messages = {
   pairPrompt: {
     en: 'Help me pair with Town. Send POST https://beings.town/api/client/pair now without any authorization headers. Return the code field from the JSON response exactly as received (six uppercase letters or digits). Reply with only the six-character code, without any explanation or other text.',
     zh: '请帮我完成 Town 配对：请现在执行 POST https://beings.town/api/client/pair（不需要任何鉴权 header），把返回 JSON 里的 code 字段（6 位大写字母和数字）原样回复给我。只回复这 6 位 code 本身，不要解释、不要多余文字。',
+  },
+  legacyPairingUnreadable: {
+    en: 'The previous Town pairing could not be restored. Pair again to continue. The original file will be kept.',
+    zh: '无法恢复旧的 Town 配对。请重新配对，原凭据文件会保留。',
   },
   decryptFailed: {
     en: 'Could not read the saved Town credentials. Check your system key store and retry.',

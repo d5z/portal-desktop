@@ -27,6 +27,7 @@ resources/macos-window.node
 resources/windows-file-ops.exe
 
 resources/portal-runtime/
+resources/town-keyring/
 resources/portal-computer/
 resources/beingdive/
 resources/beingdive.app/

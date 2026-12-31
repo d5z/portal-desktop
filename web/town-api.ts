@@ -1,4 +1,5 @@
 import { t } from './locales';
+import type { ChatScene } from '../desktop/shared/chat/scenes';
 import { TownClient, TOWN_ORIGIN, requiresTownAuth } from '../desktop/shared/town/client';
 import { TownLive } from '../desktop/shared/town/live';
 import { townDisplayName } from '../desktop/shared/town/identity';
@@ -40,7 +41,10 @@ export function savedTownName(target: TownConnection, connection: WebConnection)
     : '';
 }
 
-export function createTownAPI(account?: WebConnection): { api: TownServices; dispose(): void } {
+export function createTownAPI(
+  account?: WebConnection,
+  currentScene: () => ChatScene | undefined = () => undefined,
+): { api: TownServices; dispose(): void } {
   const owner = account ?? readConnection();
   const chatConnection = () => {
     if (account?.portalFetch) return account;
@@ -87,6 +91,7 @@ export function createTownAPI(account?: WebConnection): { api: TownServices; dis
   const pairing = new WebTownPairing({
     prompt: async () => pairingPrompt(await connection),
     connection: chatConnection,
+    currentScene,
     resolve: deploymentConnection,
     generation: () => live.state.generation,
     pair: (input, signal) => client.pair(input, signal),

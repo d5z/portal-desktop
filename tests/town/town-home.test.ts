@@ -1,3 +1,4 @@
+import { fixtureKeyring, writeLegacy } from './credential-store';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { HomeService } from '../../desktop/main/home/service';
 import { TownCredentials } from '../../desktop/main/town/credentials';
 import { createDesktopTown } from '../../desktop/main/town/desktop';
 import { ENVIRONMENT } from '../../desktop/shared/environment';
+const { keyring } = fixtureKeyring();
 
 const storage = {
   isEncryptionAvailable: () => true,
@@ -34,12 +36,12 @@ it.each(['verified', 'failed refresh', 'unbound'])(
   async (scenario) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'town-home-'));
     const log = new ClientErrorLog(directory);
-    const other = new TownCredentials(directory, storage, { ...owner, accountId: 'other' });
+    const other = new TownCredentials(directory, storage, { ...owner, accountId: 'other' }, keyring);
     const queue = new MutationQueue();
     let town: Awaited<ReturnType<typeof createDesktopTown>>;
     try {
       await other.save('other-account-town-token');
-      await new TownCredentials(directory, storage).save(token, 't_Willow', 'Willow');
+      await writeLegacy(directory, storage, token, 't_Willow', 'Willow');
       const session = {
         version: 1,
         tokens: { subject: owner.accountId, access: 'access', refresh: 'refresh', expires: 0 },
@@ -129,6 +131,8 @@ it.each(['verified', 'failed refresh', 'unbound'])(
       });
       const settings = store as unknown as SettingsStore;
       town = await createDesktopTown({
+        currentScene: () => undefined,
+        keyring,
         directory,
         secretStorage: storage,
         store: settings,
@@ -191,7 +195,7 @@ it.each(['verified', 'failed refresh', 'unbound'])(
       expect(store.connection?.token).toBe(credential);
       expect(await inbox()).toMatchObject({ ok: true });
       expect(fetcher).toHaveBeenCalledTimes(4);
-      const original = new TownCredentials(directory, storage, owner);
+      const original = new TownCredentials(directory, storage, owner, keyring);
       await original.load();
       expect(original.token).toBe(token);
       if (scenario === 'failed refresh') {
@@ -259,8 +263,10 @@ it.each(['other environment', 'manual Home link', 'explicit unpair'])(
     );
     let town: Awaited<ReturnType<typeof createDesktopTown>>;
     try {
-      await new TownCredentials(directory, storage).save(token, 't_Willow');
+      await writeLegacy(directory, storage, token, 't_Willow');
       town = await createDesktopTown({
+        currentScene: () => undefined,
+        keyring,
         directory,
         legacyConnection: manual ? { ...saved, homeAccountId: undefined } : saved,
         store: store as unknown as SettingsStore,
@@ -296,13 +302,13 @@ it.each(['other environment', 'manual Home link', 'explicit unpair'])(
       expect(fetcher).not.toHaveBeenCalled();
       await expect(handlers.get('beings:town-token')!('fixture-replacement-token')).rejects.toThrow();
       if (scenario === 'explicit unpair') {
-        const other = new TownCredentials(directory, storage, { ...owner, endpoint: 'https://heart.test/river' });
+        const other = new TownCredentials(directory, storage, { ...owner, endpoint: 'https://heart.test/river' }, keyring);
         await other.save('fixture-other-town-token');
         await handlers.get('beings:town-token')!('');
         expect(town!.live.state.phase).toBe('unpaired');
         expect(await town!.client.query({ kind: 'inbox' })).toMatchObject({ code: 'unpaired' });
         expect(fetcher).not.toHaveBeenCalled();
-        const cleared = new TownCredentials(directory, storage, owner);
+        const cleared = new TownCredentials(directory, storage, owner, keyring);
         await cleared.load();
         expect(cleared.token).toBe('');
         await other.load();
@@ -315,7 +321,7 @@ it.each(['other environment', 'manual Home link', 'explicit unpair'])(
       expect(town!.live.state.phase).toBe('connecting');
       expect(fetcher).toHaveBeenCalledOnce();
       await handlers.get('beings:town-token')!('');
-      const restored = new TownCredentials(directory, storage, owner);
+      const restored = new TownCredentials(directory, storage, owner, keyring);
       await restored.load();
       expect(restored.token).toBe('');
     } finally {

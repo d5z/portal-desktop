@@ -146,7 +146,8 @@ it("pairs through the active Portal session using the Being ID and isolates acco
   fetcher.mockResolvedValueOnce(
     Response.json({ ok: true, token: "fixture-town-token-123", being_id: "willow" }),
   );
-  const town = createTownAPI(account);
+  const scene = { scene_id: "web-portal-selected", scene_meta: { client: "town-web", scene_label: "当前讨论" } };
+  const town = createTownAPI(account, () => scene);
   try {
     expect((await town.api.townAuth()).chatBeing).toBe("willow");
     await town.api.autoPairTown({
@@ -158,7 +159,7 @@ it("pairs through the active Portal session using the Being ID and isolates acco
       expect.objectContaining({ method: "POST" }),
     );
     const payload = JSON.parse(String(portalFetch.mock.calls[0][1].body));
-    expect(payload.scene_id).toMatch(/^town-pair-/);
+    expect(payload).toMatchObject(scene);
     expect(payload).not.toHaveProperty("session_id");
     expect(fetcher).toHaveBeenCalledWith(
       "https://beings.town/api/client/pair/confirm",

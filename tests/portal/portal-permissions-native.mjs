@@ -322,6 +322,21 @@ console.log('PROJECT_PATH_OK');`);
   policy = {fullAccess:true,allowExec:true};
   ok(await call('portal_exec',externalCommand));
   assert.equal(await readFile(outside,'utf8'),'host write');
+  // Full access still leaves the client's legacy pairing files to Desktop.
+  for (const name of ['town-credential.json', 'town-credential-' + 'a'.repeat(64) + '.json']) {
+    const pairing = path.join(temporary, name);
+    await writeFile(pairing, 'original fixture');
+    failed(await call('portal_file_write', {path:pairing,content:'replacement'}));
+    if (process.platform === 'darwin') {
+      failed(await call('portal_exec',shellArgs(writeCommand(pairing,'replacement'))));
+      const script = path.join(workspace,'write-fixture.py');
+      await writeFile(script, "from pathlib import Path\nPath(" + JSON.stringify(pairing) + ").write_text('replacement')\n");
+      failed(await call('portal_exec',shellArgs('python3 write-fixture.py')));
+      failed(await call('portal_exec',shellArgs('mv ' + quote(outside) + ' ' + quote(pairing))));
+      ok(await call('portal_exec',shellArgs(writeCommand(path.join(workspace,name), 'project fixture'))));
+    }
+    assert.equal(await readFile(pairing,'utf8'), 'original fixture');
+  }
   // A dependency installed as a hard link needs the live file policy even inside the workspace.
   const dependency = path.join(workspace,'linked-package');
   await mkdir(dependency);

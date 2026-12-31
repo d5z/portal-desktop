@@ -1,10 +1,12 @@
+import { fixtureKeyring, fixtureOwner } from './credential-store';
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { TownCredentials } from '../../desktop/main/town/credentials';
 import { TownClient, townRoute } from '../../desktop/shared/town/client';
 import type { TownQuery } from '../../desktop/shared/town/types';
+const { keyring, records } = fixtureKeyring();
 
 describe('Town reads', () => {
   it('accepts configurable bonfire batches within the server limit', () => {
@@ -134,10 +136,10 @@ describe('Town reads', () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'town-test-'));
     const storage = { isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s.split('').reverse().join('')), decryptString: (b: Buffer) => b.toString().split('').reverse().join('') };
     try {
-      const credentials = new TownCredentials(directory, storage); await credentials.load();
+      const credentials = new TownCredentials(directory, storage, fixtureOwner, keyring); await credentials.load();
       await credentials.save('town-secret-fixture-123');
-      expect(await readFile(path.join(directory, 'town-credential.json'), 'utf8')).not.toContain('town-secret-fixture-123');
-      const reopened = new TownCredentials(directory, storage); await reopened.load(); expect(reopened.token).toBe('town-secret-fixture-123');
+      expect([...records.values()][0].toString()).not.toContain('town-secret-fixture-123');
+      const reopened = new TownCredentials(directory, storage, fixtureOwner, keyring); await reopened.load(); expect(reopened.token).toBe('town-secret-fixture-123');
       await reopened.save(''); await credentials.load(); expect(credentials.token).toBe('');
     } finally { await rm(directory, { recursive: true, force: true }); }
   });

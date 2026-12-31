@@ -1,3 +1,4 @@
+import { fixtureKeyring, fixtureOwner } from './credential-store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -9,8 +10,10 @@ import { TownCredentials } from '../../desktop/main/town/credentials';
 import { TownClient } from '../../desktop/shared/town/client';
 import { TownLive } from '../../desktop/shared/town/live';
 import type { SettingsStore } from '../../desktop/main/app/settings';
+const { keyring } = fixtureKeyring();
 
 const connection = parseConnection('https://fixture.test/willow/?token=loom-private-fixture');
+const scene = { scene_id: 'desktop-project', scene_meta: { client: 'portal-desktop/1.2.3', scene_label: '项目' } };
 const requestId = '11111111-2222-4333-8444-555555555555';
 const event = (type: string, data: unknown) => `event: ${type}\r\ndata: ${JSON.stringify(data)}\r\n\r\n`;
 function stream(source: string, cancel = vi.fn()) {
@@ -28,13 +31,12 @@ describe('SDK 284bef4 automatic pairing via authenticated chat', () => {
   it('reads split assistant text, ignores tool/metadata decoys, and closes the dedicated stream', async () => {
     const cancel = vi.fn();
     const fetcher = vi.fn(async () => stream(event('meta', { text: 'BAD123' }) + event('tool_result', { content: 'TOOL99' }) + event('thinking', { text: 'THINK9' }) + event('text', { text: '配对码：AB3' }) + event('content_block_delta', { delta: { text: 'XY9' } }) + event('message_stop', {}), cancel));
-    expect(await requestTownPairCode(connection, requestId, new AbortController().signal, fetcher as typeof fetch)).toBe('AB3XY9');
+    expect(await requestTownPairCode(connection, scene, new AbortController().signal, fetcher as typeof fetch)).toBe('AB3XY9');
     const [url, init] = (fetcher.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe('https://fixture.test/willow/api/chat/stream?token=loom-private-fixture');
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' });
     expect(new Headers(init.headers).has('authorization')).toBe(false);
-    expect(JSON.parse(String(init.body))).toMatchObject({ session_id: 'town-pair-' + requestId, scene_id: 'town-pair-' + requestId, scene_meta: { client: 'portal-desktop', scene_label: 'Town 配对' } });
-    expect(JSON.parse(String(init.body)).chat_id).toBeUndefined();
+    expect(JSON.parse(String(init.body))).toEqual({ ...scene, message: expect.any(String) });
     expect(cancel).toHaveBeenCalledOnce();
   });
   it.each([
@@ -43,32 +45,32 @@ describe('SDK 284bef4 automatic pairing via authenticated chat', () => {
     event('tool_result', { text: 'AB3XY9' }),
     event('text', { text: 'AB3' }) + event('message_stop', {}) + event('text', { text: 'XY9' }),
   ])('does not confirm a prefix, ambiguous reply or tool output', async source => {
-    await expect(requestTownPairCode(connection, requestId, new AbortController().signal, async () => stream(source + event('message_stop', {}) + event('done', {})))).rejects.toThrow('唯一');
+    await expect(requestTownPairCode(connection, scene, new AbortController().signal, async () => stream(source + event('message_stop', {}) + event('done', {})))).rejects.toThrow('唯一');
   });
   it('waits across a yielded reply while the Being obtains the code', async () => {
     const source = event('text', { text: '正在获取配对码。' }) + event('message_stop', {})
       + event('tool_result', { text: 'BAD123' }) + event('text', { text: 'AB3XY9' }) + event('message_stop', {});
-    await expect(requestTownPairCode(connection, requestId, new AbortController().signal, async () => stream(source))).resolves.toBe('AB3XY9');
+    await expect(requestTownPairCode(connection, scene, new AbortController().signal, async () => stream(source))).resolves.toBe('AB3XY9');
   });
   it('accepts a default message event and an EOF without a final blank line', async () => {
     const response = new Response('data: {"text":"AB3XY9"}', { headers: { 'Content-Type': 'text/event-stream' } });
-    await expect(requestTownPairCode(connection, requestId, new AbortController().signal, async () => response)).resolves.toBe('AB3XY9');
+    await expect(requestTownPairCode(connection, scene, new AbortController().signal, async () => response)).resolves.toBe('AB3XY9');
   });
   it('aborts a stalled read and never exposes an authenticated URL in an error', async () => {
     const controller = new AbortController(), cancel = vi.fn();
-    const pending = requestTownPairCode(connection, requestId, controller.signal, async () => stream('', cancel));
+    const pending = requestTownPairCode(connection, scene, controller.signal, async () => stream('', cancel));
     await new Promise(resolve => setTimeout(resolve, 0));
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(cancel).toHaveBeenCalledOnce();
-    await expect(requestTownPairCode(connection, requestId, new AbortController().signal, async () => { throw new Error(connection.link); })).rejects.toThrow('无法读取 Being 配对回复');
+    await expect(requestTownPairCode(connection, scene, new AbortController().signal, async () => { throw new Error(connection.link); })).rejects.toThrow('无法读取 Being 配对回复');
   });
 });
 
 async function fixture(options: { chat?: typeof fetch; confirm?: typeof fetch; timeout?: number; exclusive?: <T>(operation: () => Promise<T>) => Promise<T> } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'town-auto-pair-'));
   const storage = { isEncryptionAvailable: () => true, encryptString: (text: string) => Buffer.from(text), decryptString: (value: Buffer) => value.toString() };
-  const credentials = new TownCredentials(directory, storage);
+  const credentials = new TownCredentials(directory, storage, fixtureOwner, keyring);
   const chat = vi.fn(options.chat || (async () => reply()));
   const confirm = vi.fn(options.confirm || (async () => confirmed()));
   const town = new TownClient(() => credentials.token, confirm as typeof fetch);
@@ -76,13 +78,14 @@ async function fixture(options: { chat?: typeof fetch; confirm?: typeof fetch; t
   const restart = vi.spyOn(live, 'restart').mockImplementation(() => {});
   const store = { connection: { ...connection }, settings: { being: 'willow' } } as SettingsStore;
   const handlers = new Map<string, (...args: any[]) => any>();
-  const dispose = registerTownIpc({ handle: (name, handler) => { handlers.set(name, handler); }, exclusive: options.exclusive || (operation => operation()),
+  const currentScene = vi.fn((): typeof scene | undefined => scene);
+  const dispose = registerTownIpc({ currentScene, handle: (name, handler) => { handlers.set(name, handler); }, exclusive: options.exclusive || (operation => operation()),
     town, townLive: live, townCredentials: credentials, store, secretStorage: storage, fetcher: chat as typeof fetch,
     pairTimeoutMs: options.timeout, getWarning: () => undefined, clearWarning: vi.fn(), open: vi.fn() });
   cleanups.push(async () => { dispose(); live.dispose(); await rm(directory, { recursive: true, force: true }); });
   const start = () => handlers.get('beings:town-auto-pair')!({ requestId, beingId: 'willow' });
   const cancel = () => handlers.get('beings:town-pair-cancel')!(requestId);
-  return { credentials, chat, confirm, store, restart, handlers, start, cancel, dispose };
+  return { credentials, chat, confirm, store, restart, handlers, start, cancel, dispose, currentScene };
 }
 
 describe('automatic pairing IPC ownership', () => {
@@ -97,6 +100,28 @@ describe('automatic pairing IPC ownership', () => {
     expect(f.credentials).toMatchObject({ token: 'town-private-fixture', beingId: 't_WillowFull', display: '柳树 (t_Willow)' });
     expect(f.restart).toHaveBeenCalledOnce();
     expect(f.handlers.get('beings:town-auth')!()).toMatchObject({ chatBeing: 'willow', pairedBeingId: 't_WillowFull' });
+  });
+  it('uses the selected scene at send time and ignores a renderer-supplied scene', async () => {
+    const f = await fixture();
+    const selected = { scene_id: 'desktop-second', scene_meta: { ...scene.scene_meta, scene_label: '第二个对话' } };
+    f.currentScene.mockReturnValue(selected);
+    await f.handlers.get('beings:town-auto-pair')!({ requestId, beingId: 'willow', ...scene });
+    expect(JSON.parse(String(f.chat.mock.calls[0][1]?.body))).toEqual({ ...selected, message: expect.any(String) });
+  });
+  it('does not invent a scene when the chat is unavailable', async () => {
+    const f = await fixture();
+    f.currentScene.mockReturnValue(undefined);
+    await expect(f.start()).rejects.toThrow('当前对话不可用');
+    expect(f.chat).not.toHaveBeenCalled();
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
+  it('does not confirm a reply after switching scenes', async () => {
+    const f = await fixture();
+    const pending = f.start();
+    f.currentScene.mockReturnValue({ ...scene, scene_id: 'desktop-other' });
+    await expect(pending).rejects.toThrow('重新开始配对');
+    expect(f.confirm).not.toHaveBeenCalled();
+    expect(f.credentials.token).toBe('');
   });
   it('rejects absent or changed chat identity before sending anything', async () => {
     const f = await fixture();

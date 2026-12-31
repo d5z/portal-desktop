@@ -1,4 +1,5 @@
 import { t } from './locales';
+import type { ChatScene } from '../desktop/shared/chat/scenes';
 import { requestTownPairCode } from '../desktop/shared/town/pair-code';
 import type { WebConnection } from './connection';
 
@@ -8,6 +9,7 @@ export class WebTownPairing {
   constructor(
     private options: {
       connection(): WebConnection | null;
+      currentScene(): ChatScene | undefined;
       resolve(connection: WebConnection): Promise<WebConnection>;
       generation(): number;
       pair(input: { beingId: string; code: string }, signal: AbortSignal): Promise<Pairing>;
@@ -31,6 +33,7 @@ export class WebTownPairing {
     if (!connection?.portalFetch && !connection?.token) throw new Error(t('connectBeforePairing'));
     if ((connection.beingId ?? connection.name) !== input.beingId)
       throw new Error(t('beingChanged'));
+    const scene = this.options.currentScene();
     const attempt = { id: input.requestId, controller: new AbortController() };
     this.attempt = attempt;
     const generation = this.options.generation();
@@ -45,6 +48,7 @@ export class WebTownPairing {
       const next = this.options.connection();
       if (
         this.attempt !== attempt ||
+        this.options.currentScene()?.scene_id !== scene?.scene_id ||
         next?.endpoint !== connection.endpoint ||
         next.token !== connection.token ||
         next.relaySecret !== connection.relaySecret ||
@@ -58,10 +62,9 @@ export class WebTownPairing {
       current();
       const code = await requestTownPairCode(
         { endpoint: resolved.api, token: connection.token },
-        input.requestId,
+        scene,
         attempt.controller.signal,
         resolved.portalFetch ?? this.options.fetcher,
-        'town-web',
         prompt,
       );
       current();

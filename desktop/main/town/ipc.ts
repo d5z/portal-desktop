@@ -1,3 +1,4 @@
+import type { ChatScene } from '../../shared/chat/scenes';
 import type { RegisterHandler } from '../app/ipc';
 import { t } from '../../shared/locales/town';
 import type { SecretStorage, SettingsStore } from '../app/settings';
@@ -11,6 +12,7 @@ export interface TownIpcOptions {
   handle: RegisterHandler;
   exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
   town: TownClient;
+  currentScene(): ChatScene | undefined;
   townLive: TownLive;
   retryCredentials?(): Promise<void>;
   clearUnreadableCredentials?(): Promise<void>;
@@ -51,6 +53,10 @@ export function registerTownIpc(options: TownIpcOptions) {
     const result = await town.query(query);
     if (generation !== townLive.state.generation)
       return { ok: false, code: 'auth', message: t('identityChanged') } as const;
+    if (!result.ok && result.code === 'unpaired') {
+      const warning = options.getWarning();
+      if (warning) return { ...result, message: warning };
+    }
     if (result.ok) townLive.remember(query, result.data);
     else if (
       result.code === 'auth' &&
@@ -112,6 +118,7 @@ export function registerTownIpc(options: TownIpcOptions) {
     if (!connection?.token) throw new Error(t('connectFirst'));
     if (input.beingId !== connection.being) throw new Error(t('beingChanged'));
     if (!secretStorage.isEncryptionAvailable()) throw new Error(t('credentialStoreUnavailable'));
+    const scene = options.currentScene();
     const attempt = { id, controller: new AbortController(), committing: false };
     pairing = attempt;
     let timedOut = false;
@@ -123,6 +130,7 @@ export function registerTownIpc(options: TownIpcOptions) {
       attempt.controller.signal.throwIfAborted();
       if (
         pairing !== attempt ||
+        options.currentScene()?.scene_id !== scene?.scene_id ||
         store.connection?.link !== connection.link ||
         townLive.state.generation !== generation
       )
@@ -132,7 +140,7 @@ export function registerTownIpc(options: TownIpcOptions) {
       // Waiting for a Being must not hold the application's mutation queue.
       const code = await requestTownPairCode(
         connection,
-        id,
+        scene,
         attempt.controller.signal,
         options.fetcher,
       );

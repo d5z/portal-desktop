@@ -51,6 +51,7 @@ import { createPortalController } from '../portal/controller';
 import { registerPortalIpc } from '../portal/ipc';
 import { SubagentModelNetwork } from '../subagent/network';
 import { PortalSupervisor } from '../portal/supervisor';
+import { townKeyring } from '../town/keyring';
 import { createDesktopTown } from '../town/desktop';
 import { clientVersion } from './branding';
 import { pruneCompletedUpdates } from '../updates/installer-cache';
@@ -240,6 +241,8 @@ export function createDesktopApplication(options: DesktopOptions) {
     let publishPluginEvent: (topic: PluginEventTopic) => void = () => {};
     let pluginTownGeneration = 0;
     town = await createDesktopTown({
+      keyring: townKeyring,
+      currentScene: chat.currentScene,
       directory,
       store,
       legacyConnection: configuration.initialConnection,

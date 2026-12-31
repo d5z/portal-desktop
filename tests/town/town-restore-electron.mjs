@@ -1,6 +1,7 @@
 // Real Electron preload, trusted IPC, Town client and disk. Home and Town are local fixtures.
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
@@ -17,7 +18,9 @@ async function run(environment, reopening) {
   const define = { PORTAL_DESKTOP_ENVIRONMENT: JSON.stringify(environment) };
   await build({ ...options, define, entryPoints: ['desktop/preload/preload.ts'], outfile: preload });
   await build({ ...options, define, outfile: main, stdin: { resolveDir: process.cwd(), contents: `
+    import { readFile, writeFile } from 'node:fs/promises';
     import { app, BrowserWindow, safeStorage } from 'electron';
+    import { ChatSessions, loadDesktopScene } from './desktop/main/chat/scene';
     import { createDesktopTown } from './desktop/main/town/desktop';
     import { createTrustedHandler } from './desktop/main/app/ipc';
     import { MutationQueue } from './desktop/main/app/mutations';
@@ -39,6 +42,11 @@ async function run(environment, reopening) {
     async function fetcher(input, init) {
       const url = new URL(input);
       calls.push(url.pathname);
+      if (url.pathname === '/willow/api/chat/stream') {
+        globalThis.chatBody = JSON.parse(init.body);
+        return new Response('event: text\\ndata: {"text":"ABC123"}\\n\\nevent: message_stop\\ndata: {}\\n\\n',
+          { headers: { 'Content-Type': 'text/event-stream' } });
+      }
       if (url.pathname === '/api/client/pair/confirm')
         return Response.json({ ok: true, token, town_id });
       if (url.pathname === '/api/client/stream' && url.searchParams.get('token') === token) {
@@ -57,14 +65,28 @@ async function run(environment, reopening) {
         encryptString: value => Buffer.from(value).reverse(),
         decryptString: value => value.reverse().toString(),
       };
+      const sessions = new ChatSessions(profile, await loadDesktopScene(profile, app.getVersion()));
+      await sessions.load();
+      globalThis.sessions = sessions;
       const town = await createDesktopTown({
+        currentScene: () => sessions.current(store.connection?.endpoint),
+        keyring(account) {
+          const file = profile + '/mock-keyring-' + account;
+          return {
+            getSecret: () => readFile(file).catch(error => {
+              if (error.code === 'ENOENT') return null;
+              throw error;
+            }),
+            setSecret: bytes => writeFile(file, bytes),
+          };
+        },
         directory: profile, store, legacyConnection: store.savedConnection, secretStorage, fetcher, errorLog,
         accountId: () => store.savedConnection.homeAccountId, publish() {}, notify() {}, open() {},
       });
       globalThis.townStarted = Boolean(town);
       globalThis.select = async (allowed, account = 'owner', being = 'willow') => {
         store.connectionAllowed = allowed;
-        store.savedConnection = { homeAccountId: account, being, endpoint: 'https://example.test/' + being };
+        store.savedConnection = { homeAccountId: account, being, token: 'fixture-chat-only', endpoint: 'https://example.test/' + being };
         await town.connectionChanged();
       };
       app.on('before-quit', () => town?.dispose());
@@ -102,13 +124,39 @@ async function run(environment, reopening) {
     assert.equal((await read()).code, 'restoring');
     assert.equal(await page.evaluate(async () => (await window.beings.townAuth()).restoring), true);
     assert.deepEqual(await calls(), []);
+    const key = createHash('sha256').update(JSON.stringify([environment, 'owner', 'https://example.test/willow'])).digest('hex');
+    const file = path.join(profile, 'town-credential-' + key + '.json');
+    const broken = JSON.stringify({ credential: Buffer.alloc(48, 255).toString('base64'), beingId: 't_Old' });
+    if (environment === 'pre' && !reopening) await writeFile(file, broken);
     await select(true);
     if (!reopening) {
       assert.equal((await read()).code, 'unpaired');
       assert.deepEqual(await calls(), []);
-      await page.evaluate(() => window.beings.pairTown({ beingId: 'willow', code: 'ABC123' }));
+      if (environment === 'pre') {
+        const auth = await page.evaluate(() => window.beings.townAuth());
+        assert.equal(auth.configured, false);
+        assert.ok(!auth.restoring);
+        assert.ok(auth.warning);
+        assert.equal(auth.chatBeing, 'willow');
+        const inbox = await page.evaluate(() => window.beings.town({ kind: 'inbox' }));
+        assert.equal(inbox.code, 'unpaired');
+        assert.equal(inbox.message, auth.warning);
+        assert.deepEqual(await calls(), []);
+        const selected = await app.evaluate(() => globalThis.sessions.create('https://example.test/willow', '项目讨论'));
+        await page.evaluate(() => window.beings.autoPairTown({ beingId: 'willow', requestId: 'fixture-auto-pair-selection' }));
+        const body = await app.evaluate(() => globalThis.chatBody);
+        assert.equal(body.scene_id, selected.scene_id);
+        assert.deepEqual(body.scene_meta, selected.scene_meta);
+        assert.equal(body.session_id, undefined);
+        assert.equal(await app.evaluate(() => globalThis.sessions.list('https://example.test/willow').length), 2);
+        console.log('PASS automatic pairing used the selected secondary chat');
+      } else await page.evaluate(() => window.beings.pairTown({ beingId: 'willow', code: 'ABC123' }));
     }
     await checkConnected();
+    if (environment === 'pre') {
+      assert.equal(await readFile(file, 'utf8'), broken);
+      assert.equal((await page.evaluate(() => window.beings.townAuth())).warning, undefined);
+    }
     const beforeSwitch = await calls();
     await select(false);
     assert.equal((await read()).code, 'restoring');
@@ -136,7 +184,7 @@ try {
   await run('pre', false);
   await run('dev', false);
   // Even a forced shared test profile must remain untouched by the CN build.
-  const files = async () => (await readdir(profile)).filter(file => file.startsWith('town-credential')).sort();
+  const files = async () => (await readdir(profile)).filter(file => file.startsWith('mock-keyring-')).sort();
   const names = await files();
   assert.equal(names.length, 2);
   const copies = await Promise.all(names.map(name => readFile(path.join(profile, name))));

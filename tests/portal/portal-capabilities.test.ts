@@ -20,7 +20,9 @@ it('requires an engine that can expose computer use alongside the existing deskt
   expect(() => assertDesktopProtocols(kits)).toThrow('relay subagent protocol');
   const models = { ...kits, relaySubagentProtocol: 1 };
   expect(() => assertDesktopProtocols(models)).toThrow('workspace default protocol');
-  expect(() => assertDesktopProtocols({ ...models, workspaceDefaultProtocol: 1 })).not.toThrow();
+  const workspace = { ...models, workspaceDefaultProtocol: 1 };
+  expect(() => assertDesktopProtocols(workspace)).toThrow('Town credential protection');
+  expect(() => assertDesktopProtocols({ ...workspace, townCredentialProtocol: 1 })).not.toThrow();
 });
 
 it('requires both permission modes on the actual permission flag', () => {

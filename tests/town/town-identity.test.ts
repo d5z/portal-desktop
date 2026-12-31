@@ -1,5 +1,6 @@
+import { fixtureKeyring, fixtureOwner, writeLegacy } from './credential-store';
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { feedMessages, feedReplyAuthor, mailReply } from '../../desktop/renderer/town/models/feed';
@@ -7,6 +8,7 @@ import { TownCredentials } from '../../desktop/main/town/credentials';
 import { TownClient, townRoute } from '../../desktop/shared/town/client';
 import { TownLive } from '../../desktop/shared/town/live';
 import { townDisplayName } from '../../desktop/shared/town/identity';
+const { keyring, records } = fixtureKeyring();
 
 describe('official Town client identity fields (2026-09-14)', () => {
   it('uses a clean Town display name without exposing its opaque ID suffix', () => {
@@ -92,15 +94,14 @@ describe('official Town client identity fields (2026-09-14)', () => {
     try {
       const paired = await client.pair({ beingId: 't_Willow', code: 'AB3XY9' });
       expect(paired.display).toBe('柳树 (t_Willow)');
-      await new TownCredentials(directory, storage).save(paired.token, paired.beingId, paired.display);
-      const reloaded = new TownCredentials(directory, storage);
+      await new TownCredentials(directory, storage, fixtureOwner, keyring).save(paired.token, paired.beingId, paired.display);
+      const reloaded = new TownCredentials(directory, storage, fixtureOwner, keyring);
       await reloaded.load();
       expect(reloaded).toMatchObject({ token, beingId: 't_WillowFull', display: '柳树 (t_Willow)' });
-      const file = path.join(directory, 'town-credential.json');
-      expect(await readFile(file, 'utf8')).not.toContain(token);
-      // Files from older clients do not have a display field.
-      const legacy = JSON.parse(await readFile(file, 'utf8')); delete legacy.display;
-      await writeFile(file, JSON.stringify(legacy));
+      expect([...records.values()][0].toString()).not.toContain(token);
+      records.clear();
+      await writeLegacy(directory, storage, token, 't_WillowFull');
+      await TownCredentials.migrateLegacy(directory, fixtureOwner);
       await reloaded.load();
       expect(reloaded.display).toBe('');
       await reloaded.save(token, 't_WillowFull', '柳树');
@@ -140,8 +141,8 @@ describe('official Town client identity fields (2026-09-14)', () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'town-identity-test-'));
     const storage = { isEncryptionAvailable: () => true, encryptString: (value: string) => Buffer.from(value), decryptString: (value: Buffer) => value.toString() };
     try {
-      await new TownCredentials(directory, storage).save('a'.repeat(64), 't_Willow');
-      const credentials = new TownCredentials(directory, storage);
+      await new TownCredentials(directory, storage, fixtureOwner, keyring).save('a'.repeat(64), 't_Willow');
+      const credentials = new TownCredentials(directory, storage, fixtureOwner, keyring);
       await credentials.load();
       expect(credentials.beingId).toBe('t_Willow');
       expect(townRoute({ kind: 'my-scrolls' }, credentials.beingId).route).toBe('/api/scrolls?author=t_Willow&limit=24&offset=0');

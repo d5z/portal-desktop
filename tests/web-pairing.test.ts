@@ -23,7 +23,9 @@ function fixture(stall = false, timeoutMs = 90000) {
         { headers: { "Content-Type": "text/event-stream" } },
       ),
   );
+  const currentScene = vi.fn(() => ({ scene_id: "web-active", scene_meta: { client: "town-web", scene_label: "当前聊天" } }));
   const pairing = new WebTownPairing({
+    currentScene,
     connection: () => connection,
     resolve: async (value) => ({ ...value, api: "https://web.test/loom-api" }),
     generation: () => generation,
@@ -34,6 +36,7 @@ function fixture(stall = false, timeoutMs = 90000) {
   });
   return {
     pairing,
+    currentScene,
     save,
     pair,
     fetcher,
@@ -52,7 +55,7 @@ it("requests a code through the configured web transport and saves only confirme
   expect(call[0]).toBe(
     "https://web.test/loom-api/api/chat/stream?token=loom-fixture",
   );
-  expect(JSON.parse(String(call[1].body)).scene_meta.client).toBe("town-web");
+  expect(JSON.parse(String(call[1].body))).toEqual({ ...f.currentScene(), message: expect.any(String) });
   expect(f.pair).toHaveBeenCalledWith(
     { beingId: "willow", code: "AB3XY9" },
     expect.any(AbortSignal),
@@ -76,7 +79,7 @@ it("cancels a stalled stream and rejects duplicate automatic pairing", async () 
   expect(f.pair).not.toHaveBeenCalled();
   expect(f.save).not.toHaveBeenCalled();
 });
-it.each(["Being", "Town", "cancel"])(
+it.each(["Being", "Town", "scene", "cancel"])(
   "discards late confirmation when %s changes",
   async (mode) => {
     const f = fixture();
@@ -98,6 +101,7 @@ it.each(["Being", "Town", "cancel"])(
     await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     if (mode === "Being") f.changeBeing();
     else if (mode === "Town") f.changeTown();
+    else if (mode === "scene") f.currentScene.mockReturnValue({ ...f.currentScene(), scene_id: "web-other" });
     else f.pairing.cancel();
     finish({ token: "late-token", beingId: "t_Willow", display: "柳树" });
     await rejected;

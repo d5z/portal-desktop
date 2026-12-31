@@ -190,11 +190,13 @@ try {
   const pairs = await app.evaluate(() => ({ chats: globalThis.sdkPairChats, confirms: globalThis.sdkPairConfirms }));
   assert.equal(pairs.chats.length, 3);
   assert.deepEqual(pairs.confirms, [{ being_id: 'willow', code: 'AB3XY9' }]);
+  const currentScene = await page.evaluate(async () => (await window.beings.snapshot()).chatScene);
   for (const { body, token } of pairs.chats) {
     assert.equal(token, 'local-ui-fixture');
-    assert.match(body.session_id, /^town-pair-/);
-    assert.equal(body.scene_id, body.session_id);
-    assert.equal(body.scene_meta.scene_label, 'Town 配对');
+    assert.equal(body.session_id, undefined);
+    assert.equal(body.scene_id, currentScene.scene_id);
+    assert.equal(body.scene_meta.scene_label, currentScene.scene_meta.scene_label);
+    assert.equal(body.scene_meta.client, currentScene.scene_meta.client);
     assert.equal(body.chat_id, undefined);
   }
   await open('篝火');

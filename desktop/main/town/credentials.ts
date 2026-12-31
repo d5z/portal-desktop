@@ -1,9 +1,10 @@
 import { t } from '../../shared/locales/town';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ENVIRONMENT } from '../../shared/environment';
+import type { TownKeyring } from './keyring';
 import type { SecretStorage } from '../app/settings';
 import { normalizeTownDisplay, validTownIdentity } from '../../shared/town/identity';
 
@@ -39,13 +40,17 @@ export class TownCredentials {
   display = '';
   private readonly file: string;
   private readonly pending?: string;
+  private readonly account: string;
   constructor(
     private directory: string,
     private storage: SecretStorage,
-    scope?: TownCredentialScope,
+    scope: TownCredentialScope,
+    private keyring: TownKeyring,
+    private reportCleanupError?: (error: unknown) => void,
   ) {
     this.file = credentialFile(directory, scope);
-    if (scope?.accountId)
+    this.account = createHash('sha256').update(this.file).digest('hex');
+    if (scope.accountId)
       this.pending = credentialFile(directory, {
         accountId: scope.accountId,
         endpoint: scope.endpoint,
@@ -63,44 +68,94 @@ export class TownCredentials {
   }
   async load() {
     try {
-      // An upgrade may first start in the other environment. Claim the old
-      // encrypted file only after its original Home account and endpoint match.
+      const entry = this.keyring(this.account);
+      const sealed = await entry.getSecret();
+      if (sealed !== null) {
+        // Preserve an explicit unpair even if an older client restores its file.
+        if (sealed.length === 1 && sealed[0] === 0) {
+          this.token = this.beingId = this.display = '';
+          return;
+        }
+        const data = JSON.parse(this.storage.decryptString(Buffer.from(sealed)));
+        if (
+          data.account !== this.account ||
+          typeof data.token !== 'string' ||
+          !tokenPattern.test(data.token)
+        )
+          throw new Error();
+        this.token = data.token;
+        this.beingId = validTownIdentity(data.beingId) ? data.beingId : '';
+        this.display = this.beingId ? normalizeTownDisplay(data.display) : '';
+        return;
+      }
+
+      // Only import an existing encrypted pairing. A locked keyring must never
+      // select an older file, and a failed import leaves the original intact.
       if (this.pending) await moveLegacy(this.directory, this.pending, this.file);
-      const data = JSON.parse(await readFile(this.file, 'utf8'));
-      const token = this.storage.decryptString(Buffer.from(data.credential, 'base64'));
-      if (token && !tokenPattern.test(token)) throw new Error();
-      this.token = token;
-      this.beingId = token && validTownIdentity(data.beingId) ? data.beingId : '';
-      this.display = this.beingId ? normalizeTownDisplay(data.display) : '';
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(t('decryptFailed'));
-      this.token = this.beingId = this.display = '';
+      const raw = await readFile(this.file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (raw === null) {
+        this.token = this.beingId = this.display = '';
+        return;
+      }
+      let token: string;
+      let data: { credential: string; beingId?: unknown; display?: string };
+      try {
+        data = JSON.parse(raw);
+        if (typeof data?.credential !== 'string' || !data.credential) throw new Error();
+        token = this.storage.decryptString(Buffer.from(data.credential, 'base64'));
+        if (token && !tokenPattern.test(token)) throw new Error();
+      } catch {
+        // A locked store can also reject a valid legacy record. Only offer a
+        // fresh pairing when the current encryption backend works end to end.
+        const probe = 'town-pairing-check';
+        if (
+          !this.storage.isEncryptionAvailable() ||
+          this.storage.decryptString(this.storage.encryptString(probe)) !== probe
+        )
+          throw new Error();
+        this.token = this.beingId = this.display = '';
+        return t('legacyPairingUnreadable');
+      }
+      if (token === '') {
+        await entry.setSecret(Buffer.from([0]));
+        this.token = this.beingId = this.display = '';
+      } else {
+        await this.save(token, validTownIdentity(data.beingId) ? data.beingId : '', data.display);
+      }
+    } catch {
+      throw new Error(t('decryptFailed'));
     }
   }
   async clear() {
-    if (this.pending) await rm(this.pending, { force: true });
-    await rm(this.file, { force: true });
+    await this.keyring(this.account).setSecret(Buffer.from([0]));
+    // The keyring has committed the unpair. A leftover legacy file cannot
+    // reactivate it, and cleanup failure must not leave the live token in use.
     this.token = this.beingId = this.display = '';
+    for (const file of [this.pending, this.file]) {
+      if (file) await rm(file, { force: true }).catch(this.reportCleanupError);
+    }
   }
   async save(token: string, beingId = '', display = '') {
-    if (typeof token !== 'string' || (token && !tokenPattern.test(token)))
+    if (token === '') return this.clear();
+    if (typeof token !== 'string' || !tokenPattern.test(token))
       throw new Error(t('enterCredentials'));
     if (!this.storage.isEncryptionAvailable()) throw new Error(t('keyStoreUnavailable'));
     if (beingId && !validTownIdentity(beingId)) throw new Error(t('invalidIdentity'));
-    const pairedDisplay = token && beingId ? normalizeTownDisplay(display) : '';
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await writeFile(
-      this.file + '.tmp',
+    const pairedDisplay = beingId ? normalizeTownDisplay(display) : '';
+    const sealed = this.storage.encryptString(
       JSON.stringify({
-        credential: this.storage.encryptString(token).toString('base64'),
-        beingId: token ? beingId : '',
+        account: this.account,
+        token,
+        beingId,
         display: pairedDisplay,
       }),
-      { mode: 0o600 },
     );
-    await rename(this.file + '.tmp', this.file);
+    await this.keyring(this.account).setSecret(sealed);
     this.token = token;
-    this.beingId = token ? beingId : '';
+    this.beingId = beingId;
     this.display = pairedDisplay;
   }
 }

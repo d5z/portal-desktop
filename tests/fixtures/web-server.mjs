@@ -20,7 +20,7 @@ const server = createServer(async (req, res) => {
     history.push({ ...scene, seq: history.length + 1, role: 'user', content: input.message, at: new Date().toISOString() });
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     event(res, 'meta', { ...scene, stream_id: 'fixture-' + history.length });
-    if (input.scene_id?.startsWith('town-pair-')) {
+    if (input.message?.includes('/api/client/pair')) {
       event(res, 'content_block_delta', { delta: { text: 'AB3XY9' } });
       event(res, 'message_stop', {}); res.end(); return;
     }

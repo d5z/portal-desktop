@@ -400,7 +400,10 @@ function Workspace({
   const [resources, setResources] = useState<{ town: TownModel; scenes: SceneStore }>();
   useEffect(() => {
     if (phone || !townEnabled) return;
-    const transport = createTownAPI(connection);
+    const transport = createTownAPI(connection, () => {
+      const group = sceneRef.current;
+      return group?.scenes.find((scene) => scene.scene_id === group.active);
+    });
     const scenes = new SceneStore();
     const town = new TownModel(
       transport.api,

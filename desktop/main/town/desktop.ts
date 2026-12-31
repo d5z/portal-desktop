@@ -1,4 +1,5 @@
 import { ENVIRONMENT, TOWN_ENABLED } from '../../shared/environment';
+import type { ChatScene } from '../../shared/chat/scenes';
 import type { HomeDesktopAccess } from '../../shared/home/api';
 import type { NotificationTarget } from '../../shared/host/system';
 import { TOWN_ORIGIN, TownClient, type TownRequestEvent } from '../../shared/town/client';
@@ -6,11 +7,12 @@ import { TownLive } from '../../shared/town/live';
 import type { TownLiveState } from '../../shared/town/types';
 import type { ClientErrorLog } from '../app/error-log';
 import type { RegisterHandler } from '../app/ipc';
-import type { Exclusive } from '../app/mutations';
+import { MutationQueue, type Exclusive } from '../app/mutations';
 import type { SecretStorage, SettingsStore } from '../app/settings';
 import type { Connection } from '../chat/connection';
 import { t } from '../locales/app';
 import { TownCredentials, type TownCredentialScope } from './credentials';
+import type { TownKeyring } from './keyring';
 import { registerTownIpc } from './ipc';
 
 // The verified endpoint includes the Being ID and never contains the chat token.
@@ -22,6 +24,8 @@ function scope(accountId: string, connection: Connection | null): TownCredential
 export async function createDesktopTown(options: {
   directory: string;
   secretStorage: SecretStorage;
+  keyring: TownKeyring;
+  currentScene(): ChatScene | undefined;
   store: SettingsStore;
   legacyConnection: Connection | null | undefined;
   accountId(): string;
@@ -33,6 +37,11 @@ export async function createDesktopTown(options: {
 }) {
   if (!TOWN_ENABLED) return;
   const { directory, secretStorage, store, errorLog, fetcher } = options;
+  const migrations = new MutationQueue();
+  const pairing = (owner: TownCredentialScope) =>
+    new TownCredentials(directory, secretStorage, owner, options.keyring, (error) => {
+      errorLog.report('town-credentials', error, t('townCredentialsFailed'));
+    });
   let warning: string | undefined;
   const saved = options.legacyConnection;
   const owner = options.accountId();
@@ -82,9 +91,10 @@ export async function createDesktopTown(options: {
   );
   let cancelPairing: (() => void) | undefined;
   async function loadCredentials(next: TownCredentialScope) {
-    const loading = new TownCredentials(directory, secretStorage, next);
+    const loading = pairing(next);
     try {
-      await loading.load();
+      const notice = await migrations.run(() => loading.load());
+      if (selection === next && notice) warning = notice;
     } catch (error) {
       if (selection !== next) return;
       errorLog.report('town-credentials', error, t('townCredentialsFailed'));
@@ -138,7 +148,7 @@ export async function createDesktopTown(options: {
       const current = connection ? scope(accountId, connection) : lastHomeScope;
       if (current?.accountId !== accountId) return;
       lastHomeScope = undefined;
-      await new TownCredentials(directory, secretStorage, current).clear();
+      await migrations.run(() => pairing(current).clear());
     },
     dispose() {
       selection = undefined;
@@ -152,6 +162,7 @@ export async function createDesktopTown(options: {
         handle,
         exclusive,
         town: client,
+        currentScene: options.currentScene,
         townLive: live,
         async retryCredentials() {
           if (selection && live.state.waitingFor === 'storage') {
@@ -163,7 +174,7 @@ export async function createDesktopTown(options: {
           const current = selection;
           if (!current || !store.connectionAllowed || live.state.waitingFor !== 'storage')
             throw new Error(t('townCredentialsFailed'));
-          const cleared = new TownCredentials(directory, secretStorage, current);
+          const cleared = pairing(current);
           await cleared.clear();
           if (current === selection) credentials = cleared;
         },
