@@ -1,3 +1,4 @@
+@use '../../desktop/renderer/shared/styles/switch' as toggle;
 @use './viewport';
 @use '../../desktop/renderer/shared/styles/chat-toolbar';
 @use '../../desktop/renderer/home/components/computer-screen';
@@ -372,26 +373,10 @@ aside.web-home-docked {
       background: var(--hover);
     }
     i {
-      background: var(--switch-track-off);
-      padding: 2px;
-      width: 30px;
-      border-radius: 12px;
-    }
-    i::after {
-      content: '';
-      display: block;
-      width: 13px;
-      height: 13px;
-      border-radius: 50%;
-      background: var(--switch-thumb);
-      box-shadow: 0 1px 3px #0004;
-      transition: transform 0.18s;
+      @include toggle.track(30px, 17px, 2px, after);
     }
     [aria-checked='true'] i {
-      background: var(--switch-track-on);
-      &::after {
-        transform: translateX(13px);
-      }
+      @include toggle.on(after);
     }
   }
   .home-refresh:enabled:hover {

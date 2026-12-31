@@ -1,0 +1,61 @@
+// Keep the thumb inset equal on all three exposed sides at either endpoint.
+@mixin size($width, $height, $inset: 3px) {
+  --switch-travel: #{$width - $height};
+  --switch-inset: #{$inset};
+  --switch-diameter: #{$height - 2 * $inset};
+
+  width: $width;
+  height: $height;
+}
+
+@mixin track($width, $height, $inset: 3px, $thumb: before) {
+  @include size($width, $height, $inset);
+
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+  border: 0;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--switch-track-off);
+
+  &::#{$thumb} {
+    content: '';
+    position: absolute;
+    left: var(--switch-inset);
+    top: var(--switch-inset);
+    width: var(--switch-diameter);
+    height: var(--switch-diameter);
+    border-radius: var(--radius-circle);
+    background: var(--switch-thumb);
+    box-shadow: var(--switch-thumb-shadow);
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 150ms ease;
+    }
+  }
+}
+
+@mixin on($thumb: before) {
+  background: var(--switch-track-on);
+
+  &::#{$thumb} {
+    transform: translateX(var(--switch-travel));
+  }
+}
+
+@mixin input($width, $height, $inset: 3px) {
+  @include track($width, $height, $inset);
+
+  appearance: none;
+  cursor: pointer;
+
+  &:checked {
+    @include on;
+  }
+
+  &:disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
+  }
+}

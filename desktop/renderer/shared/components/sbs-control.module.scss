@@ -1,3 +1,4 @@
+@use '../styles/switch' as toggle;
 @use '../styles/mixins';
 @use '../styles/conversation-control';
 
@@ -286,45 +287,10 @@
   min-width: 0;
 }
 
-.option > input {
-  appearance: none;
-  -webkit-appearance: none;
-  box-sizing: border-box;
-  position: relative;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 20px;
+.option > input[role='switch'] {
+  @include toggle.input(32px, 20px);
+
   margin: 0;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: var(--switch-track-off);
-  cursor: pointer;
-}
-
-.option > input::before {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-circle);
-  background: var(--switch-thumb);
-  box-shadow: var(--switch-thumb-shadow);
-  transition: transform 0.15s;
-}
-
-.option > input:checked {
-  background: var(--switch-track-on);
-}
-
-.option > input:checked::before {
-  transform: translateX(12px);
-}
-
-.option > input:disabled {
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 .note {
