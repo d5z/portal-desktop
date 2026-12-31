@@ -276,6 +276,7 @@ export async function createPortalController(options: {
     input: SaveSettings,
     modelRequest: typeof fetch = net.fetch.bind(net) as typeof fetch,
   ) => {
+    const signal = input.connectionLink?.trim() ? undefined : store.homeSignal;
     // A pending edit can outlive an account switch to the same Being.
     if (
       (input.subagentProfile || store.connection?.homeAccountId) &&
@@ -289,7 +290,7 @@ export async function createPortalController(options: {
       const connection = store.connection;
       if (!connection || input.subagentProfile.endpoint !== connection.endpoint)
         throw new Error(t('connectFirst'));
-      if (connection.homeAccountId && connection.authMode !== 'loom_token')
+      if (connection.homeAccountId && !supportsHomePortal(connection))
         throw new Error(t('subagentAuthUnavailable'));
       if (await canUpdateProfileLive(store.settings, input.subagentProfile)) {
         await saveSubagentPreferences(
@@ -299,6 +300,7 @@ export async function createPortalController(options: {
           connection,
           modelRequest,
           {
+            signal,
             profile: input.subagentProfile,
             selfHostedModel: input.subagentSelfHostedModel,
             defaultThinking: input.subagentDefaultThinking,
@@ -338,6 +340,7 @@ export async function createPortalController(options: {
     let committedEndpoint: string | undefined;
     const commit = async (connection: Connection) => {
       if (change) await verifyWorkspaceTarget(change, store.settings.workspace);
+      signal?.throwIfAborted();
       await store.save(store.settings, true, connection);
       if (!change) return;
       if (change.copy) await options.migrateWork?.(connection.endpoint, change.from, change.to);
@@ -357,6 +360,7 @@ export async function createPortalController(options: {
       // file only after this transaction reaches a successful start.
       store.stageSettings();
       await store.save(input, false);
+      signal?.throwIfAborted();
       errorLog.info(
         'portal-settings',
         JSON.stringify({
@@ -371,6 +375,7 @@ export async function createPortalController(options: {
         }),
       );
       await verifyConnection();
+      signal?.throwIfAborted();
       const connection = store.connection!;
       const home = !!connection.homeAccountId;
       const changesModel =
@@ -379,8 +384,7 @@ export async function createPortalController(options: {
         input.subagentInherit === true ||
         input.subagentEnabled !== undefined;
       const homeCanStart = supportsHomePortal(connection);
-      if (home && changesModel && (!homeCanStart || connection.authMode !== 'loom_token'))
-        throw new Error(t('subagentAuthUnavailable'));
+      if (home && changesModel && !homeCanStart) throw new Error(t('subagentAuthUnavailable'));
       if (!home && input.connectionLink?.trim()) store.directLoom = true;
       // Reject a candidate before takeover can stop the currently working engine.
       if (changesWorkspace && previousConnection?.endpoint === connection.endpoint) {
@@ -426,9 +430,10 @@ export async function createPortalController(options: {
           directory,
           store.settings,
           input.subagentSetup,
-          store.connection!,
+          connection,
           modelRequest,
           {
+            signal,
             profile: input.subagentProfile,
             selfHostedModel: input.subagentSelfHostedModel,
             defaultThinking: input.subagentDefaultThinking,
@@ -441,10 +446,18 @@ export async function createPortalController(options: {
       if (home) {
         if (input.subagentEnabled !== undefined) {
           if (input.subagentEnabled && !modelWritten)
-            await syncSubagentModel(directory, store.settings, connection, modelRequest, 'enable');
-          else await setSubagentEnabled(directory, store.settings, input.subagentEnabled);
+            await syncSubagentModel(
+              directory,
+              store.settings,
+              connection,
+              modelRequest,
+              'enable',
+              signal,
+            );
+          else await setSubagentEnabled(directory, store.settings, input.subagentEnabled, signal);
           modelWritten = true;
         }
+        signal?.throwIfAborted();
         if (homeCanStart) {
           restartAttempted = true;
           await startHomeConnection(connection, 'manual', !change?.copy, changesModel);
@@ -531,6 +544,7 @@ export async function createPortalController(options: {
         restartAttempted &&
         previousPortalRunning &&
         previousConnection &&
+        store.connectionAllowed &&
         (previousConnection.homeAccountId || change)
       ) {
         try {
@@ -555,9 +569,12 @@ export async function createPortalController(options: {
   };
   const launchHomePortal = async (connection: Connection, preparedModel = false) => {
     if (!supportsHomePortal(connection)) throw new Error(t('unsupportedAuth'));
+    if (connection !== store.connection) throw new DOMException(t('connectFirst'), 'AbortError');
+    const signal = store.homeSignal!;
     if (background.state.enabled) await background.disable();
+    signal.throwIfAborted();
     const settings = store.settings;
-    if (!preparedModel && connection.authMode === 'loom_token') {
+    if (!preparedModel) {
       await store.prepareHomeConfig(connection, settings);
       try {
         await syncSubagentModel(
@@ -565,14 +582,19 @@ export async function createPortalController(options: {
           settings,
           connection,
           net.fetch.bind(net) as typeof fetch,
+          'startup',
+          signal,
         );
       } catch (error) {
-        await setSubagentEnabled(directory, settings, 'sync-failed');
+        signal.throwIfAborted();
+        await setSubagentEnabled(directory, settings, 'sync-failed', signal);
         errorLog.report('subagent-model-sync', error);
       }
     }
-    await portal.start(settings, connection);
+    signal.throwIfAborted();
+    await portal.start(settings, connection, undefined, signal);
     await portal.waitReady();
+    signal.throwIfAborted();
   };
   const startHomeConnection = async (
     connection: Connection,
@@ -581,6 +603,7 @@ export async function createPortalController(options: {
     preparedModel = false,
   ) => {
     if (!supportsHomePortal(connection)) throw new Error(t('unsupportedAuth'));
+    if (connection !== store.connection) throw new Error(t('connectFirst'));
     if (restart) await portal.stop();
     const wasPaused = !!takeover.holdMessage;
     // Keep the foreground failure and its native cause. A disabled background
@@ -614,9 +637,10 @@ export async function createPortalController(options: {
     if (wasPaused) startupNotice = undefined;
   };
   const requestPortalStart = async (restart = false) => {
-    if (store.connection?.homeAccountId) {
-      await verifyBeingConnection(store.connection, net.fetch.bind(net) as typeof fetch);
-      await startHomeConnection(store.connection, 'manual', restart);
+    const current = store.connection;
+    if (current?.homeAccountId) {
+      await verifyBeingConnection(current, net.fetch.bind(net) as typeof fetch);
+      await startHomeConnection(current, 'manual', restart);
       return portal.state;
     }
     if (startupDeferred || recoveryBlocked || installIntent) {
@@ -983,8 +1007,7 @@ export async function createPortalController(options: {
     return () => clearInterval(backgroundPoll);
   };
   return {
-    subagentConfig: () =>
-      readSubagentConfig(directory, store.settings, store.savedConnection?.authMode),
+    subagentConfig: () => readSubagentConfig(directory, store.settings, store.connection),
     save,
     connectionDefaults,
     startHomeConnection,

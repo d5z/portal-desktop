@@ -9,6 +9,7 @@ import { AgentBridge } from '../../desktop/main/agent-bridge/registry';
 import type { AgentAdapter } from '../../desktop/main/agent-bridge/types';
 import { newWorkItem, WorkItems } from '../../desktop/main/work/items';
 import { WorkNetwork } from '../../desktop/main/work/network';
+import { workProgressRows } from '../../desktop/renderer/chat/models/work-progress';
 import type { SceneTask } from '../../desktop/shared/subagent/tasks';
 import type { WorkItem, WorkStage } from '../../desktop/shared/work/domain';
 
@@ -87,8 +88,67 @@ async function fixture(...items: WorkItem[]) {
   network.readTasks = vi.fn(async () => ({ endpoint: runtime.endpoint, tasks: [] }));
   const read = async (operation: string, input: object = {}) =>
     JSON.parse(await network.context(operation + ' ' + JSON.stringify(input), undefined, 'here'));
-  return { network, agv, codex, read, runtime };
+  const get = async (path: string) => {
+    const response = await network.handle(new Request('beings://desktop/api/' + path, {
+      headers: { 'X-Being-Endpoint': 'test', 'X-Work-Scene': 'here' },
+    }), 'desktop');
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  return { network, agv, codex, read, runtime, get };
 }
+
+it('publishes project session visibility only to desktop progress and keeps the session history', async () => {
+  const { network, read, get } = await fixture();
+  const task = { id: 'sub_old', sceneId: 'here', status: 'failed' as const, createdAt: 1 };
+  network.readTasks = async () => ({ endpoint: 'test', tasks: [task] });
+  for (const projectVisible of [false, true]) {
+    expect(await read('session-visibility', { task_id: task.id, projectVisible }))
+      .toEqual({ id: task.id, projectVisible });
+    const hiddenProjectSessionIds = projectVisible ? [] : [task.id];
+    expect(await get('subagent/tasks')).toMatchObject({ tasks: [task], hiddenProjectSessionIds });
+    expect(await get('work/progress')).toMatchObject({ hiddenProjectSessionIds });
+    expect(await read('progress')).not.toHaveProperty('hiddenProjectSessionIds');
+  }
+});
+
+it.each([true, false])('retains hidden follow-ups across history cutoffs (already started: %s) and supports restore', async started => {
+  const { network, read, get } = await fixture();
+  const root = { id: 'sub_root', sceneId: 'here', status: 'done' as const, createdAt: 1 };
+  const next = { ...root, id: 'sub_next', parentTaskId: root.id, createdAt: 2 };
+  const last = { ...next, id: 'sub_last', parentTaskId: next.id, createdAt: 3, status: 'failed' as const, endedAt: Date.now() + 30 };
+  let tasks: SceneTask[] = started ? [root, next, last] : [root];
+  network.readTasks = async () => ({ endpoint: 'test', tasks });
+  await read('session-visibility', { task_id: root.id, projectVisible: false });
+  if (!started) {
+    tasks = [root, next, last];
+    await network.collectResults();
+  }
+  tasks = [last];
+  expect(workProgressRows(await get('work/progress'), tasks, 'here')).toEqual([]);
+  await read('session-visibility', { task_id: last.id, projectVisible: true });
+  expect(workProgressRows(await get('work/progress'), tasks, 'here')).toMatchObject([
+    { id: last.id, signal: 'attention' },
+  ]);
+});
+
+it('keeps deleted task failures out of desktop alerts without changing history or hiding other work', async () => {
+  const owner = item('here', 'blocked', 'sub_root');
+  owner.runRoots = { sub_next: 'sub_root', sub_last: 'sub_root' };
+  const { network, read, get } = await fixture(owner);
+  const failed = { id: 'sub_root', sceneId: 'here', status: 'failed' as const, createdAt: 1 };
+  const unrelated = { ...failed, id: 'sub_visible', createdAt: 4 };
+  const tasks = [failed, unrelated];
+  network.readTasks = async () => ({ endpoint: 'test', tasks });
+  network.confirmCommand = async () => true;
+  expect(await read('delete', { item_id: owner.id })).toEqual({ id: owner.id });
+  const progress = await get('work/progress');
+  expect(progress.targets).toEqual([]);
+  expect(workProgressRows(progress, tasks, 'here').map(row => row.id)).toEqual([unrelated.id]);
+  expect(workProgressRows(progress, [{ ...failed, id: 'sub_last', parentTaskId: 'sub_next' }], 'here')).toEqual([]);
+  expect(await get('subagent/tasks')).toMatchObject({ tasks });
+  expect(await read('progress')).not.toHaveProperty('hiddenProjectSessionIds');
+});
 
 it('filters the requested conversation before looking up external sessions and reuses saved receipts', async () => {
   const local = item('here', 'blocked');

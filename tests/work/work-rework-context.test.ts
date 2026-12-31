@@ -1,5 +1,6 @@
 import { MarkdownManager } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
+import { serializeComposerMarkdown } from '../../desktop/renderer/shared/components/markdown/composer';
 import { expect, it, vi } from 'vitest';
 import { missingReworkFeedback, reworkBoundary, reworkDraft } from '../../desktop/renderer/work/models/rework-context';
 import { WorkModel } from '../../desktop/renderer/work/models/work';
@@ -216,6 +217,168 @@ it.each(['internal', 'codex', 'deepseek'])('sends the draft to the original %s w
       expect(url).toBe('beings://deepseek/api/session/prompt');
       expect(body.payload.args.request).toMatchObject({ sessionId: 'worker', content: [{ type: 'text', text: draft }] });
     }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+const check = {
+  resultId: delivery.resultId, deliveryVersion: 1, index: 0,
+  criterion: 'Opening time', evidence: 'Use 18:30. Keep the west gate.',
+};
+const thread = delivery.taskId;
+const bullet = '- Opening time\n  Use 18:30. Keep the west gate.';
+
+it.each(['请修改 product_list.csv', 'A & B', '打开 https://www.example.com', '核对 [ID]'])(
+  'preserves a restored check after the composer serializes %s',
+  evidence => {
+    const work = new WorkModel();
+    const source = { ...check, criterion: '确认 output_list', evidence };
+    const paths = '- `/show/other_list.csv`';
+    const redraft = () => work.runs.appendReworkDraft(thread, paths, [source], serializeComposerMarkdown);
+    redraft();
+    const serialized = serializeComposerMarkdown(work.drafts[thread]);
+    work.runs.editDraft(thread, serialized.replace('确认', '修改'), thread);
+    work.runs.editDraft(thread, serialized, thread);
+    redraft();
+    expect(work.drafts[thread]).toBe(serialized);
+    const edited = serialized.replace('确认', '重新核对');
+    work.runs.editDraft(thread, edited, thread);
+    redraft();
+    expect(work.drafts[thread]).toBe(edited + '\n\n- 确认 output_list\n  ' + evidence);
+  },
+);
+
+it('keeps edits inside literal code and changed link targets', () => {
+  for (const [evidence, from, to] of [
+    ['Use `product_list`', 'product_list', 'product\\_list'],
+    ['Visit [site](https://example.com/a)', '/a)', '/b)'],
+  ]) {
+    const work = new WorkModel();
+    const redraft = () => work.runs.appendReworkDraft(thread, '', [{...check, evidence}], serializeComposerMarkdown);
+    redraft();
+    const raw = work.drafts[thread];
+    const edited = serializeComposerMarkdown(raw).replace(from, to);
+    work.runs.editDraft(thread, edited, thread);
+    redraft();
+    expect(work.drafts[thread]).toBe(edited + '\n\n' + raw);
+  }
+});
+
+it('adds only missing delivery paths, even with no new checks, and only missing checks with the same paths', () => {
+  const work = new WorkModel();
+  const first = '- `/show/schedule.md`';
+  const second = '- `/show/other_list.csv`';
+  const paths = [first, second].join('\n');
+  const note = 'My notes mention `/show/other_list.csv`.';
+  work.runs.editDraft(thread, note, thread);
+  work.runs.appendReworkDraft(thread, first, [check]);
+  const original = work.drafts[thread];
+  work.runs.appendReworkDraft(thread, paths, [check]);
+  expect(work.drafts[thread]).toBe([original, second].join('\n\n'));
+  const other = { ...check, index: 1, criterion: 'Printed schedule' };
+  work.runs.appendReworkDraft(thread, paths, [check, other]);
+  const completed = [original, second, bullet.replace('Opening time', other.criterion)].join('\n\n');
+  expect(work.drafts[thread]).toBe(completed);
+  work.runs.editDraft(thread, completed.replace(first, '- `/my/edited.md`'), thread);
+  work.runs.appendReworkDraft(thread, paths, [check, other]);
+  expect(work.drafts[thread]).toBe(completed.replace(first, '- `/my/edited.md`') + '\n\n' + first);
+});
+
+it.each(['  \n', '\n', '  \n  '])('keeps the editor copy of a restored check across %j', separator => {
+  const work = new WorkModel();
+  const intro = '- `/show/schedule.md`';
+  const note = 'My own note: 18:30.  Keep  both spaces.';
+  work.runs.editDraft(thread, note, thread);
+  work.runs.appendReworkDraft(thread, intro, [check]);
+  expect(work.drafts[thread]).toBe([note, intro, bullet].join('\n\n'));
+  const edited = [note, intro + '\n' + bullet.replace('\n  ', separator)].join('\n\n');
+  work.runs.editDraft(thread, edited.replace('Use 18:30', 'Use 19:15'), thread);
+  work.runs.editDraft(thread, edited, thread);
+  work.runs.appendReworkDraft(thread, intro, [check]);
+  expect(work.drafts[thread]).toBe(edited);
+});
+
+it('keeps identical checks separate by index and delivery, including an identical handwritten block', () => {
+  const work = new WorkModel();
+  const second = { ...check, index: 1 };
+  const newer = { ...check, resultId: 'sub_worker:supplement:2', deliveryVersion: 2 };
+  work.runs.editDraft(thread, bullet, thread);
+  work.runs.appendReworkDraft(thread, '', [check]);
+  work.runs.appendReworkDraft(thread, '', [check, second]);
+  work.runs.appendReworkDraft(thread, '', [check, second]);
+  expect(work.drafts[thread]).toBe([bullet, bullet, bullet].join('\n\n'));
+  work.runs.appendReworkDraft(thread, '', [newer]);
+  work.runs.appendReworkDraft(thread, '', [newer]);
+  expect(work.drafts[thread]).toBe([bullet, bullet, bullet, bullet].join('\n\n'));
+});
+
+it('only appends missing feedback and never rewrites hand edits or folds whitespace inside evidence', () => {
+  const work = new WorkModel();
+  const other = { ...check, index: 1, criterion: 'Printed schedule' };
+  work.runs.appendReworkDraft(thread, '', [check, other]);
+  const editor = new MarkdownManager({ extensions: [StarterKit], markedOptions: { gfm: true, breaks: true } });
+  const edited = editor.serialize(editor.parse(work.drafts[thread])).replace('18:30', '19:15');
+  work.runs.editDraft(thread, edited, thread);
+  work.runs.appendReworkDraft(thread, '', [check, other]);
+  expect(work.drafts[thread]).toBe(edited + '\n\n' + bullet);
+  const updated = { ...check, evidence: check.evidence.replace('Keep the', 'Keep  the') };
+  work.runs.appendReworkDraft(thread, '', [updated, other]);
+  expect(work.drafts[thread]).toBe(edited + '\n\n' + bullet + '\n\n' + bullet.replace('Keep the', 'Keep  the'));
+});
+
+it('redrafts removed checks and preserves multiline feedback containing paragraphs and lists', () => {
+  const work = new WorkModel();
+  const multiline = { ...check, evidence: 'First.\n\nSecond.\n- Third.' };
+  work.runs.appendReworkDraft(thread, '', [multiline]);
+  const first = work.drafts[thread];
+  work.runs.appendReworkDraft(thread, '', [multiline]);
+  expect(work.drafts[thread]).toBe(first);
+  work.runs.editDraft(thread, 'Other notes', thread);
+  work.runs.appendReworkDraft(thread, '', [multiline]);
+  expect(work.drafts[thread]).toBe('Other notes\n\n' + first);
+  work.runs.editDraft(thread, '', thread);
+  work.runs.editDraft(thread, first, thread);
+  work.runs.appendReworkDraft(thread, '', [multiline]);
+  expect(work.drafts[thread]).toBe(first + '\n\n' + first);
+});
+
+it.each([
+  'Use 18:30.\nKeep the west gate.',
+  'Use 18:30.\nKeep the west gate.\n\nOpen the lobby first.',
+  'Use 18:30.\n\nEntrance.\n- Keep the west gate.',
+  'Use 18:30.\n1. Keep the west gate.\n2. Open the lobby.',
+  '1. Use 18:30.\n2. Keep the west gate.',
+  'Use 18:30.\n\n- Keep the west gate.\n- Open the lobby.',
+])('matches a serialized multiline check only in its own delivery and draft: %j', async evidence => {
+  const work = new WorkModel();
+  work.configure('one');
+  const task = { id: thread, sceneId: 'main', createdAt: 1, status: 'done' as const };
+  work.snapshot = { endpoint: 'one', tasks: [task] };
+  work.selectedId = thread;
+  const original = { ...check, evidence };
+  const newer = { ...original, resultId: 'sub_worker:supplement:2', deliveryVersion: 2 };
+  const editor = new MarkdownManager({ extensions: [StarterKit], markedOptions: { gfm: true, breaks: true } });
+  work.runs.appendReworkDraft(thread, '', [original]);
+  const raw = work.drafts[thread];
+  const serialized = editor.serialize(editor.parse(raw));
+  work.runs.editDraft(thread, serialized, thread);
+  work.runs.appendReworkDraft(thread, '', [original]);
+  expect(work.drafts[thread]).toBe(serialized);
+  work.runs.appendReworkDraft(thread, '', [newer]);
+  expect(work.drafts[thread]).toBe(serialized + '\n\n' + raw);
+  const edited = serialized.replace('18:30', '19:15') + '\n' + serialized;
+  work.runs.editDraft(thread, edited, thread);
+  work.runs.appendReworkDraft(thread, '', [newer]);
+  expect(work.drafts[thread]).toBe(edited);
+  vi.spyOn(work, 'refresh').mockResolvedValue();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ task_id: 'sub_next' })));
+  try {
+    await work.send();
+    expect(work.drafts[thread]).toBe('');
+    work.runs.editDraft(thread, serialized, thread);
+    work.runs.appendReworkDraft(thread, '', [newer]);
+    expect(work.drafts[thread]).toBe(serialized + '\n\n' + raw);
   } finally {
     vi.unstubAllGlobals();
   }

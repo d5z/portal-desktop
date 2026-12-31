@@ -45,7 +45,7 @@ export function WorkTaskPanel({
   beingAction?: { label: string; open: () => Promise<void> };
   viewingConversation: boolean;
   sessionTask?: WorkItem;
-  draftRework: (threadId: string, message: string) => void;
+  draftRework: (threadId: string) => void;
   onPlace: (target: PlaceTarget) => void;
   toolbarHost: HTMLDivElement | null;
   peek: boolean;

@@ -196,6 +196,15 @@ export class PortalTakeover {
       this.holdMessage = '';
       return true;
     } catch (error) {
+      // Cancelling an obsolete Home launch is safe to retry unless an external
+      // service was already stopped as part of this takeover.
+      if (
+        !changing &&
+        connection.homeAccountId &&
+        error instanceof DOMException &&
+        error.name === 'AbortError'
+      )
+        throw error;
       const message = redact((error as Error).message || String(error), [
         connection.token,
         connection.relaySecret,

@@ -66,7 +66,7 @@ export function removeItems(data: WorkData, items: WorkItem[]) {
     if (queued && (!row.runIds.length || queued.recovery.automatic === 'wakeup'))
       Object.assign(queued, failure);
   }
-  const runs = items.flatMap((item) => item.runIds);
+  const runs = items.flatMap((item) => [...item.runIds, ...Object.keys(item.runRoots ?? {})]);
   if (runs.length)
     data.removedItemRunIds = [...new Set([...(data.removedItemRunIds || []), ...runs])];
 }

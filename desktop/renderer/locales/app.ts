@@ -309,14 +309,14 @@ export const messages = {
     zh: '桌面通知、私信、围炉与对话提醒',
   },
   system: { en: 'System', zh: '系统' },
-  autonomousWake: { en: 'Autonomous wake', zh: '自主醒来' },
+  autonomousWake: { en: 'Wake on its own', zh: '自主醒来' },
   chatIsAvailableAutonomousWakeSettings: {
     en: 'Chat is available. Autonomous wake settings are temporarily unavailable.',
     zh: '当前可以对话，自主醒来设置暂不可用。',
   },
   allowBeingToThinkAndAct: {
-    en: 'Allow Being to think and act without a new message.',
-    zh: '允许 Being 在没有新消息时主动思考与行动。',
+    en: 'When enabled, {name} can think and act even when you haven’t sent a new message.',
+    zh: '开启后，即使你没有发新消息，{name} 也可以主动思考与行动。',
   },
   connectBeingToSyncThisSetting: {
     en: 'Connect Being to sync this setting.',
@@ -599,10 +599,10 @@ export const messages = {
   topicFromTitle: { en: 'Topic from · {title}', zh: '话题来自 · {title}' },
   youreHere: { en: "You're here", zh: '此刻，你在这里' },
   selectContentToReadWithBeing: {
-    en: 'Select content to read with Being',
-    zh: '选中一段内容，邀请 Being 一起看',
+    en: 'Select a passage to read with {name}',
+    zh: '选中一段内容，和 {name} 一起看',
   },
-  continueThisTopic: { en: 'Continue this topic', zh: '继续这个话题' },
+  continueThisTopic: { en: 'Continue this thread', zh: '继续这个话题' },
   readTogether: { en: 'Read together', zh: '一起看' },
   resizeSharedReadingPanel: { en: 'Resize shared reading panel', zh: '调整一起看面板宽度' },
   collapseTopic: { en: 'Collapse topic', zh: '收起话题' },
@@ -771,11 +771,11 @@ export const messages = {
   },
   connectToBeingChatFirst: { en: 'Connect to Being chat first.', zh: '请先连接对话 Being。' },
   readTogetherDraft: {
-    en: "Let's look at this passage from {title} together:\n\n{excerpt}",
+    en: 'Let’s look at this from {title}:\n\n{excerpt}',
     zh: '一起看看{title}里的这段：\n\n{excerpt}',
   },
   readAuthorDraft: {
-    en: "Let's look at this passage by {author} from {title} together:\n\n{excerpt}",
+    en: 'Let’s look at this from {title} (by {author}):\n\n{excerpt}',
     zh: '一起看看{title}里的这段（{author}）：\n\n{excerpt}',
   },
   chatIsntReadyTryAgainShortly: {
@@ -793,7 +793,7 @@ export const messages = {
   },
   resizeSideChat: { en: 'Resize side chat', zh: '调整并排对话宽度' },
   preparingYourBeing: { en: 'Preparing your Being', zh: '正在准备你的 Being' },
-  startWithAnIdea: { en: 'Start with an idea', zh: '从一个想法开始' },
+  startWithAnIdea: { en: 'Meet your Being', zh: '遇见你的 Being' },
   connectYourBeingToContinueChatting: {
     en: 'Connect your Being to continue chatting.',
     zh: '连接你的 Being，继续对话。',

@@ -377,7 +377,11 @@ export async function workContext(
       throw new AgentError(t('currentConversationRequired'), 409);
     let commandScene = sceneId;
     if (!commandScene && input.scene_id !== undefined) {
-      if (typeof input.scene_id !== 'string' || !ctx.host.sceneIds().includes(input.scene_id))
+      // Automation needs the saved task to decide whether a local conversation is required.
+      if (
+        typeof input.scene_id !== 'string' ||
+        (command !== 'automate' && !ctx.host.sceneIds().includes(input.scene_id))
+      )
         throw new AgentError(t('currentConversationRequired'), 400);
       commandScene = input.scene_id;
     }

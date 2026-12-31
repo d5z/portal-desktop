@@ -1,5 +1,5 @@
 // Figma 302:227 provides the SVG masters and 312:227 the platform and Mark exports.
-import { loadImage } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,11 +69,24 @@ function ico(frames) {
   return Buffer.concat([header, ...images]);
 }
 
-const largeIcon = icons.macOS[1024];
+// Keep web and installer artwork intact. Native surfaces have different optical margins.
+function framed(image, width, height, scale) {
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  const side = width * scale;
+  ctx.drawImage(image, (width - side) / 2, (height - side) / 2, side, side);
+  return canvas.toBuffer('image/png');
+}
+
+const mac = {};
+for (const size of sizes.macOS) {
+  mac[size] = framed(await loadImage(icons.macOS[size]), size, size, 824 / 1024);
+}
 writeFileSync(`${desktop}/app.svg`, appSvg);
 writeFileSync('desktop/renderer/shared/components/letter/butterfly.svg', markSvg);
-writeFileSync(`${desktop}/app-mac.png`, largeIcon);
-writeFileSync(`${desktop}/app.png`, largeIcon);
+writeFileSync(`${desktop}/app-mac.png`, mac[1024]);
+writeFileSync(`${desktop}/app.png`, icons.macOS[1024]);
 // Let macOS encode the legacy 16/32 px ARGB entries as well as the Retina PNGs.
 if (process.platform === 'darwin') {
   const dir = mkdtempSync(join(tmpdir(), 'being-'));
@@ -82,8 +95,8 @@ if (process.platform === 'darwin') {
     mkdirSync(iconset);
     for (const size of [16, 32, 128, 256, 512]) {
       const file = join(iconset, `icon_${size}x${size}`);
-      writeFileSync(file + '.png', icons.macOS[size]);
-      writeFileSync(file + '@2x.png', icons.macOS[size * 2]);
+      writeFileSync(file + '.png', mac[size]);
+      writeFileSync(file + '@2x.png', mac[size * 2]);
     }
     execFileSync('/usr/bin/iconutil', ['-c', 'icns', '-o', desktop + '/app.icns', iconset]);
   } finally {
@@ -100,13 +113,26 @@ writeFileSync(`${web}/favicon.ico`, windows);
 for (const color of ['black', 'white']) {
   const frames = icons[color];
   const name = color === 'black' ? 'logo' : 'logo-white';
-  writeFileSync(`${desktop}/${name}.png`, frames[1024]);
-  writeFileSync(`${desktop}/logo-${color}.ico`, ico(frames));
+  // The mark spans 77% of the export. Restore its former 95% width without stretching it.
+  // Use the closest export to retain antialiased strokes at menu and taskbar sizes.
+  const marks = {};
+  for (const size of markSizes) marks[size] = await loadImage(frames[size]);
+  const mark = (width, height = width) => {
+    const scale = 1.22;
+    const source = markSizes.reduce((best, size) =>
+      Math.abs(size - width * scale) < Math.abs(best - width * scale) ? size : best,
+    );
+    return framed(marks[source], width, height, scale);
+  };
+  const taskbar = Object.fromEntries(sizes.Windows.map((size) => [size, mark(size)]));
+  writeFileSync(`${desktop}/${name}.png`, mark(1024));
+  writeFileSync(`${desktop}/logo-${color}.ico`, ico(taskbar));
   for (const factor of [1, 2]) {
     const suffix = factor === 1 ? '.png' : '@2x.png';
-    writeFileSync(`${desktop}/tray-${color}${suffix}`, frames[18 * factor]);
+    writeFileSync(`${desktop}/tray-${color}${suffix}`, mark(18 * factor));
     writeFileSync(`${desktop}/notification-${color}${suffix}`, frames[64 * factor]);
-    if (color === 'black') writeFileSync(`${desktop}/trayTemplate${suffix}`, frames[18 * factor]);
+    if (color === 'black')
+      writeFileSync(`${desktop}/trayTemplate${suffix}`, mark(20 * factor, 18 * factor));
   }
 }
 

@@ -181,7 +181,7 @@ try {
       const scope = 'home:' + encodeURIComponent(item.account) + ':' + encodeURIComponent(item.being);
       assert.equal(await page.evaluate(() => window.scope), scope);
       const assertEmpty = async () => {
-        await messages.getByText('给你的 Being 发第一条消息。', {exact:true}).waitFor();
+        await messages.getByText('给 Home fixture 发第一条消息，说说你想做的事。', {exact:true}).waitFor();
         assert.equal(await messages.locator('.message').count(), 0);
       };
       if (item.receipt) {

@@ -1499,7 +1499,7 @@ it.each([true, false])('shows an ordinary interrupt only on continuation and rec
     await f.runtime.send('change direction', [], {mode:'interrupt'});
     await vi.advanceTimersByTimeAsync(20);
     expect(f.state.items.find(i=>i.kind==='run')).toMatchObject({label:'消息已接收'});
-    const markers = () => f.state.items.filter(i=>i.kind==='separator' && i.text.includes('转向你'));
+    const markers = () => f.state.items.filter(i=>i.kind==='separator' && i.text.includes('先回应你'));
     expect(markers()).toHaveLength(0);
     const at = new Date().toISOString();
     f.emit('meta', {continuation:true,...(explicitScene ? {scene_id:'room'} : {})});
@@ -1535,7 +1535,7 @@ it('restores one continuation marker from a refreshed stream with user history',
       {seq:2,event:'reasoning',data:{scene_id:'room',text:'new direction'}},
     ]});
     await vi.advanceTimersByTimeAsync(10020);
-    expect(f.state.items.filter(i=>i.kind==='separator' && i.text.includes('转向你'))).toHaveLength(1);
+    expect(f.state.items.filter(i=>i.kind==='separator' && i.text.includes('先回应你'))).toHaveLength(1);
   } finally {f.runtime.dispose();}
 });
 
@@ -1565,8 +1565,8 @@ it('does not turn the settled prefix of a resumed human stream into a zero-secon
     expect(runs).toHaveLength(1);
     expect(runs[0].entries.filter(entry=>entry.type==='tool').map(entry=>entry.name)).toEqual(['current task']);
     expect(f.state.items.some(item=>item.kind==='message' && item.text==='earlier progress')).toBe(true);
-    expect(f.state.items.filter(item=>item.kind==='separator' && item.text.includes('转向你'))).toHaveLength(1);
-    expect(f.state.items.find(item=>item.kind==='separator' && item.text.includes('转向你'))).toMatchObject({historySeq:10});
+    expect(f.state.items.filter(item=>item.kind==='separator' && item.text.includes('先回应你'))).toHaveLength(1);
+    expect(f.state.items.find(item=>item.kind==='separator' && item.text.includes('先回应你'))).toMatchObject({historySeq:10});
     f.setActive({stream_id:'resumed-human',origin:'human',finished:true,next_seq:8747,events:[
       {seq:8745,event:'content_block_delta',data:{scene_id:'room',delta:{text:'new answer'}}},
       {seq:8746,event:'message_stop',data:{scene_id:'room'}},

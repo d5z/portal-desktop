@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { PanelResizeHandle, usePanelWidth } from '../../shared/components/panel-resize';
 import { useModel } from '../../shared/hooks/use-model';
 import type { WorkspaceModel } from '../models/workspace';
-export function SceneRibbon({ model }: { model: WorkspaceModel }) {
+export function SceneRibbon({ model, name }: { model: WorkspaceModel; name: string }) {
   const workspace = useModel(model),
     scene = workspace.scenes.current,
     ref = workspace.scenes.reference || scene;
@@ -39,7 +39,7 @@ export function SceneRibbon({ model }: { model: WorkspaceModel }) {
       </div>
       <div className="scene-ribbon-end">
         <span id="scene-invitation" hidden={selected || ['chat', 'portal'].includes(scene.view)}>
-          {t('selectContentToReadWithBeing')}
+          {t('selectContentToReadWithBeing', { name })}
         </span>
         <button
           id="toggle-companion"

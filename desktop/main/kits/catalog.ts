@@ -4,20 +4,29 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { parse } from 'smol-toml';
+import { defaultKitDirectory } from '../portal/config';
 import type { Settings } from '../../shared/types';
 import type { KitLibrary, LocalKit } from '../../shared/host/tools';
 
 const expand = (value: string, home: string) =>
   value === '~' ? home : value.startsWith('~/') ? path.join(home, value.slice(2)) : value;
 export async function kitLocation(settings: Settings, home = os.homedir()) {
-  let directory = path.join(home, '.heart-portal', 'kits');
+  let directory = defaultKitDirectory(home);
   const enabled = settings.kitsEnabled;
   if (settings.portalConfigPath) {
     const config = parse(
       (await readFile(settings.portalConfigPath, 'utf8')).replace(/^\uFEFF/, ''),
     );
-    if (typeof config.kits_dir === 'string')
-      directory = path.resolve(settings.workspace, expand(config.kits_dir, home));
+    if (typeof config.kits_dir === 'string' && config.kits_dir.trim()) {
+      const configured = expand(config.kits_dir, home);
+      directory = path.resolve(path.dirname(settings.portalConfigPath), configured);
+      // Match Portal's resolve_kits_compatible for older relative paths.
+      if (!path.isAbsolute(configured)) {
+        const legacy = path.resolve(settings.workspace, configured);
+        if (legacy !== directory && (await stat(legacy).catch(() => undefined))?.isDirectory())
+          directory = legacy;
+      }
+    }
   }
   return { directory, enabled, configPath: settings.portalConfigPath };
 }

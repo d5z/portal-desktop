@@ -10,6 +10,7 @@ import { waitForChatReady } from '../support/desktop.mjs';
 const budgetReview = process.argv.includes('--budget-review');
 const deliveryVersions = process.argv.includes('--delivery-versions');
 const dockSpacing = process.argv.includes('--work-dock-spacing');
+const sessionVisibility = process.argv.includes('--work-session-visibility');
 const historyRefresh = process.argv.includes('--history-refresh');
 const nativeReport = budgetReview
   ? JSON.parse(await readFile('test-results/subagent/native-results.json', 'utf8'))
@@ -90,7 +91,8 @@ review: try {
       }}),
       platform: process.platform, snapshot: () => ipcRenderer.invoke('beings:snapshot'),
       notifySceneActivity: (endpoint, activity, sends) => ipcRenderer.invoke('beings:scene-notification', endpoint, activity, sends),
-      sceneTasks: () => Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
+      sceneTasks: () => ${sessionVisibility} ? ipcRenderer.invoke('beings:scene-tasks') : Promise.resolve({endpoint:'https://fixture.test/being',tasks:[],subagentReady:false,subagentConfigured:false,subagentEnabled:false}),
+      onSceneTasks: callback => { const listener = (_, snapshot) => callback(snapshot); ipcRenderer.on('beings:scene-tasks', listener); return () => ipcRenderer.removeListener('beings:scene-tasks', listener); },
       onWorkChanged: callback => { const listener = (_, endpoint) => callback(endpoint); ipcRenderer.on('work-changed', listener); return () => ipcRenderer.removeListener('work-changed', listener); },
       changeChatSession: (operation,value,endpoint) => ipcRenderer.invoke('beings:chat-session',operation,value,endpoint),
     });
@@ -104,6 +106,7 @@ review: try {
     import {HomeFiles} from './desktop/main/home/files';
     import {registerLocalProtocol, configureLocalSession} from './desktop/main/app/protocol';
     import {WorkNetwork} from './desktop/main/work/network';
+    import {workTaskList, workThreads} from './desktop/shared/work/view';
     app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
     protocol.registerSchemesAsPrivileged([{scheme:'beings',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
     app.whenReady().then(async () => {
@@ -273,6 +276,32 @@ review: try {
         new MutationQueue().run,()=>undefined,()=>{});
       const window = new BrowserWindow({width:1100,height:800,show:true,title:${JSON.stringify(budgetReview?'Subagent 预算界面测试':'')},webPreferences:{preload:${JSON.stringify(path.join(directory,'preload.cjs'))},sandbox:true,contextIsolation:true,nodeIntegration:false}});
       work.onChanged=endpoint=>window.webContents.send('work-changed',endpoint);
+      if (${sessionVisibility}) {
+        const file = require('node:path').join(__dirname, 'portal-tasks.json');
+        const fs = require('node:fs');
+        if (fs.existsSync(file)) {
+          runningTasks.push(...JSON.parse(fs.readFileSync(file,'utf8')));
+          // Deliver Portal history before the first local Work response on restart.
+          const ready = new Promise(resolve => { globalThis.fixture.releaseProgress = resolve; });
+          const handle = work.handle.bind(work);
+          work.handle = async (request, source) => {
+            if (new URL(request.url).pathname === '/api/work/progress') {
+              await ready;
+              if (!globalThis.fixture.progressRestored)
+                return Response.json({ error: 'Work unavailable on restart' }, { status: 503 });
+            }
+            return handle(request, source);
+          };
+        }
+        ipcMain.handle('beings:scene-tasks', () => work.readTasks());
+        globalThis.fixture.publishTasks = async tasks => {
+          runningTasks.splice(0, runningTasks.length, ...tasks);
+          fs.writeFileSync(file, JSON.stringify(tasks));
+          window.webContents.send('beings:scene-tasks', await work.readTasks());
+        };
+        globalThis.fixture.projectIds = snapshot => workTaskList(snapshot, workThreads(snapshot.tasks), 'project').map(row => row.id);
+        history.push({seq:7, role:'user', scene_id:original.scene_id, at:'2026-01-01T00:00:00Z', content:'请核对 A 的材料'});
+      }
       if (${budgetReview}) window.on('page-title-updated', event => event.preventDefault());
       await window.loadURL('beings://desktop/');
     });
@@ -293,6 +322,19 @@ review: try {
     response.url().startsWith('beings://chat/api/history?') && response.request().method() === 'GET');
   await waitForChatReady(page);
   await page.waitForFunction(() => !window.fixtureApp.chatLoading);
+  if (sessionVisibility) {
+    const { checkSessionVisibility } = await import('./work-session-visibility.mjs');
+    await checkSessionVisibility(application, page, async () => {
+      await application.close();
+      application = await electron.launch({ args: [path.join(directory, 'main.cjs')], env: { ...process.env } });
+      const next = await application.firstWindow();
+      next.on('pageerror', error => errors.push(error.message));
+      await waitForChatReady(next);
+      return { application, page: next };
+    });
+    assert.deepEqual(errors, []);
+    break review;
+  }
   if (process.argv.includes('--history-stop')) {
     const { checkHistoryStop } = await import('./history-stop.mjs');
     await checkHistoryStop(application, page);
@@ -413,7 +455,7 @@ review: try {
       await call('run', { item_id: other.id }, 'feishu-shared');
     }, { scene, directory });
     const dock = chat.getByRole('complementary', { name: '正在跟进的任务' });
-    const toggle = dock.getByRole('button', { name: '任务进度，1 项需要你' });
+    const toggle = dock.getByRole('button', { name: '任务进度，1 项等你处理' });
     const detail = dock.getByRole('dialog', { name: '任务进度详情' });
     await toggle.waitFor();
     assert.deepEqual(await viewport(), beforeDock);
@@ -494,7 +536,7 @@ review: try {
     const restarted = await application.firstWindow();
     await restarted.emulateMedia({ reducedMotion: 'reduce' });
     await waitForChatReady(restarted);
-    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项需要你' });
+    const restoredToggle = restarted.getByRole('button', { name: '任务进度，1 项等你处理' });
     const restored = await restoredToggle.boundingBox();
     assert(Math.abs(restored.x - bottom.x) < 1 && Math.abs(restored.y - bottom.y) < 1, 'The lower-left position survives a restart into a wider pane');
     await restoredToggle.click();
@@ -908,7 +950,7 @@ review: try {
     const {work,splitTask}=globalThis.fixture;
     await work.context('update '+JSON.stringify({...splitTask,item_id:splitTask.id,stage:'blocked'}),undefined,scene);
   },original);
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).click();
   await dock.getByRole('button',{name:'在事项中打开「检查布局」'}).waitFor();
   await dock.getByRole('status').filter({hasText:'已阻塞'}).waitFor();
   const ids=await application.evaluate(()=>({split:globalThis.fixture.splitTask.id,home:globalThis.fixture.homeTask.id}));
@@ -962,7 +1004,7 @@ review: try {
     return JSON.parse(await work.context('ask '+JSON.stringify({item_id:homeTask.id,
       prompt:'首页先展示哪个案例？',options:['滨江剧院','山谷图书馆']}),undefined,scene));
   },original);
-  const questionToggle = dock.getByRole('button',{name:'任务进度，2 项需要你'});
+  const questionToggle = dock.getByRole('button',{name:'任务进度，2 项等你处理'});
   await questionToggle.click();
   await detail.getByText(question.prompt,{exact:true}).waitFor();
   await detail.getByRole('button',{name:'答复问题'}).click();
@@ -1091,7 +1133,7 @@ review: try {
     return response.json();
   },checkId);
   assert(updated.notes.some(note=>note.text==='补充移动端检查结果'));
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).click();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).click();
   await dock.getByRole('status').filter({hasText:'待验收'}).waitFor();
   assert(await dock.evaluate((el,original)=>el===original,card));
   await dock.getByRole('button',{name:'审核交付'}).click();
@@ -1159,7 +1201,7 @@ review: try {
   await application.evaluate(async (_,item)=>{
     await globalThis.fixture.work.context('update '+JSON.stringify({...item,item_id:item.id,stage:'blocked'}));
   },extraTask);
-  await dock.getByRole('button',{name:'任务进度，1 项需要你'}).waitFor();
+  await dock.getByRole('button',{name:'任务进度，1 项等你处理'}).waitFor();
   await detail.getByRole('region',{name:'需要你处理'}).getByRole('button',{name:'在事项中打开「补写交付说明」'}).waitFor();
   await assert.rejects(application.evaluate(async (_,scene)=>{
     const {work,homeTask}=globalThis.fixture;

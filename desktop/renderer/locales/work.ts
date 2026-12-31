@@ -460,8 +460,8 @@ export const messages = {
   viewAllGoals: { en: 'View all goals', zh: '查看全部目标' },
   noGoalsYet: { en: 'No goals yet', zh: '暂无目标' },
   goalsIntro: {
-    en: 'Describe the result you want. Work with Being to break it into tasks, choose executors, and agree on acceptance criteria.',
-    zh: '说说你想达成的结果，和 Being 一起拆分任务、选择执行器并确定验收标准。',
+    en: 'Tell {name} what you want to get done. You’ll map out the steps together, decide how to tackle them, and agree on what “done” looks like.',
+    zh: '说说你想做成什么，和 {name} 一起理清步骤、定好怎么做，以及怎样算完成。',
   },
   planAGoalWithBeing: { en: 'Plan a goal with Being', zh: '与 Being 规划目标' },
   acceptanceDetails: { en: 'Acceptance details', zh: '验收详情' },

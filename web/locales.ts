@@ -155,7 +155,7 @@ export const messages = {
     zh: '暂时无法打开云电脑，请重试或使用桌面客户端。',
   },
   wakeComputer: { en: 'Start computer', zh: '启动云电脑' },
-  welcomeTitle: { en: 'Start with an idea', zh: '从一个想法开始' },
+  welcomeTitle: { en: 'Meet your Being', zh: '遇见你的 Being' },
   welcomeHint: {
     en: 'Connect your Being to continue the conversation.',
     zh: '连接你的 Being，继续对话。',

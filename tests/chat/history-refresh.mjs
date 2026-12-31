@@ -246,7 +246,7 @@ async function checkQueuedInterrupt(application, page, scene, holdRefresh, relea
   await input.fill(second);
   await input.press('ControlOrMeta+Enter');
   const promoted = response();
-  await queue.getByRole('button', {name:'现在就看'}).click();
+  await queue.getByRole('button', {name:'先看这条'}).click();
   assert.equal((await promoted).status(), 202);
   await queue.waitFor({state:'detached'});
   await input.fill(first);

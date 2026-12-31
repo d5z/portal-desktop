@@ -30,6 +30,12 @@ export function resolveBeingDisplayName(input: {
     : resolveBeingName(id, chatName, townName, profileName);
 }
 
+// An internal ID is useful in the profile but should never be inserted into a sentence.
+export function beingNameForCopy(name?: string, id?: string) {
+  const label = name?.trim();
+  return label && label !== id?.trim() && !/^(?:my )?being$/i.test(label) ? label : 'Being';
+}
+
 const palettes = ['teal', 'indigo', 'clay', 'blue'] as const;
 const initials =
   typeof Intl.Segmenter === 'function'

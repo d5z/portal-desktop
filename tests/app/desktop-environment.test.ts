@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +38,7 @@ it.each([
   'fixes Home, account and gateway origins for release suffix "%s"',
   async (suffix, env, home, account, gateway) => {
     build(suffix);
-    const { ENVIRONMENT, GATEWAY_ORIGIN, TOWN_ENABLED } =
+    const { ENVIRONMENT, GATEWAY_ORIGIN, TOWN_ENABLED, HEART_MODELS_ENABLED } =
       await import('../../desktop/shared/environment');
     const { HOME_ACCOUNT_URL } = await import('../../desktop/shared/home/api');
     const { homeURL, HOME_LOGIN_RESULT } = await import('../../desktop/main/home/protocol');
@@ -46,6 +46,7 @@ it.each([
       await import('../../desktop/shared/chat/connectors');
     expect(ENVIRONMENT).toBe(env);
     expect(TOWN_ENABLED).toBe(env === 'pre');
+    expect(HEART_MODELS_ENABLED).toBe(env === 'pre');
     expect(GATEWAY_ORIGIN).toBe(gateway);
     expect(HOME_ACCOUNT_URL).toBe(account);
     expect(HOME_LOGIN_RESULT).toBe(home + '/loginDeepPage');
@@ -69,6 +70,38 @@ it.each([
     }
   },
 );
+
+it.each([
+  ['', 'api.beings.global', 'echo.beings.town'],
+  ['-rc.1', 'echo.beings.town', 'api.beings.global'],
+  ['-beta.1', 'echo.beings.town', 'api.beings.global'],
+])('rejects links to the other deployment before connecting (%s)', async (suffix, host, other) => {
+  build(suffix);
+  const { parseConnection, homeConnection, supportsHomePortal } =
+    await import('../../desktop/main/chat/connection');
+  const binding = {
+    heart_being_id: 'Ab9',
+    auth_mode: 'relay_header',
+    credential: 'fixture',
+    endpoint: `https://${host}/Ab9/`,
+  };
+  expect(supportsHomePortal(homeConnection(binding, 'owner'))).toBe(true);
+  for (const authority of [other, other.toUpperCase() + ':443', other + '.', other + ':444']) {
+    const endpoint = `https://${authority}/Ab9/`;
+    expect(() => parseConnection(endpoint + '?token=fixture')).toThrow();
+    for (const auth_mode of ['relay_header', 'loom_token'])
+      expect(homeConnection({ ...binding, endpoint, auth_mode }, 'owner')).toBeUndefined();
+  }
+  for (const authority of [host, 'private.example.org'])
+    expect(parseConnection(`https://${authority}/Ab9/?token=fixture`).being).toBe('Ab9');
+  if (suffix) {
+    const endpoint = 'https://private.example.org/Ab9/';
+    const privateRelay = homeConnection({ ...binding, endpoint }, 'owner');
+    expect(privateRelay?.endpoint).toBe('https://private.example.org/Ab9');
+    expect(supportsHomePortal(privateRelay)).toBe(false);
+    expect(supportsHomePortal(homeConnection({ ...binding, endpoint, auth_mode: 'loom_token' }, 'owner'))).toBe(true);
+  }
+});
 
 it.each([
   ['', 'Being Workspace', 'portal-desktop-api.meetbeing.cn Workspace'],
@@ -114,10 +147,12 @@ it.each([
   }
 });
 
-it('keeps the saved CN workspace with its Heart across directory changes and rebindings', async () => {
+it('keeps the CN workspace and synced model with their account and Heart across directory changes', async () => {
   build();
   const { SettingsStore } = await import('../../desktop/main/app/settings');
   const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const { readSubagentConfig, syncSubagentModel } = await import('../../desktop/main/subagent/setup');
+  const { parse } = await import('smol-toml');
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cn-workspace-'));
   const home = vi.spyOn(os, 'homedir').mockReturnValue(directory);
   const store = new SettingsStore(directory, {
@@ -125,26 +160,44 @@ it('keeps the saved CN workspace with its Heart across directory changes and reb
     encryptString: (text: string) => Buffer.from(text),
     decryptString: (bytes: Buffer) => bytes.toString(),
   }, '/unused');
-  const bind = async (heart_being_id: string, endpoint: string, workspace?: string) => {
+  const bind = async (heart_being_id: string, endpoint: string, workspace?: string, owner = 'owner') => {
     await store.forgetConnection();
+    const credential = `fixture-${owner}-${heart_being_id}`;
     const connection = homeConnection(
-      { heart_being_id, endpoint, auth_mode: 'relay_header', credential: 'fixture' }, 'owner',
+      { heart_being_id, endpoint, auth_mode: 'relay_header', credential }, owner,
     )!;
     await store.save({ ...store.settings, workspace: workspace ?? store.settings.workspace }, true, connection);
+    await syncSubagentModel(directory, store.settings, connection, async (_url, init) =>
+      init?.method === 'POST'
+        ? new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+        : Response.json({ object: 'list', data: [{ id: 'default' }] }),
+    );
+    const contents = await readFile(store.settings.portalConfigPath!, 'utf8');
+    expect(contents).not.toContain(credential);
+    expect(parse(contents).subagent).toMatchObject({ inherited_from: endpoint });
+    const config = await readSubagentConfig(directory, store.settings, connection);
+    expect(config.profiles).toMatchObject([{ isDefault: true, selfHosted: true, model: 'default' }]);
+    return config.profiles![0].id;
   };
   try {
     const previous = 'https://api.beings.global/Ab9/';
-    const routed = 'https://api.beings.global/Segment/Opaque/';
+    const first = 'https://api.beings.global/opaque/A/';
+    const routed = 'https://api.beings.global/opaque/B/';
     const personal = path.join(directory, 'My work');
-    await bind('Ab9', previous, personal);
+    const profile = await bind('Ab9', previous, personal);
     const oldOwner = createHash('sha256').update(JSON.stringify(['owner', previous])).digest('hex');
     expect(store.workspaceOwner).toBe(oldOwner);
-    await bind('Ab9', routed);
+    expect(await bind('Ab9', first)).toBe(profile);
+    expect(store.settings.workspace).toBe(personal);
+    expect(await bind('Ab9', routed)).toBe(profile);
+    expect(store.workspaceOwner).toBe(oldOwner);
     expect(store.settings.workspace).toBe(personal);
     expect(store.settings.endpoint).toBe(routed);
-    await bind('ab9', routed);
+    expect(await bind('ab9', routed)).not.toBe(profile);
     expect(store.settings.workspace).toBe(path.join(directory, 'Being Workspace'));
-    await bind('Ab9', routed);
+    expect(await bind('Ab9', routed, undefined, 'other')).not.toBe(profile);
+    expect(store.settings.workspace).toBe(path.join(directory, 'Being Workspace'));
+    expect(await bind('Ab9', routed)).toBe(profile);
     expect(store.settings.workspace).toBe(personal);
   } finally {
     home.mockRestore();
@@ -199,19 +252,106 @@ it.each([
   const { SubagentModelNetwork } = await import('../../desktop/main/subagent/network');
   const { gatewayModel } = await import('../../desktop/main/subagent/profiles');
   const { probeSubagentModel } = await import('../../desktop/main/subagent/probe');
+  const { subagentModelRequest } = await import('../../desktop/shared/subagent/model');
   const connection = parseConnection(`${HEART_ORIGIN}/A_${env}/?token=fixture-${env}&secret=relay`);
+  const model = env === 'cn' ? 'default' : 'test-model';
   const upstream = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: 'test-model' }] }))
+    .mockResolvedValueOnce(Response.json({ object: 'list', data: [{ id: model }] }))
     .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
   const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => connection);
-  expect(await network.workModelIds()).toEqual(['test-model']);
-  await probeSubagentModel({ ...gatewayModel(connection, 'medium', 'test-model'), self_hosted: true }, upstream);
+  expect(await network.workModelIds()).toEqual([model]);
+  await probeSubagentModel({ ...gatewayModel(connection, 'medium', model), self_hosted: true }, upstream);
+  expect(JSON.parse(String(upstream.mock.calls[1][1]?.body)).model).toBe(model);
+  const automatic = subagentModelRequest({ ...gatewayModel(connection, 'medium', ''), self_hosted: true });
+  if (env === 'cn') expect(JSON.parse(automatic.body).model).toBe('default');
+  else expect(JSON.parse(automatic.body)).not.toHaveProperty('model');
   const base = `https://101.132.86.87/llm/A_${env}/v1`;
   for (const [method, path] of [['GET', '/models'], ['POST', '/chat/completions']]) {
     expect(upstream).toHaveBeenCalledWith(base + path, expect.objectContaining({
       method, redirect: 'error',
       headers: expect.objectContaining({ authorization: `Bearer fixture-${env}`, 'X-Env': expected }),
     }));
+  }
+});
+
+it.each([
+  ['cn', '', 'https://api.beings.global/Shard/Opaque/'],
+  ['pre', '-rc.1', 'https://echo.beings.town/Ab_9/'],
+])('uses the verified %s relay binding for model sync, settings and Work', async (env, suffix, endpoint) => {
+  build(suffix);
+  const { SettingsStore } = await import('../../desktop/main/app/settings');
+  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const { SubagentModelNetwork } = await import('../../desktop/main/subagent/network');
+  const { readSubagentConfig, syncSubagentModel } = await import('../../desktop/main/subagent/setup');
+  const { subagentModelGroups } = await import('../../desktop/main/work/model-selection');
+  const model = env === 'cn' ? 'default' : 'glm5.3flash';
+  const models = env === 'cn' ? [{ id: model }] : [{ id: model }, { id: 'pre-test' }];
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'relay-models-'));
+  const store = new SettingsStore(directory, {
+    isEncryptionAvailable: () => true,
+    encryptString: (value) => Buffer.from(value),
+    decryptString: (bytes) => bytes.toString(),
+  }, '/unused');
+  const credential = `fixture+${env}/only=`;
+  const binding = homeConnection({
+    endpoint, heart_being_id: 'Ab_9', auth_mode: 'relay_header', credential,
+  }, 'owner')!;
+  const upstream = vi.fn<typeof fetch>(async (_url, init) =>
+    init?.method === 'POST'
+      ? new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+      : Response.json({ object: 'list', data: models }),
+  );
+  try {
+    await store.save({ ...store.settings, workspace: directory }, true, binding);
+    await syncSubagentModel(directory, store.settings, binding, upstream);
+    const config = await readSubagentConfig(directory, store.settings, binding);
+    expect(config).toMatchObject({
+      enabled: true, model, api_key_configured: true,
+      profiles: [{ selfHosted: true, isDefault: true }],
+    });
+    expect(JSON.stringify(config)).not.toContain(credential);
+    expect(await readFile(store.settings.portalConfigPath!, 'utf8')).not.toContain(credential);
+    const network = new SubagentModelNetwork(() => 'beings://desktop/', String, upstream, () => store.connection);
+    const catalog = () => network.handle(new Request('beings://desktop/llm/Ab_9/v1/models', {
+      headers: { 'X-Portal-Being-Endpoint': binding.endpoint },
+    }));
+    expect((await catalog()).status).toBe(200);
+    const groups = subagentModelGroups(config, await network.workModelIds());
+    expect(groups[0]).toMatchObject({ id: 'self-hosted', models });
+    expect(upstream.mock.calls.map(([url]) => url)).toEqual(
+      ['models', 'chat/completions', 'models'].map(route => 'https://101.132.86.87/llm/Ab_9/v1/' + route),
+    );
+    for (const [, init] of upstream.mock.calls) {
+      const headers = new Headers(init?.headers);
+      expect(headers.get('authorization')).toBe('Bearer ' + credential);
+      expect(headers.get('X-Env')).toBe(env);
+      expect(headers.has('X-Relay-Secret')).toBe(false);
+      expect(String(init?.body)).not.toContain(credential);
+      if (init?.method === 'POST') expect(JSON.parse(String(init.body)).model).toBe(model);
+    }
+    // The same Heart and HTTP directory can receive a new private credential.
+    const file = store.settings.portalConfigPath!;
+    const before = await readFile(file, 'utf8');
+    const rotated = { ...binding, relaySecret: 'fixture-rotated' };
+    store.connection = rotated;
+    const interrupted = store.homeSignal!;
+    const request = vi.fn<typeof fetch>(async (url, init) => {
+      const reply = await upstream(url, init);
+      if (init?.method === 'POST') store.connection = { ...rotated, relaySecret: 'fixture-current' };
+      return reply;
+    });
+    await expect(syncSubagentModel(directory, store.settings, rotated, request, 'startup', interrupted))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
+    expect(request.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    expect(store.homeSignal?.aborted).toBe(false);
+    expect(await readFile(file, 'utf8')).toBe(before);
+    store.connection = { ...binding, homeAccountId: undefined };
+    expect(await network.workModelIds()).toBeNull();
+    expect((await catalog()).status).toBe(403);
+    expect(upstream).toHaveBeenCalledTimes(5);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 
@@ -342,7 +482,7 @@ it('keeps CN onboarding available and starts Portal only after Home and Heart ag
       desktopAccess: 'linked',
       chatBeingId: 'being',
       localPortalUnavailable: false,
-      subagentModelsUnavailable: true,
+      subagentModelsUnavailable: false,
     });
     await store.load();
     expect(store.savedConnection).toMatchObject({ being: 'A_b9', endpoint, relayEndpoint });

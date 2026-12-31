@@ -267,6 +267,7 @@ function TaskDocumentField({
   const label = title ? t('title') : t('details');
   const errorId = useId();
   const draft = work.items.taskTextDrafts.get(item.id)?.[field];
+  const currentVersion = item.planHistory?.at(-1)?.version || 1;
   const editing = !!draft?.editing;
   const input = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -289,7 +290,7 @@ function TaskDocumentField({
         : {
             value: item[field],
             original: item[field],
-            version: item.planHistory?.at(-1)?.version || 1,
+            version: currentVersion,
             editing: true,
           },
     );
@@ -323,7 +324,8 @@ function TaskDocumentField({
     setSaving(true);
     setError('');
     try {
-      await work.items.updateTaskFields(item, { [field]: draft.value }, draft.version);
+      const expectedVersion = item[field] === draft.original ? currentVersion : draft.version;
+      await work.items.updateTaskFields(item, { [field]: draft.value }, expectedVersion);
       if (endpoint === work.endpoint && work.items.taskTextDrafts.get(item.id)?.[field] === draft)
         close(false);
     } catch (failure) {
@@ -380,7 +382,7 @@ function TaskDocumentField({
                 setDraft({
                   value: item[field],
                   original: item[field],
-                  version: item.planHistory?.at(-1)?.version || 1,
+                  version: currentVersion,
                   editing: true,
                 });
                 input.current?.focus();

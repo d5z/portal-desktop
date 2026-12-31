@@ -115,9 +115,11 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.homeState = { authenticated: true, authenticating: false, desktopAccess: 'linked', beingName: 'My Being', viewer: 'closed' };
   app.applySnapshot(state());
   expect(app.beingDisplayName).toBe('willow');
+  expect(app.beingNameForCopy).toBe('Being');
   app.chatBeingName = '  ';
   app.homeState.beingName = '小柳';
   expect(app.beingDisplayName).toBe('小柳');
+  expect(app.beingNameForCopy).toBe('小柳');
   assert.isDefined(app.town);
   app.town.live = { ...live(), display: '柳树' };
   expect(app.beingDisplayName).toBe('柳树');
@@ -129,11 +131,14 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   app.chatBeingName = '春柳';
   app.applySnapshot(state(), true);
   expect(app.beingDisplayName).toBe('春柳');
+  expect(app.beingNameForCopy).toBe('春柳');
   app.town.live = undefined;
   app.applySnapshot(state('river'));
   expect(app.beingDisplayName).toBe('river');
+  expect(app.beingNameForCopy).toBe('Being');
   app.homeState = { ...app.homeState, desktopAccess: 'home', chatBeingId: 'brook' };
   expect(app.beingDisplayName).toBe('brook');
+  expect(app.beingNameForCopy).toBe('Being');
   app.chatBeingName = '春柳';
   app.homeState.beingName = 'Being';
   expect(app.beingDisplayName).toBe('brook');
@@ -144,6 +149,7 @@ it('uses a current Being name across chat, sidebar and profile and discards it o
   expect(app.beingDisplayName).toBe('Being');
   app.setHeartName('春溪');
   expect(app.beingDisplayName).toBe('春溪');
+  expect(app.beingNameForCopy).toBe('春溪');
 });
 const result = (data: Record<string, unknown>): TownResult => ({
   ok: true,

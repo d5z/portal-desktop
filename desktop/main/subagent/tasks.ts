@@ -9,6 +9,7 @@ import {
   CALLBACK_STATES,
   isActiveTaskStatus,
   PORTAL_TASK_STATUSES,
+  SCENE_TASK_HISTORY_LIMIT,
   type SceneTask,
 } from '../../shared/subagent/tasks';
 
@@ -34,7 +35,7 @@ export function publicSceneTasks(
         Number.isFinite(task.created_ms),
     )
     .reverse()
-    .filter((task) => isActiveTaskStatus(task.status) || ++finished <= 200)
+    .filter((task) => isActiveTaskStatus(task.status) || ++finished <= SCENE_TASK_HISTORY_LIMIT)
     .reverse()
     .map((task) => ({
       ...(task.scene_id && CALLBACK_STATES.includes(task.callback)

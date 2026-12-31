@@ -139,7 +139,7 @@ export function installHomeBeingConnection(
       await home.refresh();
       if (!current() || home.state.desktopAccess !== 'linked') return;
       if (canStartPortal && !portalReady && options.startPortal) {
-        await options.startPortal(candidate);
+        await options.startPortal(active);
         if (!current()) return;
         portalReady = true;
       }

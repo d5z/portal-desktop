@@ -125,12 +125,14 @@ export function useComposerQueue(items: readonly ChatItem[], sceneId?: string) {
 }
 
 export function ComposerQueue({
+  hint,
   items,
   showFileCards,
   saving,
   allowInterrupt,
   onEdit,
 }: {
+  hint: string;
   items: Message[];
   showFileCards: boolean;
   saving?: boolean;
@@ -176,6 +178,7 @@ export function ComposerQueue({
             >
               {items.map((item, index) => (
                 <QueueRow
+                  hint={hint}
                   key={item.id}
                   item={item}
                   showFileCards={showFileCards}
@@ -244,6 +247,7 @@ function canEditQueuedMessage(item: Message) {
 }
 
 function QueueRow({
+  hint,
   item,
   showFileCards,
   index,
@@ -251,6 +255,7 @@ function QueueRow({
   allowInterrupt,
   onEdit,
 }: {
+  hint: string;
   item: Message;
   showFileCards: boolean;
   index: number;
@@ -421,7 +426,7 @@ function QueueRow({
               width="14"
               height="14"
             />
-            {failed ? t('sendFailed') : attachmentProgress || status || t('nextStepQueue')}
+            {failed ? t('sendFailed') : attachmentProgress || status || hint}
             {failed && item.queueHttpStatus && ` · HTTP ${item.queueHttpStatus}`}
           </small>
         )}

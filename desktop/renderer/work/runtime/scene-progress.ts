@@ -14,6 +14,7 @@ export function sceneProgressReader(
   let lastLocal: WorkSceneProgress | undefined;
   let pending = false;
   let changed = false;
+  let retryDelay = 0;
   const refresh = async () => {
     if (request?.signal.aborted || work.endpoint !== endpoint) return;
     if (pending) {
@@ -41,18 +42,32 @@ export function sceneProgressReader(
           publish({ ...progress, subagentModels: models });
         } else publish(progress);
       };
-      void workAgentRequest<WorkModelGroup[]>(endpoint, '/internal/models', { signal })
-        .catch(() => undefined)
-        .then((groups) => {
-          if (!groups || !current() || changed) return;
-          models = groups;
-          if (progress) send();
-        });
+      const loadModels = () => {
+        void workAgentRequest<WorkModelGroup[]>(endpoint, '/internal/models', { signal })
+          .catch(() => undefined)
+          .then((groups) => {
+            if (!groups || !current() || changed) return;
+            models = groups;
+            if (progress) send();
+          });
+      };
+      // Keep normal reads parallel, but don't poll the catalog during an outage.
+      if (!retryDelay) loadModels();
       progress = await work
         .workRequest<WorkSceneProgress>('progress', 'GET', undefined, 'work', { sceneId, signal })
         .catch(() => null);
       if (!current()) break;
-      if (!changed) send();
+      if (changed) continue;
+      if (progress) {
+        if (retryDelay) loadModels();
+        retryDelay = 0;
+      } else {
+        // On a cold read there may be no dock from which to request a refresh.
+        retryDelay = retryDelay ? Math.min(30_000, retryDelay * 2) : 1000;
+        const retry = setTimeout(refresh, retryDelay);
+        signal.addEventListener('abort', () => clearTimeout(retry), { once: true });
+      }
+      send();
     } while (changed);
     pending = false;
   };

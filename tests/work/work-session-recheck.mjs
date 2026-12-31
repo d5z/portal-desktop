@@ -41,6 +41,12 @@ const bundle = await build({
       const path = new URL(url).pathname;
       if (init.method !== 'GET') {
         fixture.writes.push([init.method, path, JSON.parse(init.body)]);
+        if (path === '/api/work/items/' + item.id + '/criteria') {
+          const { index, verdict, evidence } = JSON.parse(init.body);
+          const review = { index, verdict, evidence };
+          item.executions[0].reviews.push(review);
+          return Response.json(review);
+        }
         if (fixture.rejectRetry && path.endsWith('/retry'))
           return new Response('rate limited', { status: 429 });
         return Response.json({ task_id: path.split('/').at(-2) });
@@ -51,6 +57,7 @@ const bundle = await build({
         if (fixture.mode === 'timeout') throw new DOMException(zh ? '查询超时' : 'Query timed out', 'TimeoutError');
         return Response.json(snapshot);
       }
+      if (path === '/api/work/results/' + task.id) return Response.json({ summary: '17:00 西门入场' });
       if (path.endsWith('/' + task.id)) {
         if (fixture.mode === 'hold-detail') await new Promise(resolve => fixture.releaseDetail = resolve);
         return Response.json({ taskId: task.id, steps: [] });
@@ -76,20 +83,114 @@ const bundle = await build({
 
 const browser = await chromium.launch({ channel: 'chrome' });
 console.log(process.platform, process.arch, 'Chrome', browser.version(), 'Win32 keyboard simulation');
+async function openPage(lang) {
+  const page = await browser.newPage({ viewport: { width: 1080, height: 760 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => route.abort());
+  // The rejection dialog uses crypto.randomUUID(), which needs a secure context.
+  await page.route('https://fixture.invalid/', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><html lang="${lang}"><div id="root"></div></html>`,
+  }));
+  await page.goto('https://fixture.invalid/');
+  await page.evaluate(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+  await page.addStyleTag({ content: bundle.outputFiles.find(f => f.path.endsWith('.css')).text });
+  await page.addScriptTag({ content: bundle.outputFiles.find(f => f.path.endsWith('.js')).text });
+  return { page, errors };
+}
+
 try {
+  const results = [];
+  for (const timeout of [true, false]) {
+    for (const edit of ['same', 'restore', 'keep']) {
+      const { page, errors } = await openPage('zh');
+      const button = name => page.getByRole('button', { name, exact: true });
+      const input = page.locator('#work-message');
+      const send = button('发送');
+      const name = (timeout ? 'recheck-' : 'normal-') + edit;
+      const state = () => input.evaluate(el => ({
+        visible: el.innerText, markdown: window.fixture.work.drafts.sub_fixture,
+      }));
+      await button('执行设置').waitFor();
+      await page.evaluate(async () => {
+        const { work, task, snapshot, stopPolling } = window.fixture;
+        stopPolling();
+        task.status = 'done';
+        task.brief = '展览开场表';
+        Object.assign(snapshot.items[0], {
+          title: task.brief, stage: 'review',
+          planHistory: [{ version: 1, title: task.brief, description: '', acceptanceCriteria: ['核对开场时间与入口'] }],
+          executions: [{ taskId: task.id, resultId: task.id, executor: 'internal', status: 'done',
+            at: task.createdAt, deliveryVersion: 1, planVersion: 1, reviews: [] }],
+        });
+        await work.refresh();
+      });
+      const evidence = '开场改为18:30，入口不动。';
+      await page.getByText('17:00 西门入场', { exact: true }).first().waitFor();
+      await button('记录结论').click();
+      await page.getByLabel('核对结论').selectOption('fail');
+      await page.getByLabel('核对依据').fill(evidence);
+      await button('保存结论').click();
+      const redraft = button('起草返工意见（1 项）');
+      await redraft.click();
+      const initial = await state();
+      const replace = async (from, to) => {
+        await input.evaluate((el, from) => {
+          el.focus();
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const start = node.data.indexOf(from);
+            if (start < 0) continue;
+            document.getSelection().setBaseAndExtent(node, start, node, start + from.length);
+            return;
+          }
+          throw new Error('Missing time ' + from);
+        }, from);
+        await page.keyboard.insertText(to);
+        await page.waitForFunction(time => window.fixture.work.drafts.sub_fixture.includes(time), to);
+      };
+      if (edit !== 'same') await replace('18:30', '19:15');
+      const edited = await state();
+      if (edit === 'restore') await replace('19:15', '18:30');
+      await page.evaluate(async timeout => {
+        const f = window.fixture;
+        f.mode = timeout ? 'timeout' : 'ready';
+        await f.work.refresh();
+        f.mode = 'ready';
+      }, timeout);
+      if (timeout) {
+        assert(await send.isDisabled());
+        await button('重新核对').click();
+        await button('重新核对').waitFor({ state: 'hidden' });
+      }
+      const returned = await state();
+      if (edit !== 'keep') assert.equal(returned.visible, initial.visible);
+      await button('返回任务详情').click();
+      await redraft.click();
+      const redrafted = await state();
+      await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' });
+      assert.equal(await page.evaluate(() => window.fixture.writes.length), 1);
+      await send.click();
+      await page.waitForFunction(() => !window.fixture.work.sending && !window.fixture.work.drafts.sub_fixture);
+      const writes = await page.evaluate(() => window.fixture.writes);
+      console.log(JSON.stringify({ name, initial, edited, returned, redrafted, writes }));
+      assert.deepEqual(writes[0], ['POST', '/api/work/items/work_fixture/criteria',
+        { index: 0, verdict: 'fail', evidence, resultId: 'sub_fixture', planVersion: 1 }]);
+      assert.deepEqual(writes.slice(1), [['POST', '/api/subagent/tasks/sub_fixture/messages',
+        { message: redrafted.markdown }]]);
+      if (edit === 'keep') {
+        assert.match(redrafted.visible, /19:15/);
+        assert.match(writes[1][2].message, /19:15/);
+      }
+      results.push([name, ...[redrafted.visible, writes[1][2].message].map(text => text.split(evidence).length - 1)]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  }
+  assert.deepEqual(results, results.map(([name]) => [name, 1, 1]), 'case, visible count, received count');
   for (const lang of ['zh', 'en']) {
-    const page = await browser.newPage({ viewport: { width: 1080, height: 760 } });
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', route => route.abort());
-    // The rejection dialog uses crypto.randomUUID(), which needs a secure context.
-    await page.route('https://fixture.invalid/', route => route.fulfill({
-      contentType: 'text/html', body: `<!doctype html><html lang="${lang}"><div id="root"></div></html>`,
-    }));
-    await page.goto('https://fixture.invalid/');
-    await page.evaluate(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
-    await page.addStyleTag({ content: bundle.outputFiles.find(f => f.path.endsWith('.css')).text });
-    await page.addScriptTag({ content: bundle.outputFiles.find(f => f.path.endsWith('.js')).text });
+    const { page, errors } = await openPage(lang);
     const zh = lang === 'zh';
     const button = name => page.getByRole('button', { name, exact: true });
     const check = button(zh ? '重新核对' : 'Check again');

@@ -67,10 +67,9 @@ it.each(['empty', 'rejected', 'offline', 'malformed'])(
     expect(await syncSubagentModel(directory, settings, alice, probe)).toBe(true);
     expect(probe.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST']);
     expect(probe.mock.calls[0][0]).toBe('https://101.132.86.87/llm/alice/v1/models');
-    expect(JSON.parse(String(probe.mock.calls[1][1]?.body))).toMatchObject({
-      model: '',
-      reasoning_effort: 'max',
-    });
+    const body = JSON.parse(String(probe.mock.calls[1][1]?.body));
+    expect(body).not.toHaveProperty('model');
+    expect(body.reasoning_effort).toBe('max');
     const saved = await config();
     expect(saved).toMatchObject({ model: '', inherit_model: true, api_key_configured: true });
     expect(

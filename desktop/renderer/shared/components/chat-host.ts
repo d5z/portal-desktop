@@ -1,5 +1,13 @@
-import { createContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { ChatHost } from '../services/chat-host';
+import { beingNameForCopy } from '../lib/being-name';
+
+// Desktop supplies the resolved label. Web receives live name updates in the chat frame.
+export const ChatIdentity = createContext<{ name?: string; id?: string }>({});
+export function useChatNameForCopy(displayName?: string) {
+  const { name, id } = useContext(ChatIdentity);
+  return name ?? beingNameForCopy(displayName, id);
+}
 
 export const ChatHostContext = createContext<ChatHost | undefined>(undefined);
 

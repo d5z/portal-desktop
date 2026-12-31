@@ -59,6 +59,7 @@ it.each([
   vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', env);
   vi.resetModules();
   const { resolveSubagentModel } = await import('../../desktop/main/plugins/dsh/subagent-model');
+  const { parseConnection } = await import('../../desktop/main/chat/connection');
   const host = env === 'cn' ? 'api.beings.global' : 'echo.beings.town';
   const connection = parseConnection(`https://${host}/Heart_${env}/?token=fixture-${env}&secret=relay`);
   const dir = await fixture();
@@ -83,12 +84,13 @@ it.each([
     const headers = new Headers(init?.headers);
     expect(headers.get('authorization')).toBe(`Bearer fixture-${env}`);
     expect(headers.get('X-Env')).toBe(header);
+    expect(JSON.parse(String(init?.body)).model).toBe(header === 'cn' ? 'default' : services!.model);
   } finally {
     await ctx.fiber.dispose();
     vi.resetModules();
   }
 });
-it('sends an explicit empty model only for the authorized Loom default', async () => {
+it('omits the model on the wire for the authorized PRE gateway default', async () => {
   const connection = parseConnection('https://example.org/alice/?token=fixture');
   const settings = { endpoint: connection.endpoint, being: connection.being } as Settings;
   const dir = await fixture();
@@ -116,7 +118,7 @@ it('sends an explicit empty model only for the authorized Loom default', async (
     expect(selected.model).toBe('');
     expect(llm.listModels(selected.provider)).toEqual([{ id: '', name: '网关默认模型' }]);
     for await (const _ of llm.stream({ ...selected, messages: [] })) {}
-    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ model: '' });
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).not.toHaveProperty('model');
   } finally {
     await ctx.fiber.dispose();
   }

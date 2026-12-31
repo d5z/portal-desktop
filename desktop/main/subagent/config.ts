@@ -50,6 +50,7 @@ export type PrivateSubagent = {
   inherit_model?: boolean;
   model_source?: string;
   inherited_from?: string;
+  desktop_home_owner?: string;
   validated_at?: number;
   model?: Partial<Model>;
   self_hosted_gateway?: Model;
@@ -73,7 +74,7 @@ export function privateSubagent(document: TomlTable): PrivateSubagent {
     ['enabled', 'desktop_retry_sync', 'inherit_model'].some(
       (key) => sub[key] !== undefined && typeof sub[key] !== 'boolean',
     ) ||
-    ['model_source', 'inherited_from', 'default_profile'].some(
+    ['model_source', 'inherited_from', 'desktop_home_owner', 'default_profile'].some(
       (key) => sub[key] !== undefined && typeof sub[key] !== 'string',
     ) ||
     (sub.max_concurrent !== undefined &&

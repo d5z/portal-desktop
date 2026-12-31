@@ -33,6 +33,7 @@ import type { TownModel } from '../desktop/renderer/town/models/town';
 const WebModelSettings = lazy(() => import('./model-settings'));
 
 export function WebSettings({
+  beingName,
   compact,
   close,
   installation,
@@ -55,6 +56,7 @@ export function WebSettings({
   selected: string;
   select(id: string): void;
   appearance: ReturnType<typeof useWebAppearance>;
+  beingName: string;
   wake?: boolean;
   wakeDisabled: boolean;
   toggleWake(): void;
@@ -353,11 +355,11 @@ export function WebSettings({
                       </SettingsItem>
                       <SettingsItem
                         label={t('autonomousWake')}
-                        description={t(
+                        description={
                           wake === undefined
-                            ? 'connectBeingToSyncThisSetting'
-                            : 'allowBeingToThinkAndAct',
-                        )}
+                            ? t('connectBeingToSyncThisSetting')
+                            : t('allowBeingToThinkAndAct', { name: beingName })
+                        }
                         htmlFor="web-wake"
                       >
                         <input

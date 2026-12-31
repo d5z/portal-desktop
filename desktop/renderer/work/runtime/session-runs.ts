@@ -13,7 +13,13 @@ import {
 } from '../../../shared/work/transport';
 import { checkWorkFiles } from '../../../shared/work/attachments';
 import { withoutWorkReceiptInstructions } from '../../../shared/work/prompts';
-import { missingReworkFeedback, reworkBoundary } from '../models/rework-context';
+import {
+  missingReworkFeedback,
+  reworkBoundary,
+  reworkBullet,
+  pendingReworkChecks,
+  type ReworkCheck,
+} from '../models/rework-context';
 import type { SessionRunTarget, WorkModel } from '../models/work';
 
 export class SessionRuns {
@@ -21,6 +27,7 @@ export class SessionRuns {
   private draftTurns = new Map<string, { id?: string }>();
   private attachmentDrafts: Record<string, File[]> = {};
   private reworkSources = new Map<string, ReturnType<typeof reworkBoundary>>();
+  private reworkChecks = new Map<string, ReworkCheck[]>();
   private modelDrafts = new Map<string, WorkModelSelection | null>();
   pendingTask?: SceneTask;
   private stopTarget?: SessionRunTarget;
@@ -33,6 +40,7 @@ export class SessionRuns {
     this.draftTurns.clear();
     this.attachmentDrafts = {};
     this.reworkSources.clear();
+    this.reworkChecks.clear();
     this.modelDrafts.clear();
   }
   get sessionModel() {
@@ -95,8 +103,10 @@ export class SessionRuns {
   }
   editDraft(key: string, text: string, turnId: string | undefined) {
     this.work.drafts[key] = text;
+    const empty = !text.trim();
+    if (empty) this.reworkChecks.delete(key);
     // Keep the original target across edits. A new object also distinguishes retyped text.
-    if (!text.trim() && !this.attachmentDrafts[key]?.length) this.draftTurns.delete(key);
+    if (empty && !this.attachmentDrafts[key]?.length) this.draftTurns.delete(key);
     else {
       const target = this.draftTurns.get(key);
       this.draftTurns.set(key, { id: target ? target.id : turnId });
@@ -124,10 +134,29 @@ export class SessionRuns {
   get draftAttachments(): readonly File[] {
     return this.attachmentDrafts[this.draftKey] || [];
   }
-  appendReworkDraft(threadId: string, message: string) {
+  appendReworkDraft(
+    threadId: string,
+    message: string,
+    checks: ReworkCheck[] = [],
+    serialize?: (markdown: string) => string,
+  ) {
     const draft = this.work.drafts[threadId] || '';
+    if (checks.length) {
+      const { sources, pending } = pendingReworkChecks(
+        draft,
+        this.reworkChecks.get(threadId) || [],
+        checks,
+        serialize,
+      );
+      this.reworkChecks.set(threadId, sources);
+      // File hints can arrive after the first draft or remain when a check changes.
+      const present = new Set(draft.split('\n'));
+      const paths = [...new Set(message.split('\n'))].filter((line) => !present.has(line));
+      message = [paths.join('\n'), ...pending.map(reworkBullet)].filter(Boolean).join('\n\n');
+      if (!message) return;
+    }
     message = withoutWorkReceiptInstructions(message);
-    if (draft.includes(message)) return;
+    if (!checks.length && draft.includes(message)) return;
     this.work.drafts[threadId] = [draft, message].filter(Boolean).join('\n\n');
     this.reworkSources.set(threadId, reworkBoundary(this.work.drafts[threadId]));
   }
@@ -407,6 +436,7 @@ export class SessionRuns {
         this.draftTurns.delete(selected.id);
         this.work.drafts[selected.id] = '';
         this.reworkSources.delete(selected.id);
+        this.reworkChecks.delete(selected.id);
       }
       if (!cancel && this.attachmentDrafts[selected.id] === files)
         delete this.attachmentDrafts[selected.id];

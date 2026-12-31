@@ -15,7 +15,7 @@ import {
   type WorkItem,
 } from '../../../shared/work/domain';
 import type { WorkModel } from '../models/work';
-import { reworkDraft } from '../models/rework-context';
+import { reworkDraft, type ReworkCheck } from '../models/rework-context';
 import { WorkButton } from '../components/controls';
 import { WorkCriterion } from '../components/description';
 import styles from '../work.module.scss';
@@ -36,14 +36,20 @@ export function WorkDeliveryChecks({
   summary?: string;
   editable: boolean;
   work: WorkModel;
-  draftRework?: (message: string) => void;
+  draftRework?: (message: string, checks: ReworkCheck[]) => void;
   discuss?: ReactNode;
   children?: ReactNode;
 }) {
-  const draft = editable ? work.items.reviewDrafts.get(run.resultId) : undefined;
-  const setDraft = (review?: WorkCriterionReview) => {
-    if (review) work.items.reviewDrafts.set(run.resultId, review);
-    else work.items.reviewDrafts.delete(run.resultId);
+  const { reviewEditors } = work.items;
+  const editor = editable ? reviewEditors.get(run.resultId) : undefined;
+  const { activeIndex, drafts = new Map<number, WorkCriterionReview>() } = editor ?? {};
+  const selectReview = (index?: number) => {
+    if (index === undefined && !drafts.size) reviewEditors.delete(run.resultId);
+    else reviewEditors.set(run.resultId, { activeIndex: index, drafts });
+    work.changed();
+  };
+  const setDraft = (review: WorkCriterionReview) => {
+    drafts.set(review.index, review);
     work.changed();
   };
   const [busy, setBusy] = useState(false);
@@ -54,7 +60,7 @@ export function WorkDeliveryChecks({
   const returned =
     run.reviews?.filter((row) => row.verdict === 'fail').sort((a, b) => a.index - b.index) || [];
   const canRework = !!draftRework;
-  const actions = !draft && (children || canRework) && (
+  const actions = activeIndex === undefined && (children || canRework) && (
     <div className={styles.reviewActions} role="group" aria-label={t('taskActions')}>
       {discuss}
       {canRework && (
@@ -64,13 +70,14 @@ export function WorkDeliveryChecks({
           title={t('draftFeedbackHint')}
           onClick={() =>
             draftRework(
-              reworkDraft(
-                item,
-                run,
-                summary,
-                returned.map((row) => `- ${criteria?.[row.index]}\n  ${row.evidence}`).join('\n\n'),
-                work.results.entries,
-              ),
+              reworkDraft(item, run, summary, returned.length ? null : '', work.results.entries),
+              returned.map(({ index, evidence }) => ({
+                resultId: run.resultId,
+                deliveryVersion: run.deliveryVersion,
+                index,
+                criterion: criteria![index],
+                evidence,
+              })),
             )
           }
         >
@@ -111,6 +118,16 @@ export function WorkDeliveryChecks({
             <ol>
               {criteria.map((criterion, index) => {
                 const review = run.reviews?.find((row) => row.index === index);
+                const pending = drafts.get(index);
+                const draft: WorkCriterionReview = pending ??
+                  review ?? { index, verdict: 'unverified', evidence: '' };
+                const discard = () => {
+                  const current = reviewEditors.get(run.resultId);
+                  // A remounted form can select another criterion or edit this one while saving.
+                  if (current?.drafts !== drafts || drafts.get(index) !== pending) return;
+                  drafts.delete(index);
+                  selectReview(current.activeIndex === index ? undefined : current.activeIndex);
+                };
                 return (
                   <li key={index} data-verdict={review?.verdict}>
                     <div className={styles.reviewCriterion}>
@@ -119,14 +136,10 @@ export function WorkDeliveryChecks({
                         <WorkButton
                           compact
                           disabled={busy}
-                          aria-expanded={draft?.index === index}
+                          aria-expanded={activeIndex === index}
                           onClick={() => {
                             setError('');
-                            setDraft(
-                              draft?.index === index
-                                ? undefined
-                                : review || { index, verdict: 'unverified', evidence: '' },
-                            );
+                            selectReview(activeIndex === index ? undefined : index);
                           }}
                         >
                           {review ? workVerdicts[review.verdict] : t('recordVerdict')}
@@ -136,7 +149,7 @@ export function WorkDeliveryChecks({
                         <small>{review ? workVerdicts[review.verdict] : t('notRecorded')}</small>
                       )}
                     </div>
-                    {draft?.index === index && editable ? (
+                    {activeIndex === index ? (
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
@@ -149,7 +162,7 @@ export function WorkDeliveryChecks({
                               planVersion: run.planVersion,
                             });
                             await work.refresh({ changed: true });
-                            if (work.items.reviewDrafts.get(run.resultId) === draft) setDraft();
+                            discard();
                           } catch (failure) {
                             setError((failure as Error).message);
                           } finally {
@@ -190,7 +203,7 @@ export function WorkDeliveryChecks({
                         </label>
                         {error && <p role="alert">{error}</p>}
                         <div className={styles.reviewActions}>
-                          <WorkButton disabled={busy} onClick={() => setDraft(undefined)}>
+                          <WorkButton disabled={busy} onClick={discard}>
                             {commonText('cancel')}
                           </WorkButton>
                           <WorkButton

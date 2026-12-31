@@ -334,7 +334,7 @@ export const messages = {
     en: 'All conversations include SBS messages. Return to this conversation to restore its display settings.',
     zh: '全部对话包含 SBS 正文；切回当前对话后恢复此对话的显示设置。',
   },
-  automaticWake: { en: 'Automatic wake', zh: '自主醒来' },
+  automaticWake: { en: 'Wake on its own', zh: '自主醒来' },
   sbsTaskHelp: { en: 'Allow SBS to start tasks on its own', zh: '控制 SBS 是否主动开始任务' },
   collapseConversation: { en: 'Collapse conversation', zh: '收起对话' },
   expandConversation: { en: 'Expand conversation', zh: '展开对话' },

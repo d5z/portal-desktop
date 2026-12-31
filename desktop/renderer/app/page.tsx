@@ -30,7 +30,7 @@ import { Toast } from '../shared/components/toast';
 import { DshPluginSurfaces } from '../plugins/dsh/page';
 import { AttachmentFileViewer } from '../preview/components/attachment-file-viewer';
 import { AttachmentImageViewer } from '../preview/components/attachment-image-viewer';
-import { ChatApprovalSlot, ChatHostContext } from '../shared/components/chat-host';
+import { ChatApprovalSlot, ChatHostContext, ChatIdentity } from '../shared/components/chat-host';
 import { FeishuChatHost } from '../connectors/components/feishu-chat-requests';
 import { DesktopConversation } from '../chat/desktop-conversation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useMemo, useState } from 'react';
@@ -76,6 +76,8 @@ export function App({ model }: { model: AppModel }) {
   const app = useModel(model),
     panel = useRef<HTMLDivElement>(null);
   const source = app.chatSource;
+  const name = app.beingNameForCopy;
+  const chatIdentity = useMemo(() => ({ name }), [name]);
   const [approval, setApproval] = useState<ToolApprovalView | null>(null);
   const [approvalSlot, setApprovalSlot] = useState<HTMLDivElement | null>(null);
   const sceneId = app.snapshot?.chatScene?.scene_id;
@@ -292,7 +294,7 @@ export function App({ model }: { model: AppModel }) {
                         }
                       >
                         <Topbar model={app} beingStatus={beingStatus} />
-                        <SceneRibbon model={app.workspace} />
+                        <SceneRibbon model={app.workspace} name={app.beingNameForCopy} />
                         <PanelResizeHandle
                           panel={chatPanel}
                           label={t('resizeSideChat')}
@@ -450,7 +452,9 @@ export function App({ model }: { model: AppModel }) {
                                     ])}
                                     client={account?.authenticated ? app : undefined}
                                   >
-                                    <DesktopConversation key={source} host={host} />
+                                    <ChatIdentity.Provider value={chatIdentity}>
+                                      <DesktopConversation key={source} host={host} />
+                                    </ChatIdentity.Provider>
                                   </FeishuChatHost>
                                 </FeedbackProvider>
                               </LetterArchive.Provider>

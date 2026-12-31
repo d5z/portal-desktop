@@ -4,7 +4,12 @@ import type { ChatLayout } from '../../shared/lib/chat-layout';
 import { receiveShortcutBindings } from '../../shared/shortcuts';
 import type { ChatRuntime, ChatState, ChatPanel } from '../models/chat';
 import type { HistoryScope } from '../models/scenes';
-import { SCENE_TASK_STATUSES, type SceneTask } from '../../../shared/subagent/tasks';
+import {
+  SCENE_TASK_HISTORY_LIMIT,
+  SCENE_TASK_STATUSES,
+  sceneTaskCounts,
+  type SceneTask,
+} from '../../../shared/subagent/tasks';
 import type { WorkTaskOverview } from '../../../shared/work/split';
 import { validChatHistoryLimit } from '../../../shared/chat/history';
 import { connectorContextChanged } from '../../../shared/home/connectors';
@@ -408,16 +413,13 @@ export function createChatBridge(state: ChatState) {
           if (
             data.endpoint !== state.params.get('history_scope') ||
             !Array.isArray(data.tasks) ||
-            data.tasks.length > 200
-          )
-            return;
-          if (
             !data.tasks.every(
               (task: unknown): task is SceneTask =>
                 !!task &&
                 typeof task === 'object' &&
                 'id' in task &&
                 typeof task.id === 'string' &&
+                (!('parentTaskId' in task) || typeof task.parentTaskId === 'string') &&
                 'sceneId' in task &&
                 typeof task.sceneId === 'string' &&
                 'createdAt' in task &&
@@ -427,7 +429,8 @@ export function createChatBridge(state: ChatState) {
                 (!('session' in task) || typeof task.session === 'string') &&
                 'status' in task &&
                 SCENE_TASK_STATUSES.some((status) => status === task.status),
-            )
+            ) ||
+            data.tasks.length - sceneTaskCounts(data.tasks).active > SCENE_TASK_HISTORY_LIMIT
           )
             return;
           if (typeof data.subagentConfigured === 'boolean')
@@ -665,6 +668,11 @@ export function createChatBridge(state: ChatState) {
               (!Array.isArray(data.progress?.records) ||
                 !Array.isArray(data.progress?.targets) ||
                 !data.progress.targets.every(validTaskPreview) ||
+                (data.progress.hiddenProjectSessionIds !== undefined &&
+                  (!Array.isArray(data.progress.hiddenProjectSessionIds) ||
+                    !data.progress.hiddenProjectSessionIds.every(
+                      (id: unknown) => typeof id === 'string',
+                    ))) ||
                 (data.progress.subagentModels !== undefined &&
                   !validModelGroups(data.progress.subagentModels))))
           )

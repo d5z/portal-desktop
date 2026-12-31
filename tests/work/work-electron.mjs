@@ -38,7 +38,8 @@ const sessionRuns = workCallbackQuestions || process.argv.includes('--session-ru
 const workDefaultDirectory = process.argv.includes('--work-default-directory');
 const deliveryPreview = process.argv.includes('--work-delivery-preview');
 const deliveryDeclarations = process.argv.includes('--work-delivery-declarations');
-const workArtifactSource = deliveryPreview || deliveryDeclarations || process.argv.includes('--work-artifact-source');
+const reviewDrafts = process.argv.includes('--work-review-drafts');
+const workArtifactSource = deliveryPreview || deliveryDeclarations || reviewDrafts || process.argv.includes('--work-artifact-source');
 const workProgressDock = process.argv.includes('--work-progress-dock');
 const chatCollaboration = workProgressDock || process.argv.includes('--work-chat-collaboration') || process.argv.includes('--work-chat-collaboration-plan');
 const attentionDelivery = process.argv.includes('--attention-delivery');
@@ -860,6 +861,12 @@ workTest: try {
     await waitForWork(page);
   };
   await reloadWork();
+  if (reviewDrafts) {
+    const { runReviewDrafts } = await import('../support/work-review-drafts.mjs');
+    await runReviewDrafts({ page, root, projectDirectory, tasks, details, received, taskInstructions, output });
+    assert.deepEqual(errors, []);
+    break workTest;
+  }
   if (deliveryDeclarations) {
     const { runDeliveryDeclarations } = await import('../support/work-delivery-declarations.mjs');
     await runDeliveryDeclarations({ page, root, projectDirectory, tasks, details });
@@ -4787,7 +4794,7 @@ workTest: try {
   const stageActions=[
     ['in_progress','让 Being 查看进度','帮我看看 {task} 现在做到哪了。'],
     ['review','让 Being 评估结果','帮我看看 {task} 做好的结果，符合之前说的要求吗？'],
-    ['done','让 Being 总结交付','帮我看看 {task} 最后做成了什么。'],
+    ['done','让 Being 总结交付','帮我总结一下 {task} 的最终结果。'],
     ['blocked','让 Being 排查阻塞','帮我看看 {task} 卡在哪儿了，接下来怎么办？'],
     ['cancelled','让 Being 回顾取消','说说 {task} 取消前做了哪些事。'],
     ['backlog','让 Being 梳理任务','帮我理一理 {task} 要做什么，做到什么样就算好。'],

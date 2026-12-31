@@ -205,7 +205,7 @@ try {
     await page.getByRole('button',{name:'验证并应用 subagent 配置'}).click();
     const response=await verified;
     assert.equal(response.status(),200);
-    assert.equal(response.request().postDataJSON().model,model);
+    assert.equal(response.request().postDataJSON().model,model || undefined);
     assert.equal(response.request().postDataJSON().max_tokens,2048);
     await current.getByRole('heading',{name:model || '网关默认模型',exact:true}).waitFor();
   };
@@ -255,7 +255,7 @@ try {
   await picker.locator('option[value="hosted:"]:enabled').waitFor({state:'attached'});
   assert.equal(await picker.inputValue(),'hosted:');
   assert.equal(await picker.locator('optgroup[label="自部署模型"]').count(),0);
-  console.log('PASS: failed or empty hosted catalog hides the group, keeps custom choices and sends an empty gateway model across reload.');
+  console.log('PASS: failed or empty hosted catalog hides the group, keeps custom choices and omits the automatic PRE model across reload.');
   await page.getByRole('button',{name:'取消',exact:true}).click();
   await app.evaluate(()=>{delete globalThis.catalogState;});
   await openEditor();

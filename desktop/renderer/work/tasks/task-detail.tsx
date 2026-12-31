@@ -98,7 +98,7 @@ export function WorkTaskDetail({
     openSource: (scene: string, seq?: number) => void;
     plan: (item: WorkItem) => void;
     beingAction?: { label: string; open: () => Promise<void> };
-    draftRework: (threadId: string, message: string) => void;
+    draftRework: (threadId: string) => void;
     onPlace: (target: PlaceTarget) => void;
     editProperty?: { itemId: string; field: 'goals' | 'projectId' };
   }) {

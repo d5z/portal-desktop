@@ -6,7 +6,12 @@ import {
   type WorkSceneProgress,
   type WorkTaskOverview,
 } from '../../../shared/work/split';
-import { workLaunchSession, workSessionStages, workThreads } from '../../../shared/work/view';
+import {
+  workLaunchSession,
+  workSessionStages,
+  workThreadMatches,
+  workThreads,
+} from '../../../shared/work/view';
 import { workStages } from '../../../shared/work/domain';
 import { externalExecutorNames } from '../../../shared/work/executor';
 
@@ -204,41 +209,29 @@ export function workProgressRows(
     if (row.signal === 'finished' && !task.result && !included.has(task.id)) continue;
     rows.push(row);
   }
+  const hidden = new Set(progress?.hiddenProjectSessionIds);
   for (const thread of workThreads(sessions.filter((row) => sceneId && row.sceneId === sceneId))) {
-    if (
-      thread.tasks.some(
-        (turn) =>
-          linkedRuns.has(turn.id) || (turn.parentTaskId && linkedRuns.has(turn.parentTaskId)),
-      )
-    )
-      continue;
+    if (workThreadMatches(thread.tasks, linkedRuns)) continue;
     const session = thread.tasks.at(-1)!;
     const executor = session.runtimeExecutor || session.executor;
     const root = sessionsById.get(thread.id)!;
     if (workLaunchSession.test(root.session || '')) continue;
-    if (
-      ![
-        'running',
-        'queued',
-        'unknown',
-        'failed',
-        'interrupted',
-        'timeout',
-        'budget_exhausted',
-      ].includes(session.status)
-    )
-      continue;
+    if (session.status === 'done' || session.status === 'cancelled') continue;
+    const signal = isActiveTaskStatus(session.status)
+      ? 'running'
+      : session.status === 'unknown'
+        ? 'unknown'
+        : 'attention';
+    // Portal history can arrive before this scene's first Work snapshot. Only
+    // failure alerts need to wait for the root session's project visibility.
+    if (signal === 'attention' && (!progress || workThreadMatches(thread.tasks, hidden))) continue;
     rows.push({
       id: root.id,
       title: root.brief || root.userMessage?.split('\n')[0] || t('standaloneRun'),
       status: statuses[session.status],
       sessionId: session.id,
       runStatus: session.status,
-      signal: isActiveTaskStatus(session.status)
-        ? 'running'
-        : session.status === 'unknown'
-          ? 'unknown'
-          : 'attention',
+      signal,
       executor: executorLabels()[executor || ''] || executor,
       detail: session.error,
       action: t('openRun'),

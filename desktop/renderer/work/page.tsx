@@ -354,6 +354,7 @@ export function Work({ app }: { app: AppModel }) {
               </div>
             ) : (
               <WorkGoalList
+                beingName={app.beingNameForCopy}
                 key={endpoint}
                 work={work}
                 planWithBeing={planNewGoal}
@@ -448,8 +449,7 @@ export function Work({ app }: { app: AppModel }) {
                 rowRuns={rowRuns}
                 attentionById={attentionById}
                 reportError={app.toastError}
-                draftRework={(threadId, message) => {
-                  work.runs.appendReworkDraft(threadId, message);
+                draftRework={(threadId) => {
                   work.select(threadId);
                   requestAnimationFrame(() => composerRef.current?.focus());
                 }}

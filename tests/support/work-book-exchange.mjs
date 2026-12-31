@@ -199,7 +199,7 @@ export async function runBookExchange({
   assert.deepEqual(goal.chatSource, {sceneId:'scene-main',seq:3});
   assert.deepEqual(sign.chatSource,goal.chatSource);
   const dock = chat.getByRole('complementary', { name:'正在跟进的任务' });
-  const toggle = dock.getByRole('button', { name:'任务进度，1 项需要你' });
+  const toggle = dock.getByRole('button', { name:'任务进度，1 项等你处理' });
   await toggle.click();
   const progressPanel = dock.getByRole('dialog', { name:'任务进度详情' });
   await progressPanel.getByText('0/4 已完成', { exact:true }).waitFor();

@@ -113,7 +113,7 @@ try {
   const errors=[]; page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   if (museOnly) await page.locator('#chat-frame').waitFor();
-  else await page.getByRole('heading',{name:'从一个想法开始'}).waitFor();
+  else await page.getByRole('heading',{name:'遇见你的 Being'}).waitFor();
   const headerFade = await page.locator('#chat-view > .topbar').evaluate(node => {
     const fade = getComputedStyle(node, '::before');
     return { background: fade.backgroundImage, edges: [fade.left, fade.right],

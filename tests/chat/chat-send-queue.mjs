@@ -92,9 +92,10 @@ try{
   assert.equal(sends.length,1);
   assert.equal(await page.locator('.message.user').count(),1);
   const later = page.locator('.composer-queue-item').filter({hasText:'稍后发送'});
+  assert.equal(await later.locator('.queue-delivery').textContent({timeout:3000}), 'Fixture 稍后查看');
   assert.deepEqual(await later.locator('.composer-queue-row-actions button').evaluateAll(
     buttons => buttons.map(button => button.getAttribute('aria-label'))
-  ), ['现在就看','编辑消息：稍后发送','取消排队：稍后发送']);
+  ), ['先看这条','编辑消息：稍后发送','取消排队：稍后发送']);
   assert.equal(await later.locator(':is(.composer-queue-leading, .composer-queue-drag-handle) > svg').count(), 1);
   const summary = later.getByRole('button', { name: /^预览第/ });
   const preview = page.getByRole('dialog', { name: '待发消息预览' });
@@ -142,7 +143,7 @@ try{
   await next.hover();
   await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/chat/stream') && response.status() === 202),
-    next.getByRole('button',{name:'现在就看',exact:true}).click(),
+    next.getByRole('button',{name:'先看这条',exact:true}).click(),
   ]);
   await page.waitForFunction(()=>!document.querySelector('.composer-queue-item'));
   assert.equal(sends.length,2);

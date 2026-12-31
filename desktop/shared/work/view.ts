@@ -128,6 +128,14 @@ export function workThreads(tasks: SceneTask[]) {
     .sort((a, b) => b.tasks.at(-1)!.createdAt - a.tasks.at(-1)!.createdAt);
 }
 
+// Portal can evict the root before its follow-ups. The first surviving turn
+// still carries its parent's ID, including for older root-only visibility lists.
+export function workThreadMatches(tasks: readonly SceneTask[], ids: ReadonlySet<string>) {
+  return tasks.some(
+    ({ id, parentTaskId }) => ids.has(id) || (parentTaskId && ids.has(parentTaskId)),
+  );
+}
+
 export function workTaskList(
   snapshot:
     | Pick<
@@ -160,10 +168,7 @@ export function workTaskList(
     const latest = thread.tasks.at(-1)!;
     if (scope === 'running' && latest.status !== 'running' && latest.status !== 'queued') continue;
     const native = scope !== 'tasks' && thread.id.startsWith('agent_');
-    if (
-      (!native && !thread.id.startsWith('sub_')) ||
-      thread.tasks.some((task) => hidden.has(task.id))
-    )
+    if ((!native && !thread.id.startsWith('sub_')) || workThreadMatches(thread.tasks, hidden))
       continue;
     const root = thread.tasks.find((task) => task.id === thread.id)!;
     const session = root.session || '';

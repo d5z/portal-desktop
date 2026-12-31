@@ -143,8 +143,7 @@ export function registerChatIpc(options: {
   handle('beings:subagent-task-details', taskDetails);
   const recentHistory = new RecentChatHistory(proxy, () => store.connection);
   handle('beings:recent-chat-history', (endpoint: string) => recentHistory.read(endpoint));
-  const subagentConfig = () =>
-    readSubagentConfig(directory, store.settings, store.savedConnection?.authMode);
+  const subagentConfig = () => readSubagentConfig(directory, store.settings, store.connection);
   handle('beings:subagent-config', subagentConfig);
   handle('beings:subagent-status', async () => {
     const [config, snapshot] = await Promise.all([subagentConfig(), taskSnapshot()]);

@@ -10,7 +10,7 @@ import {
   useKeyboard,
   type useShortcutBindings,
 } from '../../shared/shortcuts';
-import { ChatFeedback } from '../../shared/components/chat-host';
+import { ChatFeedback, useChatNameForCopy } from '../../shared/components/chat-host';
 import { Icon } from '../../shared/icons/icon';
 import { EditContextMenu } from '../../shared/components/context-menu';
 import { ChatTooltipGroup } from '../../shared/components/chat-action-tooltip';
@@ -76,6 +76,7 @@ export function ComposerDock({
     },
     [bridge],
   );
+  const name = useChatNameForCopy(state.displayName);
   const queue = useComposerQueue(state.items, state.currentScene.sceneId);
   const editingQueued = queue.edit;
   const snapshot = editingQueued ? undefined : state.intelligentUITargetSnapshot;
@@ -223,6 +224,7 @@ export function ComposerDock({
     const area = inPopup ? popupComposerArea : composerArea;
     const outbox = !inPopup && queue.items.length > 0 && (
       <ComposerQueue
+        hint={t('nextStepQueue', { name })}
         items={queue.items}
         showFileCards={!!queueSlot}
         saving={editingQueued?.saving}

@@ -38,7 +38,11 @@ import { ConfirmationDialog } from '../desktop/renderer/shared/components/confir
 import { Dialog } from '../desktop/renderer/shared/components/dialog';
 import { Store } from '../desktop/renderer/shared/models/store';
 import { useModel } from '../desktop/renderer/shared/hooks/use-model';
-import { beingMonogram, resolveBeingDisplayName } from '../desktop/renderer/shared/lib/being-name';
+import {
+  beingMonogram,
+  beingNameForCopy,
+  resolveBeingDisplayName,
+} from '../desktop/renderer/shared/lib/being-name';
 import { createTownAPI, savedTownName } from './town-api';
 import type { WebConnection } from './connection';
 import { Icon } from '../desktop/renderer/shared/icons/web';
@@ -1033,6 +1037,7 @@ function Workspace({
       )}
       {settingsOpen && (
         <WebSettings
+          beingName={beingNameForCopy(beingName, beingId)}
           compact={phone}
           close={() => navigate(route.view, route.id)}
           installation={installation}

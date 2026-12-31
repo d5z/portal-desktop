@@ -193,6 +193,10 @@ export const messages = {
   },
   theLinkNeedsAValidToken: { en: 'The link needs a valid token.', zh: '链接缺少有效的 token。' },
   invalidRelaySecret: { en: 'Invalid relay secret.', zh: '无效的 relay secret。' },
+  otherHeartEnvironment: {
+    en: 'This Being link belongs to another environment. Use the matching desktop build.',
+    zh: '这个 Being 链接属于另一个环境，请使用对应版本的客户端。',
+  },
   approvalWindowUnavailable: {
     en: 'Open the client window to review this request, then try again.',
     zh: '客户端窗口不可用，无法审批；请打开客户端后重试',

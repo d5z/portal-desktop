@@ -12,6 +12,17 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 async function source() { const src = path.join(dir, 'source'); await mkdir(src); await writeFile(path.join(src, 'manifest.json'), JSON.stringify(fixture)); await writeFile(path.join(src, 'server.mjs'), 'throw new Error("Import must never execute this script");'); return src; }
 
 describe('Portal Kit integration', () => {
+  it('resolves an explicit relative Kit path like Portal and ignores blank overrides', async () => {
+    const portalConfigPath = path.join(dir, 'portal.toml');
+    const workspace = path.join(dir, 'work');
+    const saved = { ...settings(workspace), portalConfigPath };
+    await writeFile(portalConfigPath, 'kits_dir = "  "\n');
+    expect(await kitLocation(saved, dir)).toMatchObject({ directory: path.join(dir, '.heart-portal/kits') });
+    await writeFile(portalConfigPath, 'kits_dir = "tools"\n');
+    expect(await kitLocation(saved, dir)).toMatchObject({ directory: path.join(dir, 'tools') });
+    await mkdir(path.join(workspace, 'tools'), { recursive: true });
+    expect(await kitLocation(saved, dir)).toMatchObject({ directory: path.join(workspace, 'tools') });
+  });
   it.each(['win32', 'windows', 'WIN32'])('accepts the Windows platform alias %s used by Grove kits', async platform => {
     const src = await source();
     await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ ...fixture, platform: [platform] }));

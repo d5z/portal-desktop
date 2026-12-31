@@ -221,6 +221,12 @@ it('quotes filesystem paths and keeps launch registrations and wrappers free of 
   const script = unixRunner(weird, weird, { ...f.settings, workspace: weird }, path.join(weird, 'active-heart-portal'));
   expect(script).toContain("a'\\''b $HOME"); expect(script).toContain('exec ');
   const win = windowsRunner('C:\\a b', 'C:\\a b\\portal.toml', f.settings);
+  expect(script).toContain('export HEART_PORTAL_DEFAULT_WORKSPACE=');
+  expect(win).toContain('$env:HEART_PORTAL_DEFAULT_WORKSPACE=');
+  for (const key of ['HEART_PORTAL_WORKSPACE', 'HEART_PORTAL_RELAY_STDIN', 'HEART_PORTAL_RELAY_SUBAGENT', 'HEART_PORTAL_RELAY_ENDPOINT', 'HEART_PORTAL_HEART_ID']) {
+    expect(script).toContain('unset ' + key);
+    expect(win).toContain('$env:' + key + '=$null');
+  }
   expect(win).toContain('ConvertTo-SecureString'); expect(win).toContain('CreateNoWindow = $true');
   expect(win).toContain('Start-Sleep -Seconds 5'); expect(win).not.toContain(f.connection.token);
 });
