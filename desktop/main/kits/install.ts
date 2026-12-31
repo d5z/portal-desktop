@@ -146,7 +146,11 @@ export async function downloadKit(id: string, fetcher: typeof fetch) {
   if (!/^[a-zA-Z0-9_-]{1,160}$/.test(id)) throw new Error(t('invalidId'));
   return downloadBundle(`${TOWN_ORIGIN}/api/grove/${id}/download`, fetcher);
 }
-export async function downloadBundle(url: string, fetcher: typeof fetch) {
+export async function downloadBundle(
+  url: string,
+  fetcher: typeof fetch,
+  allowSource: (url: URL, hop: number) => boolean = (source) => hosts.has(source.hostname),
+) {
   const signal = AbortSignal.timeout(120000);
   for (let attempt = 0; attempt < 6; attempt++) {
     const parsed = new URL(url);
@@ -155,7 +159,7 @@ export async function downloadBundle(url: string, fetcher: typeof fetch) {
       parsed.username ||
       parsed.password ||
       parsed.port ||
-      !hosts.has(parsed.hostname)
+      !allowSource(parsed, attempt)
     )
       throw new Error(t('unsupportedSource'));
     const response = await fetcher(url, {

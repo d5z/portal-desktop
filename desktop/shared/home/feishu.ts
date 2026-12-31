@@ -4,6 +4,8 @@ export const feishuChatUrl = (id: string) =>
   'https://applink.feishu.cn/client/bot/open?appId=' + id;
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const receipt = /^[a-f0-9]{32}$/;
+const publicationPending = ['reviewing', 'unpublished', 'rejected', 'unknown'] as const;
+const publicationLive = ['published', 'updating'] as const;
 const states = [
   'not_connected',
   'pending',
@@ -55,6 +57,7 @@ export interface FeishuBot {
   being_id: string;
   state: (typeof states)[number];
   previously_connected?: boolean;
+  publication_status?: (typeof publicationPending)[number] | (typeof publicationLive)[number];
   registration_id?: string;
   verification_url?: string;
   app_id?: string;
@@ -146,7 +149,17 @@ export function validFeishuRequest(
 export function parseFeishuBot(v: unknown): FeishuBot | undefined {
   if (!record(v) || typeof v.being_id !== 'string' || !v.being_id.trim() || !oneOf(states, v.state))
     return;
-  const { being_id, state, registration_id, app_id, settings, tools } = v;
+  const { being_id, state, registration_id, app_id, settings, tools, publication_status } = v;
+  if (
+    publication_status !== undefined &&
+    !(
+      (state === 'starting' &&
+        registration_id === undefined &&
+        oneOf(publicationPending, publication_status)) ||
+      (state === 'connected' && oneOf(publicationLive, publication_status))
+    )
+  )
+    return;
   if (registration_id !== undefined) {
     if (typeof registration_id !== 'string' || !uuid.test(registration_id)) return;
     if (app_id !== undefined || settings !== undefined || tools !== undefined) return;
@@ -212,5 +225,12 @@ export function parseFeishuBot(v: unknown): FeishuBot | undefined {
   }
   if (state === 'not_connected' && typeof v.previously_connected === 'boolean')
     return { being_id, state, previously_connected: v.previously_connected };
-  return { being_id, state, app_id, settings, tools } as FeishuBot;
+  return {
+    being_id,
+    state,
+    app_id,
+    settings,
+    tools,
+    ...(publication_status === undefined ? {} : { publication_status }),
+  } as FeishuBot;
 }

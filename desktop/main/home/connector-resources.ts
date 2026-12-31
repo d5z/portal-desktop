@@ -140,11 +140,11 @@ export class HomeConnectorResources {
             signal: request.signal,
           });
         const origin = change && 'run' in change.action ? change.action.run : undefined;
-        const checkBot = (status: PersonalView) => {
+        const checkBot = (status: PersonalView, saving = false) => {
           if (
             (origin?.channel_id &&
               (origin.channel_id !== status.bot_channel_id || !origin.deadline)) ||
-            (origin?.deadline !== undefined && Date.now() >= origin.deadline * 1000)
+            (!saving && origin?.deadline !== undefined && Date.now() >= origin.deadline * 1000)
           )
             throw new HomeError(409, 'home_session_changed');
         };
@@ -182,9 +182,9 @@ export class HomeConnectorResources {
           change,
           request.signal,
           ensureActive,
-          async () => {
+          async (saving = false) => {
             const latest = await status();
-            checkBot(latest);
+            checkBot(latest, saving);
             ensureActive();
             if (view.binding !== latest.binding || view.being_id !== latest.being_id)
               throw new HomeError(409, 'home_session_changed');

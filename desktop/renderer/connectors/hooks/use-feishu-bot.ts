@@ -280,7 +280,10 @@ export function useFeishuBot(
   });
   const paused = useRef(false);
   useEffect(() => {
-    const waiting = (state === 'pending' && !timedOut) || state === 'starting';
+    const waiting =
+      (state === 'pending' && !timedOut) ||
+      state === 'starting' ||
+      bot?.publication_status === 'updating';
     if (!waiting || !active) {
       paused.current = waiting;
       return;
@@ -296,7 +299,7 @@ export function useFeishuBot(
       timer = window.setTimeout(() => {
         if (document.hidden) return;
         void refresh(true);
-        if (state === 'starting') startingChecks++;
+        if (state === 'starting' && !bot?.publication_status) startingChecks++;
         else if (!legacy) delay = Math.min(delay * 2, 30000);
         schedule();
       }, delay);
@@ -317,7 +320,7 @@ export function useFeishuBot(
       window.removeEventListener('focus', resume);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [active, state, bot?.registration_id, refresh, timedOut]);
+  }, [active, state, bot?.registration_id, bot?.publication_status, refresh, timedOut]);
 
   return {
     bot,

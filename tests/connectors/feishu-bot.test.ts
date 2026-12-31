@@ -21,6 +21,21 @@ const command = (action: unknown) =>
   validFeishuRequest({ expected_being_id: bot.being_id, action });
 
 describe('Feishu bot resource', () => {
+  it('distinguishes release checks from registration and rejects conflicting online claims', () => {
+    const starting = { being_id: 'test', state: 'starting' };
+    for (const publication_status of ['reviewing', 'unpublished', 'rejected', 'unknown']) {
+      const waiting = { ...starting, publication_status };
+      expect(parseFeishuBot(waiting)?.publication_status).toBe(publication_status);
+      expect(parseFeishuBot({ ...waiting, registration_id: channel_id })).toBeUndefined();
+      expect(parseFeishuBot({ ...bot, publication_status })).toBeUndefined();
+    }
+    for (const publication_status of ['published', 'updating']) {
+      expect(parseFeishuBot({ ...bot, publication_status })?.state).toBe('connected');
+      expect(parseFeishuBot({ ...starting, publication_status })).toBeUndefined();
+    }
+    expect(parseFeishuBot({ ...bot, publication_status: 'invalid' })).toBeUndefined();
+    expect(parseFeishuBot(bot)?.state).toBe('connected');
+  });
   it('distinguishes Home access restrictions from Feishu permissions and network errors', () => {
     expect(botAccessDenied({ status: 403, code: 'access_denied' })).toBe(true);
     expect(botAccessDenied({ status: 403, code: 'insufficient_scope' })).toBe(true);

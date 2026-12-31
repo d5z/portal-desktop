@@ -39,13 +39,17 @@
   color: var(--secondary);
   flex-wrap: wrap;
   overflow-wrap: anywhere;
-  &:not([data-state='starting'])::before {
+  &:not([data-state='starting'])::before,
+  &[data-state='starting'][data-publication]::before {
     content: '';
     flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--muted);
+  }
+  &[data-state='starting'][data-publication]::before {
+    background: var(--status-waiting, #d99a24);
   }
   &[data-state='connected']::before {
     background: var(--green);
