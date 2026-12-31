@@ -65,6 +65,13 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
       };
       for (const [key,value] of Object.entries(replies))
         ipcMain.handle('beings:'+key, () => { calls.push(key); return value; });
+      globalThis.portalSnapshot = replies.snapshot;
+      ipcMain.handle('beings:portal-start', () => {
+        replies.snapshot.portal = {
+          phase:'connected', messageKey:'connected', managed:true, beingEndpoint:endpoint, logs:[],
+        };
+        return replies.snapshot.portal;
+      });
       app.whenReady().then(async () => {
         const handle = createLocalRequestHandler(__dirname, {handle(request) {
           const path = new URL(request.url).pathname;
@@ -162,18 +169,32 @@ for (const [suffix, town] of [['-rc.1', true], ['', false]]) {
     if (town) await settings.getByRole('tab', {name:'subagent', exact:true}).click();
     await settings.getByRole('region', {name:'当前 subagent 模型'}).getByText('local-fixture').waitFor();
     assert.equal(await settings.getByRole('tab', {name:'Being 模型', exact:true}).count(), Number(town));
-    await application.evaluate(({BrowserWindow}, unavailable) => {
+    await application.evaluate(({BrowserWindow}) => {
       BrowserWindow.getAllWindows()[0].webContents.send('beings:home-state', {
         authenticated:true, desktopAccess:'linked', accountId:'owner', viewer:'closed',
-        sessionVersion:1, homeBound:true, localPortalUnavailable:unavailable, beingConnection:'ready',
+        sessionVersion:1, homeBound:true, localPortalUnavailable:false, beingConnection:'ready',
         subagentModelsUnavailable:true,
       });
-    }, !town);
-    await settings.getByText(town ? '当前 Being 的鉴权方式暂不支持配置 subagent 模型。' : '此 Being 的本机 Portal 暂不可用').waitFor();
+    });
+    await settings.getByText('当前 Being 的鉴权方式暂不支持配置 subagent 模型。').waitFor();
     assert.equal(await settings.getByText('local-fixture').count(), 0);
     await settings.locator('#settings-tab-portal').click();
-    assert.equal(await settings.locator('#start-portal').isEnabled(), town);
-    if (!town) await settings.getByText('当前环境暂未开放设备 Relay，仍可与 Being 对话。').waitFor();
+    assert.equal(await settings.locator('#portal-message').textContent(), '本机 Portal 尚未启动');
+    assert.equal(await settings.locator('#restart-portal').isEnabled(), false);
+    await settings.locator('#start-portal').click();
+    await settings.locator('#portal-phase[data-tone="healthy"]').waitFor();
+    await settings.locator('#restart-portal:enabled').waitFor();
+    assert.equal(await settings.locator('#start-portal').isEnabled(), false);
+    await application.evaluate(({BrowserWindow}) => {
+      globalThis.portalSnapshot.portal = {
+        phase:'error', managed:true, pid:321, message:'Relay 拒绝了 Portal 握手。', logs:[],
+      };
+      BrowserWindow.getAllWindows()[0].webContents.send('beings:portal-state', globalThis.portalSnapshot.portal);
+    });
+    await settings.locator('#portal-phase[data-tone="error"]').waitFor();
+    assert.equal(await settings.locator('#start-portal').isEnabled(), false);
+    assert.equal(await settings.locator('#stop-portal').isEnabled(), true);
+    assert.equal(await settings.locator('#restart-portal').isEnabled(), true);
     await settings.locator('#settings-tab-shortcuts').click();
     await settings.getByText('发送工作消息', {exact:true}).waitFor();
     assert.equal(await settings.getByText('发送 Town 消息', {exact:true}).count(), Number(town));

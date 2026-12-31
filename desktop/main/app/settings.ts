@@ -1,5 +1,5 @@
 import { t } from '../locales/app';
-import { profileName } from './profile';
+import { beingStorageKey, ENVIRONMENT } from '../../shared/environment';
 import { mkdir, readFile, realpath, writeFile, stat } from 'node:fs/promises';
 import {
   renameFile as rename,
@@ -54,12 +54,17 @@ async function readHomeConfig(file: string, endpoint: string) {
 }
 
 function homeOwner(connection: Connection) {
+  const key = beingStorageKey(connection.endpoint, connection.being);
   return createHash('sha256')
-    .update(JSON.stringify([connection.homeAccountId, connection.endpoint]))
+    .update(JSON.stringify([connection.homeAccountId, key]))
     .digest('hex');
 }
 
-const defaultWorkspace = () => path.join(os.homedir(), profileName + ' Workspace');
+const defaultWorkspace = () =>
+  path.join(
+    os.homedir(),
+    ENVIRONMENT === 'cn' ? 'Being Workspace' : `${ENVIRONMENT.toUpperCase()} Being Workspace`,
+  );
 
 export class SettingsStore {
   private storedConnection: Connection | null = null;
@@ -378,8 +383,7 @@ export class SettingsStore {
       workspace:
         connection.homeAccountId &&
         this.savedConnection &&
-        (connection.homeAccountId !== this.savedConnection.homeAccountId ||
-          connection.endpoint !== this.savedConnection.endpoint) &&
+        homeOwner(connection) !== this.workspaceOwner &&
         input.workspace === this.settings.workspace
           ? defaultWorkspace()
           : input.workspace,
@@ -415,6 +419,7 @@ export class SettingsStore {
             ? {
                 homeAccountId: connection.homeAccountId,
                 endpoint: connection.endpoint,
+                relay_endpoint: connection.relayEndpoint,
                 heart_being_id: connection.being,
                 auth_mode: connection.authMode,
                 credential: connection.token || connection.relaySecret,

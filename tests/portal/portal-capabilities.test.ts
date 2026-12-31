@@ -11,7 +11,10 @@ it('requires an engine that can expose computer use alongside the existing deskt
   const previous = { ...compatible, permissionProtocol: 1 };
   expect(() => assertDesktopProtocols(previous)).toThrow('relay header protocol');
   expect(() => assertDesktopProtocols({ ...previous, relayHeaderProtocol: 2 })).toThrow('relay header protocol');
-  expect(() => assertDesktopProtocols({ ...previous, relayHeaderProtocol: 1 })).not.toThrow();
+  const header = { ...previous, relayHeaderProtocol: 1 };
+  expect(() => assertDesktopProtocols(header)).toThrow('instance relay protocol');
+  expect(() => assertDesktopProtocols({ ...header, instanceRelayProtocol: 1 })).toThrow('instance relay protocol');
+  expect(() => assertDesktopProtocols({ ...header, instanceRelayProtocol: 2 })).not.toThrow();
 });
 
 it('requires both permission modes on the actual permission flag', () => {

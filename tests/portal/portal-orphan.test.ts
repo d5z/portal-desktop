@@ -27,6 +27,37 @@ it('does not inspect native processes on unsupported platforms', async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+it.skipIf(process.platform === 'win32')('matches CN relay orphans by trusted host and Heart ID across directory changes', async () => {
+  vi.resetModules();
+  vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'cn');
+  try {
+    const { homeConnection } = await import('../../desktop/main/chat/connection');
+    const { OrphanPortalRecovery } = await import('../../desktop/main/portal/orphan');
+    const endpoint = 'https://api.beings.global/ZoneA/Route%7e1/';
+    const relay = homeConnection({ endpoint, heart_being_id: 'Ab9', auth_mode: 'relay_header', credential: 'fixture' }, 'owner')!;
+    const entries = [
+      [endpoint, 'Ab9'], [endpoint, 'ab9'], [endpoint], ['https://api.beings.global/old/', 'Ab9'],
+      ['https://example.org/old/', 'Ab9'], [endpoint + '?token=unexpected', 'Ab9'],
+    ];
+    const run = vi.fn(async (file: string, args: string[]) => {
+      if (file === '/bin/ps')
+        return entries.map((_, i) => `${100 + i} ${process.getuid!()} /fixture/heart-portal`).join('\n');
+      const [link, id] = entries[Number(args[3]) - 100];
+      return JSON.stringify({ environment: {
+        PORTAL_CONNECT_LINK: link, HEART_PORTAL_HEART_ID: id, HEART_PORTAL_RELAY_STDIN: '1',
+      }, proof: 'a'.repeat(64) });
+    });
+    const recovery = new OrphanPortalRecovery('/profile', python, run, 'darwin');
+    const matches = [expect.objectContaining({ pid: 100 }), expect.objectContaining({ pid: 103 })];
+    expect(await recovery.conflicts(relay)).toEqual(matches);
+    expect(await recovery.conflicts(parseConnection('https://api.beings.global/Ab9/?token=fixture'))).toEqual(matches);
+    expect(await recovery.conflicts(parseConnection('https://example.org/Ab9/?token=fixture'))).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
 it.skipIf(process.platform === 'win32')('matches only verified managed relay orphans for the same Home endpoint, including after a switch to Loom', async () => {
   const endpoint = 'https://echo.beings.town/A_b9';
   const relay = homeConnection({ endpoint, heart_being_id: 'A_b9', auth_mode: 'relay_header', credential: 'fixture' }, 'owner')!;

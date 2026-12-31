@@ -1,10 +1,11 @@
 import { t } from '../locales/chat';
-import { ENVIRONMENT, HEART_ORIGIN, HEART_RELAY_ENABLED } from '../../shared/environment';
+import { ENVIRONMENT, HEART_ORIGIN } from '../../shared/environment';
 export interface Connection {
   endpoint: string;
   being: string;
   token: string;
   relaySecret: string;
+  relayEndpoint?: string;
   link: string;
   authMode?: 'loom_token' | 'relay_header';
   homeAccountId?: string;
@@ -35,25 +36,60 @@ export function parseConnection(input: string): Connection {
   return { endpoint, being, token, relaySecret, link: `${endpoint}/?token=${token}` };
 }
 
-export function homeRelayEndpoint(being: string) {
-  return HEART_ORIGIN + '/' + being + (ENVIRONMENT === 'cn' ? '/' : '');
+// Validate the transport boundary without deriving an identity or rewriting
+// the directory. The original escaping and trailing slash also identify IPC calls.
+export function cnHeartDirectory(endpoint: string) {
+  const prefix = HEART_ORIGIN + '/';
+  if (!endpoint.startsWith(prefix) || !endpoint.endsWith('/')) return false;
+  return endpoint
+    .slice(prefix.length, -1)
+    .split('/')
+    .every((part) => {
+      if (!/^[A-Za-z0-9._~%-]+$/.test(part)) return false;
+      try {
+        const decoded = decodeURIComponent(part);
+        return decoded !== '.' && decoded !== '..' && !/[\p{Cc}\/\\?#%]/u.test(decoded);
+      } catch {
+        return false;
+      }
+    });
 }
 
 export function supportsHomePortal(connection: Connection | null | undefined) {
-  if (!connection?.homeAccountId || !HEART_RELAY_ENABLED) return false;
+  if (!connection?.homeAccountId) return false;
   if (connection.authMode === 'relay_header')
-    return !!connection.relaySecret && connection.endpoint === homeRelayEndpoint(connection.being);
-  return connection.authMode === 'loom_token' && /^[a-zA-Z0-9._~-]+$/.test(connection.token);
+    return (
+      !!connection.relaySecret &&
+      (ENVIRONMENT === 'cn'
+        ? cnHeartDirectory(connection.endpoint)
+        : connection.endpoint === HEART_ORIGIN + '/' + connection.being) &&
+      connection.relayEndpoint === instanceRelayEndpoint(connection.being)
+    );
+  return (
+    ENVIRONMENT !== 'cn' &&
+    connection.authMode === 'loom_token' &&
+    /^[a-zA-Z0-9._~-]+$/.test(connection.token)
+  );
+}
+
+function instanceRelayEndpoint(being: string) {
+  if (ENVIRONMENT === 'cn') return `wss://${new URL(HEART_ORIGIN).host}/${being}/_relay`;
 }
 
 export function homeConnection(
   value: Record<string, unknown>,
   accountId: string,
 ): Connection | undefined {
-  const { endpoint, heart_being_id: being, auth_mode: authMode, credential } = value;
+  const { auth_mode: authMode, credential } = value;
+  const heart =
+    ENVIRONMENT === 'cn'
+      ? (value.heart as
+          { endpoint?: unknown; heart_id?: unknown; relay_endpoint?: unknown } | undefined)
+      : undefined;
+  const endpoint = heart?.endpoint ?? value.endpoint;
+  const being = heart?.heart_id ?? value.heart_being_id;
   if (
     typeof endpoint !== 'string' ||
-    !URL.canParse(endpoint) ||
     typeof being !== 'string' ||
     !/^[a-zA-Z0-9_-]+$/.test(being) ||
     typeof credential !== 'string' ||
@@ -61,25 +97,41 @@ export function homeConnection(
     (authMode !== 'loom_token' && authMode !== 'relay_header')
   )
     return;
-  const url = new URL(endpoint);
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')
-  )
-    return;
-  // CN Home hands out an instance directory with header-only authentication.
-  if (
-    ENVIRONMENT === 'cn' &&
-    (endpoint !== homeRelayEndpoint(being) || authMode !== 'relay_header')
-  )
-    return;
-  const base = ENVIRONMENT === 'cn' ? endpoint : url.origin + '/' + being;
+  let base = endpoint;
+  let relayEndpoint: string | undefined;
+  if (ENVIRONMENT === 'cn') {
+    // Home flattens the provisioning result in being_connection. Reject conflicting
+    // fields when the original Heart record is also supplied.
+    const expected = instanceRelayEndpoint(being);
+    const advertised = heart?.relay_endpoint ?? value.relay_endpoint ?? expected;
+    if (
+      authMode !== 'relay_header' ||
+      !cnHeartDirectory(endpoint) ||
+      (value.endpoint != null && value.endpoint !== endpoint) ||
+      (value.heart_being_id != null && value.heart_being_id !== being) ||
+      typeof advertised !== 'string' ||
+      advertised !== expected ||
+      (value.relay_endpoint != null && value.relay_endpoint !== advertised)
+    )
+      return;
+    relayEndpoint = advertised;
+  } else {
+    if (!URL.canParse(endpoint)) return;
+    const url = new URL(endpoint);
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.pathname !== '/' + being && url.pathname !== '/' + being + '/')
+    )
+      return;
+    base = url.origin + '/' + being;
+  }
   return {
     endpoint: base,
+    relayEndpoint,
     being,
     authMode,
     homeAccountId: accountId,

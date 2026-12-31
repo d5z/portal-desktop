@@ -94,7 +94,7 @@ export class HomeService {
     if (!this.me?.being) throw new HomeError(409, 'home_session_changed');
     return this.me.being.id;
   }
-  private authorizedConnection?: { session: number; link: string };
+  private authorizedConnection?: { session: number; link: string; being: string };
   private readyChat?: { session: number; beingId: string };
   openBinding?: () => Promise<void>;
   cancelAutomaticConnection?: () => void;
@@ -123,12 +123,15 @@ export class HomeService {
     const automatic =
       this.automatic?.session === this.client.sessionVersion ? this.automatic : undefined;
     const connection = this.connection();
+    const authorized =
+      this.authorizedConnection?.session === this.client.sessionVersion &&
+      this.authorizedConnection.link === connection?.link &&
+      this.authorizedConnection.being === connection?.being;
     if (
       this.client.authenticated &&
       automatic?.usable &&
       this.state.access?.stage === 'ready' &&
-      this.authorizedConnection?.session === this.client.sessionVersion &&
-      this.authorizedConnection.link === connection?.link &&
+      authorized &&
       connection?.homeAccountId === this.client.accountId
     )
       return 'linked' as const;
@@ -140,8 +143,7 @@ export class HomeService {
       !requiresNativeBinding &&
       this.client.authenticated &&
       this.state.access?.stage === 'ready' &&
-      this.authorizedConnection?.session === this.client.sessionVersion &&
-      this.authorizedConnection?.link === connection?.link
+      authorized
     )
       return 'linked' as const;
     if (
@@ -212,6 +214,7 @@ export class HomeService {
     const connection = this.connection();
     if (
       this.context?.link === connection?.link &&
+      this.context?.being === connection?.being &&
       this.context?.relaySecret === connection?.relaySecret &&
       this.context?.homeAccountId === connection?.homeAccountId
     )
@@ -446,7 +449,9 @@ export class HomeService {
     }
     // Closing the viewer publishes Home state synchronously, including desktop access.
     this.authorizedConnection =
-      matched && connection ? { session, link: connection.link } : undefined;
+      matched && connection
+        ? { session, link: connection.link, being: connection.being }
+        : undefined;
     this.readyChat =
       heart.configured && !heart.conflicted ? { session, beingId: access.being } : undefined;
     const available =

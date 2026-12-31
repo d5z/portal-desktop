@@ -11,25 +11,27 @@ import { readSubagentState } from '../../desktop/main/portal/status';
 
 it('uses only the selected engine capability snapshot and rejects stale launches', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-ready-'));
+  const connection = { endpoint: 'https://example.test/being', being: 'being' };
   const configFile = path.join(directory, 'desktop-portal.toml');
   await writeFile(configFile, '[subagent]\nstate_dir="state"\n');
   const readyFile = path.join(directory, '.portal-ready.json');
   const statusFile = path.join(directory, '.portal-subagent-status.json');
   const status = {pid: 42, nonce: 'launch', enabled: true, configured: true, ready: true, state_dir: path.join(directory, 'state')};
   try {
-    expect(await readSubagentState(directory, 42, configFile, 'https://example.test/being')).toBeNull();
+    expect(await readSubagentState(directory, 42, configFile, connection)).toBeNull();
     await writeFile(readyFile, JSON.stringify({pid: 42, nonce: 'launch'}));
     await writeFile(statusFile, JSON.stringify(status));
-    expect(await readSubagentState(directory, 42, configFile, 'https://example.test/being')).toEqual({enabled:true, configured:true, ready:true, state_dir:status.state_dir});
-    expect(await readSubagentState(directory, 43, configFile, 'https://example.test/being')).toBeNull();
+    expect(await readSubagentState(directory, 42, configFile, null)).toBeNull();
+    expect(await readSubagentState(directory, 42, configFile, connection)).toEqual({enabled:true, configured:true, ready:true, state_dir:status.state_dir});
+    expect(await readSubagentState(directory, 43, configFile, connection)).toBeNull();
     for (const patch of [{nonce:'old'}, {ready:'true'}, {state_dir:'relative'}, {state_dir:path.join(directory,'untrusted')}]) {
       await writeFile(statusFile, JSON.stringify({...status, ...patch}));
-      expect(await readSubagentState(directory, 42, configFile, 'https://example.test/being')).toBeNull();
+      expect(await readSubagentState(directory, 42, configFile, connection)).toBeNull();
     }
     await writeFile(statusFile, JSON.stringify({...status, ready:false}));
-    expect((await readSubagentState(directory, 42, configFile, 'https://example.test/being'))?.ready).toBe(false);
+    expect((await readSubagentState(directory, 42, configFile, connection))?.ready).toBe(false);
     await writeFile(readyFile, JSON.stringify({pid:42, nonce:'new-launch'}));
-    expect(await readSubagentState(directory, 42, configFile, 'https://example.test/being')).toBeNull();
+    expect(await readSubagentState(directory, 42, configFile, connection)).toBeNull();
   } finally { await rm(directory, {recursive:true, force:true}); }
 });
 
@@ -48,13 +50,15 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify(status));
     const ipc = registerChatIpc({directory, portal, handle:vi.fn(), proxy:{}, onSubagentAvailable, onSubagentFinished,
-      store:{connection:{endpoint:'https://example.test/being'},settings:{}},
+      store:{connection:{endpoint:'https://example.test/being',being:'being',token:'fixture-token',relaySecret:'fixture-secret'},settings:{}},
       window:()=>({
         isDestroyed:()=>false,
         webContents:{ send, isDestroyed:()=>false, mainFrame:{isDestroyed:()=>false, detached:false} },
       }), publishPluginEvent:vi.fn(),
     } as any);
-    expect((await ipc.taskSnapshot()).subagentReady).toBe(false);
+    const snapshot = await ipc.taskSnapshot();
+    expect(snapshot.subagentReady).toBe(false);
+    expect(JSON.stringify(snapshot)).not.toMatch(/fixture-token|fixture-secret/);
     await writeFile(path.join(directory,'.portal-subagent-status.json'), JSON.stringify({...status,ready:true}));
     portal.emit('state',portal.state);
     await vi.waitFor(()=>expect(send).toHaveBeenCalledWith('beings:scene-tasks',expect.objectContaining({subagentReady:true,tasks:[]})));
@@ -79,23 +83,27 @@ it('wakes Work on Pi readiness and completed runs, without polling on every tool
   } finally { app.emit('will-quit'); await rm(directory,{recursive:true,force:true}); }
 });
 
-it('matches the default per-Being state directory and accepts only explicit external overrides', async () => {
+it.each([
+  ['https://example.test/being', 'being', 'example.test/being'],
+  ['https://API.beings.global/cluster/CnRoute/', 'Ab_9', 'api.beings.global/Ab_9'],
+])('matches Portal state using the explicit Being ID for %s and respects configured overrides', async (endpoint, being, identity) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'subagent-state-scope-'));
   const config = path.join(directory, 'desktop-portal.toml');
   const statusFile = path.join(directory, '.portal-subagent-status.json');
-  const endpoint = 'https://example.test/being';
+  const connection = { endpoint, being };
   const state = { pid:42, nonce:'launch', enabled:true, configured:true, ready:true };
   try {
     await writeFile(path.join(directory,'.portal-ready.json'), JSON.stringify({pid:42,nonce:'launch'}));
     await writeFile(config, '[subagent]\nenabled=true\n');
-    const expected = path.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), '.heart-portal/subagent', createHash('sha256').update('example.test/being').digest('hex').slice(0,16));
+    const expected = path.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), '.heart-portal/subagent', createHash('sha256').update(identity).digest('hex').slice(0,16));
     await writeFile(statusFile, JSON.stringify({...state,state_dir:expected}));
-    expect((await readSubagentState(directory,42,config,endpoint))?.ready).toBe(true);
-    expect(await readSubagentState(directory,42,config,'https://example.test/other')).toBeNull();
+    expect((await readSubagentState(directory,42,config,connection))?.ready).toBe(true);
+    expect(await readSubagentState(directory,42,config,{ ...connection, being:being.toUpperCase() })).toBeNull();
+    expect(await readSubagentState(directory,42,config,{ ...connection, endpoint:'https://other.test/being' })).toBeNull();
     const external = path.join(os.tmpdir(), 'explicit-external-state-fixture');
     await writeFile(statusFile, JSON.stringify({...state,state_dir:external}));
-    expect(await readSubagentState(directory,42,config,endpoint)).toBeNull();
+    expect(await readSubagentState(directory,42,config,connection)).toBeNull();
     await writeFile(config, '[subagent]\nstate_dir='+JSON.stringify(external)+'\n');
-    expect((await readSubagentState(directory,42,config,endpoint))?.state_dir).toBe(external);
+    expect((await readSubagentState(directory,42,config,connection))?.state_dir).toBe(external);
   } finally { await rm(directory,{recursive:true,force:true}); }
 });

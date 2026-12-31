@@ -83,6 +83,8 @@ export function installHomeBeingConnection(
       candidate &&
       active?.homeAccountId === account &&
       active.endpoint === candidate.endpoint &&
+      active.being === candidate.being &&
+      active.relayEndpoint === candidate.relayEndpoint &&
       active.authMode === candidate.authMode &&
       active.token === candidate.token &&
       active.relaySecret === candidate.relaySecret;
@@ -112,7 +114,9 @@ export function installHomeBeingConnection(
         const previous = store.savedConnection;
         if (
           previous &&
-          (previous.homeAccountId !== account || previous.endpoint !== candidate.endpoint)
+          (previous.homeAccountId !== account ||
+            previous.endpoint !== candidate.endpoint ||
+            previous.being !== candidate.being)
         )
           await clearConnection();
         else if (active) {

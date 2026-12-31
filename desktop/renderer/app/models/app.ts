@@ -997,7 +997,11 @@ export class AppModel extends Store {
       } else {
         if (next.deliveryScope)
           this.chatSource += '&delivery_scope=' + encodeURIComponent(next.deliveryScope);
-        const cacheScope = chatCacheScope(next.settings.endpoint, this.homeState);
+        const cacheScope = chatCacheScope(
+          next.settings.endpoint,
+          this.homeState,
+          next.settings.being,
+        );
         if (cacheScope !== next.settings.endpoint)
           this.chatSource += `&chat_cache_scope=${encodeURIComponent(cacheScope)}`;
         if (next.chatScene)

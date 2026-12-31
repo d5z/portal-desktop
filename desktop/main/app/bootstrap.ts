@@ -465,7 +465,7 @@ export function createDesktopApplication(options: DesktopOptions) {
         proxy.mentionsWorkItem(endpoint, sceneId, itemId),
       superviseTask: () => agentBridge.permissionSettings('internal').permission === 'supervised',
       sceneContext: (endpoint, sceneId, id) => proxy.sceneContext(endpoint, sceneId, id),
-      chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state),
+      chatCacheScope: (endpoint) => chatCacheScope(endpoint, home?.state, store.connection?.being),
       approvalContext: (endpoint, taskId) => workNetwork.approvalContext(endpoint, taskId),
       loadWorkApprovalData: (endpoint, projects) => workNetwork.approvalData(endpoint, projects),
       checkWorkdir: (endpoint, args) => workNetwork.checkWorkdir(endpoint, args),

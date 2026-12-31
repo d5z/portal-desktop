@@ -27,7 +27,7 @@ export async function createDesktopChat(options: {
   let chatSessions: ChatSessions | undefined;
   try {
     chatScene = await loadDesktopScene(directory, app.getVersion());
-    const sessions = new ChatSessions(directory, chatScene);
+    const sessions = new ChatSessions(directory, chatScene, () => store.connection);
     await sessions.load();
     chatSessions = sessions;
   } catch {

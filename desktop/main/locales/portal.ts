@@ -269,8 +269,8 @@ export const messages = {
     zh: '最近一次 subagent 任务未完成。下方保留该次结果；修改配置后需通过新任务验证。',
   },
   handshakeRejected: {
-    en: 'Relay rejected the Portal handshake. Automatic retries continue. Check the Being connection link or logs.',
-    zh: 'Relay 拒绝了 Portal 握手，仍在自动重试。请检查 Being 连接链接或查看日志中的拒绝原因。',
+    en: 'Relay rejected the Portal handshake. Check the Being connection or sign in again.',
+    zh: 'Relay 拒绝了 Portal 握手。请检查 Being 连接或重新登录。',
   },
   authRequired: {
     en: 'Credentials expired or rejected. Update the Being connection link.',

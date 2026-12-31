@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -70,6 +71,124 @@ it.each([
 );
 
 it.each([
+  ['', 'Being Workspace', 'portal-desktop-api.meetbeing.cn Workspace'],
+  ['-rc.1', 'PRE Being Workspace', 'portal-desktop Workspace'],
+  ['-beta.1', 'PRE Being Workspace', '自定义工作目录'],
+  ['dev', 'DEV Being Workspace', 'portal-desktop Workspace'],
+])('uses the new workspace only for unconfigured bindings (%s)', async (suffix, name, previous) => {
+  if (suffix === 'dev') vi.stubGlobal('PORTAL_DESKTOP_ENVIRONMENT', 'dev');
+  else build(suffix);
+  const { SettingsStore } = await import('../../desktop/main/app/settings');
+  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const { HEART_ORIGIN } = await import('../../desktop/shared/environment');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'being-workspace-'));
+  const home = vi.spyOn(os, 'homedir').mockReturnValue(directory);
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (text: string) => Buffer.from(text),
+    decryptString: (bytes: Buffer) => bytes.toString(),
+  };
+  try {
+    const connection = homeConnection(
+      {
+        endpoint: HEART_ORIGIN + '/Ab9/',
+        heart_being_id: 'Ab9',
+        auth_mode: 'relay_header',
+        credential: 'fixture',
+      },
+      'owner',
+    )!;
+    const store = new SettingsStore(directory, storage, '/unused');
+    expect(store.settings.workspace).toBe(path.join(directory, name));
+    const workspace = path.join(directory, previous);
+    await store.save({ ...store.settings, workspace }, true, connection);
+    const reopened = new SettingsStore(directory, storage, '/unused');
+    await reopened.load();
+    expect(reopened.settings.workspace).toBe(workspace);
+    await reopened.forgetConnection();
+    await reopened.save(reopened.settings, true, connection);
+    expect(reopened.settings.workspace).toBe(workspace);
+  } finally {
+    home.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('keeps the saved CN workspace with its Heart across directory changes and rebindings', async () => {
+  build();
+  const { SettingsStore } = await import('../../desktop/main/app/settings');
+  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cn-workspace-'));
+  const home = vi.spyOn(os, 'homedir').mockReturnValue(directory);
+  const store = new SettingsStore(directory, {
+    isEncryptionAvailable: () => true,
+    encryptString: (text: string) => Buffer.from(text),
+    decryptString: (bytes: Buffer) => bytes.toString(),
+  }, '/unused');
+  const bind = async (heart_being_id: string, endpoint: string, workspace?: string) => {
+    await store.forgetConnection();
+    const connection = homeConnection(
+      { heart_being_id, endpoint, auth_mode: 'relay_header', credential: 'fixture' }, 'owner',
+    )!;
+    await store.save({ ...store.settings, workspace: workspace ?? store.settings.workspace }, true, connection);
+  };
+  try {
+    const previous = 'https://api.beings.global/Ab9/';
+    const routed = 'https://api.beings.global/Segment/Opaque/';
+    const personal = path.join(directory, 'My work');
+    await bind('Ab9', previous, personal);
+    const oldOwner = createHash('sha256').update(JSON.stringify(['owner', previous])).digest('hex');
+    expect(store.workspaceOwner).toBe(oldOwner);
+    await bind('Ab9', routed);
+    expect(store.settings.workspace).toBe(personal);
+    expect(store.settings.endpoint).toBe(routed);
+    await bind('ab9', routed);
+    expect(store.settings.workspace).toBe(path.join(directory, 'Being Workspace'));
+    await bind('Ab9', routed);
+    expect(store.settings.workspace).toBe(personal);
+  } finally {
+    home.mockRestore();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('keeps CN chat sessions and caches with the Heart when Home changes the HTTP directory', async () => {
+  build();
+  const { ChatSessions, loadDesktopScene } = await import('../../desktop/main/chat/scene');
+  const { chatCacheScope } = await import('../../desktop/shared/chat/history');
+  const { deliveryScope } = await import('../../desktop/main/portal/service-record');
+  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cn-sessions-'));
+  const previous = 'https://api.beings.global/Ab9/';
+  const endpoint = 'https://api.beings.global/Segment/Opaque/';
+  const home = { desktopAccess: 'linked', accountId: 'owner' } as const;
+  const bind = (heart_being_id: string) => homeConnection(
+    { endpoint, heart_being_id, auth_mode: 'relay_header', credential: 'fixture' }, home.accountId,
+  )!;
+  try {
+    const main = await loadDesktopScene(directory, 'fixture');
+    const original = await new ChatSessions(directory, main).create(previous, 'Private scene');
+    let connection = bind('Ab9');
+    const sessions = new ChatSessions(directory, main, () => connection);
+    await sessions.load();
+    expect(sessions.select(endpoint, original.scene_id)).toEqual(original);
+    const oldScope = chatCacheScope(previous, home);
+    expect(chatCacheScope(endpoint, home, connection.being)).toBe(oldScope);
+    expect(deliveryScope(connection)).toBe(oldScope);
+    await sessions.rename(endpoint, original.scene_id, 'Updated');
+    connection = bind('ab9');
+    expect(sessions.list(endpoint)).toEqual([main]);
+    expect(chatCacheScope(endpoint, home, connection.being)).not.toBe(oldScope);
+    expect(deliveryScope(connection)).not.toBe(oldScope);
+    connection = bind('Ab9');
+    await sessions.load();
+    expect(sessions.list(endpoint)[1].scene_meta.scene_label).toBe('Updated');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.each([
   ['cn', 'cn'],
   ['pre', 'pre'],
   ['dev', 'pre'],
@@ -131,10 +250,12 @@ it.each(['cn', 'pre', 'dev'])('gates Home chat preflight and dispatch in %s', as
   expect(request).toHaveBeenCalledTimes(env === 'cn' ? 0 : Object.keys(homeChatMethods).length);
 });
 
-it('keeps CN onboarding available and requires a verified direct connection for chat', async () => {
+it('keeps CN onboarding available and starts Portal only after Home and Heart agree', async () => {
   build();
   const { HomeService } = await import('../../desktop/main/home/service');
-  const { homeConnection } = await import('../../desktop/main/chat/connection');
+  const { installHomeBeingConnection } = await import('../../desktop/main/home/being-connection');
+  const { SettingsStore } = await import('../../desktop/main/app/settings');
+  const { MutationQueue } = await import('../../desktop/main/app/mutations');
   const heart = { configured: true, origin: 'https://api.beings.global', heart_being_id: 'A_b9' };
   const first = { being_id: 'being', version: '1', requires_read: true };
   const responses: Record<string, unknown> = {
@@ -152,11 +273,21 @@ it('keeps CN onboarding available and requires a verified direct connection for 
     cancelRequests: vi.fn(),
     refreshBeingConnection: vi.fn(async () => {}),
   } as unknown as HomeClient;
-  let connection: ReturnType<typeof homeConnection>;
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cn-relay-'));
+  const store = new SettingsStore(
+    directory,
+    {
+      isEncryptionAvailable: () => true,
+      encryptString: (text: string) => Buffer.from(text),
+      decryptString: (bytes: Buffer) => bytes.toString(),
+    },
+    '/unused',
+  );
+  store.settings.workspace = directory;
   const home = new HomeService(
     client,
     { open: vi.fn(), close: vi.fn() },
-    () => connection ?? null,
+    () => store.savedConnection,
     vi.fn(),
   );
   home.setAutomaticConnection(1, 'unavailable');
@@ -169,23 +300,68 @@ it('keeps CN onboarding available and requires a verified direct connection for 
     beingConnection: 'unavailable',
     chatBeingId: undefined,
   });
-  connection = homeConnection(
-    {
-      ...heart,
-      endpoint: heart.origin + '/A_b9/',
-      auth_mode: 'relay_header',
-      credential: 'fixture',
-    },
-    'owner',
-  );
-  home.setAutomaticConnection(1, 'ready', true, true);
-  expect(await home.refresh()).toMatchObject({ desktopAccess: 'linked', chatBeingId: 'being' });
-  heart.heart_being_id = 'other';
-  expect(await home.refresh()).toMatchObject({
-    desktopAccess: 'locked',
-    beingConnection: 'unavailable',
-    chatBeingId: undefined,
+  const startPortal = vi.fn(async () => {});
+  const stopPortal = vi.fn(async () => {});
+  const endpoint = heart.origin + '/Shard-A/opaque.%7eRoute/';
+  const relayEndpoint = 'wss://api.beings.global/A_b9/_relay';
+  const credential = 'fixture+/%&=secret';
+  const verify = vi.fn<typeof fetch>(async (url, options) => {
+    expect(url).toBe(endpoint + 'api/status');
+    expect(new Headers(options?.headers).get('X-Relay-Secret')).toBe(credential);
+    return Response.json({ being_id: 'A_b9' });
   });
+  const queue = new MutationQueue();
+  installHomeBeingConnection(client, home, store, {
+    startPortal,
+    stopPortal,
+    fetch: verify,
+    exclusive: queue.run,
+  });
+  try {
+    const binding = {
+      status: 'ready',
+      endpoint,
+      heart_being_id: 'A_b9',
+      auth_mode: 'relay_header',
+      credential,
+    };
+    client.onBeingConnection!(binding, 1);
+    await home.refresh();
+    await queue.revision;
+    expect(startPortal).toHaveBeenCalledOnce();
+    expect(startPortal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint,
+        relayEndpoint,
+        link: endpoint,
+        token: '',
+        relaySecret: credential,
+      }),
+    );
+    expect(home.state).toMatchObject({
+      desktopAccess: 'linked',
+      chatBeingId: 'being',
+      localPortalUnavailable: false,
+      subagentModelsUnavailable: true,
+    });
+    await store.load();
+    expect(store.savedConnection).toMatchObject({ being: 'A_b9', endpoint, relayEndpoint });
+    responses['/v1/me/heart'] = { ...heart, endpoint, relay_endpoint: relayEndpoint };
+    client.onBeingConnection!({ ...binding, relay_endpoint: relayEndpoint }, 1);
+    await home.refresh();
+    await queue.revision;
+    expect(startPortal).toHaveBeenCalledOnce();
+    responses['/v1/me/heart'] = { ...heart, heart_being_id: 'other' };
+    expect(await home.refresh()).toMatchObject({
+      desktopAccess: 'locked',
+      beingConnection: 'unavailable',
+      chatBeingId: undefined,
+    });
+    await queue.revision;
+    expect(stopPortal).toHaveBeenCalledOnce();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 it.each(['pre', 'dev'] as const)(
@@ -207,9 +383,20 @@ it.each(['pre', 'dev'] as const)(
       relaySecret: binding.credential,
     });
     expect(supportsHomePortal(home)).toBe(true);
+    expect(home.relayEndpoint).toBeUndefined();
+    expect(
+      homeConnection({ ...binding, relay_endpoint: 'wss://api.beings.global/A_b9/_relay' }, 'owner')
+        ?.relayEndpoint,
+    ).toBeUndefined();
     expect(supportsSkydive(home)).toBe(false);
     const { verifyBeingConnection } = await import('../../desktop/main/chat/ready');
     await verifyBeingConnection(home, async () => Response.json({ being_id: 'A_b9' }));
+    const diagnostic = vi.fn();
+    await expect(
+      verifyBeingConnection(home, async () => new Response(null, { status: 403 }), diagnostic),
+    ).rejects.toThrow();
+    expect(diagnostic).toHaveBeenCalledWith(expect.objectContaining({ status: 403, failure: 'forbidden' }));
+    expect(homeConnection({ ...binding, endpoint: 'https://echo.beings.town/group/Opaque/' }, 'owner')).toBeUndefined();
     await expect(
       verifyBeingConnection(home, async () =>
         Response.json({ being_id: 'a_b9', being_name: 'Other' }),
@@ -242,29 +429,40 @@ it('accepts only the CN instance directory and sends its credential only to Hear
     { endpoint: 'https://echo.beings.town/A_b9/' },
     { endpoint: 'https://api.meetbeing.cn/A_b9/' },
     { endpoint: endpoint.slice(0, -1) },
-    { heart_being_id: 'a_b9' },
+    { heart_being_id: '' },
+    { heart_being_id: '../A_b9' },
     { auth_mode: 'loom_token' },
   ])
     expect(homeConnection({ ...binding, ...change }, 'owner')).toBeUndefined();
   const connection = homeConnection(binding, 'owner')!;
   expect(connection).toMatchObject({ endpoint, link: endpoint, token: '' });
-  expect(supportsHomePortal(connection)).toBe(false);
+  expect(supportsHomePortal(connection)).toBe(true);
+  expect(connection.relayEndpoint).toBe('wss://api.beings.global/A_b9/_relay');
   expect(supportsSkydive(connection)).toBe(false);
   expect(supportsSkydive(parseConnection(endpoint + '?token=fixture-valid-loom-token'))).toBe(true);
+  const opaque = 'https://api.beings.global/Zone.1/MiX%7e%E5%90%8D/';
+  const routed = homeConnection({ ...binding, endpoint: opaque }, 'owner')!;
+  expect(routed).toMatchObject({ endpoint: opaque, link: opaque, being: 'A_b9', relayEndpoint: connection.relayEndpoint });
   for (const [method, route] of [
+    ['GET', 'health'],
     ['GET', 'api/status'],
     ['POST', 'api/chat/stream'],
     ['GET', 'api/stream/active'],
     ['GET', 'api/history?limit=30&after=12&history_epoch=epoch1'],
     ['POST', 'api/stop'],
   ]) {
-    const request = upstreamRequest(new Request('beings://chat/' + route, { method }), connection);
-    expect(request.url).toBe(endpoint + route);
+    const request = upstreamRequest(new Request('beings://chat/' + route, { method }), routed);
+    expect(request.url).toBe(opaque + route);
     expect(request.headers.get('X-Relay-Secret')).toBe('fixture');
     expect(request.headers.has('Authorization')).toBe(false);
   }
   const { verifyBeingConnection } = await import('../../desktop/main/chat/ready');
   await verifyBeingConnection(connection, async () => Response.json({ being_id: 'A_b9' }));
+  const diagnostic = vi.fn();
+  await expect(
+    verifyBeingConnection(routed, async () => new Response(null, { status: 403 }), diagnostic),
+  ).rejects.toThrow();
+  expect(diagnostic).toHaveBeenCalledWith(expect.objectContaining({ status: 403, failure: 'credentials' }));
   await expect(
     verifyBeingConnection(connection, async () =>
       Response.json({ being_id: 'a_b9', name: 'Other' }),
@@ -279,6 +477,72 @@ it('accepts only the CN instance directory and sends its credential only to Hear
   });
   expect((await proxy.handle(query)).status).toBe(409);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('keeps the CN directory opaque and requires a separate, consistent Heart identity', async () => {
+  build();
+  const { homeConnection, supportsHomePortal } = await import('../../desktop/main/chat/connection');
+  const { matchesHomeHeart } = await import('../../desktop/shared/home/api');
+  const origin = 'https://api.beings.global';
+  const endpoint = origin + '/RouTe/v2/Shard%2dOne/';
+  const heart = { endpoint, heart_id: 'Ab_9', relay_endpoint: 'wss://api.beings.global/Ab_9/_relay' };
+  const fields = { auth_mode: 'relay_header', credential: 'fixture' };
+  const binding = { ...fields, heart };
+  const cn = homeConnection(binding, 'owner')!;
+  expect(cn).toMatchObject({ endpoint, being: heart.heart_id, relayEndpoint: heart.relay_endpoint });
+  expect(supportsHomePortal(cn)).toBe(true);
+  expect(homeConnection({ ...fields, endpoint }, 'owner')).toBeUndefined();
+  expect(homeConnection({ ...binding, endpoint: endpoint.toLowerCase() }, 'owner')).toBeUndefined();
+  expect(homeConnection({ ...binding, heart_being_id: 'ab_9' }, 'owner')).toBeUndefined();
+  const status = { configured: true, origin, heart_being_id: heart.heart_id, endpoint };
+  expect(matchesHomeHeart(cn, status)).toBe(true);
+  expect(matchesHomeHeart(cn, { ...status, endpoint: endpoint.toLowerCase() })).toBe(false);
+  for (const suffix of ['/', '/./', '/a/../', '/%2e%2e/', '/a//b/', '/%2F/', '/%5c/', '/%252f/', '/%00/', '/%ff/', '/%/', '/a/?token=fake/', '/a/#bad/', ':443/a/', '.example.org/a/', '@example.org/a/']) {
+    const bad = origin + suffix;
+    expect(homeConnection({ ...fields, endpoint: bad, heart_being_id: 'Ab_9' }, 'owner')).toBeUndefined();
+    expect(supportsHomePortal({ ...cn, endpoint: bad })).toBe(false);
+  }
+});
+
+it('binds CN Portal to the verified Heart instance for supplied and legacy relay addresses', async () => {
+  build();
+  const { homeConnection, supportsHomePortal } = await import('../../desktop/main/chat/connection');
+  const { matchesHomeHeart } = await import('../../desktop/shared/home/api');
+  const origin = 'https://api.beings.global';
+  const relay_endpoint = 'wss://api.beings.global/A_b9/_relay';
+  const binding = {
+    endpoint: origin + '/A_b9/',
+    heart_being_id: 'A_b9',
+    auth_mode: 'relay_header',
+    credential: 'fixture+/%&=secret',
+  };
+  const heart = { configured: true, origin, heart_being_id: 'A_b9', relay_endpoint };
+  for (const fields of [{}, { relay_endpoint }, { heart }]) {
+    const connection = homeConnection({ ...binding, ...fields }, 'owner')!;
+    expect(connection.relayEndpoint).toBe(relay_endpoint);
+    expect(supportsHomePortal(connection)).toBe(true);
+    expect(matchesHomeHeart(connection, heart)).toBe(true);
+    expect(matchesHomeHeart(connection, { ...heart, relay_endpoint: undefined })).toBe(true);
+  }
+  const connection = homeConnection(binding, 'owner')!;
+  for (const invalid of [
+    'wss://api.beings.global/_relay',
+    'wss://api.beings.global/a_b9/_relay',
+    'wss://echo.beings.town/A_b9/_relay',
+    'ws://api.beings.global/A_b9/_relay',
+    'wss://api.beings.global/other/../A_b9/_relay',
+    relay_endpoint + '?token=untrusted',
+    relay_endpoint + '#fragment',
+    '',
+  ]) {
+    expect(homeConnection({ ...binding, relay_endpoint: invalid }, 'owner')).toBeUndefined();
+    expect(homeConnection({ ...binding, heart, relay_endpoint: invalid }, 'owner')).toBeUndefined();
+    expect(
+      homeConnection({ ...binding, heart: { relay_endpoint: invalid } }, 'owner'),
+    ).toBeUndefined();
+    expect(matchesHomeHeart(connection, { ...heart, relay_endpoint: invalid })).toBe(false);
+    expect(supportsHomePortal({ ...connection, relayEndpoint: invalid })).toBe(false);
+  }
 });
 
 it('keeps bearer-authenticated Being Service requests on CN and preserves upstream errors', async () => {

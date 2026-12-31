@@ -1,5 +1,5 @@
 import type { HomeState } from '../home/api';
-import { ENVIRONMENT } from '../environment';
+import { beingStorageKey, ENVIRONMENT } from '../environment';
 
 export const historyEnvironment = ENVIRONMENT === 'pre' ? '' : ENVIRONMENT + ':';
 
@@ -11,10 +11,11 @@ export const CHAT_HISTORY_LIMIT_KEY = 'beings:chat-history-limit';
 export function chatCacheScope(
   endpoint: string,
   home?: Pick<HomeState, 'desktopAccess' | 'accountId'>,
+  being?: string,
 ): string {
-  return home?.desktopAccess === 'linked' && home.accountId
-    ? `loom:${historyEnvironment}${encodeURIComponent(home.accountId)}:${encodeURIComponent(endpoint)}`
-    : endpoint;
+  if (home?.desktopAccess !== 'linked' || !home.accountId) return endpoint;
+  const key = beingStorageKey(endpoint, being);
+  return `loom:${historyEnvironment}${encodeURIComponent(home.accountId)}:${encodeURIComponent(key)}`;
 }
 
 /** History may label internal breath markers as user messages. */

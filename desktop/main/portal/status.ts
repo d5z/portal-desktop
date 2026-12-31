@@ -4,6 +4,7 @@ import { open, readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { parse } from 'smol-toml';
+import type { Connection } from '../chat/connection';
 import type { PortalState } from '../../shared/host/portal';
 import { hasSubagentModel } from '../../shared/subagent/model';
 import {
@@ -114,9 +115,9 @@ export async function readSubagentState(
   directory: string,
   pid: number | undefined,
   configPath: string,
-  endpoint: string,
+  connection: Pick<Connection, 'endpoint' | 'being'> | null,
 ): Promise<SubagentState | null> {
-  if (!pid) return null;
+  if (!pid || !connection) return null;
   try {
     const [ready, status] = await Promise.all([
       readStatus(path.join(directory, '.portal-ready.json')),
@@ -141,8 +142,8 @@ export async function readSubagentState(
     const subagent = document.subagent as { state_dir?: unknown } | undefined;
     const configured = subagent?.state_dir;
     if (configured !== undefined && typeof configured !== 'string') return null;
-    const url = new URL(endpoint);
-    const identity = `${url.host.toLowerCase()}/${url.pathname.replaceAll('/', '')}`;
+    // Match Portal's explicit Being ID. A CN instance directory is opaque.
+    const identity = `${new URL(connection.endpoint).host.toLowerCase()}/${connection.being}`;
     const portalHome = process.env.HOME || process.env.USERPROFILE || os.homedir();
     const expected =
       typeof configured === 'string' && configured.trim()

@@ -2,7 +2,6 @@ import { t } from '../locales/portal';
 import { t as commonText } from '../shared/locales/common';
 import { Icon } from '../shared/icons/icon';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { HEART_RELAY_ENABLED } from '../../shared/environment';
 import { useModel } from '../shared/hooks/use-model';
 import type { AppModel } from '../app/models/app';
 import { PortalStatus, portalDisplayName, portalStatus, portalMessageText } from './status';
@@ -25,9 +24,13 @@ export function Portal({
   useLayoutEffect(() => {
     if (atBottom.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [state?.logs, logsOpen]);
-  const stopped = !state || ['stopped', 'error', 'external'].includes(state.phase);
+  // A rejected Relay handshake leaves the managed process alive until stopped.
+  const stopped =
+    !state ||
+    state.phase === 'stopped' ||
+    state.phase === 'external' ||
+    (state.phase === 'error' && !state.pid);
   const homeBound = app.homeState?.homeBound;
-  const relayUnavailable = homeBound && !HEART_RELAY_ENABLED;
   return (
     <section
       id={embedded ? 'portal-settings-page' : 'portal-view'}
@@ -47,11 +50,7 @@ export function Portal({
             <Icon name="monitor" className="portal-symbol" />
             <div>
               <h2 id="portal-name">{portalDisplayName(snapshot)}</h2>
-              <span id="portal-message">
-                {relayUnavailable
-                  ? t('relayUnavailable')
-                  : status.message || t('localPortalHasntStarted')}
-              </span>
+              <span id="portal-message">{status.message || t('localPortalHasntStarted')}</span>
             </div>
             <PortalStatus id="portal-phase" status={status} />
           </div>
@@ -81,7 +80,6 @@ export function Portal({
               className="primary"
               id="start-portal"
               disabled={
-                relayUnavailable ||
                 Boolean(app.portalAction) ||
                 !snapshot?.settings.hasToken ||
                 (!stopped && state?.managed !== false)
@@ -90,7 +88,7 @@ export function Portal({
             >
               {app.portalAction === 'start'
                 ? t('starting')
-                : homeBound && state?.phase === 'error'
+                : homeBound && state?.phase === 'error' && stopped
                   ? t('retryPortal')
                   : state?.managed === false
                     ? t('useBundledPortal')
@@ -113,7 +111,6 @@ export function Portal({
               className="secondary"
               id="restart-portal"
               disabled={
-                relayUnavailable ||
                 Boolean(app.portalAction) ||
                 !snapshot?.settings.hasToken ||
                 !state ||
