@@ -372,3 +372,69 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+// Let the image set both dimensions, including the width of the action rail's anchor.
+@mixin single-photo {
+  width: fit-content;
+  max-width: min(100%, var(--chat-attachment-width));
+  height: auto;
+
+  img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: var(--chat-image-max-height);
+    object-fit: contain;
+  }
+}
+
+#messages .message.being {
+  // A job may itself return a gallery. Only a direct, sole photo is a single result.
+  .image-generation-answer:not(
+      :has(
+        .image-generation-message ~ .image-generation-message,
+        .markdown-image-only,
+        .markdown-image-group
+      )
+    )
+    > .image-generation-message[data-count='1'] {
+    .image-generation-images:has(> .image-generation-photo:only-child) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .image-generation-placeholder,
+    .image-generation-images > .image-generation-photo[data-loaded='false']:only-child {
+      width: var(--chat-attachment-width);
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    .image-generation-images > .image-generation-photo[data-loaded='true']:only-child {
+      width: fit-content;
+      height: auto;
+      background: transparent;
+
+      > [data-slot='image-thumbnail'] {
+        @include single-photo;
+      }
+    }
+  }
+
+  .content:not(
+      .image-generation-prose *,
+      :has(.markdown-image-group, .markdown-image-only ~ .markdown-image-only)
+    )
+    > .markdown-image-only
+    > [data-slot='image-thumbnail'] {
+    @include single-photo;
+  }
+
+  .attachment-image-card:not(.photo-grid *, .message-image-group *) {
+    width: fit-content;
+    height: auto;
+
+    > .attachment-image-thumbnail {
+      @include single-photo;
+    }
+  }
+}

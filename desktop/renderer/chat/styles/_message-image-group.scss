@@ -55,6 +55,16 @@
   }
 
   #messages
+    .message.being
+    .message-bubble-body:has(> .plain-chat-answer .content > p.markdown-image-only:only-child) {
+    max-width: min(100%, var(--chat-attachment-width));
+
+    .content {
+      width: fit-content;
+    }
+  }
+
+  #messages
     .message-bubble-body
     .content:has(> .markdown-image-group):not(:has(> :not(.markdown-image-group))) {
     width: var(--chat-image-group-width);

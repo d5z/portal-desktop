@@ -1,3 +1,5 @@
+@use '../../shared/styles/switch' as toggle;
+
 .bar {
   position: relative;
   display: flex;
@@ -183,42 +185,12 @@
   }
 
   > input[role='switch'] {
-    position: relative;
-    appearance: none;
-    width: 24px;
-    height: 16px;
-    flex: none;
+    @include toggle.input(24px, 16px, 2px);
+
     margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: var(--switch-track-off);
-    cursor: inherit;
 
     &::before {
-      position: absolute;
-      inset-block-start: 2px;
-      inset-inline-start: 2px;
-      width: 12px;
-      height: 12px;
-      border-radius: var(--radius-circle);
-      background: var(--switch-thumb);
       box-shadow: none;
-      @media (prefers-reduced-motion: no-preference) {
-        transition: transform 0.15s;
-      }
-
-      content: '';
-    }
-    &:checked {
-      background: var(--switch-track-on);
-
-      &::before {
-        transform: translateX(8px);
-      }
-    }
-    &:disabled {
-      opacity: var(--opacity-disabled);
     }
   }
 }

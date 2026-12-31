@@ -1,3 +1,5 @@
+@use '../../../shared/styles/switch' as toggle;
+
 #client-settings-dialog .connector-settings {
   max-width: none;
   padding: 4px 0 32px;
@@ -386,17 +388,7 @@
 }
 
 #client-settings-dialog .connector-tool input[role='switch'] {
-  width: 48px;
-  height: 28px;
-
-  &::before {
-    width: 22px;
-    height: 22px;
-  }
-
-  &:checked::before {
-    transform: translateX(20px);
-  }
+  @include toggle.size(48px, 28px);
 }
 
 #client-settings-dialog .connector-tool span {

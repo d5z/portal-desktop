@@ -1,3 +1,5 @@
+@use '../../shared/styles/switch' as toggle;
+
 #being-info .being-overview {
   padding: 12px 18px 0;
 }
@@ -140,18 +142,7 @@
 }
 
 #being-info .being-wake-track {
-  width: 29px;
-  height: 16px;
-  padding: 2px;
-
-  &::after {
-    width: 12px;
-    height: 12px;
-  }
-}
-
-#being-info .being-wake-switch[aria-checked='true'] .being-wake-track::after {
-  transform: translateX(13px);
+  @include toggle.size(29px, 16px, 2px);
 }
 
 #being-info .being-action-row {
