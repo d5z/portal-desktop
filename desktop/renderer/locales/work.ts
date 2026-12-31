@@ -236,9 +236,15 @@ export const messages = {
     en: 'The task will be removed from the project and task list. Related run sessions, receipts, and files will be kept.',
     zh: '任务将从项目和任务列表移除。关联的执行会话、回执和文件会保留。',
   },
-  removeImportedTaskDetails: {
-    en: 'The task will be removed from Work on this device. The original session and files will be kept. You can add it back from Import / Sync.',
-    zh: '任务将从本客户端的事项中移除。原始会话和文件会保留，可以通过「导入 / 同步」重新添加。',
+  removeImportedSessionTitle: { en: 'Remove imported session?', zh: '移除导入会话？' },
+  removeImportedSessionDetails: {
+    en: '“{title}” will be removed from Work on this device only. The original session and files will be kept. You can add it back from Import / Sync.',
+    zh: '「{title}」只会从本机的「事项」中移除。原始会话和文件会保留，可通过「导入 / 同步」重新添加。',
+  },
+  removeSession: { en: 'Remove session', zh: '移除会话' },
+  sessionRemoved: {
+    en: 'Session removed from Work on this device.',
+    zh: '已从本机的「事项」中移除会话。',
   },
   alsoDeleteLinkedProjectsAndTasks: {
     en: 'Also delete linked projects and tasks',

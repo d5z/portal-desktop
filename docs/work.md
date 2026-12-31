@@ -49,6 +49,8 @@
 
 可以先按来源分别勾选，点「刷新清单」核对新增内容，再点「同步所选内容」。各来源分别计数，同一目录在事项中合并为一个项目。勾选会话会带入所属项目，也可只保留项目而取消勾选会话。取消同步不会删除原文件。
 
+要移除单条导入会话，右键点击会话行，或在详情中打开「当前会话操作」，选择「移除导入会话」。点「移除会话」后，仅本机的「事项」不再收录这条会话。原始会话、文件和任务都会保留，可通过「导入 / 同步」重新添加。
+
 - **Claude Code 和 Antigravity** 的外部会话标为「只读」，请在原智能体中续聊。Antigravity 的 CLI 和桌面端记录按原生会话 ID 去重。如果本机只保存了摘要，会标为「仅摘要」。
 - **Gemini CLI** 的会话在项目和原生 ID 可核对、末轮完整且执行权限允许时，可以从事项继续。只有主动发送才会启动原生续聊。原生记录缺失时，已在事项中保存的轮次仍可查看。
 
@@ -342,5 +344,7 @@ In **Add materials**, relative paths start in the working folder. When the proje
 In **Work → Import / Sync**, choose Codex, DeepSeek Harness, Claude Code, Antigravity CLI or Gemini CLI. The last three can read local history without the executable. Work keeps its own sessions, including built-in Subagent runs, automatically.
 
 Select sessions across sources, refresh the list and sync your selection. Work groups sessions in the same directory under one project. Clear the individual sessions to keep just the project. Removing a selection leaves the original files intact.
+
+To remove one imported session, right-click its row or open **Current session actions** in the session details. Choose **Remove imported session**, then **Remove session**. This removes the session from Work on this device only. The original session, files and tasks stay intact. You can add the session back from **Import / Sync**.
 
 External Claude Code and Antigravity sessions are read-only. Antigravity combines CLI and desktop records by native ID and labels entries that have only a summary. When the directory and ID match, the last turn is complete and execution is allowed, sending a message can resume the original Gemini CLI session. Archived turns remain readable if the native file disappears.

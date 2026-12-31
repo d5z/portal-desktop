@@ -320,8 +320,8 @@ workTest: try {
     if (${workI18n}) {
       localeRuntime.addLanguage({id:'fr',tag:'fr-FR',label:'Français',fallback:'en'});
       localeRuntime.addLanguage({id:'ja',tag:'ja-JP',label:'日本語',fallback:'zh'});
-      window.switchLanguage = initializeLocale;
     }
+    if (${workI18n || importHistory}) window.switchLanguage = initializeLocale;
     const projectDirectories=${JSON.stringify([projectDirectory, otherProjectDirectory])};
     window.chooseWorkProject=directory=>projectDirectories.unshift(directory);
     const app = new AppModel({prepareWorkSessionDirectory:window.beings.prepareWorkSessionDirectory,revealLocalFile:window.beings.revealLocalFile,platform:'darwin',plugins:${workPlugin} ? window.beings.plugins : undefined,onToolApproval:window.beings.onToolApproval,toolApprovalPending:window.beings.toolApprovalPending,answerToolApproval:window.beings.answerToolApproval,copyText:text=>window.beings.copyText(text),openCodexThread:id=>window.beings.openCodexThread(id),choose:async()=>projectDirectories.shift()||null,appearance:async theme=>theme||'light',notifications:async()=>({supported:false,preferences:{}}),clientStartup:async()=>({supported:false}),browserBounds:async()=>{},browserState:async()=>({open:false,tabs:[]}),onBrowser:()=>()=>{},onWorkChanged:window.beings.onWorkChanged,onSceneTasks:()=>()=>{},sceneTasks:async()=>({endpoint:'fixture-being',tasks:[]})});
@@ -4083,16 +4083,17 @@ workTest: try {
   const importedTask = sidebar.getByRole('region', { name: '匹配执行会话' })
     .getByRole('button', { name: '长会话性能检查', exact: true });
   await importedTask.click({button:'right'});
-  await page.getByRole('menu',{name:'会话操作',exact:true}).getByRole('menuitem',{name:'删除任务',exact:true}).click();
-  const deleteImported=page.getByRole('dialog',{name:'删除任务？',exact:true});
-  await deleteImported.getByText(/原始会话和文件会保留/).waitFor();
+  await page.getByRole('menu',{name:'会话操作',exact:true}).getByRole('menuitem',{name:'移除导入会话',exact:true}).click();
+  const removeImported=page.getByRole('dialog',{name:'移除导入会话？',exact:true});
+  await removeImported.getByText(/原始会话和文件会保留/).waitFor();
   const removeImport=page.waitForResponse(response=>response.url()==='beings://desktop/api/work/imports' && response.request().method()==='PATCH');
-  await deleteImported.getByRole('button',{name:'确认删除',exact:true}).click();
+  await removeImported.getByRole('button',{name:'移除会话',exact:true}).click();
   const removedImport=await removeImport;
   assert.equal(removedImport.status(),200);
   assert.deepEqual(removedImport.request().postDataJSON(),{remove:{projectIds:[],taskIds:['agent_codex_history']}});
   assert.deepEqual(await removedImport.json(),{projectIds:['deepseek-project'],taskIds:['agent_deepseek_research']});
-  await deleteImported.waitFor({state:'hidden'});
+  await removeImported.waitFor({state:'hidden'});
+  await page.getByText('已从本机的「事项」中移除会话。',{exact:true}).waitFor();
   await importedTask.waitFor({state:'detached'});
   await sidebar.getByRole('button',{name:'清除搜索',exact:true}).click();
   await projectNav.getByRole('button',{name:'DeepSeek Research',exact:true}).waitFor();
@@ -4186,7 +4187,7 @@ workTest: try {
   await app.evaluate(()=>globalThis.releaseCodexHistory());
   await page.getByText('同一轮追加后的回复',{exact:true}).waitFor();
   await selectMenuAction('当前会话操作','移除导入会话');
-  await deleteImported.getByRole('button',{name:'取消',exact:true}).click();
+  await removeImported.getByRole('button',{name:'取消',exact:true}).click();
   await selectMenuAction('当前会话操作','在 Codex 打开');
   for (let attempt=0;attempt<40 && await app.evaluate(()=>globalThis.workOpenedCodex)!=='history';attempt++)
     await new Promise(resolve=>setTimeout(resolve,50));

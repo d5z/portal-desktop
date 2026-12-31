@@ -130,6 +130,33 @@ it('syncs only selected Claude conversations while the CLI is absent, including 
   expect((await f.network.snapshot()).tasks).toEqual([]);
 });
 
+it('removes only the imported session selection and keeps the source and task intact', async () => {
+  const { f, open, file, cwd } = await fixture();
+  const original = jsonl(row('user', 'Review the guide', { cwd }));
+  await writeFile(file, original);
+  const task = await f.get(await f.make('Keep this task'));
+  const {
+    tasks: [session],
+  } = await f.api('work/imports');
+  const projectIds = [session.projectId];
+  const selection = { projectIds: [], taskIds: [session.id] };
+  await f.api('work/imports', { projectIds, taskIds: selection.taskIds });
+  expect((await f.network.snapshot()).importedTaskIds).toEqual(selection.taskIds);
+
+  expect(await f.api('work/imports', { remove: selection }, 'PATCH')).toEqual({
+    projectIds,
+    taskIds: [],
+  });
+  f.reopen();
+  open();
+  expect((await f.network.snapshot()).tasks).toEqual([]);
+  expect(await readFile(file, 'utf8')).toBe(original);
+  expect(await f.get(task)).toEqual(task);
+  expect((await f.api('work/imports')).tasks).toMatchObject([{ id: session.id }]);
+  await f.api('work/imports', { add: selection }, 'PATCH');
+  expect((await f.network.snapshot()).importedTaskIds).toEqual(selection.taskIds);
+});
+
 it('skips managed UUIDs, nested agents, symbolic links and malformed files', async () => {
   const { f, adapter, cwd, project, file, records, id } = await fixture();
   await mkdir(records);

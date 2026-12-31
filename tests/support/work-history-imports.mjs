@@ -95,7 +95,9 @@ export async function runHistoryImports(page, output) {
     await page.evaluate(() => window.workApp.work.openImports());
     await picker.waitFor();
   };
-  const picker = page.getByRole('region', { name: '选择导入项目和会话' });
+  const picker = page.getByRole('region', {
+    name: /^(选择导入项目和会话|Select projects and sessions to import)$/,
+  });
   const source = picker.getByLabel('导入来源');
   await open();
   assert.deepEqual(
@@ -167,4 +169,107 @@ export async function runHistoryImports(page, output) {
   console.log(
     'PASS five import sources, refresh, merged project, selected native histories and read-only sessions after reload',
   );
+
+  const imported = () => page.evaluate(() => window.workApp.work.snapshot.importedTaskIds);
+  const writes = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && /\/api\/(work|subagent)\//.test(request.url()))
+      writes.push([request.method(), request.url(), request.postDataJSON()]);
+  });
+  for (const language of ['zh', 'en']) {
+    const zh = language === 'zh';
+    const capture = (step) =>
+      page.screenshot({
+        path: path.join(output, `remove-${language}-${step}.png`),
+        animations: 'disabled',
+        scale: 'css',
+      });
+    await page.evaluate((language) => {
+      window.workApp.toast('');
+      window.switchLanguage(language);
+      window.workApp.work.openPanel('sessions', '', false, '');
+    }, language);
+    const before = await imported();
+    const session = page.locator('[data-work-session]').filter({ hasText: '核对展览日期' });
+    const id = await session.getAttribute('data-work-session');
+    assert(before.includes(id));
+    const action = page.getByRole('menuitem', {
+      name: zh ? '移除导入会话' : 'Remove imported session',
+      exact: true,
+    });
+    const dialog = page.getByRole('dialog', {
+      name: zh ? '移除导入会话？' : 'Remove imported session?',
+      exact: true,
+    });
+    const confirm = dialog.getByRole('button', {
+      name: zh ? '移除会话' : 'Remove session',
+      exact: true,
+    });
+    const result = page.getByText(
+      zh ? '已从本机的「事项」中移除会话。' : 'Session removed from Work on this device.',
+      { exact: true },
+    );
+    await page.locator('[data-work-session="sub_report"]').click({ button: 'right' });
+    await page.getByRole('menu').waitFor();
+    assert.equal(await action.count(), 0);
+    await page.keyboard.press('Escape');
+
+    writes.length = 0;
+    await session.click({ button: 'right' });
+    await action.waitFor();
+    await capture('list');
+    await action.click();
+    await confirm.waitFor();
+    await dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert(await session.isVisible());
+    assert.deepEqual(await imported(), before);
+    assert.deepEqual(writes, []);
+    assert.equal(await result.isVisible(), false);
+    await capture('cancel');
+
+    await session.click();
+    await page
+      .getByRole('button', { name: zh ? '当前会话操作' : 'Current session actions', exact: true })
+      .click();
+    await action.waitFor();
+    await capture('detail');
+    await action.click();
+    const description = await dialog.locator('p').innerText();
+    assert.match(
+      description,
+      zh
+        ? /核对展览日期.*本机.*原始会话和文件会保留.*导入 \/ 同步/
+        : /核对展览日期.*this device.*original session and files will be kept.*Import \/ Sync/,
+    );
+    assert.doesNotMatch(await dialog.innerText(), /删除|任务|delete|task/i);
+    await capture('confirm');
+    await confirm.click();
+    await dialog.waitFor({ state: 'hidden' });
+    await result.waitFor();
+    const message = await result.innerText();
+    await session.waitFor({ state: 'detached' });
+    assert.deepEqual(writes, [
+      ['PATCH', 'beings://desktop/api/work/imports', { remove: { projectIds: [], taskIds: [id] } }],
+    ]);
+    await capture('result');
+    console.log('PASS', language, 'cancel without writes, then', JSON.stringify(writes), message);
+
+    await page.reload();
+    await page.waitForFunction(() => !!window.workApp?.work.snapshot);
+    assert.deepEqual(
+      await imported(),
+      before.filter((value) => value !== id),
+    );
+    await page.evaluate((language) => window.switchLanguage(language), language);
+    await open();
+    const choice = picker.getByLabel('核对展览日期', { exact: false });
+    assert.equal(await choice.isChecked(), false);
+    await capture('reimport');
+    await choice.check();
+    await picker.getByRole('button', { name: zh ? '同步所选内容' : 'Sync selected' }).click();
+    await picker.waitFor({ state: 'hidden' });
+    assert.deepEqual(new Set(await imported()), new Set(before));
+  }
+  console.log('PASS selected sessions persisted across reload and could be imported again');
 }

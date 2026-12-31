@@ -40,12 +40,26 @@ export type WorkMenuAction = WorkTaskMenuAction & {
   danger?: boolean;
   group?: 'open' | 'edit' | 'organize' | 'copy' | 'delete';
 };
-const deleteCopy = localized(() => ({
-  project: { label: t('project'), detail: t('retainFiles') },
-  goal: { label: commonText('goal'), detail: t('retainFiles') },
-  item: { label: commonText('task'), detail: t('deleteTaskDetails') },
-  importedTask: { label: commonText('task'), detail: t('removeImportedTaskDetails') },
+function deleteCopy(label: string, detail: string) {
+  return {
+    title: t('deleteObject', { label }),
+    description: (title: string, value: string) => t('deleteDescription', { title, value, detail }),
+    confirm: t('confirmDelete'),
+    icon: 'delete' as const,
+  };
+}
+const confirmationCopy = localized(() => ({
+  project: deleteCopy(t('project'), t('retainFiles')),
+  goal: deleteCopy(commonText('goal'), t('retainFiles')),
+  item: deleteCopy(commonText('task'), t('deleteTaskDetails')),
+  importedTask: {
+    title: t('removeImportedSessionTitle'),
+    description: (title: string) => t('removeImportedSessionDetails', { title }),
+    confirm: t('removeSession'),
+    icon: 'close' as const,
+  },
 }));
+type DeleteKind = keyof ReturnType<typeof confirmationCopy>;
 
 export function useWorkActions(
   app: AppModel,
@@ -96,13 +110,13 @@ export function useWorkActions(
   }>();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState<{
-    kind: keyof ReturnType<typeof deleteCopy>;
+    kind: DeleteKind;
     id: string;
     title: string;
     endpoint: string;
     removeRelated: boolean;
   }>();
-  const deletion = deleting && deleteCopy()[deleting.kind];
+  const confirmation = deleting && confirmationCopy()[deleting.kind];
   const linkedProjects =
     deleting?.kind === 'goal'
       ? work.projects.filter((project) => project.goalId === deleting.id)
@@ -208,7 +222,7 @@ export function useWorkActions(
       await app.api.copyText(value);
       app.toast(t('copied', { label }), true);
     });
-  const confirmDelete = (kind: keyof ReturnType<typeof deleteCopy>, id: string, title: string) => {
+  const confirmDelete = (kind: DeleteKind, id: string, title: string) => {
     setDeleteError('');
     setDeleting({ kind, id, title, endpoint, removeRelated: false });
   };
@@ -453,6 +467,17 @@ export function useWorkActions(
       },
     ];
   }
+  function removeImportedSessionAction(id: string, title: string): WorkMenuAction[] {
+    if (!work.snapshot?.importedTaskIds?.includes(id)) return [];
+    return [
+      {
+        label: t('removeImportedSession'),
+        icon: 'close',
+        danger: true,
+        run: () => confirmDelete('importedTask', id, title),
+      },
+    ];
+  }
   const sessionMenuProps = (id: string, title: string, fromProject = false) =>
     menuProps(
       t('sessionActions'),
@@ -489,14 +514,8 @@ export function useWorkActions(
             run: () => copy(`beings://work/${id}`, t('sessionLink')),
           },
           { label: t('copySessionId'), icon: 'copy', run: () => copy(id, t('sessionId')) },
+          ...removeImportedSessionAction(id, title),
         );
-        if (work.snapshot?.importedTaskIds?.includes(id))
-          actions.push({
-            label: t('deleteTask'),
-            icon: 'delete',
-            danger: true,
-            run: () => confirmDelete('importedTask', id, title),
-          });
         return actions;
       },
       'session:' + id,
@@ -509,6 +528,8 @@ export function useWorkActions(
     try {
       await work.deleteEntry(deleting.kind, deleting.id, !!deleteOption && deleting.removeRelated);
       setDeleting(undefined);
+      if (deleting.kind === 'importedTask' && deleting.endpoint === work.endpoint)
+        app.toast(t('sessionRemoved'));
       requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
     } catch (error) {
       setDeleteError((error as Error).message);
@@ -669,13 +690,9 @@ export function useWorkActions(
         aria-describedby="work-delete-description"
         onClose={() => setDeleting(undefined)}
       >
-        <h2 id="work-delete-title">{t('deleteObject', { label: deletion?.label })}</h2>
+        <h2 id="work-delete-title">{confirmation?.title}</h2>
         <p id="work-delete-description" className="utility-subtitle">
-          {t('deleteDescription', {
-            title: deleting?.title,
-            value: deleteImpact || '',
-            detail: deletion?.detail,
-          })}
+          {deleting && confirmation?.description(deleting.title, deleteImpact || '')}
         </p>
         {deleteOption && (
           <label className={styles.deleteOption}>
@@ -710,11 +727,11 @@ export function useWorkActions(
           </WorkButton>
           <WorkButton
             variant="destructive"
-            icon="delete"
+            icon={confirmation?.icon}
             pending={deleteBusy}
             onClick={() => void deleteEntry()}
           >
-            {t('confirmDelete')}
+            {confirmation?.confirm}
           </WorkButton>
         </div>
       </Dialog>
@@ -729,7 +746,7 @@ export function useWorkActions(
     trackAction,
     openMenuId: contextMenuOpen ? contextMenu?.menuId : undefined,
     dialogs,
-    confirmDelete,
+    removeImportedSessionAction,
     copy,
     attachProjectDirectory,
     delegate,

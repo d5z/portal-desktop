@@ -61,13 +61,7 @@ export function SessionMenu({
         icon: 'conversation',
         run: () => void app.run(() => workActions.discussSession(title, latest)),
       });
-    if (work.snapshot?.importedTaskIds?.includes(selected.id))
-      actions.push({
-        label: t('removeImportedSession'),
-        icon: 'delete',
-        danger: true,
-        run: () => workActions.confirmDelete('importedTask', selected.id, title),
-      });
+    actions.push(...workActions.removeImportedSessionAction(selected.id, title));
     return actions;
   });
   return (
