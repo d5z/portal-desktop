@@ -199,10 +199,12 @@ export default function ReadOnlyPreview({
           ref={expandButton}
           className={styles.enlarge}
           aria-label={homeText('enlargeCloudBrowser')}
-          title={homeText('enlargeCloudBrowser')}
           onClick={() => setLayout('split')}
         >
-          <Icon name="expand" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <span className={styles.expandHint} aria-hidden="true">
+            <Icon name="expand" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <span>{homeText('enlarge')}</span>
+          </span>
         </button>
       )}
     </section>
