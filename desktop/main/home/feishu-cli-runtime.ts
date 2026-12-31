@@ -1,12 +1,27 @@
 import { catalogCommand, entry } from '../../shared/home/feishu-cli-catalog';
 import { execFile } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
-import { mkdtemp, rm, readFile, writeFile, readdir, lstat } from 'node:fs/promises';
+import {
+  mkdtemp,
+  rm,
+  readFile,
+  writeFile,
+  readdir,
+  lstat,
+  rename,
+  open,
+  unlink,
+} from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { scanAttachment } from './feishu-download';
+import { t } from '../locales/home';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
-  personalDownloadLimit,
+  configuredDownloadLimit,
+  downloadExtensions,
   personalFileExtensions,
   personalUploadLimit,
   personalTools,
@@ -398,24 +413,74 @@ async function selectUpload(cwd: string, account: string, label: string) {
   await writeFile(join(cwd, name), data, { flag: 'wx', mode: 0o600 });
   return name;
 }
-async function saveDownload(cwd: string, signal: AbortSignal, verify?: () => Promise<void>) {
+async function saveDownload(
+  cwd: string,
+  signal: AbortSignal,
+  verify?: (saving?: boolean) => Promise<void>,
+) {
   const { dialog } = await import('electron');
-  const files = (await readdir(cwd, { withFileTypes: true })).filter(
-    (f) => f.isFile() && /^download(?:\.|$)/.test(f.name),
+  const files = (await readdir(cwd, { withFileTypes: true })).filter((f) =>
+    /^download(?:\.|$)/.test(f.name),
   );
-  if (files.length !== 1) throw new Error();
+  if (files.length !== 1 || !files[0].isFile()) throw new Error();
   const source = join(cwd, files[0].name);
   const stat = await lstat(source);
-  if (!stat.isFile() || !stat.size || stat.size > personalDownloadLimit) throw new Error();
-  const ext = extname(source).toLowerCase();
-  const picked = await dialog.showSaveDialog({
-    defaultPath: 'download' + (personalFileExtensions.includes(ext.slice(1)) ? ext : '.bin'),
-  });
-  if (picked.canceled || !picked.filePath) throw new Error();
-  const bytes = await readFile(source);
+  if (!stat.isFile() || !stat.size || stat.nlink !== 1) throw new Error();
+  const limit = configuredDownloadLimit(process.env.FEISHU_CLI_MAX_DOWNLOAD_MIB);
+  if (stat.size > limit) return { download_error: 'limit' };
+  const attachment = await scanAttachment(source, stat.size, signal);
   await verify?.();
   signal.throwIfAborted();
-  await writeFile(picked.filePath, bytes, { flag: 'wx', mode: 0o600 });
+  const ext = extname(source).toLowerCase();
+  // Keep only the verified original, never the CLI home. Returning the scan
+  // must not depend on the user's save dialog or a successful filesystem copy.
+  const destination = await mkdtemp(join(tmpdir(), 'being-feishu-save-'));
+  const staging = join(destination, 'attachment');
+  const cleanup = () =>
+    rm(destination, { recursive: true, force: true, maxRetries: 2 }).catch(() => undefined);
+  try {
+    await rename(source, staging);
+  } catch {
+    await cleanup();
+    return { attachment };
+  }
+  const expires = Date.now() + 150_000;
+  const timeout = setTimeout(() => void cleanup(), 150_000);
+  timeout.unref();
+  void (async () => {
+    const picked = await dialog.showSaveDialog({
+      defaultPath: 'download' + (downloadExtensions.includes(ext.slice(1)) ? ext : '.bin'),
+    });
+    if (picked.canceled || !picked.filePath) return;
+    // A staged copy has its own lifetime. Recheck the account, channel and
+    // local authorization even if the original tool call has already ended.
+    if (Date.now() >= expires) throw new Error();
+    await verify?.(true);
+    if (Date.now() >= expires) throw new Error();
+    signal.throwIfAborted();
+    const current = await lstat(staging);
+    if (!current.isFile() || current.size !== stat.size || current.ino !== stat.ino)
+      throw new Error();
+    const output = await open(picked.filePath, 'wx', 0o600);
+    try {
+      const sourceStream = createReadStream(staging, { end: stat.size - 1 });
+      const destStream = output.createWriteStream();
+      await pipeline(sourceStream, destStream, { signal });
+      if (destStream.bytesWritten !== stat.size) throw new Error();
+    } catch (error) {
+      await output.close().catch(() => undefined);
+      await unlink(picked.filePath).catch(() => undefined);
+      throw error;
+    }
+  })()
+    .catch(() => {
+      if (!signal.aborted) dialog.showErrorBox('Feishu', t('feishuAttachmentSaveFailed'));
+    })
+    .finally(() => {
+      clearTimeout(timeout);
+      void cleanup();
+    });
+  return { attachment };
 }
 
 export async function execute(
@@ -424,7 +489,7 @@ export async function execute(
   op: PersonalOperation,
   id: string,
   signal: AbortSignal,
-  verify?: () => Promise<void>,
+  verify?: (saving?: boolean) => Promise<void>,
   turnClaimed = false,
 ) {
   const policy = op.tool === 'cli' ? entry(op.command) : undefined;
@@ -467,7 +532,7 @@ export async function execute(
           signal,
           shell: false,
           windowsHide: true,
-          timeout: 25000,
+          timeout: policy?.transfer === 'download' ? 45000 : 25000,
           maxBuffer: 524288,
           encoding: 'utf8',
           env: {
@@ -501,8 +566,7 @@ export async function execute(
     if (policy?.transfer === 'download') {
       await verify?.();
       signal.throwIfAborted();
-      await saveDownload(cwd, signal, verify);
-      return {};
+      return await saveDownload(cwd, signal, verify);
     }
     return data;
   } finally {

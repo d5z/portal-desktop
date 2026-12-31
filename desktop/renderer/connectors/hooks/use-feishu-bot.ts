@@ -280,7 +280,10 @@ export function useFeishuBot(
   });
   const paused = useRef(false);
   useEffect(() => {
-    const waiting = (state === 'pending' && !timedOut) || state === 'starting' || bot?.publication_status === 'updating';
+    const waiting =
+      (state === 'pending' && !timedOut) ||
+      state === 'starting' ||
+      bot?.publication_status === 'updating';
     if (!waiting || !active) {
       paused.current = waiting;
       return;

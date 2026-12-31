@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  personalDownloadLimit,
+  downloadExtensions,
   personalFileExtensions,
   personalUploadLimit,
 } from '../../../shared/home/feishu-cli';
@@ -23,18 +23,10 @@ async function readFile(file: File) {
 }
 
 function download(result: unknown) {
-  const { extension, content } = result as { extension: string; content: string };
-  if (
-    typeof content !== 'string' ||
-    !content ||
-    content.length > Math.ceil(personalDownloadLimit / 3) * 4
-  )
-    throw new Error();
-  const bytes = Uint8Array.from(atob(content), (s) => s.charCodeAt(0));
-  if (!bytes.length || bytes.length > personalDownloadLimit) throw new Error();
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const { extension, blob } = result as { extension: string; blob: Blob };
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.download = 'feishu.' + (personalFileExtensions.includes(extension) ? extension : 'bin');
+  link.download = 'feishu.' + (downloadExtensions.includes(extension) ? extension : 'bin');
   link.href = url;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);

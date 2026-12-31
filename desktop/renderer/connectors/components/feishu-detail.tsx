@@ -323,7 +323,9 @@ export function FeishuDetail({
         <p className="field-help">{feishuStartingHint(bot?.publication_status)}</p>
       )}
       {state === 'offline' && <p className="field-help">{t('fsOfflineHint')}</p>}
-      {bound && chatAppId === null && <p className="field-help">{t('fsChatUnavailable')}</p>}
+      {bound && state !== 'starting' && chatAppId === null && (
+        <p className="field-help">{t('fsChatUnavailable')}</p>
+      )}
       {bot && !setup && state !== 'pending' && (
         <>
           {settings ? (
@@ -446,8 +448,13 @@ export function FeishuDetail({
         {tab === 'bot' ? (
           <>
             <div className={styles.summary}>
-              <div className={styles.status} role="status" data-publication={bot?.publication_status} data-state={expired ? 'expired' : state}>
-                {state === 'starting' && (
+              <div
+                className={styles.status}
+                role="status"
+                data-publication={bot?.publication_status}
+                data-state={expired ? 'expired' : state}
+              >
+                {state === 'starting' && !bot?.publication_status && (
                   <span className="connector-loading-spinner" aria-hidden="true" />
                 )}
                 {state
@@ -460,7 +467,7 @@ export function FeishuDetail({
                 {bot && <span className={styles.beingId}>{bot.being_id}</span>}
               </div>
               <div className={styles.actions}>
-                {bound && (
+                {bound && state !== 'starting' && (
                   <button
                     type="button"
                     className={state === 'disabled' ? styles.secondary : styles.primary}

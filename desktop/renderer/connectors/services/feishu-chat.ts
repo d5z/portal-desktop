@@ -1,4 +1,5 @@
 import { entry, catalogResult } from '../../../shared/home/feishu-cli-catalog';
+import { collectDownload } from './feishu-download';
 import {
   isPersonalId,
   localPersonalPath,
@@ -185,6 +186,12 @@ export async function checkPersonal(home: Home, signal: AbortSignal, reference: 
 
 // Never forward the raw CLI envelope, account or local credentials.
 export function turnResult(op: PersonalOperation, data: unknown): Record<string, unknown> {
+  if (op.tool === 'cli' && entry(op.command)?.transfer === 'download') {
+    if (field(data, 'download_error') === 'limit') return { download_error: 'limit' };
+    const attachment = field(data, 'attachment');
+    if (!attachment || typeof attachment !== 'object') throw new Error();
+    return { attachment };
+  }
   if (op.tool === 'read_document') {
     const text = field(data, 'content');
     if (typeof text !== 'string') throw new Error();
@@ -265,16 +272,21 @@ export async function processLocalCards(
         args: args?.tool === 'cli' ? args : undefined,
         async respond(approve, upload) {
           if (!args && !approve) return;
-          const action: PersonalAction = args
-            ? {
-                turn_review: {
-                  request_id,
-                  connection_id: req.connection_id!,
-                  approve,
-                  ...(upload ? { upload } : {}),
-                },
-              }
-            : { take_file: { request_id } };
+          if (!args) {
+            return collectDownload(
+              request_id,
+              signal,
+              async (id) => (await call(false, cloud, { take_file: { request_id: id } })).result,
+            );
+          }
+          const action: PersonalAction = {
+            turn_review: {
+              request_id,
+              connection_id: req.connection_id!,
+              approve,
+              ...(upload ? { upload } : {}),
+            },
+          };
           return (await call(false, cloud, action)).result;
         },
       };
@@ -351,7 +363,8 @@ export async function processLocalCards(
               status:
                 field(error, 'code') === 'feishu_cli_busy'
                   ? 'busy'
-                  : isWrite(op)
+                  : isWrite(op) &&
+                      !(op.tool === 'cli' && entry(op.command)?.transfer === 'download')
                     ? 'unknown'
                     : 'failed',
             };

@@ -31,11 +31,12 @@ it('uses DEV then the matching Tokyo object and validates its digest', async () 
   );
 });
 
-it.each(['https://github.com' + prefix, origin + '/prod/tools/', origin + '/dev/tools/lark-cli/1.0.102/'])(
-  'rejects unexpected redirect %s before fetching',
-  async (target) => {
-    redirect(target);
-    await expect(install()).rejects.toThrow();
-    expect(download).toHaveBeenCalledTimes(1);
-  },
-);
+it.each([
+  'https://github.com' + prefix,
+  origin + '/prod/tools/',
+  origin + '/dev/tools/lark-cli/1.0.102/',
+])('rejects unexpected redirect %s before fetching', async (target) => {
+  redirect(target);
+  await expect(install()).rejects.toThrow();
+  expect(download).toHaveBeenCalledTimes(1);
+});
