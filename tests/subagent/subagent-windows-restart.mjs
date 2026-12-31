@@ -299,6 +299,10 @@ export async function runWindowsRestarts({
         );
       } else {
         assert.equal((await finish(task)).status, 'done');
+        // Completion precedes HTTP acknowledgement. Only the forced-exit sweep
+        // interrupts that gap. Graceful restarts must preserve a confirmed receipt.
+        if (mode === 'restart' || mode === 'shutdown')
+          await until(async () => (await finish(task)).callback === 'sent');
       }
       row.count = requests.filter((r) => r.case === name).length;
       assert.equal(row.count, mode === 'accepted' ? 0 : 1);

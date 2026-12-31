@@ -61,7 +61,7 @@ try {
   const input=frame.locator('#input');
   // This fixture emulates touch input, so controls use the 44px touch target.
   const bounds=await send.boundingBox();assert.equal(bounds.width,44);assert.equal(bounds.height,44);
-  assert.equal(await send.locator('svg').evaluate(n=>getComputedStyle(n).width),'18px');
+  assert.deepEqual(await send.locator('svg').evaluate(n=>[getComputedStyle(n).width,getComputedStyle(n).height]),['16px','16px']);
   assert.equal(await send.isDisabled(),true);
   await input.fill('保留草稿，按钮样式检查');
   assert.equal(await send.isEnabled(),true);

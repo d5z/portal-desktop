@@ -91,7 +91,7 @@ export function useWorkActions(
     groups: WorkMenuAction[][];
     opener: HTMLButtonElement;
     point?: { x: number; y: number };
-    openedAt: number;
+    openerBounds: DOMRect;
   }>();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState<{
@@ -134,11 +134,13 @@ export function useWorkActions(
     (event) => {
       if (
         contextMenu &&
-        event.timeStamp > contextMenu.openedAt &&
         event.target instanceof Node &&
         event.target.contains(contextMenu.opener)
       ) {
-        setContextMenuOpen(false);
+        // Scrolling the button into view can deliver a scroll event after the click.
+        const { x, y } = contextMenu.opener.getBoundingClientRect();
+        if (x !== contextMenu.openerBounds.x || y !== contextMenu.openerBounds.y)
+          setContextMenuOpen(false);
       }
     },
   );
@@ -180,7 +182,15 @@ export function useWorkActions(
           group.push(action);
         else groups.push([action]);
       }
-      setContextMenu({ menuId, label, title, groups, opener, point, openedAt: event.timeStamp });
+      setContextMenu({
+        menuId,
+        label,
+        title,
+        groups,
+        opener,
+        point,
+        openerBounds: opener.getBoundingClientRect(),
+      });
       setContextMenuOpen(true);
     };
     return {

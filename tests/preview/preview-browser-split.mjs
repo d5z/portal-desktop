@@ -17,6 +17,7 @@ try {
   await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
     import {createRoot} from 'react-dom/client';
     import {Browser} from './desktop/renderer/browser/page';
+    import {WorkspaceDrawer} from './desktop/renderer/shared/components/workspace-drawer';
     import {HomeFilePanel} from './desktop/renderer/home/components/home-file-panel';
     import {HomeLibrary} from './desktop/renderer/home/models/home-library';
     import './desktop/renderer/app/styles.scss';
@@ -26,7 +27,7 @@ try {
     window.openFile=()=>store.open({name:'index.html',path:'index.html',type:'file',size:100});
     createRoot(document.getElementById('root')).render(<main id="client-main"><div className="workspace-body" style={{height:'100vh'}}>
       <nav className="workspace-rail"/><div className="workspace-stage"><div style={{padding:40}}><h1>当前工作区</h1><textarea aria-label="对话草稿" defaultValue="尚未发送的内容"/><button onClick={window.openFile}>打开文件</button></div></div>
-      <aside id="fixture-info">资料栏</aside><Browser model={app}/><HomeFilePanel store={store}/>
+      <WorkspaceDrawer open id="fixture-info">资料栏</WorkspaceDrawer><Browser model={app}/><HomeFilePanel store={store}/>
     </div></main>);
   ` }, bundle: true, format: 'esm', jsx:'automatic', outfile: path.join(directory, 'shell.js'), define: {'process.env.NODE_ENV':'"production"'} });
   await build({ entryPoints: ['desktop/preload/preload.ts'], bundle:true, platform:'node', format:'cjs', external:['electron'], outfile:path.join(directory,'preload.js') });
@@ -91,6 +92,7 @@ try {
   sizes=await layout();assert(sizes.stage.width>=280);assert(sizes.browser.width>=280);
   await page.locator('#browser-close').click();
   await page.locator('#browser-panel').waitFor({state:'hidden'});
+  await page.locator('#fixture-info').waitFor({state:'visible'});
   assert.equal(await page.getByRole('textbox',{name:'对话草稿'}).inputValue(),'尚未发送的内容');
   assert.deepEqual(errors,[]);
   console.log('PASS: maximized file → right-side browser, two columns, native pointer drag/keyboard/reset, file-browser replacement, narrow layout and draft retention.');

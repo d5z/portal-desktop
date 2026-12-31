@@ -16,14 +16,17 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('#options-trigger').click();
   const version = await app.evaluate(({ app }) => app.getVersion());
-  await page.getByText(`v${version}`, { exact: true }).waitFor();
   const { currentVersion } = await page.evaluate(() => window.beings.updateState());
   const [base, suffix] = currentVersion.split('-');
   assert.equal(base, version);
+  const clientVersion = page.locator('#client-version');
+  await clientVersion.filter({ hasText: `v${version}` }).waitFor();
   if (suffix) {
     const [channel, number] = suffix.split('.');
-    await page.locator('#client-version').getByText((channel === 'rc' ? 'RC ' : 'Beta ') + number).waitFor();
-  } else assert.equal(await page.locator('#client-version').textContent(), `v${version}`);
+    const badge = (channel === 'rc' ? 'RC ' : 'Beta ') + number;
+    await clientVersion.getByText(badge, { exact: true }).waitFor();
+    assert.equal(await clientVersion.textContent(), `v${version}${badge}`);
+  } else assert.equal(await clientVersion.textContent(), `v${version}`);
   await mkdir('output/playwright', { recursive: true });
   await page.screenshot({ path: 'output/playwright/client-version-menu.png' });
   await page.locator('#client-settings-button').click();
