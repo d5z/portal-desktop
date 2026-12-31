@@ -24,9 +24,10 @@ export function useChatBridge(
   const [topInset, setTopInset] = useState(0);
   const [showReasoning, setShowReasoning] = useState(() => {
     try {
+      if (mobileWeb) return localStorage.getItem('town-web:activity-details') !== 'false';
       return localStorage.getItem('beings:show-reasoning') === 'true';
     } catch {
-      return false;
+      return Boolean(mobileWeb);
     }
   });
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
@@ -84,7 +85,7 @@ export function useChatBridge(
         reasoning: (show) => {
           setShowReasoning(show);
           try {
-            if (!state.host) localStorage.setItem('beings:show-reasoning', String(show));
+            if (!state.host && !mobileWeb) localStorage.setItem('beings:show-reasoning', String(show));
           } catch {
             /* In-memory preference remains usable. */
           }

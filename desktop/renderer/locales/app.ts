@@ -264,8 +264,8 @@ export const messages = {
   },
   showReasoning: { en: 'Show reasoning', zh: '显示思考链路' },
   showReasoningAndToolCallsReturned: {
-    en: 'Show reasoning and tool calls returned by the server. When off, a typing indicator shows activity.',
-    zh: '查看服务端返回的思考过程与工具调用。关闭时，以省略号气泡提示正在处理。',
+    en: 'Show elapsed time and expand available reasoning and tool calls. Turn off for a simple butterfly animation.',
+    zh: '显示处理耗时，可展开查看服务端返回的思考过程和工具调用。关闭后仅显示蝴蝶动画。',
   },
   messagesPerHistoryLoad: { en: 'Messages per history load', zh: '每次加载的历史消息数' },
   choose1MaxChatHistoryLimit: {

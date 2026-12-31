@@ -83,7 +83,8 @@ export function useWebAppearance(notify: (text: string) => void) {
     return Number.isInteger(size) && size >= 13 && size <= 21 ? size : 16;
   });
   const [showReasoning, setShowReasoning] = useState(
-    () => read('beings:show-reasoning') === 'true',
+    // Older Web builds wrote false on first render, even without a user choice.
+    () => read('town-web:activity-details') !== 'false',
   );
   const [sceneCreationEnabled, setCreation] = useState(
     () => read('beings:scene-creation') === 'true',
@@ -112,7 +113,7 @@ export function useWebAppearance(notify: (text: string) => void) {
       localStorage.setItem('town-web:theme', themePreferences.mode);
       localStorage.setItem('town-web:palette', JSON.stringify(themePreferences));
       localStorage.setItem('town-web:reading', String(readingSize));
-      localStorage.setItem('beings:show-reasoning', String(showReasoning));
+      localStorage.setItem('town-web:activity-details', String(showReasoning));
       localStorage.setItem(CHAT_HISTORY_LIMIT_KEY, String(chatHistoryLimit));
     } catch {
       /* Session preferences still work with storage disabled. */
