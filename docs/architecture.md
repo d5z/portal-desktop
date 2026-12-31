@@ -369,8 +369,6 @@ Windows 版在 `Channel.listen` 开始阻塞读取标准输入前加载 NumPy，
 
 ### Being 和内置子代理如何操作本机
 
-Web 和桌面端保留消息中的 /cloud，通过 scene_meta.guide 说明云电脑选择和工具不可用时的处理方式。启用 Town 时另附指南链接。
-
 [发送队列](../desktop/renderer/chat/runtime/outbox.ts)记录命令版本。升级时，旧版待发消息的 `/computer` 仍指向云电脑，即使任务正文以英文 `use` 开头。恢复时将该命令改为 `/cloud`，保留正文。已经尝试过发送的消息保留原文供用户核对。编辑排队消息和直接发送时都会检查本机操作是否可用、是否填写任务，以及是否同时指定了云电脑。校验失败时保留原草稿或队列记录。
 
 [Portal Computer](portal-computer-use.md) 在桌面对话中提供 `/computer use`，可与 `/subagent` 组合。主进程在有随包驱动时注册 `computer`，并在本地连接文件声明 `computerProtocol: 1`。主对话优先使用 `tools.computer` 发布的 `portal_computer`。只有通用入口时，`portal_client` 接受 `capability=computer`，也能从 `computer.*` 操作名推断能力。两种入口共用授权、来源对话校验和图片处理。聊天代理在长附件分页时仍将本轮批量操作示例、后台操作和草稿保护要求放进首段说明。有来源会话的内置 Pi 子代理通过任务工具桥使用同一工具，任务 ID 由 Portal 绑定。
@@ -755,8 +753,6 @@ The [desktop shell](../desktop/renderer/app/components/permissions.tsx) shows th
 Both modes resolve file paths and check any specified revision or creation conditions before writing. Under Standard access, ordinary workspace files are readable and writable by default. Sensitive files retain their own checks. Approval binds file changes to the target and its reviewed revision or absence. The desktop displays bounded before/after text and sends regular files to the OS trash only after rechecking their identity. Background processes and file receipts are scoped to their originating conversation within the host.
 
 ### Using local apps from Being and Pi
-
-Web and desktop retain /cloud in the message and use scene_meta.guide to explain cloud computer selection and how to handle unavailable tools. Town-enabled builds also include the guide link.
 
 The [outbox](../desktop/renderer/chat/runtime/outbox.ts) records the command version. Older queued messages keep targeting the cloud even when their text starts with `/computer use`. Recovery changes the legacy command to `/cloud` and preserves the task text. It preserves the original text of attempted sends for review. Direct sends and queue edits check that local control is available, a task is present and only one computer is selected. Failed validation leaves the draft or saved entry intact.
 

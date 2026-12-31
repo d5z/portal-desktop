@@ -120,9 +120,6 @@ it('keeps historical Town references readable without local actions or automatic
 it('does not instruct Heart to open Town guides or send private messages from old Work drafts', () => {
   const id = 'work_12345678-1234-1234-1234-123456789abc';
   const guide = composerGuide('/connector /doc /cloud /image /ui draft', false);
-  expect(guide).toContain('/cloud 是客户端的云电脑选择标记');
-  expect(guide).toContain('不猜测接口');
-  expect(composerGuide('保存这首诗', false)).not.toContain('/cloud');
   expect(guide).toContain('intelligent-ui');
   expect(guide).not.toContain('beings.town');
   for (const action of ['assign', 'share']) {

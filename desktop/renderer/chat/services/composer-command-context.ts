@@ -222,9 +222,10 @@ export function composerGuide(
       context.unshift(commands.includes('subagent') ? delegatedComputerUseGuide : computerUseGuide);
   } else if (commands.includes('cloud')) {
     context.push(
-      '/cloud 是客户端的云电脑选择标记，无需执行。用当前可用的云电脑工具完成后面的任务，不依赖本机 Portal，不猜测接口。工具不可用时说明限制，仅凭成功回执确认文件已保存。',
+      TOWN_ENABLED
+        ? '云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg'
+        : '使用云电脑完成本轮请求。',
     );
-    if (TOWN_ENABLED) context.push('云电脑指南 https://beings.town/seeds/8U2i97peLWZSSLJf-QqDg');
   }
   if (commands.includes('doc'))
     context.push(
